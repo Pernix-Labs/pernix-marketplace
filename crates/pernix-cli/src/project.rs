@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{
-    CharterView, ContextKind, ContextView, Error, ErrorDetail, ProjectCommand, ProjectEventView,
-    ProjectView, RulingView, SystemStatus,
+    CharterView, ContextKind, ContextView, Error, ErrorDetail, PauseBy, PauseRequest,
+    ProjectCommand, ProjectEventView, ProjectView, ResumeRequest, RulingView, SystemStatus,
 };
-use pernix_model::{ProjectEventId, RulingSource};
+use pernix_model::{ProjectEventId, ProjectKey, RulingSource};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -48,6 +48,9 @@ fn flow(
     // Local inputs first: a bad flag or file sends nothing.
     let cmd = command(&a.verb, err)?;
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
+    if let Project::Pause { .. } | Project::Resume { .. } = &a.verb {
+        return pauses(&d, &a.verb, global, out, err);
+    }
     let key = match &a.project {
         Some(k) => k.as_str().to_owned(),
         None => default_key(&d, err)?,
@@ -83,6 +86,46 @@ fn flow(
     }
     let v: Value = serde_json::from_slice(&body).map_err(|_| internal(err))?;
     line(out, v["summary"].as_str().unwrap_or("Saved."))
+}
+
+/// `pernix project pause|resume` (pause-agents C8): one POST on the pause route, no `--project`
+/// default. Refusals print the daemon text through `answer`.
+fn pauses(
+    d: &Daemon,
+    verb: &Project,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let keys = |ks: &[ProjectKey]| ks.iter().map(|k| k.as_str().to_owned()).collect();
+    let (path, json) = match verb {
+        Project::Pause {
+            projects,
+            reason,
+            quote,
+        } => (
+            "/api/pauses",
+            serde_json::to_vec(&PauseRequest {
+                projects: keys(projects),
+                reason: reason.clone(),
+                quote: quote.clone(),
+            }),
+        ),
+        Project::Resume { projects, quote } => (
+            "/api/pauses/resume",
+            serde_json::to_vec(&ResumeRequest {
+                projects: keys(projects),
+                quote: quote.clone(),
+            }),
+        ),
+        _ => return Err(internal(err)),
+    };
+    let json = json.map_err(|_| internal(err))?;
+    let body = d.answer(Method::Post, path, &json, None, err)?;
+    if global.json {
+        return line(out, &String::from_utf8_lossy(&body));
+    }
+    line(out, "Saved.")
 }
 
 /// History rows a page asks. The daemon also ends a page at 4 MiB of rows (one row at least,
@@ -521,6 +564,19 @@ fn print_read(
         }
         _ => {
             let _ = writeln!(s, "project {}  repos {}", p.project, p.repos);
+            if let Some(z) = &p.pause {
+                let by = match z.by {
+                    PauseBy::Human => "you",
+                    PauseBy::Foreman => "the foreman",
+                };
+                let reason = z.reason.as_deref().map(|r| format!(": {r}"));
+                let _ = writeln!(
+                    s,
+                    "paused by {by} at {}{}",
+                    utc(z.at),
+                    reason.unwrap_or_default()
+                );
+            }
             match &p.charter {
                 None => s.push_str("charter none\n"),
                 Some(c) => {

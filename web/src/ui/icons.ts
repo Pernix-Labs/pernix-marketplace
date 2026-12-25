@@ -54,6 +54,8 @@ export const ICONS = {
     filled: false,
   },
   send: { d: "M14 2 L7 9 M14 2 L9.5 14 L7 9 L2 6.5 Z", filled: false },
+  pause: { d: "M5.5 3.5 L5.5 12.5 M10.5 3.5 L10.5 12.5", filled: false },
+  play: { d: "M5 3.5 L12 8 L5 12.5 Z", filled: false },
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -171,6 +171,8 @@ export function actionText(a: Action): string {
       return "set the agent of a role";
     case "handle-message":
       return "handle a message";
+    case "pause-agents":
+      return "pause or resume agents";
     default:
       return assertNever(a, "do that");
   }
@@ -525,6 +527,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   // A listen refusal's daemon message is its text (listen-addresses DD7).
   if ("dag" in e || "listen" in e) return fallback;
+  if ("project-paused" in e || "project-already-paused" in e || "project-not-paused" in e)
+    return fallback;
   return assertNever(e, fallback);
 }
 

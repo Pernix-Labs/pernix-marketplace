@@ -105,6 +105,8 @@ pub struct App {
     pub focus: Arc<Mutex<pernix_engine::pernix_orca::Focus>>,
     /// Added listeners (listen-addresses C5).
     pub listen: Arc<Listen>,
+    /// `Core::paused_lines`: the `Pernix-Paused` header of a CLI caller (pause-agents C6).
+    pub paused_lines: pernix_engine::core::PausedLines,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -243,6 +245,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/project/history", On::Both),
     r("POST", "/api/project/commands", On::Both),
     r("POST", "/api/project/migrate", On::Cli),
+    r("POST", "/api/pauses", On::Both),
+    r("POST", "/api/pauses/resume", On::Both),
     r("GET", "/api/settings/listen", On::Both),
     r("POST", "/api/settings/listen", On::Both),
     r("DELETE", "/api/settings/listen", On::Both),
@@ -338,6 +342,8 @@ pub fn router() -> Router<Conn> {
         .route("/api/project/history", get(crate::project::history))
         .route("/api/project/commands", post(crate::project::commands))
         .route("/api/project/migrate", post(crate::project::migrate))
+        .route("/api/pauses", post(pause))
+        .route("/api/pauses/resume", post(resume))
         .route(
             "/api/settings/listen",
             get(listen_view).post(listen_add).delete(listen_remove),
@@ -355,7 +361,45 @@ pub fn router() -> Router<Conn> {
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
         .layer(DefaultBodyLimit::max(cap(JSON_MAX)))
         .layer(axum::middleware::from_fn(resend_cookie))
+        .layer(axum::middleware::from_fn(paused_header))
         .layer(axum::middleware::map_response(secure))
+}
+
+/// Filled by `Who` for a verified CLI agent of a paused project (pause-agents C6).
+#[derive(Clone, Default)]
+struct Paused(Arc<Mutex<Option<HeaderValue>>>);
+
+async fn paused_header(mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let slot = Paused::default();
+    req.extensions_mut().insert(slot.clone());
+    let mut r = next.run(req).await;
+    if let Some(v) = lock(&slot.0).take() {
+        r.headers_mut().insert("pernix-paused", v);
+    }
+    r
+}
+
+/// Puts the caller's pause line into the `Paused` slot; empty map: no lookup.
+fn note_paused(parts: &Parts, app: &App, handle: Handle) {
+    let lines = Arc::clone(&lock(&app.paused_lines));
+    if lines.is_empty() {
+        return;
+    }
+    // Every handle of the agent: the map holds the assignment's handle, which `first` no
+    // longer gives once the identity record has expired.
+    let p = app.published();
+    let terms = &p.terms;
+    let line = terms
+        .ids()
+        .handles(handle.as_str(), terms)
+        .iter()
+        .find_map(|h| lines.get(h));
+    if let (Some(slot), Some(Ok(v))) = (
+        parts.extensions.get::<Paused>(),
+        line.map(|l| HeaderValue::from_bytes(l.as_bytes())),
+    ) {
+        *lock(&slot.0) = Some(v);
+    }
 }
 
 /// Filled by `Who` on a signed-in UI request, so every use restarts the browser's
@@ -508,6 +552,7 @@ impl FromRequestParts<Conn> for Who {
                         // can both wait on a held core. The record stays in memory until next save.
                         let persist = parts.uri.path() != STOP;
                         let mut a = verified(app, &c, me.as_ref(), persist).await?;
+                        note_paused(parts, app, a.handle);
                         // Stop logs the handle only, and the lookup would wait for a repo open.
                         if parts.uri.path() == STOP {
                             return Ok(Who {
@@ -1755,6 +1800,39 @@ async fn set_cards_per_column(
     .await
 }
 
+/// `POST /api/pauses` (pause-agents C7): pauses every named project, all or nothing. The human,
+/// or the foreman with the human's quote. Answers the paused projects.
+async fn pause(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: wire::PauseRequest = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.pause(req, &who.actor)?))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// `POST /api/pauses/resume` (pause-agents C7): resumes every named project, all or nothing.
+async fn resume(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: wire::ResumeRequest = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.resume(req, &who.actor)?))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
 /// `ListenView` (listen-addresses C9): the loopback row, entries, candidates, `desk`.
 fn listen_reply(
     c: &Conn,
@@ -2060,7 +2138,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 65);
+        assert_eq!(ROUTES.len(), 67);
     }
 
     #[test]

@@ -9,13 +9,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use pernix_model::text::{parse_dispatch_id, parse_idem_key};
+use pernix_model::text::{parse_dispatch_id, parse_idem_key, parse_project_key};
 use pernix_model::wire::{
-    BoardQuery, EventIdent, EventView, ForemanState, MessageEvent, WatchAck, WatchHello, WatchState,
+    BoardQuery, EventIdent, EventView, ForemanState, MessageEvent, PauseBy, PauseEvent,
+    ProjectPauseChange, WatchAck, WatchHello, WatchState,
 };
 use pernix_model::{
     Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, MessageId, Millis,
-    Op as HOp, Status,
+    Op as HOp, ProjectKey, Status,
 };
 use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
 use pernix_orca::{Snapshot, Worker};
@@ -28,10 +29,12 @@ use crate::core::CoreError;
 use crate::events::{self, ActorKey, Audience, Meta, Parts};
 use crate::journal::{Bell, Damage, Delivered, Journal, Key, Op, Out, RETRIES, State};
 use crate::liveness;
+use crate::pause::LineBell;
 use crate::verify::TermIndex;
 
-/// Item of a foreman-message event, never issued: the event's key is the message id and its group
-/// is 0 for the message, `n` for its n-th answer (foreman-messages C3).
+/// Item of a foreman-message or pause-line event, never issued: a message event's key is the
+/// message id and its group 0 for the message, `n` for its n-th answer (foreman-messages C3); a
+/// pause line's key is `pz<i>`, group 0 (pause-agents C5).
 pub const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 
 /// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
@@ -190,6 +193,10 @@ pub struct Watch {
     live: Vec<Live>,
     /// Every event of every unfinished foreman message (foreman-messages C3).
     messages: Vec<Got3>,
+    /// The last pause or resume of each project (pause-agents C5).
+    pauses: Vec<PauseLine>,
+    /// Open assignment handles of each paused project, set by Core (pause-agents C5).
+    pause_audience: HashMap<ProjectKey, Vec<Handle>>,
     /// Every stream id handed out this boot -> its key and whether it was a drain (acks of a
     /// replaced stream still count).
     sids: HashMap<u64, (u32, bool)>,
@@ -667,6 +674,102 @@ fn foreman(k: &Key, terms: &TermIndex) -> bool {
 /// A replay frame with its time and identity.
 type Got3 = (Millis, EventIdent, Bytes);
 
+/// A live pause or resume line (pause-agents C5). `after`: for a resume, the earlier changes of
+/// its project, newest first, each with its `paused`.
+#[derive(Clone)]
+struct PauseLine {
+    got: Got3,
+    project: Option<ProjectKey>,
+    after: Option<Box<[(bool, EventIdent)]>>,
+}
+
+/// Identity `pz<i>` of change `i` of `projectPauses`.
+fn pause_ident(i: usize) -> Option<EventIdent> {
+    Some(EventIdent {
+        item: NO_ITEM,
+        key: parse_idem_key(&format!("pz{i}")).ok()?,
+        group: 0,
+    })
+}
+
+/// Frame and identity of change `i` of `list`; a resume needs the pause before it.
+fn pause_line(list: &[ProjectPauseChange], i: usize) -> Option<PauseLine> {
+    let c = list.get(i)?;
+    let after = if c.paused {
+        None
+    } else {
+        let prev: Box<[(bool, EventIdent)]> = (0..i)
+            .rev()
+            .filter(|&j| list[j].project == c.project)
+            .map(|j| Some((list[j].paused, pause_ident(j)?)))
+            .collect::<Option<_>>()?;
+        prev.iter().any(|p| p.0).then_some(prev)?.into()
+    };
+    let ev = PauseEvent {
+        n: u32::try_from(i).ok()?,
+        project: c.project.clone(),
+        // The key is the Orca project name (pause-agents D1).
+        name: c.project.clone(),
+        paused: c.paused,
+        reason: c.reason.clone(),
+        by: if c.by == Actor::Human {
+            PauseBy::Human
+        } else {
+            PauseBy::Foreman
+        },
+        at: c.at,
+    };
+    Some(PauseLine {
+        got: (c.at, pause_ident(i)?, frame!("pause", ev)),
+        project: parse_project_key(&c.project).ok(),
+        after,
+    })
+}
+
+/// Whether key `k` (`fm`: a foreman) is owed line `p`: a pause goes to foremen and the project's
+/// assignees, a resume only to keys whose last delivered change of the project is a pause
+/// (pause-agents C5).
+fn hears(k: &Key, fm: bool, audience: &HashMap<ProjectKey, Vec<Handle>>, p: &PauseLine) -> bool {
+    !k.human
+        && match &p.after {
+            Some(prev) => prev
+                .iter()
+                .find(|(_, a)| k.is_delivered(a.item, &a.key, a.group))
+                .is_some_and(|(paused, _)| *paused),
+            None => {
+                fm || p
+                    .project
+                    .and_then(|pk| audience.get(&pk))
+                    .is_some_and(|hs| hs.iter().any(|h| k.handles.contains(h)))
+            }
+        }
+}
+
+/// The line bell of pause line at `at` owed to key `k` (pause-agents C9); `None` = no send can
+/// come (no mailbox, a failing run, not found, both sends used): Orca's row decides.
+pub(crate) fn line_bell(
+    k: &Key,
+    snap: &Snapshot,
+    terms: &TermIndex,
+    at: Millis,
+) -> Option<LineBell> {
+    let b = &k.bell;
+    if b.failing.is_some()
+        || b.out == Some(Out::NotFound)
+        || b.sends >= 2
+        || mailbox(k, snap, terms).is_err()
+    {
+        return None;
+    }
+    let after = |t: Option<Millis>| t.is_some_and(|t| t >= at);
+    let ok = matches!(b.out, Some(Out::Accepted | Out::Held));
+    Some(if after(b.first_at) || ok && after(b.sent_at) {
+        LineBell::Rung(at)
+    } else {
+        LineBell::Owed
+    })
+}
+
 /// Applies `op` to the fold now and queues it for the journal.
 fn put<'a>(state: &mut State, ops: &mut Vec<Op<'a>>, op: Op<'a>) {
     state.apply(&op);
@@ -1104,6 +1207,7 @@ impl Watch {
         }
         // A message that came while the stream replayed was held for its `arm_finish`.
         self.owe_messages(now);
+        self.owe_pauses(false, now);
     }
 
     #[cfg(feature = "seams")]
@@ -1452,17 +1556,24 @@ impl Watch {
         });
         let to_foreman = live.foreman || foreman(key, &self.terms);
         let messages = self.messages.iter().filter(|_| to_foreman).cloned();
+        let aud = &self.pause_audience;
+        let pauses = self
+            .pauses
+            .iter()
+            .filter(|p| hears(key, to_foreman, aud, p))
+            .map(|p| p.got.clone());
         let mut all: Vec<Got3> = got
             .into_iter()
             .map(|g| (g.0, g.3, g.4))
             .chain(held)
             .chain(notes)
             .chain(messages)
+            .chain(pauses)
             .collect();
         all.retain(|g| fresh(&g.1));
         all.sort_by_key(|g| g.0);
-        // An owed message event that is not sent (message finished, or no foreman any more) can
-        // never be acked: each drain's ack would open the next cycle.
+        // An owed `NO_ITEM` event that is not sent (message finished, pause line replaced, or key
+        // no longer in its audience) can never be acked: each drain's ack would open the next cycle.
         if let Some(k) = self.state.keys.get_mut(&w) {
             k.bell
                 .owed
@@ -1758,6 +1869,125 @@ impl Watch {
         }
     }
 
+    /// The last change of each project in `list` (`projectPauses`), after `load`.
+    pub(crate) fn set_pauses(&mut self, list: &[ProjectPauseChange]) {
+        let mut last: HashMap<&str, usize> = HashMap::new();
+        for (i, c) in list.iter().enumerate() {
+            last.insert(&c.project, i);
+        }
+        let mut ix: Vec<usize> = last.into_values().collect();
+        ix.sort_unstable();
+        self.pauses = ix.into_iter().filter_map(|i| pause_line(list, i)).collect();
+    }
+
+    /// Open assignment handles of each paused project (pause-agents C5).
+    pub(crate) fn set_pause_audience(&mut self, audience: HashMap<ProjectKey, Vec<Handle>>) {
+        self.pause_audience = audience;
+    }
+
+    /// Stored changes `list[from..]` of `projectPauses`: live streams that hear one get its
+    /// frame, keys without a stream owe it.
+    pub(crate) fn pause(&mut self, list: &[ProjectPauseChange], from: usize, now: Millis) {
+        self.set_pauses(list);
+        let fresh: Vec<PauseLine> = (from..list.len())
+            .filter_map(|i| pause_line(list, i))
+            .collect();
+        for p in &fresh {
+            let (terms, aud) = (Arc::clone(&self.terms), self.pause_audience.clone());
+            let (id, frame) = (p.got.1, p.got.2.clone());
+            self.send_live(id, &frame, now, |l, k| {
+                hears(k, l.foreman || foreman(k, &terms), &aud, p)
+            });
+        }
+        self.owe_pauses(true, now);
+    }
+
+    /// Every undelivered live pause line, for keys without a stream that hear it; a `blind`
+    /// cycle is skipped unless `blind` (its drain brings them all). Nothing while Orca is down.
+    fn owe_pauses(&mut self, blind: bool, now: Millis) {
+        if self.pauses.is_empty() || !self.up {
+            return;
+        }
+        let (live, terms, aud) = (&self.live, &self.terms, &self.pause_audience);
+        let mut ops = Vec::new();
+        let mut opened = false;
+        for (&w, k) in &mut self.state.keys {
+            if k.bell.blind && !blind || live.iter().any(|l| l.key == w) {
+                continue;
+            }
+            let fm = foreman(k, terms);
+            for p in &self.pauses {
+                let id = p.got.1;
+                if hears(k, fm, aud, p)
+                    && !k.is_delivered(id.item, &id.key, id.group)
+                    && !k.bell.owed.contains(&id)
+                {
+                    opened |= owe(k, w, id, now, &mut ops);
+                }
+            }
+        }
+        self.flush(&ops);
+        if opened {
+            self.wake();
+        }
+    }
+
+    /// The line bell of each audience key of a live pause line, by each of its handles (pause-agents
+    /// C9 "Line bell"): owed and still to be sent, or rung and not yet answered by a drain. A key
+    /// owed several lines takes `Owed` over `Rung`. Empty while Orca is down.
+    pub(crate) fn pause_bells(&self) -> HashMap<Handle, LineBell> {
+        let mut out = HashMap::new();
+        let Some(snap) = self.snap.as_ref().filter(|_| self.up) else {
+            return out;
+        };
+        let (terms, aud) = (&self.terms, &self.pause_audience);
+        for k in self.state.keys.values() {
+            let fm = foreman(k, terms);
+            let mut best = None;
+            for p in self.pauses.iter().filter(|p| p.after.is_none()) {
+                let id = p.got.1;
+                if !hears(k, fm, aud, p) || k.is_delivered(id.item, &id.key, id.group) {
+                    continue;
+                }
+                best = match (best, line_bell(k, snap, terms, p.got.0)) {
+                    (Some(LineBell::Owed), _) | (_, Some(LineBell::Owed)) => Some(LineBell::Owed),
+                    (b, None) | (None, b) => b,
+                    (Some(b), Some(_)) => Some(b),
+                };
+            }
+            if let Some(b) = best {
+                out.extend(k.handles.iter().map(|h| (*h, b)));
+            }
+        }
+        out
+    }
+
+    /// Handles of the foreman keys, and the paused projects whose pause line every foreman key
+    /// has delivered (pause-agents C9 `ForemanClear`).
+    pub(crate) fn pause_foremen(&self) -> (Vec<Handle>, Vec<ProjectKey>) {
+        let fm: Vec<&Key> = self
+            .state
+            .keys
+            .values()
+            .filter(|k| foreman(k, &self.terms))
+            .collect();
+        let heard = self
+            .pauses
+            .iter()
+            .filter(|p| p.after.is_none())
+            .filter(|p| {
+                let id = p.got.1;
+                fm.iter()
+                    .all(|k| k.is_delivered(id.item, &id.key, id.group))
+            })
+            .filter_map(|p| p.project)
+            .collect();
+        (
+            fm.iter().flat_map(|k| k.handles.iter().copied()).collect(),
+            heard,
+        )
+    }
+
     /// Whether a foreman runs (foreman-messages C4).
     // shortcut: a terminal left open after its agent quit counts until Orca drops the run or the
     // terminal; read agent rows here if that misleads the human.
@@ -1850,6 +2080,7 @@ impl Watch {
         self.sweep(now);
         // A foreman seen for the first time, or a message stored just before a crash.
         self.owe_messages(now);
+        self.owe_pauses(false, now);
         let mut open = false;
         let (live, logged) = (&self.live, &mut self.logged);
         for (&w, k) in &mut self.state.keys {

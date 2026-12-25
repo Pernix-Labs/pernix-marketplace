@@ -20,7 +20,12 @@ const TREES = ['pernix/skills/pernix-coordinator', 'pernix/opencode/skills/perni
 const F = read(AGENTS[0])
 const C = read(`${TREES[0]}/SKILL.md`)
 const R = read(`${TREES[0]}/resume.md`)
-const MANUALS = { F, C, R }
+// The foreman's Resume section, moved to the pernix skill dir (it_5e6c8e4d04 review round 1).
+const FR_FILES = ['pernix/skills/pernix/foreman-resume.md', 'pernix/opencode/skills/pernix/foreman-resume.md', 'pernix/agy/skills/pernix/foreman-resume.md']
+const FR = read(FR_FILES[0])
+// Step 7's rarer cases, moved to closeout.md (it_5e6c8e4d04 review round 1).
+const CL = read(`${TREES[0]}/closeout.md`)
+const MANUALS = { F, C, R, FR, CL }
 const MANUAL_FILES = [...AGENTS, ...TREES.flatMap((t) => readdirSync(join(REPO, t)).filter((f) => f !== 'templates').map((f) => `${t}/${f}`))]
 const MT = ['docs/test-cases/product/MT-MAN-1-claude.md', 'docs/test-cases/product/MT-MAN-2-opencode.md', 'docs/test-cases/product/MT-MAN-3-agy.md']
 const HELP = read('crates/pernix-cli/src/watch.rs').match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
@@ -97,13 +102,16 @@ const tree = (t) => readdirSync(join(REPO, t)).sort()
 
 test('manuals emitted for claude, opencode and agy', () => {
   for (const rel of AGENTS) assert.equal(body(read(rel)), body(F), rel)
+  for (const rel of FR_FILES) assert.equal(read(rel), FR, rel)
+  has(section(F, 'Resume'), 'read `foreman-resume.md` in the pernix skill directory (the base directory of the loaded `pernix` skill) before anything else.')
   for (const t of TREES) {
-    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md', 'templates'], t)
+    assert.deepEqual(tree(t), ['SKILL.md', 'closeout.md', 'pause.md', 'resume.md', 'templates'], t)
     assert.equal(body(read(`${t}/SKILL.md`)), body(C), t)
     assert.equal(read(`${t}/resume.md`), R, t)
+    assert.equal(read(`${t}/closeout.md`), CL, t)
   }
   assert.deepEqual(readdirSync(join(REPO, 'src/pernix/agents')).filter((f) => f.startsWith('pernix-foreman')), ['pernix-foreman.src.md'])
-  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md', 'templates'])
+  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'closeout.md', 'pause.md', 'resume.md', 'templates'])
 })
 
 // F1 of spike it_577f0dd62a: the five built-in roles, under the names crates/pernix-cli/src/role.rs launches.
@@ -270,7 +278,7 @@ test('every acted-on kind has a rule', () => {
     const watch = section(MANUALS[k], 'Watch lines')
     const bullets = [...watch.matchAll(/^- `([a-z-]+)`/gm)].map((m) => m[1])
     // Foreman messages are watch lines of their own, not item events.
-    const extra = k === 'F' ? ['message', 'message-answer'] : []
+    const extra = k === 'F' ? ['message', 'message-answer', 'pause'] : ['pause']
     for (const kind of [...list, ...extra]) assert.ok(bullets.includes(kind), `${k} no rule for ${kind}`)
     for (const kind of bullets) assert.ok(kinds.includes(kind) || extra.includes(kind), `${k} ${kind} not an EventKind`)
     assert.equal(watch.trim().split('\n').at(-1), '- Other kinds: read, no action.')
@@ -322,15 +330,15 @@ const DUTIES = [
   { id: 'D5', files: ['F', 'C'], section: 'Wakes', present: ['pernix worker sweep --run <run>'], absent: ['checkpoint'] },
   { id: 'D6', files: ['F'], section: 'Starting items', present: ['pernix item list --json', 'pernix item start <id>', 'start sweep'], absent: ['plan start sweep'] },
   { id: 'D6', files: ['F'], section: 'Watch lines', present: ['start sweep'] },
-  { id: 'D6', files: ['F'], section: 'Resume', present: ['start sweep'] },
+  { id: 'D6', files: ['FR'], section: 'Resume', present: ['start sweep'] },
   { id: 'D7', files: ['F', 'C'], section: 'Wakes', present: [RETRY], absent: ['held/'] },
-  { id: 'D8', files: ['F'], section: 'Resume', present: ['orca status --json'], absent: ['orca unreachable'] },
+  { id: 'D8', files: ['FR'], section: 'Resume', present: ['orca status --json'], absent: ['orca unreachable'] },
   { id: 'D8', files: ['R'], section: 'Restart', present: ['orca status --json'], absent: ['orca unreachable'] },
   { id: 'D9', files: ['F', 'C'], section: 'Reaching the human', present: ['pernix daemon start'], absent: ['dash unavailable', 'dash ok'] },
   { id: 'D10', files: ['C'], section: 'Foreman', present: ['orca orchestration ask', 'FOREMAN: answer <msg_id>', 'orca orchestration reply --id <msg> --body "ack" --json'], absent: ['pending-asks', 'ask --resume'] },
   { id: 'D10', files: ['F'], section: 'C traffic', present: ['orca orchestration reply --id <msg_id>', '--subject "FOREMAN: answer <msg_id> re: <question subject>"'], absent: ['ask --resume'] },
   { id: 'D10', files: ['R'], section: 'Compaction', present: ['orca orchestration check --terminal <my handle> --full --json', 'orca orchestration inbox --terminal run:<run> --limit 50 --full', 'FOREMAN: answer <msg_id>'], absent: ['pending-asks'] },
-  { id: 'D11', files: ['F'], section: 'Resume', present: ['pernix watch --drain', 'pernix item list --json'], absent: ['unseen'] },
+  { id: 'D11', files: ['FR'], section: 'Resume', present: ['pernix watch --drain', 'pernix item list --json'], absent: ['unseen'] },
   { id: 'D11', files: ['R'], section: 'Compaction', present: ['pernix watch --drain', 'pernix item show <id> --json'], absent: ['unseen'] },
   { id: 'D12', files: ['F'], section: 'Board state', present: ['assignment record', 'pernix item show <id> --json'], absent: ['registry'] },
   { id: 'D13', files: ['F'], section: 'Board state', present: ['--status draft', '--status planned', 'pernix item dep add <id> <target> --until', 'pernix item start <id> --human', 'pernix item ruling <id> --quote'], absent: ['NEEDS-GO', 'HOLD', 'DISPATCHED', 'Candidates'] },
@@ -349,7 +357,7 @@ const DUTIES = [
 ]
 
 test('duty map placement', () => {
-  const whole = { F: [AGENTS[0]], C: [`${TREES[0]}/SKILL.md`, `${TREES[0]}/resume.md`], R: [`${TREES[0]}/SKILL.md`, `${TREES[0]}/resume.md`] }
+  const whole = { F: [AGENTS[0]], FR: [FR_FILES[0]], C: [`${TREES[0]}/SKILL.md`, `${TREES[0]}/resume.md`], R: [`${TREES[0]}/SKILL.md`, `${TREES[0]}/resume.md`] }
   for (const row of DUTIES) {
     for (const file of row.files) {
       const where = `${row.id} ${file} ${row.section ?? '-'}`
@@ -393,12 +401,12 @@ test('foreman state file is foreman.md only', () => {
   const fmPaths = [...F.matchAll(/\.pernix-foreman\/[^\s`"'),]*/g)].map((m) => m[0])
   assert.ok(fmPaths.length >= 3)
   for (const p of fmPaths) assert.equal(p, '.pernix-foreman/foreman.md')
-  const own = new Set(['SKILL.md', 'resume.md'])
+  const own = new Set(['SKILL.md', 'closeout.md', 'pause.md', 'resume.md'])
   const spec = /^(?:<dir>\/|templates\/)?(?:requirements|design|test-cases|tasks)\.md$/
   for (const [k, md] of Object.entries(MANUALS)) {
     for (const [q] of md.matchAll(/(?:<skill dir>\/)?[\w./<>-]*\.md\b/g)) {
       const p = q.replace(/^<skill dir>\//, '')
-      const ok = p === '.pernix-foreman/foreman.md' && k === 'F' || p.startsWith('docs/') || p === '.claude/orca-spec/standards.md' || own.has(p) && k !== 'F' || spec.test(p) && k !== 'F'
+      const ok = p === '.pernix-foreman/foreman.md' && (k === 'F' || k === 'FR') || p === 'foreman-resume.md' && k === 'F' || p.startsWith('docs/') || p === '.claude/orca-spec/standards.md' || own.has(p) && k !== 'F' || spec.test(p) && k !== 'F'
       assert.ok(ok, `${k}: ${p}`)
     }
   }
@@ -741,7 +749,7 @@ test('run lookup takes first match and reports', () => {
 // ---- R13
 
 test('resume compaction', () => {
-  const fc = section(F, 'Resume').match(/^- \*\*Compaction\*\*.*$/m)[0]
+  const fc = section(FR, 'Resume').match(/^- \*\*Compaction\*\*.*$/m)[0]
   inOrder(fc, '`orca orchestration run-current --json`', '`orca orchestration run-use --id <run> --json`', '`orca orchestration check --terminal <my handle> --full --json`', '`pernix watch --drain`', '`pernix item list --json`',
     '`orca orchestration worker-list --run <run> --json`', 'start sweep', 'Never re-dispatch a `dispatched` worker.')
   const cc = section(R, 'Compaction')
@@ -750,31 +758,31 @@ test('resume compaction', () => {
 })
 
 test('resume restart', () => {
-  inOrder(section(F, 'Resume'), '**Orca or terminal restart**', '`orca status --json` (not ready -> `orca open --json`)', '`.pernix-foreman/foreman.md`', '`orca orchestration run-use --id <run> --json`',
+  inOrder(section(FR, 'Resume'), '**Orca or terminal restart**', '`orca status --json` (not ready -> `orca open --json`)', '`.pernix-foreman/foreman.md`', '`orca orchestration run-use --id <run> --json`',
     '`orca orchestration check --terminal <my handle> --full --json`', '`orca orchestration worker-list --run <run> --json`', '`orca terminal send --terminal <handle> --text "continue" --enter --json`', '`pernix watch --board --drain`')
-  has(section(F, 'Resume'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry', 'NEW terminal')
+  has(section(FR, 'Resume'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry', 'NEW terminal')
   inOrder(section(R, 'Restart'), 'orca status --json', 'orca orchestration run-list --json', '"pernix <id>"', 'orca orchestration run-use --id <run> --json', 'orca orchestration check --terminal <my handle> --full --json',
     'orca orchestration worker-list --run <run> --json', 'orca terminal send --terminal <handle> --text "continue" --enter --json', 'pernix watch --drain')
   has(section(R, 'Restart'), 'ORCA_PANE_KEY', 'assigneePaneKey', 'processIncarnation', 'no retry')
 })
 
 test('resume reboot', () => {
-  has(section(F, 'Resume'), '**Reboot**: as restart, once the environment the workers need is back.')
-  inOrder(section(F, 'Resume'), '**Reboot**', 'Specifying, In Progress, Code Review, QA or PR', '`orca orchestration dispatch --task <task> --to <handle> --json`', '`orca orchestration worker-start --task <task> --worktree "id:<item\'s repo>::<path>" --agent <agent> --json`',
+  has(section(FR, 'Resume'), '**Reboot**: as restart, once the environment the workers need is back.')
+  inOrder(section(FR, 'Resume'), '**Reboot**', 'Specifying, In Progress, Code Review, QA or PR', '`orca orchestration dispatch --task <task> --to <handle> --json`', '`orca orchestration worker-start --task <task> --worktree "id:<item\'s repo>::<path>" --agent <agent> --json`',
     'no `--retry-of`', '`pernix item dispatched <id> ', '`FOREMAN: linked`', 'handoff file; none -> branch, status, PR, last review report')
   has(section(F, 'Starting items'), 'Never `orca orchestration worker-start` for an item. One exception: Reboot step 2')
-  has(section(F, 'Resume'), '-> halt rule; after a reboot -> Reboot.')
+  has(section(FR, 'Resume'), '-> halt rule; after a reboot -> Reboot.')
   inOrder(section(R, 'Reboot'), '`FOREMAN: linked`', 'run no assignee command', 'from the open assignment record', 'the handoff file, or without one the branch, status, PR and last review report', 'As `## Restart`, after the environment the workers need is back')
 })
 
 test('lost mail', () => {
-  has(section(F, 'Resume'), '`orca orchestration inbox --terminal run:<run> --limit 50 --full`')
+  has(section(FR, 'Resume'), '`orca orchestration inbox --terminal run:<run> --limit 50 --full`')
   has(section(R, 'Lost mail'), 'orca orchestration inbox --terminal run:<run> --limit 50 --full')
 })
 
 test('run id from foreman.md', () => {
   has(section(F, 'First action'), '`.pernix-foreman/foreman.md` has a `foreman run: <id>` line -> `orca orchestration run-use --id <id> --json`')
-  has(section(F, 'Resume'), 'Run id from `.pernix-foreman/foreman.md`')
+  has(section(FR, 'Resume'), 'Run id from `.pernix-foreman/foreman.md`')
 })
 
 test('run lookup by objective', () => {
@@ -969,7 +977,8 @@ test('fail:case gets a new test-cases version, then a new QA runner', () => {
   assert.match(qa, /if case && !legacy \{[\s\S]*?send_back\(item, DocKind::TestCases, current, st\);/)
   assert.match(qa, /independent\(item, by, true, Action::RecordRun\)/)
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  inOrder(step7, 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA runner as in step 6')
+  has(step7, 'A `fail:case` run, `ReviewNotOnHead`, a reviewer or QA runner gone: read `<skill dir>/closeout.md`.')
+  inOrder(section(CL, 'Step 7, rarer cases'), 'Item still in QA after a `fail:case` run', 'a new version via a new case author', 'findings verbatim', '`pernix doc upload <id> test-cases <path>`', '`pernix doc submit <id> test-cases`', 'a new QA runner as in step 6')
   assert.doesNotMatch(section(C, 'Closeout'), /case-review|qa\.phase/)
 })
 
@@ -1013,7 +1022,8 @@ test('QA runner gone: C moves QA to PR, the foreman as fallback', () => {
   assert.match(RULES_SRC('table.rs'), /RowId::T12,[\s\S]*?&\[QA, AS, FM, H\]/)
   has(section(F, 'Gates'), '- QA runner gone, every case passed or waived: `pernix item move <id> --to pr --pr <n>`, `<n>` from C\'s ask.')
   const step7 = section(C, 'Closeout').match(/^7\. .*$/m)?.[0] ?? ''
-  has(step7, 'Out of Code Review you run only that move, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
+  has(step7, 'a reviewer or QA runner gone: read `<skill dir>/closeout.md`.')
+  has(section(CL, 'Step 7, rarer cases'), 'Out of Code Review you run only that move, and out of QA only this one: the QA runner gone before its move, every case passed or waived -> `pernix item move <id> --to pr --pr <n>` yourself; refused -> ask the foreman, naming the PR number `<n>`, who moves it to PR.')
   assert.ok(!step7.includes('You run no move out of Code Review or QA'))
 })
 
@@ -1038,7 +1048,7 @@ test('merged Pr item with cleanup done and no open assignment reaches Done', () 
   // A lost outcome post (compaction) left the item in Pr: the sweep finishes C's final sequence.
   has(section(F, 'Starting items'), "- The sweep also takes Pr items with `pr.merged` and every `assignments[]` record ended with a `worktreeFate`: report the outcome unless its threads (`pernix item show <id> --json`) hold it, then `pernix item move <id> --to done`.",
     'Run the start sweep on `created` and `status` lines, after every `worker_done` and at every resume.')
-  const resume = section(F, 'Resume')
+  const resume = section(FR, 'Resume')
   has(resume.match(/^- \*\*Compaction\*\*.*$/m)?.[0] ?? '', 'start sweep')
   has(resume.match(/^ {2}5\. .*$/m)?.[0] ?? '', 'start sweep')
 })
@@ -1229,7 +1239,7 @@ const GUARDS = {
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set',
-  'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history',
+  'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history', 'project pause', 'project resume',
   'expert show'] // until tasks 4 and 5: read only, deleted with the expert block of tests/helpers/cli-forms.mjs
 
 const ROLE_TABLE = [
@@ -1242,7 +1252,7 @@ const ROLE_TABLE = [
   // F5: a legacy pass on an older head; recording the push again opens a new round.
   ['F', 'FM', 'item pushed <x> <x>', 'code-review'],
   // Reboot: links a resumed or new coordinator, whose terminal becomes the assignee.
-  ['F', 'FM', 'item dispatched <x> --dispatch <x> --task <x> --worktree <x> --handle <x> --agent <x> --model <x>', 'code-review'],
+  ['FR', 'FM', 'item dispatched <x> --dispatch <x> --task <x> --worktree <x> --handle <x> --agent <x> --model <x>', 'code-review'],
   ['F', 'FM', 'item dep add <x> <x> --until', 'draft'],
   ['F', 'FM', 'item start <x>', 'planned', 'specifying'],
   ['F', 'FM', 'item start <x> --human --quote ""', 'planned', 'in-progress'],
@@ -1503,7 +1513,7 @@ test('legacy foreman.md lines copied once, never edited', () => {
     'rulings --project <key> --all --json', 'active or retired -> copied, skip', '--given <date>T00:00:00Z', 'no date -> no `--given`', 'original date unknown', '`charter:` line', 'save that file as the charter')
   // DD4 gate condition: compare after trimming outer whitespace; add the trimmed text.
   has(legacy, 'Trim outer whitespace of the quote and of each `quote` in `pernix project rulings --project <key> --all --json`, then compare', 'add the trimmed text, inside unchanged')
-  for (const [name, re] of [['First action', /^2\. .*$/m], ['Resume', /^ {2}2\. .*$/m]]) has(section(F, name).match(re)[0], 'Legacy lines: [Project data](#project-data).')
+  for (const [name, re] of [['First action', /^2\. .*$/m], ['Resume', /^ {2}2\. .*$/m]]) has(section(name === 'Resume' ? FR : F, name).match(re)[0], 'Legacy lines: [Project data](#project-data).')
 })
 
 const HUMAN_ONLY = ['pernix project charter edit', 'pernix project ruling retire', 'pernix migrate', 'pernix pr grant-merge', 'pernix pr revoke-merge', 'pernix item auto-approve', 'pernix item auto-merge', 'pernix item skips']

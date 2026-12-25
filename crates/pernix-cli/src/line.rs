@@ -6,7 +6,9 @@ use std::borrow::Cow;
 use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
-use pernix_model::wire::{EventIdent, MessageEvent, MessageEventKind, WatchLine, WatchState};
+use pernix_model::wire::{
+    EventIdent, MessageEvent, MessageEventKind, PauseBy, PauseEvent, WatchLine, WatchState,
+};
 use pernix_model::{ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
@@ -377,6 +379,33 @@ pub fn message(out: &mut Vec<u8>, e: &MessageEvent) {
     let _ = write!(out, "{} {kind} {}/{} by=human ", e.id, e.id, e.n);
     clean(out, &e.summary, CUT);
     let _ = writeln!(out, " | read: pernix message show {}", e.id);
+}
+
+/// A pause or resume line (pause-agents C5), fixed text; the reason is cleaned to one line.
+pub fn pause(out: &mut Vec<u8>, e: &PauseEvent) {
+    let by = match e.by {
+        PauseBy::Human => "you",
+        PauseBy::Foreman => "the foreman",
+    };
+    let at = crate::out::utc(e.at);
+    clean(out, &e.name, usize::MAX);
+    if !e.paused {
+        let _ = writeln!(
+            out,
+            " resume by {by} at {at}. Drain your watch lines and go on from where you stopped."
+        );
+        return;
+    }
+    // Writes into a `Vec` cannot fail.
+    let _ = write!(out, " pause by {by} at {at}");
+    if let Some(r) = &e.reason {
+        out.extend_from_slice(b": ");
+        clean(out, r, usize::MAX);
+    }
+    let _ = writeln!(
+        out,
+        ". Finish the current step, commit finished work, leave no half-written file, start nothing new, end the turn and wait for resume."
+    );
 }
 
 /// Display-only POSIX shell quoting of a file name (P2 names may hold any char but `/` and
@@ -1044,6 +1073,41 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "ms_3f9a01c2d4 message-answer ms_3f9a01c2d4/1 by=human new-item: Only on the phone. | read: pernix message show ms_3f9a01c2d4\n"
+        );
+    }
+
+    /// pause-agents C5: pause with and without reason, resume.
+    #[test]
+    fn pause_lines() {
+        let mut e = PauseEvent {
+            n: 0,
+            project: "pernix".into(),
+            name: "pernix".into(),
+            paused: true,
+            reason: Some("Orca\nRestart".into()),
+            by: PauseBy::Human,
+            at: pernix_model::Millis(1_798_190_000_000),
+        };
+        let mut out = Vec::new();
+        pause(&mut out, &e);
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            "pernix pause by you at 2026-12-25T09:13:20Z: Orca Restart. Finish the current step, commit finished work, leave no half-written file, start nothing new, end the turn and wait for resume.\n"
+        );
+        out.clear();
+        e.reason = None;
+        e.by = PauseBy::Foreman;
+        pause(&mut out, &e);
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            "pernix pause by the foreman at 2026-12-25T09:13:20Z. Finish the current step, commit finished work, leave no half-written file, start nothing new, end the turn and wait for resume.\n"
+        );
+        out.clear();
+        e.paused = false;
+        pause(&mut out, &e);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "pernix resume by the foreman at 2026-12-25T09:13:20Z. Drain your watch lines and go on from where you stopped.\n"
         );
     }
 

@@ -2474,3 +2474,239 @@ fn dag_lines_and_self_exclusion() {
         )]
     );
 }
+
+// --- project pause lines (pause-agents C5) ------------------------------------------------
+
+const PZ_FM: &str = "term_f0";
+const PZ_A: &str = "term_a1";
+const PZ_B: &str = "term_b2";
+
+/// Orca knows projects `proj` and `other`, without an Orca change for the watch.
+fn pz_snap() -> Snapshot {
+    let mut snap = Snapshot::empty();
+    snap.projects.rows = ["proj", "other"]
+        .map(|n| pernix_orca::Project {
+            id: n.into(),
+            name: n.into(),
+            repo_ids: Box::new([REPO.into()]),
+        })
+        .to_vec()
+        .into();
+    snap
+}
+
+/// Orca change: the foreman's run and the three terminals.
+fn pz_orca(core: &mut Core) {
+    let rows = [PZ_FM, PZ_A, PZ_B].map(|t| term(t, t, t, "wt")).to_vec();
+    let runs = vec![Run {
+        id: "run_f0".into(),
+        coordinator_handle: Some(PZ_FM.into()),
+    }];
+    let (snap, terms) = published(rows, vec![], runs, vec![]);
+    let mut snap = Arc::try_unwrap(snap).unwrap();
+    snap.projects = pz_snap().projects;
+    let p = (Arc::new(snap), terms);
+    core.watch_orca(&p.0, &p.1);
+    PUB.with(|c| *c.borrow_mut() = Some(p));
+}
+
+/// An item of `project` with an open agent assignment of `hd`.
+fn pz_assigned(core: &mut Core, k: &str, project: &str, hd: &str) {
+    let mut out = Vec::new();
+    let item = CreateItem {
+        project: parse_project_key(project).unwrap(),
+        ..new_item(Status::Planned, k)
+    };
+    let id = core
+        .create(
+            item,
+            key(k),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    let qa = CommandKind::DeclareQa { needs: true };
+    assert!(run(core, id, &format!("{k}qa"), qa, &Actor::Human));
+    assert!(run(core, id, &format!("{k}st"), start(hd), &Actor::Human));
+}
+
+fn pz(i: usize) -> EventIdent {
+    EventIdent {
+        item: watch::NO_ITEM,
+        key: key(&format!("pz{i}")),
+        group: 0,
+    }
+}
+
+fn owed(core: &Core, hd: &str) -> Vec<EventIdent> {
+    let w = key_of_handle(core, hd).unwrap();
+    let owed = &core.watch().state().keys[&w].bell.owed;
+    owed.iter()
+        .filter(|id| id.item == watch::NO_ITEM)
+        .copied()
+        .collect()
+}
+
+/// Drains as `hd` and acks: the `pause` frames it got.
+fn pz_drain(core: &mut Core, hd: &str, a: WatchArgs) -> Vec<Value> {
+    let row = term(hd, hd, hd, "wt");
+    let s = arm(core, &agent(hd), Some(&row), WatchArgs { drain: true, ..a });
+    let got: Vec<Value> = s
+        .replay
+        .iter()
+        .filter(|f| f.0 == "pause")
+        .map(|f| f.1.clone())
+        .collect();
+    let mut ids = idents(&s.replay);
+    ids.extend(
+        got.iter()
+            .map(|v| pz(usize::try_from(v["n"].as_u64().unwrap()).unwrap())),
+    );
+    ack(core, s.sid, &ids);
+    got
+}
+
+fn pz_change(core: &mut Core, paused: bool) {
+    let projects = vec!["proj".to_owned()];
+    if paused {
+        let req = pernix_model::wire::PauseRequest {
+            projects,
+            reason: Some("Orca Restart".into()),
+            quote: None,
+        };
+        core.pause(req, &Actor::Human).unwrap();
+    } else {
+        let req = pernix_model::wire::ResumeRequest {
+            projects,
+            quote: None,
+        };
+        core.resume(req, &Actor::Human).unwrap();
+    }
+}
+
+/// pause-agents C5 (R3.1, R5.3): the pause is owed to the foreman and the project's assignee,
+/// not to another project's assignee; the resume only to a key that has the pause delivered;
+/// a delivered line is not owed again.
+#[test]
+fn pause_lines_owed_to_audience() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    pz_assigned(&mut core, "c2", "other", PZ_B);
+    pz_orca(&mut core);
+    let fm = WatchArgs {
+        board: BoardArg::Set(BoardQuery::default()),
+        ..WatchArgs::default()
+    };
+    assert!(pz_drain(&mut core, PZ_FM, fm.clone()).is_empty());
+    env.tick();
+    pz_change(&mut core, true);
+    assert_eq!(owed(&core, PZ_FM), [pz(0)]);
+    assert_eq!(owed(&core, PZ_A), [pz(0)]);
+    assert!(owed(&core, PZ_B).is_empty());
+    let got = pz_drain(&mut core, PZ_A, WatchArgs::default());
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (&got[0]["project"], &got[0]["paused"], &got[0]["reason"]),
+        (
+            &Value::from("proj"),
+            &Value::from(true),
+            &Value::from("Orca Restart")
+        )
+    );
+    assert!(owed(&core, PZ_A).is_empty());
+    env.tick();
+    pz_change(&mut core, false);
+    assert_eq!(owed(&core, PZ_A), [pz(1)]);
+    // The foreman never drained the pause: no resume, and the dropped pause is not replayed.
+    assert!(pz_drain(&mut core, PZ_FM, fm).is_empty());
+    assert!(owed(&core, PZ_B).is_empty());
+    let got = pz_drain(&mut core, PZ_A, WatchArgs::default());
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0]["paused"], false);
+    env.tick();
+    pz_orca(&mut core);
+    assert!(owed(&core, PZ_A).is_empty());
+    assert!(pz_drain(&mut core, PZ_A, WatchArgs::default()).is_empty());
+}
+
+/// pause-agents "pernixd restarts between storing the pause and ringing": a pause stored while
+/// no Orca change came is owed at the first Orca change after a restart.
+#[test]
+fn pause_owed_after_restart() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    // No cycle left open at the crash: an open one is `blind` after it (doorbell limit).
+    assert!(pz_drain(&mut core, PZ_A, WatchArgs::default()).is_empty());
+    core.observe_projects(&Arc::new(pz_snap()));
+    pz_change(&mut core, true);
+    assert!(owed(&core, PZ_A).is_empty());
+    drop(core);
+    let mut core = env.core(&main, "data", "alice");
+    assert!(owed(&core, PZ_A).is_empty());
+    pz_orca(&mut core);
+    assert_eq!(owed(&core, PZ_A), [pz(0)]);
+}
+
+/// Foreman PR finding: `PZ_A` drains pause 1, then `pairs` resume/pause pairs and a last resume
+/// come while it does not drain (resume 1 too, unless `heard_resume`). The frames its drain gets.
+fn pz_undrained(pairs: usize, heard_resume: bool) -> (Vec<Value>, Vec<EventIdent>) {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    pz_orca(&mut core);
+    pz_change(&mut core, true);
+    assert_eq!(pz_drain(&mut core, PZ_A, WatchArgs::default()).len(), 1);
+    env.tick();
+    pz_change(&mut core, false);
+    if heard_resume {
+        assert_eq!(pz_drain(&mut core, PZ_A, WatchArgs::default()).len(), 1);
+    }
+    for _ in 0..pairs {
+        env.tick();
+        pz_change(&mut core, true);
+        env.tick();
+        pz_change(&mut core, false);
+    }
+    let owed = owed(&core, PZ_A);
+    (pz_drain(&mut core, PZ_A, WatchArgs::default()), owed)
+}
+
+/// Pause 1 delivered, resume 1, pause 2, resume 2 undrained: resume 2 is owed and drained.
+#[test]
+fn resume_owed_after_undrained_pause_pair() {
+    let (got, owed) = pz_undrained(1, false);
+    assert!(owed.contains(&pz(3)), "{owed:?}");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (&got[0]["n"], &got[0]["paused"]),
+        (&Value::from(3), &Value::from(false))
+    );
+}
+
+/// The same with one more pause/resume pair: the last resume is owed.
+#[test]
+fn resume_owed_after_two_undrained_pause_pairs() {
+    let (got, owed) = pz_undrained(2, false);
+    assert!(owed.contains(&pz(5)), "{owed:?}");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (&got[0]["n"], &got[0]["paused"]),
+        (&Value::from(5), &Value::from(false))
+    );
+}
+
+/// Pause 1 and resume 1 delivered, pause 2 and resume 2 undrained: the key last heard a resume,
+/// so no line is owed.
+#[test]
+fn no_resume_owed_after_heard_resume() {
+    let (got, owed) = pz_undrained(1, true);
+    assert!(!owed.contains(&pz(3)), "{owed:?}");
+    assert!(got.is_empty(), "{got:?}");
+}

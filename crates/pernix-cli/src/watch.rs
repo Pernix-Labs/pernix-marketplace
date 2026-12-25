@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pernix_model::text::{parse_idem_key, parse_project_key, parse_repo_key};
-use pernix_model::wire::{EventIdent, Health, MessageEvent, WatchAck, WatchHello, WatchState};
+use pernix_model::wire::{
+    EventIdent, Health, MessageEvent, PauseEvent, WatchAck, WatchHello, WatchState,
+};
 use pernix_model::{ItemId, ThreadId};
 use serde_json::Value;
 
@@ -711,6 +713,31 @@ impl Watch<'_> {
                     line::splice(&mut self.lines, "message", data);
                 } else {
                     line::message(&mut self.lines, &m);
+                }
+                self.ends.push(self.lines.len());
+            }
+            b"pause" => {
+                let ok = serde_json::from_slice::<PauseEvent>(data)
+                    .ok()
+                    .and_then(|p| Some((parse_idem_key(&format!("pz{}", p.n)).ok()?, p)));
+                let Some((key, p)) = ok else {
+                    self.bad_frame("pause");
+                    return None;
+                };
+                let id = EventIdent {
+                    item: NO_ITEM,
+                    key,
+                    group: 0,
+                };
+                self.burst_ev.push(id);
+                if self.seen(&id) {
+                    return None;
+                }
+                self.remember(id);
+                if self.v.json {
+                    line::splice(&mut self.lines, "pause", data);
+                } else {
+                    line::pause(&mut self.lines, &p);
                 }
                 self.ends.push(self.lines.len());
             }

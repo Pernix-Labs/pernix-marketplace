@@ -93,14 +93,39 @@
   background: var(--surface);
   border-color: var(--control);
 }
-.px-iconbtn:hover:not(:disabled) {
+.px-iconbtn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--fill-hover);
 }
-.px-iconbtn:disabled {
+.px-iconbtn:disabled,
+.px-iconbtn[aria-disabled="true"] {
   border-color: transparent;
 }
-.px-iconbtn--secondary:disabled {
+.px-iconbtn--secondary:disabled,
+.px-iconbtn--secondary[aria-disabled="true"] {
   background: var(--sunken);
+}
+
+/* Busy ring (inline edit saving, busy IconButton). With its margin the 16 px box of the chevron or icon it replaces, so the value does not move; the border is the icons' 1.5 stroke. */
+.px-edit__spin {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  margin: var(--space-0-5);
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: px-edit-spin 0.8s linear infinite;
+}
+/* The circle icons' size (13.5 px outer, 1.5 stroke) in the 16 px icon box. */
+.px-iconbtn .px-edit__spin {
+  width: 13.5px;
+  height: 13.5px;
+  margin: 1.25px;
+}
+@keyframes px-edit-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Letters drawn from data-i are not DOM text, so a card's name need not repeat them (WCAG 2.5.3). */
@@ -495,6 +520,14 @@
 }
 .px-banner__action {
   display: flex;
+}
+.px-banner__icon-action {
+  display: flex;
+  flex: none;
+}
+.px-banner--mobile .px-banner__icon-action .px-iconbtn {
+  width: 44px;
+  height: 44px;
 }
 
 .px-empty,

@@ -106,8 +106,18 @@ impl Env {
     }
 }
 
-/// Parses `args` (argv incl. program name), runs the call, returns the exit code.
+/// Parses `args` (argv incl. program name), runs the call, returns the exit code. A pause
+/// line from the daemon goes to stderr last; the code stays the call's (R3.7).
 pub fn run<I>(args: I, env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> u8
+where
+    I: IntoIterator<Item = OsString>,
+{
+    let code = dispatch(args, env, out, err);
+    run::paused(err);
+    code
+}
+
+fn dispatch<I>(args: I, env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> u8
 where
     I: IntoIterator<Item = OsString>,
 {

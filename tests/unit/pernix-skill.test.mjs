@@ -58,7 +58,7 @@ test('skill emitted for claude, opencode and agy', () => {
   assert.ok(existsSync(join(REPO, 'src/pernix/skills/pernix/SKILL.src.md')))
   const overrides = readdirSync(join(REPO, 'src/pernix/skills/pernix')).filter((f) => f !== 'SKILL.src.md')
   // experts.md: Experts details beside the skill, for its size cap (foreman ruling msg_9f657296af52).
-  assert.deepEqual(overrides, ['experts.md'])
+  assert.deepEqual(overrides.sort(), ['experts.md', 'foreman-resume.md'])
   for (const rel of SKILLS) assert.equal(read(rel.replace('SKILL.md', 'experts.md')), read('src/pernix/skills/pernix/experts.md'), rel)
 })
 

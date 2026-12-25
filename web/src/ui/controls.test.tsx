@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
 import { Overview } from "../item/Overview";
 import { Icon } from "./Icon";
+import { IconButton } from "./IconButton";
 import { MarkdownHtml, upgradeHandles, wrapTables } from "./MarkdownHtml";
 import { Menu } from "./Menu";
 import { Radio } from "./Radio";
@@ -16,6 +17,42 @@ const opts: SelectOption[] = [
   { value: "high", label: "High" },
 ];
 const count = (s: string, sub: string) => s.split(sub).length - 1;
+
+describe("IconButton busy (R9.7)", () => {
+  const name = "Resume agents, 2 agents are still stopping";
+
+  test("busy stays focusable and named, with aria-disabled and aria-busy and no native disabled", () => {
+    const s = renderToString(<IconButton icon="play" label={name} busy />);
+    expect(s).toContain(`aria-label="${name}"`);
+    expect(s).toContain('aria-disabled="true"');
+    expect(s).toContain('aria-busy="true"');
+    expect(s).not.toMatch(/ disabled[ >=]/);
+    expect(s).toContain('<span class="px-edit__spin" aria-hidden="true"></span>');
+    expect(s).not.toContain('class="px-icon"');
+  });
+
+  test("idle has no busy attributes and keeps its icon", () => {
+    const s = renderToString(<IconButton icon="play" label="Resume agents" />);
+    expect(s).not.toContain("aria-busy");
+    expect(s).not.toContain("aria-disabled");
+    expect(s).not.toContain("px-edit__spin");
+    expect(s).toContain('class="px-icon"');
+  });
+
+  test("click does nothing while busy and reaches the handler when idle", () => {
+    const onClick = vi.fn();
+    type Probe = { props: { onClick: (e: { preventDefault: () => void }) => void } };
+    const busy = IconButton({ icon: "play", label: name, busy: true, onClick }) as unknown as Probe;
+    const preventDefault = vi.fn();
+    busy.props.onClick({ preventDefault });
+    expect(onClick).not.toHaveBeenCalled();
+    expect(preventDefault).toHaveBeenCalled();
+
+    const idle = IconButton({ icon: "play", label: name, onClick }) as unknown as Probe;
+    idle.props.onClick({ preventDefault: vi.fn() });
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("Select", () => {
   test("single: a menu button showing the value, label and helper wired", () => {

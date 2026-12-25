@@ -1,4 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
+import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
 import { attachment, item, post, thread } from "./fake/fixtures";
@@ -49,6 +50,8 @@ const CLOSING = [
 
 const view = (p: Partial<ItemView> = {}): ItemView => ({ ...item(ID), title: "Files", ...p });
 const card = (page: Page) => page.getByRole("region", { name: "Attachments" });
+// The zoom control is the image itself: a toggle button whose aria-pressed is the zoomed state.
+const zoomCtl = (scope: Page | Locator) => scope.getByRole("button", { name: "Zoom image" });
 
 async function ready(page: Page, fake: Fake, v: ItemView) {
   fake.setItem(v);
@@ -85,7 +88,7 @@ test("image dialog fits 90% of the window, keeps small images at their size, clo
 
   await card(page).getByRole("button", { name: "big.png" }).click();
   const bigDialog = page.getByRole("dialog", { name: "big.png" });
-  const bigImg = bigDialog.getByRole("img", { name: "big.png" });
+  const bigImg = bigDialog.getByRole("button", { name: "Zoom image" });
   await expect(bigImg).toHaveJSProperty("complete", true);
   const b = await bigImg.boundingBox();
   if (!b) throw new Error("no image box");
@@ -106,7 +109,7 @@ test("image dialog fits 90% of the window, keeps small images at their size, clo
   await card(page).getByRole("button", { name: "small.png" }).click();
   const smallImg = page
     .getByRole("dialog", { name: "small.png" })
-    .getByRole("img", { name: "small.png" });
+    .getByRole("button", { name: "Zoom image" });
   await expect(smallImg).toHaveJSProperty("complete", true);
   const s = await smallImg.boundingBox();
   if (!s) throw new Error("no image box");
@@ -196,7 +199,7 @@ for (const row of CLOSING) {
     const thumb = await tallInPost(page, fake);
     await thumb.click();
     const dialog = page.getByRole("dialog", { name: TALL_NAME });
-    const img = dialog.getByRole("img", { name: TALL_NAME });
+    const img = dialog.getByRole("button", { name: "Zoom image" });
     await expect(img).toHaveJSProperty("complete", true);
     await img.click();
     const from = await spotOf(row.from, dialog, img);
@@ -207,7 +210,7 @@ for (const row of CLOSING) {
     await page.mouse.up();
     if (row.open) {
       await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+      await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "true");
     } else {
       await expect(dialog).toHaveCount(0);
     }
@@ -219,10 +222,10 @@ test("closing: one Escape closes a zoomed image (R4.4)", async ({ page, fake }) 
   const thumb = await tallInPost(page, fake);
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: TALL_NAME });
-  const img = dialog.getByRole("img", { name: TALL_NAME });
+  const img = dialog.getByRole("button", { name: "Zoom image" });
   await expect(img).toHaveJSProperty("complete", true);
   await img.click();
-  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
@@ -235,17 +238,17 @@ test("window 1440 to 320 px: zoomed image, controls and page width hold (R2.9-R2
   const thumb = await tallInPost(page, fake, true);
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: TALL_NAME });
-  const img = dialog.getByRole("img", { name: TALL_NAME });
+  const img = dialog.getByRole("button", { name: "Zoom image" });
   await expect(img).toHaveJSProperty("complete", true);
   await img.click();
   const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
   await page.setViewportSize({ width: 320, height: 700 });
   await expect(dialog).toHaveClass(/px-sheet/);
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => (await img.boundingBox())?.width ?? 0).toBeCloseTo(own, 0);
   const rects: { x: number; y: number; width: number; height: number }[] = [];
-  for (const b of await dialog.getByRole("button").all()) {
+  for (const b of await dialog.locator("button").all()) {
     const r = await b.boundingBox();
     if (!r) throw new Error("no control box");
     rects.push(r);
@@ -293,7 +296,7 @@ test("zoom: a click or tap keeps the point under the pointer and shows Zoom out 
   const thumb = await tallInPost(page, fake);
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: TALL_NAME });
-  const img = dialog.getByRole("img", { name: TALL_NAME });
+  const img = dialog.getByRole("button", { name: "Zoom image" });
   await expect(img).toHaveJSProperty("complete", true);
   const b0 = await img.boundingBox();
   if (!b0) throw new Error("no image box");
@@ -301,7 +304,7 @@ test("zoom: a click or tap keeps the point under the pointer and shows Zoom out 
   await expect(img).toHaveCSS("cursor", "zoom-in");
   if (phone(page)) await page.touchscreen.tap(at.x, at.y);
   else await page.mouse.click(at.x, at.y);
-  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "true");
   await expect(img).toHaveCSS("cursor", "zoom-out");
   const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
   const b1 = await img.boundingBox();
@@ -312,7 +315,7 @@ test("zoom: a click or tap keeps the point under the pointer and shows Zoom out 
   if (phone(page)) expect((at.x - b1.x) / b1.width).toBeCloseTo((at.x - b0.x) / b0.width, 2);
   if (phone(page)) await page.touchscreen.tap(at.x, at.y);
   else await page.mouse.click(at.x, at.y);
-  await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "false");
   await expect.poll(async () => (await img.boundingBox())?.width ?? 0).toBeCloseTo(b0.width, 0);
 });
 
@@ -324,7 +327,7 @@ test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stay
   const thumb = await tallInPost(page, fake);
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: TALL_NAME });
-  const img = dialog.getByRole("img", { name: TALL_NAME });
+  const img = dialog.getByRole("button", { name: "Zoom image" });
   const area = dialog.locator(".px-imgview");
   await expect(img).toHaveJSProperty("complete", true);
   const ar = await area.boundingBox();
@@ -333,7 +336,7 @@ test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stay
   const b0 = await img.boundingBox();
   if (!b0) throw new Error("no image box");
   await page.mouse.click(c.x, c.y);
-  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "true");
   const top = async () => (await img.boundingBox())?.y ?? Number.NaN;
 
   const y1 = await top();
@@ -342,7 +345,7 @@ test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stay
   await page.mouse.move(c.x, c.y - 150, { steps: 5 });
   await page.mouse.up();
   await expect.poll(top).toBeCloseTo(y1 - 150, 0);
-  await expect(dialog.getByRole("button", { name: "Zoom out" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "true");
 
   const y2 = await top();
   await page.mouse.move(c.x, c.y);
@@ -392,7 +395,7 @@ test("zoom: drag, wheel and arrow keys move a zoomed image, the page behind stay
   for (let i = 0; i < 80; i++) await page.mouse.wheel(0, 100);
   await expect.poll(width).toBeCloseTo(b0.width, 0);
   await page.keyboard.up("Control");
-  await expect(dialog.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  await expect(zoomCtl(dialog)).toHaveAttribute("aria-pressed", "false");
 });
 
 test("zoom: a pinch on a phone grows the image up to 2 x own size, page zoom stays 1 (R2.4, R2.5, R2.6)", async ({
@@ -403,7 +406,7 @@ test("zoom: a pinch on a phone grows the image up to 2 x own size, page zoom sta
   const thumb = await tallInPost(page, fake);
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: TALL_NAME });
-  const img = dialog.getByRole("img", { name: TALL_NAME });
+  const img = dialog.getByRole("button", { name: "Zoom image" });
   await expect(img).toHaveJSProperty("complete", true);
   const own = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth);
   const area = await dialog.locator(".px-imgview").boundingBox();
@@ -503,8 +506,7 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   const area = modal.locator(".px-imgview");
   const next = modal.getByRole("button", { name: "Next image" });
   const prev = modal.getByRole("button", { name: "Previous image" });
-  const zoomIn = modal.getByRole("button", { name: "Zoom in" });
-  const zoomOut = modal.getByRole("button", { name: "Zoom out" });
+  const zoom = modal.getByRole("button", { name: "Zoom image" });
   const width = async (l: Locator) => (await l.boundingBox())?.width ?? Number.NaN;
   const bottomGap = async (img: Locator) => {
     const i = await img.boundingBox();
@@ -515,11 +517,11 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
 
   await thumbs.first().click();
   await expect(modal).toHaveAccessibleName("direction-A.png");
-  await expect(modal.getByRole("img", { name: "direction-A.png" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Zoom image" })).toBeVisible();
   await expect(modal.getByText("1 of 4", { exact: true })).toBeVisible();
   await expect(modal.getByRole("status")).toHaveText("");
-  await zoomIn.click();
-  await expect(zoomOut).toBeVisible();
+  await zoom.click();
+  await expect(zoom).toHaveAttribute("aria-pressed", "true");
   await area.evaluate((el) => {
     el.scrollLeft = 300;
     el.scrollTop = 1500;
@@ -527,13 +529,13 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await expect.poll(() => area.evaluate((el) => el.scrollTop)).toBe(1500);
 
   await next.click();
-  const imgB = modal.getByRole("img", { name: "direction-B.png" });
+  const imgB = modal.getByRole("button", { name: "Zoom image" });
   await expect(modal).toHaveAccessibleName("direction-B.png");
   await expect(imgB).toBeVisible();
   await expect(modal.getByText("2 of 4", { exact: true })).toBeVisible();
   await expect(modal.getByRole("status")).toHaveText("direction-B.png, 2 of 4");
   await expect(next).toBeFocused();
-  await expect(zoomOut).toBeVisible();
+  await expect(zoom).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => width(imgB)).toBeCloseTo(1800, 0);
   await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeCloseTo(300, 0);
   await expect.poll(() => bottomGap(imgB)).toBeLessThan(1);
@@ -543,13 +545,15 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await expect(area).toHaveAttribute("tabindex", "0");
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
   await expect(area).toBeFocused();
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(next).toBeFocused();
 
   await prev.click();
-  const imgA = modal.getByRole("img", { name: "direction-A.png" });
+  const imgA = modal.getByRole("button", { name: "Zoom image" });
   await expect(modal).toHaveAccessibleName("direction-A.png");
   await expect(modal.getByRole("status")).toHaveText("direction-A.png, 1 of 4");
   await expect.poll(() => width(imgA)).toBeCloseTo(1800, 0);
@@ -559,11 +563,11 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await next.click();
   await expect(modal).toHaveAccessibleName("direction-B.png");
   await next.click();
-  const imgC = modal.getByRole("img", { name: "wide.png" });
+  const imgC = modal.getByRole("button", { name: "Zoom image" });
   await expect(modal).toHaveAccessibleName("wide.png");
   await expect(imgC).toBeVisible();
   await expect(modal.getByRole("status")).toHaveText("wide.png, 3 of 4");
-  await expect(zoomIn).toBeVisible();
+  await expect(zoom).toHaveAttribute("aria-pressed", "false");
   const [c, r] = await Promise.all([imgC.boundingBox(), area.boundingBox()]);
   if (!c || !r) throw new Error("no box");
   expect(c.width).toBeLessThanOrEqual(r.width + 1);
@@ -573,16 +577,15 @@ test("several images: Previous, Next and position keep zoom and spot for the sam
   await next.click();
   await expect(modal).toHaveAccessibleName("broken.png");
   await expect(modal.getByRole("alert")).toHaveText("Couldn't load this image.");
-  await expect(zoomIn).toHaveCount(0);
-  await expect(zoomOut).toHaveCount(0);
+  await expect(zoom).toHaveCount(0);
   await expect(modal.getByRole("status")).toHaveText("broken.png, 4 of 4");
   await expect(next).toBeFocused();
 
   await next.click();
   await expect(modal).toHaveAccessibleName("direction-A.png");
-  await expect(modal.getByRole("img", { name: "direction-A.png" })).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Zoom image" })).toBeVisible();
   await expect(modal.getByRole("status")).toHaveText("direction-A.png, 1 of 4");
-  await expect(zoomIn).toBeVisible();
+  await expect(zoom).toHaveAttribute("aria-pressed", "false");
 
   await prev.click();
   await expect(modal).toHaveAccessibleName("broken.png");
@@ -657,3 +660,354 @@ test("another modal over an open image: the image closes, focus goes into that m
   await expect(thumb).toBeFocused();
   await expect(page.locator("[inert]")).toHaveCount(0);
 });
+
+type Shot = { name: string; bytes: Buffer };
+const shot = (name: string, w = 40, h = 30): Shot => ({ name, bytes: png(w, h) });
+
+/** One post with these images; returns the first thumbnail. */
+async function postOf(page: Page, fake: Fake, shots: Shot[]) {
+  const t = thread({
+    posts: [
+      post({
+        id: "po_0000000006",
+        bodyHtml: "<p>Set</p>",
+        images: shots.map((_, i) => `at_000000006${i}`),
+      }),
+    ],
+  });
+  const origin = { post: { thread: t.id, post: "po_0000000006" } };
+  const atts = shots.map((s, i) =>
+    attachment({
+      id: `at_000000006${i}`,
+      name: s.name,
+      media: "png",
+      size: s.bytes.length,
+      origin,
+    }),
+  );
+  shots.forEach((s, i) => {
+    fake.addAttachment(ID, atts[i], s.bytes);
+  });
+  await ready(page, fake, view({ threads: [t], attachments: atts }));
+  await page.goto(`/items/${ID}/threads?thread=${t.id}`);
+  const thumb = page.locator(".px-post__thumb").first();
+  await expect(thumb.locator("img")).toHaveJSProperty("complete", true);
+  return thumb;
+}
+
+test("arrow keys: Left and Right show the previous and next image, wrap and announce; modifiers do nothing (R1)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("a.png"), shot("b.png"), shot("c.png")]);
+  await thumb.click();
+  const modal = page.getByRole("dialog", { name: "a.png" });
+  await expect(modal.getByText("1 of 3", { exact: true })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("b.png");
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("b.png, 2 of 3");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("c.png");
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("c.png, 3 of 3");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("a.png");
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("a.png, 1 of 3");
+  for (const key of ["Shift+ArrowRight", "Alt+ArrowRight", "Control+ArrowLeft", "Meta+ArrowLeft"]) {
+    await page.keyboard.press(key);
+  }
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("a.png, 1 of 3");
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("a.png");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(thumb).toBeFocused();
+});
+
+test("arrow keys work after a click on Next and on the image, without a Tab (R3)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("a.png"), shot("b.png"), shot("c.png")]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await modal.getByRole("button", { name: "Next image" }).click();
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 3");
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("c.png, 3 of 3");
+  await zoomCtl(modal).click();
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 3");
+});
+
+test("zoomed image larger than its area: arrows scroll it; after zoom out they change the image (R2)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("tall.png", 600, 1800), shot("b.png")]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  const area = modal.locator(".px-imgview");
+  await zoomCtl(modal).click();
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+  await area.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => area.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(modal.getByText("1 of 2", { exact: true })).toBeVisible();
+  await zoomCtl(modal).click();
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 2");
+});
+
+test("the image is a zoom control: Enter and Space zoom in and out, focus stays, focus mark shows (R5)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("a.png", 300, 900), shot("b.png")]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  const zoom = zoomCtl(modal);
+  await zoom.focus();
+  await page.keyboard.press("Enter");
+  await expect(zoom).toHaveAttribute("aria-pressed", "true");
+  await expect(zoom).toBeFocused();
+  await expect(modal.locator(".px-imgview")).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press(" ");
+  await expect(zoom).toHaveAttribute("aria-pressed", "false");
+  await expect(zoom).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoom).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press(" ");
+  await expect(zoom).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 2");
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+});
+
+/** Per edge, the pixels within 4 px of it that differ between two PNG screenshots. */
+async function edgeDiff(page: Page, a: Buffer, b: Buffer) {
+  return page.evaluate(
+    async ([x, y]: [number[], number[]]) => {
+      // A bitmap from a blob, not an img: the page's img-src policy blocks data: URLs.
+      const load = (bytes: number[]) =>
+        createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+      const [ia, ib] = [await load(x), await load(y)];
+      const c = document.createElement("canvas");
+      c.width = ia.width;
+      c.height = ia.height;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) throw new Error("no 2d context");
+      const pixels = (i: ImageBitmap) => {
+        g.clearRect(0, 0, c.width, c.height);
+        g.drawImage(i, 0, 0);
+        return g.getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = [pixels(ia), pixels(ib)];
+      const out = { top: 0, bottom: 0, left: 0, right: 0 };
+      for (let py = 0; py < c.height; py++) {
+        for (let px = 0; px < c.width; px++) {
+          const k = (py * c.width + px) * 4;
+          if (da[k] === db[k] && da[k + 1] === db[k + 1] && da[k + 2] === db[k + 2]) continue;
+          if (py < 4) out.top++;
+          if (py >= c.height - 4) out.bottom++;
+          if (px < 4) out.left++;
+          if (px >= c.width - 4) out.right++;
+        }
+      }
+      return out;
+    },
+    [Array.from(a), Array.from(b)] as [number[], number[]],
+  );
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const [label, zoomIn, first] of [
+    ["wide image", false, shot("wide.png", 2400, 400)],
+    ["zoomed image larger than its area", true, shot("tall.png", 600, 1800)],
+  ] as const) {
+    test(`focus mark: ${label}, ${scheme}, is drawn on all four edges of the area (R5)`, async ({
+      page,
+      fake,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const thumb = await postOf(page, fake, [first, shot("b.png")]);
+      await thumb.click();
+      const modal = page.getByRole("dialog");
+      const zoom = zoomCtl(modal);
+      const area = modal.locator(".px-imgview");
+      // A keypress first: focus-visible follows keyboard use, not a script's focus after a click.
+      await zoom.focus();
+      await expect(zoom).toBeFocused();
+      await page.keyboard.press("Shift");
+      if (zoomIn) await page.keyboard.press("Enter");
+      await expect(zoom).toHaveAttribute("aria-pressed", String(zoomIn));
+      const on = await area.screenshot();
+      await zoom.evaluate((el) => (el as HTMLElement).blur());
+      await expect(zoom).not.toBeFocused();
+      const off = await area.screenshot();
+      const diff = await edgeDiff(page, on, off);
+      for (const edge of ["top", "bottom", "left", "right"] as const) {
+        expect(diff[edge], `focus mark on the ${edge} edge`).toBeGreaterThan(0);
+      }
+    });
+  }
+}
+
+test("a failed image shows its message; arrows move on from it (R7)", async ({ page, fake }) => {
+  const thumb = await postOf(page, fake, [
+    shot("a.png"),
+    { name: "broken.png", bytes: Buffer.from("not a png") },
+    shot("c.png"),
+  ]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByText("1 of 3", { exact: true })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("alert")).toHaveText("Couldn't load this image.");
+  await expect(modal.getByRole("status")).toHaveText("broken.png, 2 of 3");
+  await expect(zoomCtl(modal)).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("c.png, 3 of 3");
+  await page.keyboard.press("ArrowLeft");
+  await expect(modal.getByRole("alert")).toHaveText("Couldn't load this image.");
+  await expect(modal.getByRole("status")).toHaveText("broken.png, 2 of 3");
+  await page.keyboard.press("ArrowLeft");
+  await expect(modal.getByRole("status")).toHaveText("a.png, 1 of 3");
+});
+
+/** Focus is inside the open dialog, never on the body. */
+const focusIn = (modal: Locator) =>
+  expect.poll(() => modal.evaluate((m) => m.contains(document.activeElement))).toBe(true);
+
+test("image focused: a step onto a failed image keeps focus in the dialog, the next image takes it back (R7, R5)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [
+    shot("a.png"),
+    { name: "broken.png", bytes: Buffer.from("not a png") },
+    { name: "broken2.png", bytes: Buffer.from("not a png either") },
+    shot("d.png"),
+  ]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await zoomCtl(modal).focus();
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("broken.png, 2 of 4");
+  await expect(modal.getByRole("alert")).toBeVisible();
+  await focusIn(modal);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("broken2.png, 3 of 4");
+  await expect(modal.getByRole("alert")).toBeVisible();
+  await focusIn(modal);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("d.png, 4 of 4");
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("image focused: an arrow pressed again before the image has loaded keeps focus in the dialog (R5)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("a.png"), shot("b.png"), shot("c.png")]);
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  // b.png is held unloaded until the step past it.
+  await page.route("**/at_0000000061**", async (r) => {
+    await held;
+    await r.continue();
+  });
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await zoomCtl(modal).focus();
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 3");
+  await focusIn(modal);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("c.png, 3 of 3");
+  release();
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("one image: no footer, no Zoom in or Zoom out button, arrows do nothing (R1, R4, R6)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("solo.png", 300, 200)]);
+  await thumb.click();
+  const modal = page.getByRole("dialog", { name: "solo.png" });
+  await expect(zoomCtl(modal)).toBeVisible();
+  await expect(modal.getByRole("button", { name: "Zoom in" })).toHaveCount(0);
+  await expect(modal.getByRole("button", { name: "Zoom out" })).toHaveCount(0);
+  await expect(modal.locator(".px-dialog__foot, .px-sheet__foot")).toHaveCount(0);
+  await expect(modal.locator(".px-imgview__bar")).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal).toHaveAccessibleName("solo.png");
+  await expect(modal.getByRole("status")).toHaveCount(0);
+});
+
+test("several images: the footer is centred with Previous, the count and Next (R6)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("a.png"), shot("b.png")]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByText("1 of 2", { exact: true })).toBeVisible();
+  const [d, p, n] = await Promise.all([
+    modal.boundingBox(),
+    modal.getByRole("button", { name: "Previous image" }).boundingBox(),
+    modal.getByRole("button", { name: "Next image" }).boundingBox(),
+  ]);
+  if (!d || !p || !n) throw new Error("no box");
+  expect(Math.abs((p.x + n.x + n.width) / 2 - (d.x + d.width / 2))).toBeLessThan(2);
+});
+
+test("keys do nothing once the dialog closes (R3)", async ({ page, fake }) => {
+  const thumb = await postOf(page, fake, [shot("a.png"), shot("b.png")]);
+  await thumb.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(thumb).toBeFocused();
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const [label, shots] of [
+    ["several images", [shot("a.png", 300, 200), shot("b.png", 300, 200)]],
+    ["one image", [shot("solo.png", 300, 200)]],
+  ] as const) {
+    test(`axe: image dialog, ${label}, ${scheme} has no WCAG 2.1 A/AA violations`, async ({
+      page,
+      fake,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const thumb = await postOf(page, fake, [...shots]);
+      await thumb.click();
+      await expect(
+        page.getByRole("dialog").getByRole("button", { name: "Zoom image" }),
+      ).toBeVisible();
+      const builder = new AxeBuilder({ page });
+      const { violations } = await (scheme === "light"
+        ? builder.withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        : builder.withRules(["color-contrast"])
+      ).analyze();
+      expect(
+        violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(" ")) })),
+      ).toEqual([]);
+    });
+  }
+}

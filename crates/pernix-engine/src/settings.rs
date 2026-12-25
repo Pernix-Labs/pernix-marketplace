@@ -1,13 +1,16 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 
-use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, CardsPerColumnSet, ListenAddr};
+use pernix_model::wire::{
+    AutoApproveDefault, AutoMergeDefault, CardsPerColumnSet, ListenAddr, ProjectPauseChange,
+};
 use pernix_model::{Millis, RoleAgentSet};
 use serde_json::{Map, Value};
 
@@ -43,8 +46,23 @@ pub struct Settings {
     /// `roleAgents`: every global change, oldest first (it_59e90fcbf6); the last one of a role
     /// counts. Unreadable entries are dropped, so the role's earlier change counts.
     pub role_agents: Vec<RoleAgentSet>,
+    /// `projectPauses`: every pause and resume, oldest first; the last change of a project counts
+    /// (pause-agents C1). Unreadable entries are dropped.
+    pub pauses: Vec<ProjectPauseChange>,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,
+}
+
+impl Settings {
+    /// The projects paused now: those whose last change pauses them (pause-agents C1), by key.
+    pub fn paused(&self) -> impl Iterator<Item = (&str, &ProjectPauseChange)> {
+        let last: BTreeMap<&str, &ProjectPauseChange> = self
+            .pauses
+            .iter()
+            .map(|c| (c.project.as_str(), c))
+            .collect();
+        last.into_iter().filter(|(_, c)| c.paused)
+    }
 }
 
 /// The stored settings. A file that is not a JSON object is copied to `.bad-<ms>` (daemon log
@@ -153,6 +171,7 @@ fn parse(b: &[u8]) -> Option<Settings> {
     });
     Some(Settings {
         role_agents: list(&m, "roleAgents", "built-in", serde_json::from_value),
+        pauses: list(&m, "projectPauses", "none", serde_json::from_value),
         cards_changes: list(&m, "cardsPerColumnChanges", "none", serde_json::from_value),
         in_progress,
         cards_per_column,
@@ -225,6 +244,12 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
         m.insert(
             "roleAgents".into(),
             serde_json::to_value(&s.role_agents).map_err(io::Error::other)?,
+        );
+    }
+    if !s.pauses.is_empty() {
+        m.insert(
+            "projectPauses".into(),
+            serde_json::to_value(&s.pauses).map_err(io::Error::other)?,
         );
     }
     write_atomic(data, FILE, &Value::Object(m).to_string())

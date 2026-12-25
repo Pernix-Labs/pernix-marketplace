@@ -180,6 +180,21 @@ pub enum RuleError {
     },
     /// An expert write by anyone but the human or the foreman (experts D7, Appendix B).
     ExpertsWho,
+    /// Agents of the project are paused: no start (pause-agents C3). `reason` as stored. Boxed
+    /// to keep the enum at 40 bytes.
+    ProjectPaused {
+        project: Box<str>,
+        reason: Option<Box<str>>,
+    },
+    /// Pause of a project already paused (pause-agents C2). Named apart from the assignment
+    /// `AlreadyPaused`.
+    ProjectAlreadyPaused {
+        project: Box<str>,
+    },
+    /// Resume of a project not paused (pause-agents C2).
+    ProjectNotPaused {
+        project: Box<str>,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -332,6 +347,17 @@ impl fmt::Display for RuleError {
             Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
             Self::Listen { code } => fmt::Display::fmt(code, f),
             Self::Message { code } => fmt::Display::fmt(code, f),
+            Self::ProjectPaused { project, reason } => match reason {
+                Some(reason) => write!(
+                    f,
+                    "Agents are paused in {project}: {reason}. Resume the project first."
+                ),
+                None => write!(f, "Agents are paused in {project}. Resume the project first."),
+            },
+            Self::ProjectAlreadyPaused { project } => {
+                write!(f, "project {project} is already paused")
+            }
+            Self::ProjectNotPaused { project } => write!(f, "project {project} is not paused"),
         }
     }
 }
@@ -442,6 +468,8 @@ pub enum Action {
     EditCategory,
     /// Foreman ask, answer or finish on a message (foreman-messages C2).
     HandleMessage,
+    /// Pause or resume agents of a project (pause-agents C2).
+    PauseAgents,
 }
 
 /// Field named by the lock table (R2.3).

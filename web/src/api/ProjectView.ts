@@ -2,6 +2,7 @@
 import type { CharterView } from "./CharterView";
 import type { ContextView } from "./ContextView";
 import type { ExpertView } from "./ExpertView";
+import type { PauseView } from "./PauseView";
 import type { RoleAgentSet } from "./RoleAgentSet";
 import type { RulingView } from "./RulingView";
 
@@ -29,4 +30,8 @@ roleAgents?: Array<RoleAgentSet>,
  * Live project experts, add order (experts D4). Instructions per D7a. Always set by
  * pernixd; optional as `roleAgents` is.
  */
-experts?: Array<ExpertView>, };
+experts?: Array<ExpertView>, 
+/**
+ * The pause of this project, absent when it is not paused (pause-agents C7, R7.5).
+ */
+pause?: PauseView, };

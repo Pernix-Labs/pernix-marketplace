@@ -73,6 +73,15 @@
   cursor: zoom-in;
   visibility: hidden;
 }
+/* The mark is drawn inside the area: its scroll box clips an outline that falls outside. */
+.px-imgview:has(img:focus-visible) {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: -2px;
+}
+.px-imgview img:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 /* Same size for every image of the post, so the buttons stay under the pointer. */
 .px-imgview--set {
   width: 90vw;
@@ -90,13 +99,10 @@
 }
 .px-imgview__bar {
   display: flex;
-  flex: 1;
+  justify-content: center;
+  width: 100%;
   align-items: center;
   gap: var(--space-1);
   color: var(--ink-2);
   font: var(--type-label-13);
-}
-.px-imgview__bar .px-btn {
-  width: auto;
-  margin-left: auto;
 }

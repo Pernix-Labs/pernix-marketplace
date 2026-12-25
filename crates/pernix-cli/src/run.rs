@@ -25,6 +25,13 @@ use crate::out::{self, Shape};
 use crate::spawn;
 use crate::svc;
 
+/// The daemon's pause line for this agent, once, before exit (pause-agents C6, R3.7).
+pub fn paused(err: &mut dyn Write) {
+    if let Some(l) = crate::http::PAUSED.get() {
+        let _ = writeln!(err, "{l}");
+    }
+}
+
 /// `pernix watch`: clap flags plus the global ones into `WatchOpts`; the loop owns the exit code.
 pub fn watch(
     a: &crate::cli::WatchArgs,

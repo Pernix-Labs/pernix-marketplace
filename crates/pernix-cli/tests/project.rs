@@ -541,7 +541,7 @@ fn older_daemon_project_verb_line() {
                     let head = String::from_utf8_lossy(&buf[..end]).into_owned();
                     buf.drain(..end + 4);
                     let body = if head.starts_with("GET /healthz ") {
-                        r#"{"app":"pernix","version":"0.9.0","protocol":10,"pid":1,"boot":"1","ui":"ok"}"#
+                        r#"{"app":"pernix","version":"0.9.0","protocol":11,"pid":1,"boot":"1","ui":"ok"}"#
                     } else {
                         r#"{"kind":"not-found","detail":{"not-found":{"id":"route"}},"message":"not found"}"#
                     };
@@ -937,4 +937,77 @@ fn project_role_agent_set_and_read() {
     ))
     .expect("json");
     assert_eq!(v["roleAgents"][0]["entry"]["agent"], "claude");
+}
+
+/// pause-agents R7: the foreman pauses two projects on the human's quote, both pauses show in
+/// `project show --json`, a resume lifts one, a second pause of a paused project exits 10, and
+/// the foreman without a quote exits 10.
+#[test]
+fn foreman_pauses_and_resumes_projects() {
+    let (d, fakes, _) = world("cli-pauses");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &fm,
+        &[
+            "project",
+            "pause",
+            "--project",
+            KEY,
+            "--project",
+            EMPTY,
+            "--reason",
+            "Orca Restart",
+            "--quote",
+            "pause both",
+        ],
+        0,
+    );
+    let shown = |key: &str| -> Value {
+        serde_json::from_str(&expect(
+            &d,
+            &fakes,
+            &[],
+            &["--json", "project", "show", "--project", key],
+            0,
+        ))
+        .expect("json")
+    };
+    let v = shown(KEY);
+    assert_eq!(v["pause"]["project"], KEY, "{v}");
+    assert_eq!(v["pause"]["by"], "foreman", "{v}");
+    assert_eq!(v["pause"]["reason"], "Orca Restart", "{v}");
+    assert_eq!(shown(EMPTY)["pause"]["project"], EMPTY);
+
+    expect(
+        &d,
+        &fakes,
+        &fm,
+        &[
+            "project",
+            "resume",
+            "--project",
+            KEY,
+            "--quote",
+            "resume it",
+        ],
+        0,
+    );
+    let v = shown(KEY);
+    assert!(v.get("pause").is_none(), "{v}");
+    assert_eq!(shown(EMPTY)["pause"]["project"], EMPTY);
+
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["project", "pause", "--project", EMPTY],
+        10,
+    );
+    let o = pernix(&d, &fakes, &["project", "pause", "--project", KEY], &fm);
+    assert_eq!(o.status.code(), Some(10));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("with --quote"), "{err}");
 }

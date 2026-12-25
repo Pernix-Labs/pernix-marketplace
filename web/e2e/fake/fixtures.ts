@@ -3,6 +3,7 @@ import type {
   ActorView,
   AgentEntryView,
   AgentMatrixView,
+  AgentSeen,
   Error as ApiError,
   Applied,
   AssigneeView,
@@ -50,6 +51,7 @@ import type {
   Op,
   OrcaStateView,
   OwnLogins,
+  PauseView,
   PostView,
   Pre,
   PreFailure,
@@ -2090,3 +2092,91 @@ export const FOOTPRINTS = {
 } satisfies Record<string, Footprint>;
 export const systemFootprint = (f: keyof typeof FOOTPRINTS) =>
   ({ ...systemHealthy, footprint: FOOTPRINTS[f] }) satisfies SystemStatus;
+
+// Pause QA screens (pause-agents test-cases.md Preconditions "Screens"): page clock 2026-12-25 14:10 local.
+export const PAUSE_NOW = new Date(2026, 11, 25, 14, 10).getTime();
+export const PAUSE_PROJECTS: ProjectRow[] = ["alpha", "beta", "gamma"].map((name) => ({
+  key: `orca-${name}`,
+  name,
+}));
+export const pauseSystem = withProjects(system, PAUSE_PROJECTS);
+export const PAUSES = {
+  alpha: { project: "alpha", name: "alpha", reason: "Orca Restart", by: "human", at: at(14, 0) },
+  beta: { project: "beta", name: "beta", by: "foreman", at: at(14, 5) },
+  gamma: { project: "gamma", name: "gamma", by: "human", at: at(14, 8) },
+} satisfies Record<string, PauseView>;
+const pausedFlag = (raisedAt: number) =>
+  ({ kind: "paused", reason: "paused", raisedAt }) satisfies Flag;
+const pauseEntry = (
+  id: string,
+  project: string,
+  title: string,
+  o: Partial<BoardEntry> = {},
+): BoardEntry => ({
+  ...entry(0),
+  id,
+  title,
+  project,
+  repo: `repo-${project}`,
+  assignee: { agent: AGENT },
+  agent: "claude",
+  model: "opus",
+  liveness: "working",
+  ...o,
+});
+// A1's own assignment pause (13:30) is older than alpha's project pause, so its flag keeps 13:30 (R6.1).
+const A1_PAUSE = at(13, 30);
+const pauseEntries = {
+  A1: pauseEntry("it_a100000001", "alpha", "Restart notes", {
+    type: "spec",
+    gates: ["approved", "approved", "approved", "approved"],
+    flags: [
+      { kind: "attention", reason: "agent-unreachable", raisedAt: at(13, 50) },
+      pausedFlag(A1_PAUSE),
+    ],
+  }),
+  A2: pauseEntry("it_a200000001", "alpha", "Pause dialog copy", {
+    status: "planned",
+    assignee: "none",
+    liveness: undefined,
+    flags: [{ kind: "waiting-foreman", reason: "start-requested", raisedAt: at(13, 55) }],
+  }),
+  B1: pauseEntry("it_b100000001", "beta", "Board filters", { flags: [pausedFlag(at(14, 5))] }),
+  G1: pauseEntry("it_c100000001", "gamma", "Import cleanup"),
+};
+export const PAUSE_ITEMS = {
+  A1: {
+    ...itemOf(pauseEntries.A1),
+    assignments: [assignment({ pause: { at: A1_PAUSE, sha: null, note: null } })],
+  },
+  A2: {
+    ...itemOf(pauseEntries.A2),
+    startRequest: { by: "human", at: at(13, 55), restart: false },
+  },
+  B1: { ...itemOf(pauseEntries.B1), assignments: [assignment()] },
+  G1: { ...itemOf(pauseEntries.G1), assignments: [assignment()] },
+} satisfies Record<string, ItemView>;
+export const pauseBoard: Board = {
+  entries: Object.values(pauseEntries),
+  at: PAUSE_NOW,
+  pauses: [PAUSES.alpha, PAUSES.beta],
+  restart: [],
+};
+const A1 = pauseEntries.A1.title;
+export const restartStates = {
+  S2: [
+    { project: "alpha", who: "agent", title: A1, state: "working" },
+    { project: "alpha", who: "worker", title: A1, state: "working" },
+  ],
+  S1: [{ project: "alpha", who: "agent", title: A1, state: "working" }],
+  SW: [{ project: "alpha", who: "worker", title: A1, state: "waiting" }],
+  SU: [{ who: "other", state: "unseen" }],
+  SO: [{ who: "agent", title: pauseEntries.G1.title, state: "working" }],
+  SS: [],
+  // Every paused project still has a working agent (TC2 steps 3-6, alpha, beta and gamma paused).
+  SA: [
+    { project: "alpha", who: "agent", title: A1, state: "working" },
+    { project: "beta", who: "agent", title: pauseEntries.B1.title, state: "working" },
+    { project: "gamma", who: "agent", title: pauseEntries.G1.title, state: "working" },
+  ],
+} satisfies Record<string, AgentSeen[]>;

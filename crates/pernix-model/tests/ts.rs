@@ -15,12 +15,12 @@ use pernix_model::wire::{
     AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, ConsultSessionView,
     Error, ErrorDetail, EventView, EventsQuery, FinishMessage, FocusTerminal, Health, ItemPath,
     ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest, MarkRead, MessageEvent,
-    Messages, Notes, OwnLogins, PairLink, PairRequest, ProjectCommand, ProjectEventView,
-    ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest,
-    Rendered, RepoRequest, RepoSynced, Restored, Revoked, RoleAgents, SealChanges, SearchHits,
-    SessionExchange, SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn,
-    SetLimit, SetRoleAgent, Staged, SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello,
-    WatchLine,
+    Messages, Notes, OwnLogins, PairLink, PairRequest, PauseRequest, Pauses, ProjectCommand,
+    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
+    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents,
+    SealChanges, SearchHits, SessionExchange, SessionToken, SetAutoApproveDefault,
+    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage,
+    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -99,6 +99,9 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         FinishMessage,
         MessageEvent,
         ConsultSessionView<'static>,
+        PauseRequest,
+        ResumeRequest,
+        Pauses,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -653,6 +656,17 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // pause-agents: the six new files of the project pause types.
+    for name in [
+        "AgentSeen.ts",
+        "PauseEvent.ts",
+        "PauseRequest.ts",
+        "PauseView.ts",
+        "Pauses.ts",
+        "ResumeRequest.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     for name in [
         "DagView.ts",
         "DagCoordView.ts",
@@ -675,11 +689,11 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } };"#,
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message";"#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents";"#,
         ),
         (
             "Pre.ts",
@@ -711,7 +725,7 @@ fn generated_types_additive() {
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
 /// members spec-engine (D6), project-store (D7), p119 P1, listen-addresses (DD7) and
-/// it_59e90fcbf6 and it_d947492da5 append:
+/// it_59e90fcbf6, it_d947492da5 and pause-agents (C2, C3) append:
 /// (file, appended members, added imports).
 #[test]
 fn refusal_unions_unchanged() {
@@ -720,7 +734,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who""#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } }"#,
             &[
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
@@ -734,7 +748,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", &[]),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents""#,
             &[],
         ),
     ] {

@@ -235,6 +235,9 @@ export function projectLabel(key: string, system: SystemStatus | null): string {
   return system?.projects?.find((p) => p.key === key)?.name ?? key;
 }
 
+/** The Orca projects the daemon reports, none before the first system read. */
+export const orcaProjects = (system: SystemStatus | null) => system?.projects ?? [];
+
 /** F1: the Orca key of the only project named exactly `name`, else null. */
 export function projectKey(name: string, system: SystemStatus | null): string | null {
   const ps = system?.projects?.filter((p) => p.name === name) ?? [];
