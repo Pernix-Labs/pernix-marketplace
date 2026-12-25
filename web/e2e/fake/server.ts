@@ -270,6 +270,7 @@ export async function startFake(opts: {
       fx.prUnset,
       fx.prMerged,
       ...Object.values(fx.ASSIGN),
+      ...Object.values(fx.PAUSE_ITEMS),
     ].map((v) => [v.id, v]),
   );
   let amDefault: AutoMergeDefault = fx.autoMergeDefault;
@@ -881,7 +882,7 @@ export async function startFake(opts: {
     // Paused flag as the daemon derives it: open agent assignment in a paused project, the older pause wins.
     const flagged = <T extends { id: string; project: string; flags: Flag[] }>(x: T): T => {
       const v = items.get(x.id);
-      if (!v) return x; // shortcut: entries without a stored item keep their fixture flags.
+      if (!v) return x;
       const open = v.assignments.find((a) => a.end === null && typeof a.actor === "object");
       const ats = [open?.pause?.at, open && pauses.find((p) => p.project === x.project)?.at];
       const raisedAt = Math.min(...ats.filter((t): t is number => t != null));
