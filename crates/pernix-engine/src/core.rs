@@ -1354,6 +1354,7 @@ impl Core {
         once: Option<&pernix_model::OnceAgent>,
     ) -> Result<StartReady, CoreError> {
         let (slot, item) = self.load(id)?;
+        self.refuse_paused(&item)?;
         may_spawn(&item, actor)?;
         let Actor::Agent(caller) = actor else {
             return Err(CoreError::BadRequest("actor"));
