@@ -42,6 +42,7 @@ import {
   TYPES,
 } from "./filters";
 import { columns, newest, STATUSES } from "./order";
+import { PausedBanner } from "./PausedBanner";
 import { decode, encode, lastQuery, remember, splitDialog } from "./query";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -464,19 +465,22 @@ function Loaded({
   const k = active(filters);
   // One bar while loading and loaded: the search box keeps focus and caret when the board arrives.
   const bar = (
-    <FilterBar
-      filters={filters}
-      onChange={onChange}
-      entries={entries}
-      system={board && system}
-      total={total}
-      shown={shown.length}
-      mobile={mobile}
-      count={board ? undefined : "Loading items"}
-      cols={ticked}
-      onCols={(c) => onChange(filters, picked, c)}
-      counts={counts}
-    />
+    <>
+      <FilterBar
+        filters={filters}
+        onChange={onChange}
+        entries={entries}
+        system={board && system}
+        total={total}
+        shown={shown.length}
+        mobile={mobile}
+        count={board ? undefined : "Loading items"}
+        cols={ticked}
+        onCols={(c) => onChange(filters, picked, c)}
+        counts={counts}
+      />
+      <PausedBanner board={board} now={now} mobile={mobile} />
+    </>
   );
 
   if (!board || (filters.projects.length > 0 && !system))

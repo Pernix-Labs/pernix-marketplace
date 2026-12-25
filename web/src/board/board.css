@@ -64,6 +64,9 @@
   font: var(--type-mono-12);
 }
 
+.px-board__paused > .px-banner {
+  margin: var(--space-2) var(--space-4) 0;
+}
 .px-board__cols {
   display: flex;
   gap: var(--space-3);
