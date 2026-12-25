@@ -377,7 +377,8 @@ test("item -> item by a dependency link: the Back chevron opens the project boar
   fake.setBoard({ ...board, entries: [{ ...board.entries[0], id: ITEM, project: SANDBOX }] });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/board?project=orca-1");
-  await page.locator(".px-card").first().click();
+  // The card link, not `.px-card`: a skeleton card matches that until the board loads.
+  await page.locator(".px-card__link").first().click();
   await expect(page.getByRole("dialog").getByRole("heading", { level: 1 })).toHaveText(
     "Sandbox item",
   );

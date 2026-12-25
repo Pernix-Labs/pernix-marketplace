@@ -975,7 +975,7 @@ fn role_start(
         Ok(Some(why)) => {
             let _ = writeln!(
                 err,
-                "agent waits on a prompt ({}): Orca gives it the task once that is answered",
+                "agent waits on a prompt in terminal {h} ({}): a person answers it there; Orca gives it the task once that is answered",
                 scrub(&why)
             );
         }
