@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T14:30:11Z
+updatedAt: 2026-12-25T21:12:44Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -166,7 +166,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: `tests/expert.rs`: foreman add/show/edit/rm round trip with author, reason, default unit and restart of the scratch pernixd; refusals (name taken case-insensitive, `--agent codex`, unknown model, non-foreman agent); `list` text with a can't-run line; `show --json` as a non-foreman agent hides instructions; guard refuses a write and `expert ask`, read works; `log --json` equals the API on seeded lines; `verify` on one doc with exact, `…`-pieces, changed word, unknown `#9`, wrong name (exit non-zero), then the first two only (exit 0).
   - Gate: Rust gates, crate `pernix-cli` (`--lib --test expert --test parity`).
 
-- [ ] 5 CLI: ask, wait, stop in Orca terminals, claude start command
+- [x] 5 CLI: ask, wait, stop in Orca terminals, claude start command
   - Deps: 4
   - Files: crates/pernix-cli/Cargo.toml, Cargo.lock, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/src/role.rs, crates/pernix-cli/src/orca_write.rs, crates/pernix-cli/src/start.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/lib.rs, crates/pernix-orca/src/bin/fake-orca.rs, crates/pernix-cli/tests/expert_ask.rs, crates/pernix-cli/tests/parity.rs
   - Agent: claude:claude-opus-5-5:medium
