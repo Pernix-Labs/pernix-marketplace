@@ -138,7 +138,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`tests/pause.rs`, scratch core, fake Orca snapshot): actor matrix (human ok, foreman with and without quote, coordinator refused, nothing changed); all-or-nothing when one project already paused; resume of a not-paused project refused; blank reason -> none; pause still there after a core reopen; `pernix item start` path refused with exact text with and without reason, item and assignment unchanged; `--human` start not refused.
   - Gate: Rust gates, crate `pernix-engine`.
 
-- [ ] 3 API routes, CLI pause and resume, project show
+- [x] 3 API routes, CLI pause and resume, project show
   - Deps: 2
   - Files: crates/pernix-api/src/routes.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/project.rs, crates/pernix-cli/tests/project.rs, crates/pernix-cli/tests/parity.rs
   - Agent: claude:claude-haiku-5-5:high
