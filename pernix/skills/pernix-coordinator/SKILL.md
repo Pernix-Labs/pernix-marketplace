@@ -59,8 +59,6 @@ Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets
 
 You are auto-watched on your item as its assignee. Add nothing.
 
-Ignore a start-prompt line that tells you to stream the watch: run pernix watch --drain on a doorbell only.
-
 ### Mail wake
 
 1. `orca orchestration check --full --json`, handle every message, run it again until it returns none.
@@ -103,6 +101,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 - `review`: a `pass` verdict on your item -> `## Closeout` step 7: you move it to QA (QA not skipped), then start QA (step 6).
 - `pr`: `by=system` `merged at <sha7>` (the daemon's merge record) -> `## Closeout` step 10. `merge refused: <message>` -> `## Closeout` step 9. Else nothing.
 - `status`: to Abandoned -> dispose every author, a running one after `orca orchestration worker-stop --dispatch <d>`.
+- `pause`, `resume`, an `Agents are paused` stderr line: read `<skill dir>/pause.md`.
 - Other kinds: read, no action.
 
 ## Foreman

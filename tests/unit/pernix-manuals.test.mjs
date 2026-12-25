@@ -98,12 +98,12 @@ const tree = (t) => readdirSync(join(REPO, t)).sort()
 test('manuals emitted for claude, opencode and agy', () => {
   for (const rel of AGENTS) assert.equal(body(read(rel)), body(F), rel)
   for (const t of TREES) {
-    assert.deepEqual(tree(t), ['SKILL.md', 'resume.md', 'templates'], t)
+    assert.deepEqual(tree(t), ['SKILL.md', 'pause.md', 'resume.md', 'templates'], t)
     assert.equal(body(read(`${t}/SKILL.md`)), body(C), t)
     assert.equal(read(`${t}/resume.md`), R, t)
   }
   assert.deepEqual(readdirSync(join(REPO, 'src/pernix/agents')).filter((f) => f.startsWith('pernix-foreman')), ['pernix-foreman.src.md'])
-  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'resume.md', 'templates'])
+  assert.deepEqual(readdirSync(join(REPO, 'src/pernix/skills/pernix-coordinator')).sort(), ['SKILL.src.md', 'pause.md', 'resume.md', 'templates'])
 })
 
 // F1 of spike it_577f0dd62a: the five built-in roles, under the names crates/pernix-cli/src/role.rs launches.
@@ -270,7 +270,7 @@ test('every acted-on kind has a rule', () => {
     const watch = section(MANUALS[k], 'Watch lines')
     const bullets = [...watch.matchAll(/^- `([a-z-]+)`/gm)].map((m) => m[1])
     // Foreman messages are watch lines of their own, not item events.
-    const extra = k === 'F' ? ['message', 'message-answer'] : []
+    const extra = k === 'F' ? ['message', 'message-answer', 'pause'] : ['pause']
     for (const kind of [...list, ...extra]) assert.ok(bullets.includes(kind), `${k} no rule for ${kind}`)
     for (const kind of bullets) assert.ok(kinds.includes(kind) || extra.includes(kind), `${k} ${kind} not an EventKind`)
     assert.equal(watch.trim().split('\n').at(-1), '- Other kinds: read, no action.')
@@ -393,7 +393,7 @@ test('foreman state file is foreman.md only', () => {
   const fmPaths = [...F.matchAll(/\.pernix-foreman\/[^\s`"'),]*/g)].map((m) => m[0])
   assert.ok(fmPaths.length >= 3)
   for (const p of fmPaths) assert.equal(p, '.pernix-foreman/foreman.md')
-  const own = new Set(['SKILL.md', 'resume.md'])
+  const own = new Set(['SKILL.md', 'pause.md', 'resume.md'])
   const spec = /^(?:<dir>\/|templates\/)?(?:requirements|design|test-cases|tasks)\.md$/
   for (const [k, md] of Object.entries(MANUALS)) {
     for (const [q] of md.matchAll(/(?:<skill dir>\/)?[\w./<>-]*\.md\b/g)) {
@@ -1226,7 +1226,7 @@ const GUARDS = {
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set',
-  'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history']
+  'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history', 'project pause', 'project resume']
 
 const ROLE_TABLE = [
   // Foreman

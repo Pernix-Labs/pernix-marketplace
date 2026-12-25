@@ -24,7 +24,7 @@ Below you: one coordinator (C) per Spec or Task item (`pernix item start <id>`);
 4. None found -> `orca orchestration run-create --objective "pernix foreman: <cwd name>" --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines).
 5. `pernix watch --board --drain` sets your board subscription once (add `--project <key>` or `--repo <key>` to narrow it; the daemon keeps it). Handle its lines, then each message of `pernix message list --json` ([Messages](#messages)).
 6. [Notes](#notes) of each `project` in `pernix item list --json`.
-7. Greet the human in one line, naming it when several Runs matched in step 3. Nobody above you reads mail: send no status line. End the turn.
+7. Greet the human in one line, naming it when several Runs matched in step 3. End the turn.
 
 ## Wakes
 
@@ -34,20 +34,16 @@ Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets
 
 ### Mail wake
 
-In order:
-
 1. `orca orchestration check --full --json`, handle every message ([C traffic](#c-traffic)), run it again until it returns none.
 2. `pernix worker sweep --run <run>`; a `kept open` line of a finished C -> run its dispose.
 3. Then retry each failed post with the same `--key`.
 4. [Notes](#notes) of each project touched. End the turn.
 
-`check` fails -> [Resume](#resume), restart. After a restart `check` takes `--terminal <my handle>`.
+`check` fails -> [Resume](#resume), restart.
 
 A `check` message from `pernix` whose subject is the doorbell text is a doorbell wake: handle it as below, at most one `pernix watch --drain` per `check` batch.
 
 ### Doorbell wake
-
-The doorbell is one Orca message from `pernix`:
 
 ```text
 subject: pernix: <n> new watch events; run pernix watch --drain
@@ -71,6 +67,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `created`: `by=human` in Planned -> start sweep. Else nothing.
 - `status`: to Done or Abandoned -> start sweep; to Abandoned -> once C closed its workers, `pernix worker dispose <dispatch>` of C. Else nothing.
 - `assign`: `start requested` -> `pernix item start <id>` unless a rule refuses; `restart requested` -> the line's `run:` command, `pernix item start <id> --restart --cause "<text>"`, with the cause in plain words; refused -> reply on the item with the reason.
+- `pause` of project P, or an `Agents are paused` stderr line: until resume, start, dispatch and advance nothing for items of P; the start sweep skips P; Done moves and closeout of P wait. Threads, messages and other projects go on. `resume` -> start sweep.
 - `doc`: `<doc> submitted` -> [Gates](#gates). Approved or reset -> nothing.
 - `changes-requested`: nothing (C acts).
 - `thread-open`: `by=human` -> read the item, reply in that thread; a decision -> `pernix item ruling <id> --quote "<verbatim>"`, or [Project data](#project-data) when it outlasts the item; act on it. `by=` an agent -> nothing, unless context helps the human.
@@ -100,7 +97,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - `pernix thread open` or `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18 -> keep the command, retry it at the next wake with the same `--key` and `--body-file`. Exit 17 -> shorten the body. Exit 2, 10 or 15 -> fix the command.
 - Failed posts live only in your context: a compaction before the retry loses them. Gates are board state and are not lost.
 
-Product change: a change to what the product does or its scope beyond the approved docs and the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
+Product change: a change beyond the approved docs or the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
 - Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human's goal.
 - Not a product change: doc gate verdicts, PR verdicts, choices among designs that all meet the approved requirements, test strategy, worker or agent choice, task ordering, rework.
 
@@ -129,7 +126,7 @@ From the human, sent in the web app. In order:
 4. `kind` `settings`: read the old value, then set. The first three also when the human asks on a thread or in the terminal, with those words as quote.
    - In-progress limit: `pernix limit`, `pernix limit set <n>`.
    - Agent per role: the `pernix` skill, Role agents, with the quote.
-   - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`. Without arguments it prints the old value.
+   - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`.
    - Global Auto Merge, global Auto Approve, network access and any other setting: human only. Leave it, change the allowed ones of the same message.
 5. Last: `pernix message finish <id> --body-file <f> --item <item>`, one `--item` per item or none. One result in plain sentences: what you did or why you decline, each changed setting with old and new value, the page or command for each one left to the human.
 
@@ -140,12 +137,12 @@ From the human, sent in the web app. In order:
 - Priority comes from the human's words, else medium: after the create, `pernix item edit <id> --priority <priority> --quote "<verbatim>"`. One the human set changes only that way.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human --quote "<verbatim>"`.
-- Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`.
+- Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`, `pernix project pause --project <key>... [--reason <text>] --quote "<verbatim>"`, `pernix project resume --project <key>... --quote "<verbatim>"`.
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
 - Every Task gets `--qa <yes|no>` before `pernix item start`: on create or `pernix item qa <id> <yes|no>`; none -> exit 10 `QaUndeclared`.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
-- Spawn rows are the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
+- Spawn rows: the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items.
 - State file `.pernix-foreman/foreman.md` under your cwd. Format:
   ```markdown
@@ -170,7 +167,7 @@ Read forms, empty view and errors: the `pernix` skill, Project. `<key>` = the it
 
 ## Notes
 
-Practical knowledge for the next foreman: a workaround on one Mac, a CI job that only needs a rerun, a test that fails now and then. Commands, limits: the `pernix` skill, Project.
+Practical knowledge for the next foreman: a workaround on one Mac, a CI job that only needs a rerun, a test that fails now and then.
 
 - Read the title lines of `pernix project context --project <key>` at start, after a resume and on each wake; open a note whose title applies.
 - Learned something the next foreman needs -> add a note.
@@ -229,7 +226,7 @@ All C traffic arrives as mail in your Run. `<C run>` = the first Run in `orca or
   1. Report the outcome: Done refuses thread posts and resolves.
   2. `pernix item end <id> --reason done` (after dispose too: it corrects the system's `dropped` if C's dispatch succeeded).
   3. `pernix worker dispose <dispatch>`.
-  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json` or the item is a Spike: a squash commit is not an ancestor, so the plain form refuses.
+  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order: `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json` or the item is a Spike: a squash commit is not an ancestor, so the plain form refuses.
   5. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 4, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
   6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.
   7. Start sweep.
@@ -258,7 +255,7 @@ On a `pr` line or C's verdict question:
 
 ## Resume
 
-- **Compaction** (process, run binding and C terminals intact): `orca orchestration run-current --json`, `orca orchestration run-use --id <run> --json`, `orca orchestration check --terminal <my handle> --full --json` (handle as in restart step 3) and handle it, `pernix watch --drain`, `pernix message list --json` ([Messages](#messages)), `pernix item list --json`, `orca orchestration worker-list --run <run> --json`, start sweep, [Notes](#notes). Never re-dispatch a `dispatched` worker.
+- **Compaction**: `orca orchestration run-current --json`, `orca orchestration run-use --id <run> --json`, `orca orchestration check --terminal <my handle> --full --json` (handle as in restart step 3) and handle it, `pernix watch --drain`, `pernix message list --json` ([Messages](#messages)), `pernix item list --json`, `orca orchestration worker-list --run <run> --json`, start sweep, [Notes](#notes). Never re-dispatch a `dispatched` worker.
 - **Orca or terminal restart**:
   1. `orca status --json` (not ready -> `orca open --json`).
   2. Run id from `.pernix-foreman/foreman.md`; missing -> the `run-list` lookup in [First action](#first-action). Legacy lines: [Project data](#project-data).
