@@ -217,6 +217,23 @@
   border-radius: var(--r-lg);
   box-shadow: var(--elevation-2);
 }
+/* With a head only the options scroll, inside the panel's height cap. */
+.px-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* The line away from the opener: last below it, first above it (data-up from useOnScreen), outside the scrolling options. */
+.px-menu__head {
+  flex: none;
+  order: 1;
+  padding: var(--space-1) var(--space-2);
+}
+.px-menu[data-up] > .px-menu__head {
+  order: -1;
+}
 .px-menu__group {
   display: flex;
   flex-direction: column;

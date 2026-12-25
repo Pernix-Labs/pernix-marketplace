@@ -7,6 +7,7 @@ import { useStore } from "../store";
 import { projectKey } from "../text/labels";
 import type { ConnectionState } from "../ui/Connection";
 import { useMobile } from "../ui/media";
+import { useShortcuts } from "./keys";
 import { MobileHeader, type MobileHeaderProps } from "./MobileHeader";
 import { NoData } from "./NoData";
 import { OfflineBanner } from "./OfflineBanner";
@@ -43,6 +44,7 @@ export function ShellView({ m, children }: { m: Match; children?: ComponentChild
   const noSession = onOpen || s.conn === "starting" || (ended && s.board === null);
   const noData = !onOpen && s.conn === "no-data";
   const ready = s.conn === "ready";
+  useShortcuts(!noSession, ready);
   const connection: ConnectionState = ready
     ? "connected"
     : s.conn === "reconnecting"

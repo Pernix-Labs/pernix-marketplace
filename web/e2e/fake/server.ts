@@ -671,6 +671,16 @@ export async function startFake(opts: {
       }
       case "edit-effort":
         return inMatrix(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
+      case "edit-type":
+        return save({ ...v, type: b.type, size: b.size ?? (b.type === "task" ? "tiny" : v.size) });
+      case "edit-priority":
+        return save({ ...v, priority: b.priority });
+      case "edit-size":
+        return save({ ...v, size: b.size });
+      case "edit-category":
+        return save({ ...v, category: b.category });
+      case "set-skips":
+        return save({ ...v, skips: b.skips });
       default:
         return { status: 200, body: applied(id) };
     }

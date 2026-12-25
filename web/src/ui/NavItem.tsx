@@ -10,6 +10,7 @@ export type NavItemProps = {
   active?: boolean;
   count?: number;
   onIntent?: () => void;
+  keys?: { "aria-keyshortcuts": string; "data-key": string };
 };
 
 export function NavItem({
@@ -20,6 +21,7 @@ export function NavItem({
   active = false,
   count,
   onIntent,
+  keys,
 }: NavItemProps) {
   return (
     <a
@@ -30,6 +32,7 @@ export function NavItem({
       class={active ? "px-nav px-nav--active" : "px-nav"}
       aria-current={active ? "page" : undefined}
       aria-label={count !== undefined ? `${label}, ${count} waiting` : undefined}
+      {...keys}
     >
       <Icon name={icon} />
       <span>{label}</span>

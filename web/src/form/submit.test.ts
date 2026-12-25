@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { item } from "../../e2e/fake/fixtures";
-import type { Applied, CommandKind, CreateItem, ItemView, RuleError } from "../api";
+import type { Applied, CommandKind, CreateItem, EventView, ItemView, RuleError } from "../api";
 import type { Fail, Result } from "../client/http";
 import { defaults, type FormValues, fromView } from "./state";
 
@@ -39,6 +39,9 @@ function apply(v: ItemView, c: CommandKind): ItemView {
   }
 }
 
+/** A stand-in for a 200's event, named by the command's key. */
+const event = (key: string) => ({ id: { item: "PX-7", key, group: 0 } }) as EventView;
+
 function reply(path: string, body: unknown, key: string, next: () => ItemView): Result<Applied> {
   f.log.push({ path, body, key });
   const fail = f.fails.shift();
@@ -48,7 +51,7 @@ function reply(path: string, body: unknown, key: string, next: () => ItemView): 
   return {
     ok: true,
     status: 200,
-    value: { item: f.view.id, replayed: f.replayed, events: [], itemView },
+    value: { item: f.view.id, replayed: f.replayed, events: [event(key)], itemView },
   };
 }
 
@@ -235,6 +238,21 @@ describe("save", () => {
     expect(r.outcome).toMatchObject({ saved: [], unsaved: ["title", "description", "effort"] });
     expect(r.outcome.errors?.fields.title).toBeTruthy();
     expect(r.view).toBe(base);
+  });
+
+  test("returns the events of every 200 up to a refusal, for useItem.set", async () => {
+    const base = item("PX-7");
+    f.view = base;
+    const v = { ...fromView(base), title: "new", description: "new", effort: "low" as const };
+    f.fails = [undefined, textRefusal];
+    const r = await save("PX-7", v, base, new Keys());
+    expect(kinds()).toEqual(["edit-title", "edit-description"]);
+    expect(r.events.map((e) => e.id.key)).toEqual([f.log[0].key]);
+
+    f.log = [];
+    const all = await save("PX-7", v, r.view, new Keys());
+    expect(all.events.map((e) => e.id.key)).toEqual(f.log.map((s) => s.key));
+    expect(all.events).toHaveLength(2);
   });
 
   test("dependency refusal names its row", async () => {

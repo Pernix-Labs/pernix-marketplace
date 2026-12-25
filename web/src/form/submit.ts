@@ -1,4 +1,4 @@
-import type { ItemView } from "../api";
+import type { EventView, ItemView } from "../api";
 import type { Keys } from "../client/assign";
 import { createItem } from "../client/create";
 import type { Fail } from "../client/http";
@@ -40,30 +40,34 @@ export async function create(
   return { id: r.value.item, outcome: outcome([], [], null, null) };
 }
 
-/** DS5: one command at a time, plan recomputed from the latest view after every 200; untouched fields follow it (R7.1). */
+/** DS5: one command at a time, plan recomputed from the latest view after every 200; untouched fields follow it (R7.1). `events` are those of every 200, for `useItem.set`. */
 export async function save(
   id: string,
   v: FormValues,
   view: ItemView,
   keys: Keys,
   baseline?: FormValues,
-): Promise<{ view: ItemView; outcome: SubmitOutcome }> {
+): Promise<{ view: ItemView; events: EventView[]; outcome: SubmitOutcome }> {
   const saved: FieldKey[] = [];
+  const events: EventView[] = [];
   let last = "";
   for (;;) {
     const plan = diff(baseline ? merge(v, baseline, view).values : v, view);
     const rest = plan.map((p) => p.field);
-    if (plan.length === 0) return { view, outcome: outcome(saved, [], null, null) };
+    if (plan.length === 0) return { view, events, outcome: outcome(saved, [], null, null) };
     const { cmd, field } = plan[0];
     // The daemon took the command but the view did not move: stop rather than loop.
-    if (JSON.stringify(cmd) === last) return { view, outcome: outcome(saved, rest, null, null) };
+    if (JSON.stringify(cmd) === last)
+      return { view, events, outcome: outcome(saved, rest, null, null) };
     const r = await client.command(id, cmd, keys.for(cmd));
     if (!r.ok)
       return {
         view,
+        events,
         outcome: outcome(saved, rest, toErrors(r.fail, field), retryable(r.fail)),
       };
     keys.done(cmd);
+    events.push(...r.value.events);
     saved.push(field);
     last = JSON.stringify(cmd);
     if (r.value.itemView) view = r.value.itemView;
@@ -72,6 +76,7 @@ export async function save(
       if (!g.ok)
         return {
           view,
+          events,
           outcome: outcome(saved, rest.slice(1), toErrors(g.fail, field), retryable(g.fail)),
         };
       view = g.value;

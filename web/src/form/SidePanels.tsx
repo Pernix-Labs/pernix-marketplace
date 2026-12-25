@@ -3,15 +3,15 @@ import { useEffect, useId, useState } from "preact/hooks";
 import type { Board, DocKind, ItemView, Stage, SystemStatus } from "../api";
 import { MatrixPickers } from "../assign/Pickers";
 import { autoApproveDefault, autoMergeDefault } from "../client/settings";
-import { docLabel, projectLabel, repoLabel, type Seg, stageLabel } from "../text/labels";
+import { docLabel, projectLabel, repoLabel, type Seg } from "../text/labels";
 import { Assignee } from "../ui/Assignee";
-import { Icon } from "../ui/Icon";
 import { Radio } from "../ui/Radio";
 import { Select, type SelectOption } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
-import { FieldShell, TextField } from "../ui/TextField";
+import { FieldShell } from "../ui/TextField";
 import { Deps } from "./Deps";
 import type { PanelProps } from "./MainPanel";
+import { Skips } from "./Skips";
 import { approveOf, type Option, projectOptions, repoOptions } from "./state";
 import {
   AGENT_HELPER,
@@ -38,12 +38,10 @@ import {
   PROJECT_FIRST,
   PROJECT_HELPER,
   REPO_HELPER,
-  STAGES_HELPER,
   WHERE,
   WHO,
 } from "./text";
 
-const STAGES: Stage[] = ["code-review", "qa", "pr"];
 const DOCS: DocKind[] = ["requirements", "design", "test-cases", "tasks"];
 const TASK_DOCS: DocKind[] = ["test-cases"];
 
@@ -245,19 +243,13 @@ export function SidePanels(
   },
 ) {
   const { values: v, set, field, mobile, view } = p;
-  const uid = useId();
   const deps = field("deps");
-  const skips = field("skips", STAGES_HELPER);
-  const reason = field("reason");
-  const changed = [...v.skips].sort().join() !== [...p.baseSkips].sort().join();
   const approve = field("autoApprove", approveHelper(approveOf(v)));
   const merge = field("autoMerge", mergeHelper(v.autoMerge));
   const spec = v.type === "spec";
   const spike = v.type === "spike";
   const docs = spec ? DOCS : TASK_DOCS;
   const qa = field("needsQa");
-  // A Task's QA stage follows its declaration, and a Spike's stages are fixed (R1.6, R4.4).
-  const stages = spec ? STAGES : STAGES.filter((s) => s !== "qa");
   const known = view?.autoMergeSetting?.default;
   // null: not read yet; undefined: an older daemon without the route (G6).
   const [read, setRead] = useState<boolean | null | undefined>(null);
@@ -341,56 +333,7 @@ export function SidePanels(
       )}
       {!spike && (
         <Panel title={fieldKeyLabel("skips")}>
-          <fieldset
-            class="px-form__checks"
-            data-field="skips"
-            aria-describedby={`${uid}-skips`}
-            aria-invalid={!!skips.error || undefined}
-          >
-            <legend class="px-sr-only">{fieldKeyLabel("skips")}</legend>
-            <div class="px-form__checkrow">
-              {stages.map((s) => (
-                // ui/Checkbox has no read-only state and is an entry file, so the row is inline.
-                <label key={s} class="px-check">
-                  <input
-                    type="checkbox"
-                    class="px-sr-only"
-                    aria-readonly={skips.readOnly || undefined}
-                    checked={v.skips.includes(s)}
-                    onClick={(e) => skips.readOnly && e.preventDefault()}
-                    onChange={(e) =>
-                      set({
-                        skips: e.currentTarget.checked
-                          ? STAGES.filter((x) => x === s || v.skips.includes(x))
-                          : v.skips.filter((x) => x !== s),
-                      })
-                    }
-                  />
-                  <span class="px-check__box" aria-hidden="true">
-                    <Icon name="check" />
-                  </span>
-                  {`Skip ${stageLabel(s)}`}
-                </label>
-              ))}
-            </div>
-            <p
-              id={`${uid}-skips`}
-              class={`px-field__helper${skips.error ? " px-form__error" : ""}`}
-            >
-              {skips.error ?? skips.helper}
-            </p>
-          </fieldset>
-          {changed && (
-            <div data-field="reason">
-              <TextField
-                label={fieldKeyLabel("reason")}
-                size={mobile ? "touch" : "md"}
-                value={v.reason}
-                {...reason}
-                onInput={(e) => set({ reason: e.currentTarget.value })}
-              />
-            </div>
-          )}
+          <Skips {...p} />
         </Panel>
       )}
       {!spike && (

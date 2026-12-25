@@ -6,16 +6,27 @@ const EDGE = 8;
 
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom" | "height">;
 
-export function inside(r: Box, o: Pick<DOMRect, "top" | "bottom">, w: number, h: number) {
+/** The part that scrolls: a menu inside the popup (a Menu with a head line), else the popup. */
+const scroller = (el: HTMLElement) =>
+  el.querySelector<HTMLElement>(":scope > .px-menu__list") ?? el;
+
+export function inside(
+  r: Box,
+  o: Pick<DOMRect, "top" | "bottom">,
+  w: number,
+  h: number,
+  keep?: boolean,
+) {
   const gap = r.top - o.bottom;
   const below = h - EDGE - r.top;
   const above = o.top - gap - EDGE;
-  const up = r.height > below && above > below;
+  const up = keep ?? (r.height > below && above > below);
   const room = up ? above : below;
   return {
     x: Math.max(EDGE - r.left, Math.min(0, w - EDGE - r.right)),
     y: up ? o.top - gap - Math.min(r.height, room) - r.top : 0,
     max: r.height > room ? room : null,
+    up,
   };
 }
 
@@ -30,11 +41,22 @@ export function useOnScreen(
     // A dialog's body clips an absolute popup, so there it is fixed, held at its CSS place beside its box.
     const body = el.closest(".px-dialog__body");
     const box = body && el.offsetParent;
+    const panel = body?.closest(".px-dialog");
     const from = el.getBoundingClientRect();
     const was = box?.getBoundingClientRect();
     if (box) el.style.position = "fixed";
+    const sc = scroller(el);
+    // A popup that grows keeps its side and its content's place by its opener: options never move under the pointer.
+    let up: boolean | undefined;
+    const rel = () =>
+      (sc.firstElementChild?.getBoundingClientRect().top ?? 0) -
+      (opener.current?.getBoundingClientRect().top ?? 0);
+    let last: number | null = null;
+    const keep = () => {
+      last = rel();
+    };
     const place = () => {
-      const at = el.scrollTop;
+      const at = sc.scrollTop;
       el.style.margin = el.style.maxHeight = "";
       const b = box?.getBoundingClientRect();
       if (b && was)
@@ -42,23 +64,48 @@ export function useOnScreen(
           el.style[k] = `${b[k] + from[k] - was[k]}px`;
       const r = el.getBoundingClientRect();
       const o = opener.current?.getBoundingClientRect() ?? { top: r.top, bottom: r.top };
-      const p = inside(r, o, document.documentElement.clientWidth, innerHeight);
+      // In a dialog it stays within the panel's sides, not only the window's.
+      const d = panel?.getBoundingClientRect() ?? {
+        left: 0,
+        width: document.documentElement.clientWidth,
+      };
+      const p = inside(
+        { ...r.toJSON(), left: r.left - d.left, right: r.right - d.left },
+        o,
+        d.width,
+        innerHeight,
+        up,
+      );
+      up = p.up;
+      el.toggleAttribute("data-up", up);
       // Margins, not a transform: a transformed popup still widens the page's scroll area.
       el.style.margin = `${p.y}px ${-p.x}px 0 ${p.x}px`;
       if (p.max !== null) el.style.maxHeight = `${p.max}px`;
-      el.scrollTop = at;
+      sc.scrollTop = at;
+      if (last !== null) sc.scrollTop += rel() - last;
+      keep();
     };
     place();
+    // Only the popup's own size change keeps the side: anything else places it afresh, free to flip.
+    const again = () => {
+      up = undefined;
+      last = null;
+      place();
+    };
     const size = new ResizeObserver(place);
     size.observe(el);
-    if (opener.current) size.observe(opener.current);
-    if (body) size.observe(body);
-    body?.addEventListener("scroll", place);
-    addEventListener("resize", place);
+    const around = new ResizeObserver(again);
+    if (opener.current) around.observe(opener.current);
+    if (body) around.observe(body);
+    body?.addEventListener("scroll", again);
+    sc.addEventListener("scroll", keep);
+    addEventListener("resize", again);
     return () => {
+      sc.removeEventListener("scroll", keep);
       size.disconnect();
-      body?.removeEventListener("scroll", place);
-      removeEventListener("resize", place);
+      around.disconnect();
+      body?.removeEventListener("scroll", again);
+      removeEventListener("resize", again);
     };
   }, []);
 }
@@ -80,7 +127,12 @@ export function usePopup(
     // Not the active element first: Safari focuses `main`, not the clicked button in it.
     const back = opener?.current ?? (document.activeElement as HTMLElement | null);
     let pressed = false;
-    (start(root) ?? root).focus();
+    // No page scroll: the popup is on screen, and during a dialog's open animation a focus scroll moved the dialog body.
+    const first = start(root) ?? root;
+    first.focus({ preventScroll: true });
+    const sc = scroller(root);
+    const below = first.getBoundingClientRect().bottom - sc.getBoundingClientRect().bottom;
+    if (below > 0) sc.scrollTop += below;
     const outside = (e: PointerEvent) => {
       const t = e.target as Node;
       if (root.contains(t) || opener?.current?.contains(t)) return;

@@ -14,7 +14,7 @@ vi.mock("../docs/rendered", () => ({
     return f.body;
   },
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
 // No DOM in this env: split the fixture's flat `<div data-l>` blocks like the browser parser would.
 vi.stubGlobal(
   "DOMParser",

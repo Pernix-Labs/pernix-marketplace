@@ -1,0 +1,39 @@
+/* F11: the Skip rows are aria-readonly, not disabled, so atoms.css's :disabled look is mirrored. */
+.px-check:has(input[aria-readonly="true"]) {
+  color: var(--ink-disabled);
+  cursor: default;
+}
+input[aria-readonly="true"] + .px-check__box {
+  border-color: var(--border);
+  background: var(--sunken);
+}
+input[aria-readonly="true"]:checked + .px-check__box {
+  border-color: transparent;
+  background: var(--ink-disabled);
+}
+.px-form__error {
+  margin: 0;
+  color: var(--negative-600);
+  font: var(--type-caption-12);
+}
+.px-form__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.px-form__checkrow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+@media (min-width: 640px) {
+  .px-form__checkrow {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+}
