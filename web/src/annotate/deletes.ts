@@ -2,13 +2,15 @@ import type { ItemView } from "../api";
 import { newKey } from "../client/key";
 import { command } from "../client/routes";
 import { ruleText } from "../text/rules";
+import { expire } from "../ui/toasts";
 import { DELETE_FAILED } from "./text";
 
 export type Deleted = { ok: true; view: ItemView | null } | { ok: false; text: string };
 
 type Entry = {
   key: string;
-  timer: ReturnType<typeof setTimeout> | null;
+  // Stops the Undo window; null once it ended or was cancelled.
+  stop: (() => void) | null;
   sending: Promise<void> | null;
   done: (o: Deleted) => void;
 };
@@ -34,15 +36,15 @@ export function hide(item: string, note: string, done: (o: Deleted) => void): vo
     cur.done = done;
     return;
   }
-  const e: Entry = { key: newKey(), timer: null, sending: null, done };
-  e.timer = setTimeout(() => void flush(item, [note]), WINDOW_MS);
+  const e: Entry = { key: newKey(), stop: null, sending: null, done };
+  e.stop = expire(WINDOW_MS, () => void flush(item, [note]));
   of(item).set(note, e);
 }
 
 export function undo(item: string, note: string): void {
   const e = of(item).get(note);
-  if (!e?.timer) return;
-  clearTimeout(e.timer);
+  if (!e?.stop) return;
+  e.stop();
   of(item).delete(note);
 }
 
@@ -54,8 +56,8 @@ export function flush(item: string, notes?: readonly string[]): Promise<void> {
 }
 
 function send(item: string, note: string, e: Entry, m: Map<string, Entry>): Promise<void> {
-  if (e.timer) clearTimeout(e.timer);
-  e.timer = null;
+  e.stop?.();
+  e.stop = null;
   e.sending ??= command(item, { kind: "delete-note", note }, e.key).then((r) => {
     m.delete(note);
     if (r.ok) return e.done({ ok: true, view: r.value.itemView ?? null });
@@ -71,4 +73,4 @@ export const hidden = (item: string): string[] => [...of(item).keys()];
 
 /** True while some note of `item` is inside its Undo window. */
 export const pending = (item: string): boolean =>
-  [...of(item).values()].some((e) => e.timer !== null);
+  [...of(item).values()].some((e) => e.stop !== null);

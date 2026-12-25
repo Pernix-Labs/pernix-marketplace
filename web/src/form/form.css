@@ -143,11 +143,17 @@
     flex: 1 1 360px;
   }
   .px-form__side {
-    flex: 0 1 620px;
+    flex: 1 1 620px;
     gap: var(--space-6);
   }
   .px-form__pair {
     grid-template-columns: minmax(0, 280px);
+  }
+}
+/* 360 + 24 + 620 px = 1004 px row. The media width counts a classic scrollbar (up to 17 px) that the row does not, and the padding takes 64 px: 1088 px leaves 1007 px. */
+@media (min-width: 1088px) {
+  .px-form__side {
+    flex: 0 1 620px;
   }
 }
 .px-form output.px-field__input {

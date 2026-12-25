@@ -300,7 +300,8 @@ pub enum Refusal {
     NoEntry(&'static str),
     /// `NOTES_MAX` active notes: a new note must replace one (it_3402bde059 D3).
     NotesFull,
-    /// Bad expert field with its plain-words reason (experts Appendix B).
+    /// Bad body field with its plain-words reason (400): a note field and its limit, or an expert
+    /// field (experts Appendix B).
     BadValue {
         field: &'static str,
         reason: &'static str,
@@ -312,6 +313,20 @@ pub const EXPERTS_WHO: &str = "Only the human or the foreman can change experts.
 pub const NAME_TAKEN: &str = "Another expert already has this name.";
 pub const DESCRIPTION_LONG: &str = "Keep it under 200 characters.";
 pub const PERSONA_BIG: &str = "The instructions are over 100 KB. Shorten them.";
+
+/// Refusals of a note's fields, each naming the field and its limit (`check_note_*`).
+const NOTE_TITLE_LIMIT: Refusal = Refusal::BadValue {
+    field: "title",
+    reason: "title: one line of at most 120 bytes",
+};
+const NOTE_TEXT_LIMIT: Refusal = Refusal::BadValue {
+    field: "text",
+    reason: "text: 1 to 2048 bytes, not blank",
+};
+const NOTE_MACHINE_LIMIT: Refusal = Refusal::BadValue {
+    field: "machine",
+    reason: "machine: one line of at most 64 bytes",
+};
 
 /// Role check of `cmd` by `actor` alone (D7): the engine runs it before any write, repair
 /// and idempotent retry included.
@@ -460,13 +475,13 @@ pub fn check(
             machine,
             replaces,
         } => {
-            check_note_title(title).map_err(|_| Refusal::BadRequest("title"))?;
-            check_note_text(text).map_err(|_| Refusal::BadRequest("text"))?;
+            check_note_title(title).map_err(|_| NOTE_TITLE_LIMIT)?;
+            check_note_text(text).map_err(|_| NOTE_TEXT_LIMIT)?;
             if machine
                 .as_deref()
                 .is_some_and(|m| check_note_machine(m).is_err())
             {
-                return Err(Refusal::BadRequest("machine"));
+                return Err(NOTE_MACHINE_LIMIT);
             }
             let notes: Vec<ProjectEventId> = fold
                 .active_context()

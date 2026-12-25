@@ -183,11 +183,27 @@ export function useRoute(): Match & { url: string } {
   return { ...match(u.split("?")[0]), url: u };
 }
 
+// A page's own title, by path: the shell's route effect and the page's effect may run in either order.
+let own: { path: string; title: string } | null = null;
+
+/** A page names its own tab title (R2.6); it wins over the route title on that path, whichever effect runs last. */
+export function usePageTitle(title: string): void {
+  const path = url.get().split("?")[0];
+  useEffect(() => {
+    if (!title) return;
+    own = { path, title };
+    document.title = title;
+    return () => {
+      own = null;
+    };
+  }, [title, path]);
+}
+
 /** Title and focus on every route change; the shell runs it so it works whatever the page shows. */
 export function useRouteEffects({ route, params, url: u }: Match & { url: string }): void {
   useEffect(() => {
-    document.title = route.title(params);
     const p = u.split("?")[0];
+    document.title = own?.path === p ? own.title : route.title(params);
     const was = last;
     last = p;
     if (restore) {

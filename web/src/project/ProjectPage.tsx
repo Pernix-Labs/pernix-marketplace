@@ -6,7 +6,7 @@ import { STATUSES } from "../board/order";
 import { newKey } from "../client/key";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
-import { Link, navigate, setLeaveGuard, useRoute } from "../router";
+import { Link, navigate, setLeaveGuard, usePageTitle, useRoute } from "../router";
 import type { Params } from "../routes";
 import { plural, projectOf, syncWord } from "../system/model";
 import { projectHref, projectLabel, type Seg, statusLabel } from "../text/labels";
@@ -139,10 +139,7 @@ export function ProjectPage({ params }: { params: Params }) {
   // R2.3: items, repos, filters and project data carry the stored name; `key` is the Orca id, for URLs only.
   const name = p?.name ?? "";
   const pd = useProject(name);
-  useEffect(() => {
-    // R2.6. A microtask: the shell's route effect runs after this one on a URL change and sets the route title.
-    if (name) queueMicrotask(() => (document.title = `${name} · Pernix`));
-  }, [name, url]);
+  usePageTitle(name && `${name} · Pernix`); // R2.6
   const count = (n: string) => entries.filter((e) => e.project === n).length;
   const items = p ? entries.filter((e) => e.project === name) : [];
   const repos = p ? (system?.repos ?? []).filter((r) => r.project === name) : [];

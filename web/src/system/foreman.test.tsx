@@ -1,7 +1,16 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AgentEntryView, AgentMatrixView } from "../api";
-import { CODEX_WHY, chosen, commandOf, NONE_CAN, options, PLUGIN_URL, typeOn } from "./foreman";
+import {
+  CODEX_WHY,
+  chosen,
+  commandOf,
+  follow,
+  NONE_CAN,
+  options,
+  PLUGIN_URL,
+  typeOn,
+} from "./foreman";
 
 const H = vi.hoisted(() => ({ m: null as unknown, failed: false }));
 vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
@@ -163,5 +172,44 @@ describe("this device or another one", () => {
     const html = render();
     expect(html).not.toContain("not on this device");
     expect(html).toContain('aria-label="Copy claude --agent pernix:pernix-foreman"');
+  });
+});
+
+describe("follow", () => {
+  test("the first wheel or touch stops it before the page scrolls, and it never scrolls again", () => {
+    for (const input of ["wheel", "touchstart"]) {
+      const win = new EventTarget();
+      const add = vi.spyOn(win, "addEventListener");
+      // Like the browser: an observer delivers nothing once disconnected.
+      let resize = () => {};
+      let on = false;
+      class RO {
+        constructor(cb: () => void) {
+          resize = () => on && cb();
+        }
+        observe() {
+          on = true;
+        }
+        disconnect() {
+          on = false;
+        }
+      }
+      vi.stubGlobal("ResizeObserver", RO);
+      vi.stubGlobal("addEventListener", win.addEventListener.bind(win));
+      vi.stubGlobal("removeEventListener", win.removeEventListener.bind(win));
+      const card = { focus: vi.fn(), scrollIntoView: vi.fn() };
+      const onStop = vi.fn();
+      follow(card as unknown as HTMLElement, {} as HTMLElement, onStop);
+      resize();
+      expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
+      // Passive listeners let the browser scroll before stop runs, and a resize in between pulled the page back.
+      expect(add).toHaveBeenCalledWith(input, expect.any(Function), { passive: false });
+      win.dispatchEvent(new Event(input));
+      expect(onStop).toHaveBeenCalledOnce();
+      resize();
+      win.dispatchEvent(new Event(input));
+      expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(onStop).toHaveBeenCalledOnce();
+    }
   });
 });

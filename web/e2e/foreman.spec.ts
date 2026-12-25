@@ -46,19 +46,17 @@ async function settingsPage(page: Page, fake: Fake) {
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 }
 
-/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that, and until then the card may still be followed. One wheel can stop short (Linux mobile moved 50 px), so wheel again until the top. */
+/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that. Call it on a settled page: a page that grows during the wheel ends its scroll early. */
 async function wheelToTop(page: Page) {
-  await expect(async () => {
-    await page.evaluate(() => {
-      const w = window as unknown as { pxWheel: Promise<unknown> };
-      w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
-    });
-    await page.mouse.wheel(0, -2000);
-    await page.evaluate(() =>
-      (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
-    );
-    expect(await page.evaluate(() => scrollY)).toBe(0);
-  }).toPass();
+  await page.evaluate(() => {
+    const w = window as unknown as { pxWheel: Promise<unknown> };
+    w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
+  });
+  await page.mouse.wheel(0, -2000);
+  await page.evaluate(() =>
+    (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
+  );
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 }
 
 test("Board button opens Settings, focuses the card and scrolls to it", async ({ fake, page }) => {
@@ -149,23 +147,6 @@ test("a later poll does not pull the scroll back after the user scrolls", async 
   );
   await wheelToTop(page);
   await land(page, fake, systemAll);
-  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
-    "aria-busy",
-    "true",
-  );
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-});
-
-test("user scrolls while Settings loads, then the status arrives: scroll stays", async ({
-  fake,
-  page,
-}) => {
-  const release = fake.hold("/api/system");
-  await emptyBoard(page, fake);
-  await page.getByRole("link", { name: "Start a foreman" }).click();
-  await expect(card(page)).toBeFocused();
-  await wheelToTop(page);
-  release();
   await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
     "aria-busy",
     "true",

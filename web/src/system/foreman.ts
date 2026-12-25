@@ -56,6 +56,7 @@ export function follow(card: HTMLElement, root: HTMLElement, onStop?: () => void
     for (const t of USER_INPUT) removeEventListener(t, stop);
     onStop?.();
   };
-  for (const t of USER_INPUT) addEventListener(t, stop, { passive: true });
+  // Not passive: the browser then holds a wheel or touch scroll until stop has run, so a resize between the scroll and its event cannot pull the page back.
+  for (const t of USER_INPUT) addEventListener(t, stop, { passive: false });
   return stop;
 }

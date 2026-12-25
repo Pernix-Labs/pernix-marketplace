@@ -256,7 +256,10 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
             let docs = changed
                 .then(|| core::mem::replace(&mut item.docs, (!spike).then(Box::default)))
                 .flatten();
-            st.push(item, Op::Type { from, to: ty, docs });
+            // A type that does not change writes no type line (only the size line below).
+            if changed {
+                st.push(item, Op::Type { from, to: ty, docs });
+            }
             if let Some(to) = size.filter(|_| size != item.size) {
                 let from = item.size.replace(to);
                 st.push(item, Op::Size { from, to });

@@ -29,6 +29,12 @@ const MOVED: &str = "actor not verified: Orca gave this terminal a new handle, p
     the human. A new session needs a NEW terminal: this one keeps the old handle. Never change \
     the claim variables and never retry as another identity.";
 
+/// Orca did not answer in time: the state is unknown, a retry can succeed (it_ed724e9415).
+const RETRY_ONCE: &str = "actor not verified: Orca did not answer in time. Agent: retry once; if \
+    it fails again, tell whoever started you (orca orchestration send), then stop. Human: retry \
+    once, then use the web UI. Never change the claim variables and never retry as another \
+    identity.";
+
 /// `no-row`, neither the handle nor the pane is listed by Orca (R5.8).
 const GONE: &str = "actor not verified: Orca no longer lists this terminal, neither its handle \
     nor its pane. Worker or coordinator: tell whoever started you (orca orchestration send), \
@@ -235,6 +241,9 @@ impl ApiError {
                     (VerifyReason::TabNotOpen, _) => NO_TAB,
                     (VerifyReason::NoRow, true) => MOVED,
                     (VerifyReason::NoRow, false) => GONE,
+                    (VerifyReason::AgentStateUnknown | VerifyReason::OrcaUnavailable, _) => {
+                        RETRY_ONCE
+                    }
                     _ => "actor not verified",
                 },
             ),
