@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-25T09:34:38Z
-updatedAt: 2026-12-25T09:37:01Z
-approvedAt: 2026-12-25T09:38:37Z
+updatedAt: 2026-12-25T09:43:13Z
+approvedAt: 2026-12-25T09:44:10Z
 ---
 
 <!--
@@ -16,7 +16,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Introduction
 
-Item it_5e6c8e4d04. Human (ms_420ba9eb0f) wants one signal that pauses agents of chosen projects, optional reason, suggestions "Orca Restart" and "Machine Restart", and a resume. UX approved by human ("I approve", thread th_4247252362): screens `design/screens/pause/exports/*.png` and `design/screens/pause/ux-notes.md` at commit 15529265. These requirements match those screens. Anything that would change them is an open question.
+Item it_5e6c8e4d04. Human (ms_420ba9eb0f) wants one signal that pauses agents of chosen projects, optional reason, suggestions "Orca Restart" and "Machine Restart", and a resume. UX approved by human ("I approve", thread th_4247252362): screens `design/screens/pause/exports/*.png` and `design/screens/pause/ux-notes.md` at commit 15529265. These requirements match those screens, plus the restart-safe sentence and busy Resume button the human added on thread th_d713941a56 (R9). Anything else that would change them is an open question.
 
 Pause = per-project state stored by the local pernixd plus one message to the project's agents. Not a kill: no terminal closed, no process stopped.
 
@@ -32,6 +32,7 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 - **F8.** App `Banner` puts a mobile action under the text (`design/screens/pause/ux-notes.md`, "Paused state").
 - **F9.** A human's start in the app records `start_request`. It raises `waiting-foreman` `start-requested`. The card shows Waiting on foreman and the item header shows "Waits for the foreman to start the agent.". The foreman then starts it (`crates/pernix-rules/src/flags.rs:227`, `web/src/text/flags.ts:147`).
 - **F10.** Liveness per open agent assignment: `LivenessState` `working`, `idle`, `blocked`, `gone`, `unknown` from the Orca agent row (`crates/pernix-model/src/wire.rs:1183`, `crates/pernix-engine/src/liveness.rs:63`). Coordinators' Orca workers and the foreman are no assignments and have no liveness.
+- **F11.** App has no visual loading indicator for buttons. A busy button today is `disabled` plus `aria-busy` plus a text label change (`web/src/message/MessageDialog.tsx:158`, `web/src/form/FormPage.tsx:289`). Only animation: `px-pulse` on skeletons (`web/src/ui/ui.css:585`). An icon-only button has no label to change.
 
 ## Goals
 
@@ -40,6 +41,7 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 - **G3.** Pause survives restart of Orca, pernixd and the Mac.
 - **G4.** Paused state visible on board, item page and top bar, as drawn. Resume ends it with one message.
 - **G5.** Foreman can pause and resume from the CLI on the human's word.
+- **G6.** Human sees when every agent of a paused project has stopped, so a restart of Orca or the Mac is safe.
 
 ## Non-goals
 
@@ -54,7 +56,7 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 ### Requirement 1: Pause control and dialog
 
 1. THE web app SHALL show the Pause control on every page: desktop top bar Secondary Md icon button between connection and New item, phone header Ghost Touch icon button beside +, icon `pause`, accessible name and tooltip "Pause agents".
-2. WHEN every project is paused THEN the control SHALL be the `play` icon button "Resume agents" and open the Resume dialog (R5). WHILE at least one project is not paused it SHALL stay "Pause agents".
+2. WHEN every project is paused THEN the control SHALL be the `play` icon button "Resume agents" and open the Resume dialog (R5), busy as R9.7. WHILE at least one project is not paused it SHALL stay "Pause agents".
 3. WHEN human activates "Pause agents" THEN web app SHALL open dialog "Pause agents" with summary "Agents in the chosen projects get a message to pause. Their work and branches stay.", a bottom sheet on a phone.
 4. THE Projects field SHALL be the app's multi-select listing every project of the Projects page. Each row SHALL show "<n> agents working" or "No agents working", n = items of the project with an open agent assignment.
 5. WHEN dialog opens THEN projects with at least one working agent and not paused SHALL be chosen.
@@ -94,7 +96,7 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 
 ### Requirement 5: Resume
 
-1. THE paused-state banner action (R6.2, R6.4) SHALL be the `play` icon button "Resume agents". It and R1.2 SHALL open dialog "Resume agents" listing paused projects only, all chosen, helper "Paused projects you leave out stay paused.", each row helper "Paused · <reason>".
+1. THE paused-state banner action (R6.2, R6.4) SHALL be the `play` icon button "Resume agents". It and R1.2 SHALL open one dialog "Resume agents" for all paused projects, listing paused projects only, all chosen except R9.8, helper "Paused projects you leave out stay paused.", each row helper "Paused · <reason>".
 2. THE confirm button SHALL read "Resume <n> project" / "Resume <n> projects", disabled WHILE none chosen. Cancel closes with no change.
 3. WHEN human confirms THEN daemon SHALL clear the pause of each chosen project and send one resume message per agent through the doorbell path to the same set as R3.1 (foreman plus open-assignment assignees of the project at resume time).
 4. THE resume message SHALL say to drain watch lines and go on from where it stopped. A coordinator SHALL pass it to its paused workers.
@@ -119,10 +121,25 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 3. IF any other agent (coordinator, worker, role agent, Spike assignee) runs them THEN exit 10, refused, nothing changed.
 4. THE human SHALL run them without a quote.
 5. THE CLI SHALL show paused state, reason, actor and time per project in `pernix project show` and its `--json`.
+6. THE CLI resume SHALL work at any time, also WHILE agents are still stopping (R9). It is the way out when an agent takes long.
 
 ### Requirement 8: Several computers
 
 1. A pause SHALL hold only on the computer where it was set. Other computers are not paused.
+
+### Requirement 9: Safe to restart
+
+How agents are counted (foreman's O2 or O4) and how the indicator looks are design. These requirements say what must be true.
+
+1. An agent SHALL count as stopping for a paused project WHILE Orca shows it in a turn of work for that project after the pause, also IF it could not be rung. Counted agents: agent assignees of R3.1, every running Orca worker of those coordinators, and the foreman. The foreman's work on other projects SHALL NOT count. A turn ends at some time, so nothing locks for ever. No clock and no timeout decide it.
+2. An agent whose terminal is gone, or that waits at a prompt, SHALL NOT count as stopping.
+3. IF Pernix cannot see an agent's state (Orca not reachable, no Orca row) THEN it SHALL NOT count as stopping, and the banner SHALL NOT say "You can restart now." but "Pernix can't see what <who> is doing."
+4. IF an agent waits at a prompt and a restart would lose its open question THEN the banner SHALL say "<who> waits for an answer. A restart loses it." and SHALL NOT say "You can restart now." <who> = "The agent on <item title>", "A worker on <item title>" or "The foreman".
+5. A restart hits every agent on this computer. WHEN the paused projects have stopped but an agent of another project still works THEN the banner SHALL say "All agents in <projects> are waiting. <n> agents still work in other projects." (n = 1: "1 agent still works in other projects."). <projects> joined as R6.2. "You can restart now." SHALL follow only WHEN no agent on this computer works. Resume button follows only the paused projects (R9.7).
+6. THE board banner and item page banner SHALL add one status sentence beside the title, at most two short lines with the R6 body. Several applying: show the first of stopping "<n> agents are still finishing their step." (n = 1: "1 agent is still finishing its step."), waits for an answer (R9.4), not visible (R9.3), other projects (R9.5), safe "All agents are waiting. You can restart now." Board: over all paused projects shown. Item page: over the item's project.
+7. WHILE no project a Resume icon button would resume has fully stopped (board banner, item page banner, top bar of R1.2), that button SHALL be disabled, `aria-busy`, and show a loading indicator. Accessible name and tooltip SHALL say why: "Resume agents, <n> agents are still stopping" (n = 1: "1 agent is still stopping"). The indicator SHALL NOT rely on colour or motion only and SHALL NOT animate under `prefers-reduced-motion: reduce`. App has none yet (F11): design adds one.
+8. IF several projects are paused and at least one has fully stopped THEN the Resume button SHALL be enabled. The dialog SHALL list every paused project. A row still stopping SHALL be disabled and not chosen, helper "Paused · <reason> · <n> agents are still stopping". A fully stopped project SHALL never wait for another.
+9. WHEN the stopping count or any R9.6 sentence changes THEN banners and buttons SHALL update without reload.
 
 ## Constraints
 
@@ -138,9 +155,12 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 1. **Q1.** Ruled (foreman): O2, local pernixd data. Orca and Machine Restart concern one computer.
 2. **Q2.** Ruled (foreman): O1, daemon still merges (R4.6).
 3. **Q3.** Ruled (foreman): texts as proposed (R6.6 to R6.8).
-4. **Q4.** Show when restart is safe (human asked on thread th_d713941a56). Proposal: banner adds "<n> agents are still finishing their step." while any assignee of a paused project is `working`, then "All agents are waiting. You can restart now.". Code knows already: `LivenessState` per open agent assignment from the Orca agent row (F10). `idle`, `blocked` and `gone` count as waiting. Limit: coordinators' Orca workers and the foreman have no liveness, so their steps are not counted. O1: count assignees only. O2: also read Orca worker rows of each coordinator's run. O3: no sentence. Not in the requirements until the human answers.
+4. **Q4.** Ruled (human, th_d713941a56): add the sentence, Resume button disabled with loading indicator while agents stop (R9). Counting method (O2 or O4) left to design.
+5. **Q5.** Ruled (foreman): new R9 texts as proposed. Human sees them on the design pictures.
 
 ## Changelog
 
 - 2026-12-25: first draft.
 - 2026-12-25: foreman change request: pause is local (R2, R8), daemon still merges (R4.6), Q3 texts (R6.7, R6.8), Paused flag only on open agent assignments (R6.1), start request kept during pause (R4.4), unreachable agents (R3.2), Q4 added.
+- 2026-12-25: Q4 ruled by human: restart-safe sentence and busy Resume button (R9, R1.2, R5.1, R7.6, F11, G6).
+- 2026-12-25: foreman change request: restart safe only when no agent on this computer works (R9.5), count by Orca turn state, unknown state blocks safe sentence (R9.1 to R9.3), one status sentence by priority (R9.6), Q5 ruled.
