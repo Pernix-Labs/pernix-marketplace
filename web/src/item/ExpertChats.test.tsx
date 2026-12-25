@@ -54,7 +54,11 @@ test("row lines of answered, failed, answering and waiting sessions", () => {
           }),
         ],
       }),
-      session({ turns: [turn(), turn(), open], live: "answering" }),
+      // Review R2-8: another asker's follow-up drops the name.
+      session({
+        turns: [turn(), turn(), { ...open, asker: "human", askerRole: undefined }],
+        live: "answering",
+      }),
       session({ turns: [turn(), turn(), open], live: "waiting" }),
     ],
     null,
@@ -72,7 +76,7 @@ test("row lines of answered, failed, answering and waiting sessions", () => {
     "Which index makes it fast?",
     "You asked 1 question · Today 13:40 · No answer",
     "Which index makes it fast?",
-    "Architect asked 3 questions · Today 14:02 · Answering…",
+    "3 questions · Today 14:02 · Answering…",
     "Which index makes it fast?",
     "Architect asked 3 questions · Today 14:02 · Waiting for you",
     "Which index makes it fast?",

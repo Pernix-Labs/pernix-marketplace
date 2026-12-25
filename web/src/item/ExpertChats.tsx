@@ -51,9 +51,11 @@ const whenText = (ms: number, now: number) =>
 function rowLine(s: ConsultSessionView, now: number): string {
   const n = s.turns.length;
   const first = s.turns[0];
-  const parts = [
-    `${first ? askerName(first) : "Pernix"} asked ${n === 1 ? "1 question" : `${n} questions`}`,
-  ];
+  const count = n === 1 ? "1 question" : `${n} questions`;
+  // Review R2-8: a name only when every turn has the same asker.
+  const names = new Set(s.turns.map(askerName));
+  const who = first ? askerName(first) : "Pernix";
+  const parts = [names.size > 1 ? count : `${who} asked ${count}`];
   if (first) parts.push(whenText(first.at, now));
   const last = s.turns[n - 1];
   if (!s.live && last?.failed) parts.push("No answer");
@@ -216,6 +218,7 @@ const ExpertFrom = ({ s, at }: { s: ConsultSessionView; at: number | null }) => 
 
 function pernixText(t: ConsultTurnView): string[] {
   if (t.failed === "closed") return ["No answer: the expert stopped without reporting back."];
+  if (t.failed === "not-sent") return ["The question did not reach the expert. Ask again."];
   if (t.failed === "stopped") {
     const by = t.stoppedBy ? ` by ${nameOf(t.stoppedBy)}` : "";
     return [`No answer: stopped${by} at ${hhmm(t.endedAt ?? t.at)}.`];

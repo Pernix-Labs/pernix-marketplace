@@ -150,3 +150,31 @@ test("S-c on another computer: Stop without Open terminal", async ({ page, fake 
   await expect(d.getByRole("button", { name: "Stop" })).toBeVisible();
   await expect(d.getByRole("button", { name: "Open terminal" })).toHaveCount(0);
 });
+
+test("review CONV-2: a resync rereads the chats", async ({ page, fake }) => {
+  await open(page, fake);
+  const get = `GET /api/items/${CHATS}/consultations`;
+  const n = fake.requests.filter((r) => r === get).length;
+  fake.resync();
+  await expect.poll(() => fake.requests.filter((r) => r === get).length).toBeGreaterThan(n);
+});
+
+shared.describe("refused Stop", () => {
+  // The browser logs the refusal's 403 as a console error.
+  shared.use({ noise: /status of 403/ });
+  shared("review CONV-3: a refused Stop shows pernixd's reason", async ({ page, fake }) => {
+    const message = "only the asker, the foreman or the human can stop";
+    await page.route(`**/api/items/${CHATS}/consultations/${chats.c.id}/stop`, (r) =>
+      r.fulfill({
+        status: 403,
+        contentType: "application/json",
+        body: JSON.stringify({ kind: "rule", detail: { rule: "consult" }, message }),
+      }),
+    );
+    await open(page, fake);
+    await row(page, chats.c.id).click();
+    const d = dialog(page);
+    await d.getByRole("button", { name: "Stop" }).click();
+    await expect(d.getByRole("alert")).toHaveText(message);
+  });
+});
