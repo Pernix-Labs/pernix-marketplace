@@ -182,9 +182,12 @@ async fn stalled_watch_reader_is_disconnected_after_the_bound() {
     let t = Instant::now();
     let mut rest = Vec::new();
     let eof = tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut rest)).await;
+    // Linux answers a read with ECONNRESET, not end of file, when the server closed with a probe
+    // byte unread (af_unix.c unix_release_sock); both mean the server closed the socket.
     assert!(
-        matches!(eof, Ok(Ok(_))),
-        "socket still open {:?} after the bound ({} bytes read)",
+        matches!(&eof, Ok(Ok(_)))
+            || matches!(&eof, Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionReset),
+        "socket not closed {:?} after the bound ({} bytes read): {eof:?}",
         t.elapsed(),
         rest.len()
     );
