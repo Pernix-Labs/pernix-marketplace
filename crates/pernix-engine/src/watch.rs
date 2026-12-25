@@ -29,6 +29,7 @@ use crate::core::CoreError;
 use crate::events::{self, ActorKey, Audience, Meta, Parts};
 use crate::journal::{Bell, Damage, Delivered, Journal, Key, Op, Out, RETRIES, State};
 use crate::liveness;
+use crate::pause::LineBell;
 use crate::verify::TermIndex;
 
 /// Item of a foreman-message event, never issued: the event's key is the message id and its group
@@ -734,6 +735,31 @@ fn hears(k: &Key, fm: bool, audience: &HashMap<ProjectKey, Vec<Handle>>, p: &Pau
                     .is_some_and(|hs| hs.iter().any(|h| k.handles.contains(h)))
             }
         }
+}
+
+/// The line bell of pause line at `at` owed to key `k` (pause-agents C9); `None` = no send can
+/// come (no mailbox, a failing run, not found, both sends used): Orca's row decides.
+pub(crate) fn line_bell(
+    k: &Key,
+    snap: &Snapshot,
+    terms: &TermIndex,
+    at: Millis,
+) -> Option<LineBell> {
+    let b = &k.bell;
+    if b.failing.is_some()
+        || b.out == Some(Out::NotFound)
+        || b.sends >= 2
+        || mailbox(k, snap, terms).is_err()
+    {
+        return None;
+    }
+    let after = |t: Option<Millis>| t.is_some_and(|t| t >= at);
+    let ok = matches!(b.out, Some(Out::Accepted | Out::Held));
+    Some(if after(b.first_at) || ok && after(b.sent_at) {
+        LineBell::Rung(at)
+    } else {
+        LineBell::Owed
+    })
 }
 
 /// Applies `op` to the fold now and queues it for the journal.
@@ -1896,6 +1922,62 @@ impl Watch {
         if opened {
             self.wake();
         }
+    }
+
+    /// The line bell of each audience key of a live pause line, by each of its handles (pause-agents
+    /// C9 "Line bell"): owed and still to be sent, or rung and not yet answered by a drain. A key
+    /// owed several lines takes `Owed` over `Rung`. Empty while Orca is down.
+    pub(crate) fn pause_bells(&self) -> HashMap<Handle, LineBell> {
+        let mut out = HashMap::new();
+        let Some(snap) = self.snap.as_ref().filter(|_| self.up) else {
+            return out;
+        };
+        let (terms, aud) = (&self.terms, &self.pause_audience);
+        for k in self.state.keys.values() {
+            let fm = foreman(k, terms);
+            let mut best = None;
+            for p in self.pauses.iter().filter(|p| p.after.is_none()) {
+                let id = p.got.1;
+                if !hears(k, fm, aud, p) || k.is_delivered(id.item, &id.key, id.group) {
+                    continue;
+                }
+                best = match (best, line_bell(k, snap, terms, p.got.0)) {
+                    (Some(LineBell::Owed), _) | (_, Some(LineBell::Owed)) => Some(LineBell::Owed),
+                    (b, None) | (None, b) => b,
+                    (Some(b), Some(_)) => Some(b),
+                };
+            }
+            if let Some(b) = best {
+                out.extend(k.handles.iter().map(|h| (*h, b)));
+            }
+        }
+        out
+    }
+
+    /// Handles of the foreman keys, and the paused projects whose pause line every foreman key
+    /// has delivered (pause-agents C9 `ForemanClear`).
+    pub(crate) fn pause_foremen(&self) -> (Vec<Handle>, Vec<ProjectKey>) {
+        let fm: Vec<&Key> = self
+            .state
+            .keys
+            .values()
+            .filter(|k| foreman(k, &self.terms))
+            .collect();
+        let heard = self
+            .pauses
+            .iter()
+            .filter(|p| p.after.is_none())
+            .filter(|p| {
+                let id = p.got.1;
+                fm.iter()
+                    .all(|k| k.is_delivered(id.item, &id.key, id.group))
+            })
+            .filter_map(|p| p.project)
+            .collect();
+        (
+            fm.iter().flat_map(|k| k.handles.iter().copied()).collect(),
+            heard,
+        )
     }
 
     /// Whether a foreman runs (foreman-messages C4).

@@ -45,6 +45,7 @@ use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::messages::{self, Messages};
 use crate::orca::Published;
+use crate::pause;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
@@ -455,6 +456,12 @@ pub struct Core {
     scans: Arc<AtomicU32>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
+    /// The last Orca publish, for the restart view (pause-agents C9).
+    orca_pub: Option<Published>,
+    /// Restart view of the last run; empty while no project is paused (C9).
+    restart: Vec<wire::AgentSeen>,
+    foreman_clear: pause::ForemanClear,
+    woke: pause::Woke,
     /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
     #[cfg(feature = "seams")]
     after_save_hook: Option<Box<dyn FnMut() + Send>>,
@@ -791,6 +798,10 @@ impl Core {
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
             paused_lines: PausedLines::default(),
+            orca_pub: None,
+            restart: Vec::new(),
+            foreman_clear: pause::ForemanClear::default(),
+            woke: pause::Woke::default(),
             #[cfg(feature = "seams")]
             after_save_hook: None,
             #[cfg(feature = "seams")]
@@ -822,6 +833,47 @@ impl Core {
     pub(crate) fn pauses_changed(&mut self, from: usize, now: Millis) {
         self.note_pause_audience();
         self.watch.pause(&self.settings.pauses, from, now);
+        self.restart_seen(false);
+    }
+
+    /// Reruns the restart view (C9); `publish` = on an Orca publish, which also moves the
+    /// foreman and woke facts. A changed view resyncs the board (R9.9). No project paused: none.
+    pub(crate) fn restart_seen(&mut self, publish: bool) {
+        let paused: Vec<ProjectKey> = self
+            .settings
+            .paused()
+            .filter_map(|(p, _)| parse_project_key(p).ok())
+            .collect();
+        if paused.is_empty() {
+            self.restart.clear();
+            self.foreman_clear = pause::ForemanClear::default();
+            self.woke = pause::Woke::default();
+            return;
+        }
+        // shortcut: nothing until the first Orca publish, which comes at daemon start.
+        let Some(p) = &self.orca_pub else { return };
+        let bells = self.watch.pause_bells();
+        if publish && crate::orca::up(&p.state) {
+            self.woke.observe(p, &bells);
+            let (foremen, heard) = self.watch.pause_foremen();
+            self.foreman_clear.update(p, foremen, &heard, &paused);
+        }
+        let bells = self.woke.filter(bells);
+        let index = &self.index;
+        let entry = |id| index.index(id).map(|ix| index.get(ix));
+        let v = pause::seen(
+            p,
+            &self.open,
+            &|id| entry(id).map(|e| e.title.to_string()),
+            &|id| entry(id).map(|e| *index.project(e)),
+            &paused,
+            &self.foreman_clear,
+            &bells,
+        );
+        if v != self.restart {
+            self.restart = v;
+            self.log.resync();
+        }
     }
 
     /// Open assignment handles of each paused project, for the pause lines (pause-agents C5).
@@ -1976,7 +2028,7 @@ impl Core {
                     .then(|| u32::try_from(self.messages.questions()).unwrap_or(u32::MAX))
                     .filter(|n| *n > 0),
                 pauses: Some(self.pause_views()).filter(|p| !p.is_empty()),
-                restart: None,
+                restart: self.settings.paused().next().map(|_| self.restart.clone()),
             },
             out,
         );
@@ -3711,7 +3763,9 @@ impl Core {
         let w = self.watch.ack_key(k).ok_or(CoreError::NoWatch)?;
         let (index, open) = (&self.index, self.all_open());
         self.watch
-            .ack(w, a, now, |id| !open || index.index(id).is_some())
+            .ack(w, a, now, |id| !open || index.index(id).is_some())?;
+        self.restart_seen(false);
+        Ok(())
     }
 
     /// Read marks damage found at start (system status): when, bytes moved aside.
@@ -3788,6 +3842,7 @@ impl Core {
         self.note_foreman();
         // Every Orca publish passes here: project members follow its repo -> project map.
         self.observe_projects(snap);
+        self.restart_seen(true);
     }
 
     /// Earliest doorbell due time; `None` = no cycle can send now. O(keys), no allocation.
@@ -3820,6 +3875,7 @@ impl Core {
         );
         let BellDone { w, since, to, out } = d;
         self.watch.fold_bell(w, since, &to, &out, now);
+        self.restart_seen(false);
     }
 
     /// Notified when a doorbell may be due earlier (DB9).
@@ -3967,6 +4023,8 @@ impl Core {
 
     /// Rebuilds the matrix on a catalog or Orca up/down change (C14, R12.4); else no allocation.
     pub fn sync_matrix(&mut self, p: &Published) {
+        // Every publish passes here first, before `watch_orca` runs the restart view (C9).
+        self.orca_pub = Some(p.clone());
         let up = crate::orca::up(&p.state);
         let cat = &p.snap.catalog;
         if let Some((rows, was_up)) = &self.matrix_in
