@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-24T19:30:00Z
-updatedAt: 2026-12-25T10:30:00Z
+updatedAt: 2026-12-25T11:30:00Z
 approvedAt: null
 ---
 
@@ -93,6 +93,7 @@ sequenceDiagram
   6. **`ask` and `wait` wait for a turn.** They end at the answer, at `--wait` (100 s, then `running` or `waiting`), or when their caller is gone (SIGHUP, closed stdout, parent process gone). The turn goes on in all three cases, and pernixd saves its end.
   7. **Stop (R6.10).** By the asker: `pernix expert stop cs_<id>`. By a person: Stop in the session dialog, shown while a turn is open. Who may stop: the asker of the turn, the foreman and the human. The stopper writes a `stop` line, reads the row once (an answer that already ended the turn is recorded as answered), records `failed: stopped`, then closes the terminal. CLI stop: `orca terminal close`. Web Stop: pernixd of the machine in the `started` line closes it (D16). Closing the terminal ends the agent and its tool shells (spike E4, A.5 C7). A Stop clicked on another computer reaches that pernixd once the `stop` line syncs: until `ended` exists the dialog shows "Stopping…" there.
 - **D7. Who.** Add, edit, remove: human and foreman (R1.5, F8). A foreman-made expert is usable at once. Other agents: refused, they ask the foreman. Ask, read, verify: any actor on the item, from an Orca terminal (R16). Stop: the asker of the turn, the foreman and the human (D6a).
+- **D7a. Who reads the instructions (persona).** The human (session cookie) and the foreman (agent claim with `foreman: true`, F5) get them. Every other reader gets name, "Ask it about", agent unit, author, reason and scope, plus `"instructions": null, "instructionsHidden": true`; `pernix expert show` prints "Instructions: shown only to the human and the foreman." in their place. The same filter applies to every answer and stream an item agent can read: `GET /api/project` experts, project history events (`ProjectEventView.expert`), `pernix project history`, settings experts (it_987ccdc321) and the UI streams. The expert itself gets them in its start command (D2, D15). This is a rule of the normal path, not a secret store: an agent with a shell can still read local files such as `experts.jsonl` or `settings.json`.
 - **D8. `--file <path>` names context.** The expert can read the repo itself, so `--file` copies no text. It puts "Read these first: <path> (<bytes>, sha256 <hash>)" into the question and records name, size and sha256. `verify` and the transcript can then show which version of a doc the answer judged. Slip guard: `.env*`, key files (`*.pem`, `*.key`, `id_*`), `.npmrc`, `.netrc`, `credentials*` and paths under `.ssh/`, `.aws/`, `.gnupg/` are refused as `--file`, as is a question holding a token shape (`ghp_`, `github_pat_`, `sk-ant-`, `AKIA…`, `-----BEGIN … PRIVATE KEY-----`). This guards against slips only. The expert's tools can still reach such files (D3).
 - **D9. Env and guards.** The expert's terminal is a new Orca terminal: Orca gives it its own `ORCA_*` handle and the login shell's env, not the asker's `PERNIX_*` or agent session variables. The start command sets `PERNIX_EXPERT_RUN=cs_<id>`. With it set, the `pernix` CLI refuses `expert ask` ("An expert can't ask another expert", R6.8) and every write command (R9.2). Read commands work. pernixd knows the expert's handle from the `started` line and lets it read the item.
 - **D10. Release.** No write gate: `experts.jsonl` and `consultations.jsonl` are files an older pernixd does not read (item load opens named files only, `crates/pernix-store/src/item_io.rs`, project load reads `events.jsonl` only, `crates/pernix-store/src/layout.rs:110`). Both merge by line union, and the seal hashes every file in old and new pernixd alike. A machine on an older pernixd neither shows nor breaks on experts.
@@ -164,7 +165,7 @@ You are consulted as the expert "<name>" on Pernix item <id>. Your answer is adv
 
 ### HQ3. When and who creates an expert
 
-Ruled: human and foreman, foreman-made experts usable at once (R3.2). Open part (R3.4), other agents: O1 they create experts, O2 they ask the foreman. **Recommendation: O2.** One author keeps one name space per project tidy, and the foreman already owns the board. An item agent that needs an expert asks the foreman with name and need. Events that lead to a new expert: the human asks; the foreman starts or plans an item whose field no expert covers; an item agent asks the foreman (`orca orchestration ask`). The foreman writes `--reason` and the persona in its own words, never pasted item text. How the human sees a foreman-made persona: the Project page History card (`web/src/project/History.tsx`) gets `expert-added`, `expert-edited` and `expert-removed` lines with the persona in a details block (`ProjectEventKind`, `crates/pernix-model/src/wire.rs:2840`). The foreman also posts a notice thread with name, reason and persona. From it_ca183094ec on, the Experts list shows it too. All of these come after creation: a first answer can come before the human reads the persona.
+Ruled: human and foreman, foreman-made experts usable at once (R3.2). Open part (R3.4), other agents: O1 they create experts, O2 they ask the foreman. **Recommendation: O2.** One author keeps one name space per project tidy, and the foreman already owns the board. An item agent that needs an expert asks the foreman with name and need. Events that lead to a new expert: the human asks; the foreman starts or plans an item whose field no expert covers; an item agent asks the foreman (`orca orchestration ask`). The foreman writes `--reason` and the persona in its own words, never pasted item text. How the human sees a foreman-made persona: the Project page History card (`web/src/project/History.tsx`) gets `expert-added`, `expert-edited` and `expert-removed` lines with the persona in a details block for the human only (`ProjectEventKind`, `crates/pernix-model/src/wire.rs:2840`, D7a). The foreman also posts a notice thread with name, reason and where to read the instructions (Settings, Experts, or `pernix expert show <name>` as human or foreman), never the text itself: other agents read threads. From it_ca183094ec on, the Experts list shows it too. All of these come after creation: a first answer can come before the human reads the persona.
 
 ## Foreman points
 
@@ -223,7 +224,7 @@ pernix expert add <name> --about <text> (--persona <text> | --persona-file <path
 pernix expert edit <name> [same flags]       pernix expert rm <name> [--reason <text>]
 pernix expert draft "<prompt>" [--json]          # D13
 pernix expert list [--item <id>] [--json]        # D14 text
-pernix expert show <name> [--json]               # + persona, author, reason, rev
+pernix expert show <name> [--json]               # + author, reason, rev; instructions to human and foreman only (D7a)
 pernix expert ask <name> --item <id> [--session cs_<id>] [--file <path>]... [--allow-changes] [--wait <s>] (<question> | -)
 pernix expert wait cs_<id> --turn <n> [--wait <s>]
 pernix expert stop cs_<id>
@@ -237,7 +238,7 @@ pernix expert verify --item <id> <file.md>
 
 ### API (`pernix-api`)
 
-- `GET /api/project` gains `experts`, `POST /api/project/commands` gains `add-expert`, `edit-expert`, `rm-expert`. Global: `GET/PUT /api/settings/experts` (it_987ccdc321).
+- `GET /api/project` gains `experts` (instructions per D7a), `POST /api/project/commands` gains `add-expert`, `edit-expert`, `rm-expert`. Global: `GET/PUT /api/settings/experts` (it_987ccdc321).
 - `POST /api/experts/draft {prompt}` (D13, it_ca183094ec).
 - `GET /api/items/{id}/consultations`: sessions with turns, oldest first, each open turn with `live: answering | waiting | stopping` and `terminal` (handle, on its machine only). `POST` (CLI listener, `Idempotency-Key`): `started`, `sent`, `stop` or `ended` line. `POST /api/items/{id}/consultations/{cs}/stop` (human session): D6a 7 in pernixd. Item event `consultation` to UI streams.
 
@@ -253,7 +254,7 @@ pernix expert verify --item <id> <file.md>
 ### Web
 
 - **This Spec:** Project History card lines for expert events (HQ3). Item **Expert chats** list (R14). One row is one session, and the whole row is the control: expert, who asked, the first question in short, when, and "Answering…" or "Waiting for you" while a turn is open. Each row ends in the chevron the app uses for rows that open something, with the app's hover and focus look. A click opens a dialog (a sheet on a phone) with the conversation: each question, answer and follow-up with its time, failures as a muted line, "Answering…", "Waiting for you in its terminal." or "Stopping…" under the expert as sender while a turn is open, and the session id behind Copy id. While the expert's terminal is open on this computer, the footer shows Open terminal (`focusTerminal`) beside Stop. No subtitle and no Close button: the X, Escape and a click outside close it. The footer shows only while Stop is there. A Pernix line under an answer shows only when it has something to say (files changed, cut answer). No second card below the list. No tool calls, no thinking (R14, R8.2).
-- **it_ca183094ec:** Settings **Experts** group, New and Edit dialog with the prompt box (D13) and the rights line of Appendix B.
+- **it_ca183094ec:** Settings **Experts** group, New and Edit dialog with the prompt box (D13). Agent, Model and Effort use the app's own agent select of the item's Start card (`Select` with `avatar`, `web/src/assign/Pickers.tsx`). Shared change, built in it_ca183094ec: `SelectOption` (`web/src/ui/Select.tsx`) gains an optional `avatar`, passed to the menu item (`web/src/ui/Menu.tsx`), which shows `Avatar` (`web/src/ui/Avatar.tsx`) before the label. The agent select sets it, so the item's Start card list (`web/src/assign/Pickers.tsx`) shows the logos too.
 - **it_6ecb454421:** item **Experts** panel in two groups: "Assigned" (solid rows, part, Required, asked count) and "Suggested" (muted, dashed frame, Assign only, R4.6-4.7). Assign dialog.
 - **it_987ccdc321:** "Applies to" (this project / all projects on this computer).
 
@@ -262,7 +263,7 @@ pernix expert verify --item <id> <file.md>
 - `<login>/project/experts.jsonl`: `ProjectEvent` lines with `ProjectOp::Expert` (D4, D10).
 - `settings.json` key `experts`: every global change, oldest first (it_987ccdc321).
 - `items/<id>/consultations.jsonl`: `started`, `sent`, `stop` and `ended` lines (D11). The answer is the expert's last message only.
-- `ProjectEventKind` gains `expert-added`, `expert-edited`, `expert-removed`. `ProjectEventView` gains optional `expert`.
+- `ProjectEventKind` gains `expert-added`, `expert-edited`, `expert-removed`. `ProjectEventView` gains optional `expert` (instructions per D7a).
 - `pernix_orca::Agent` gains `address`, `state_started_at`, `last_assistant_message`.
 - TS: `ExpertView`, `ConsultSessionView` (with `live`, `terminal`), `ConsultTurnView`, `ExpertDraft`.
 
@@ -328,10 +329,10 @@ graph LR
 
 ## Screens (R11)
 
-Built headless with Playwright on the real web app (`web/dist` + e2e fake server). Expert parts use the app's own classes. Desktop 1440 px, phone 393 px. The approved screens stay. This rewrite changes only the rights line (screen 2), the waiting text (screens 5, 6) and the Open terminal link (screen 6). Re-rendered: screen 2 desktop light, dark and phone, screen 5 desktop light, dark, phone list and phone sheet, screen 6 desktop (`2-new-expert-{desktop,desktop-dark,phone}.png`, `5-expert-chats-{desktop,desktop-dark,list-phone}.png`, `5-expert-chat-open-phone.png`, `6-session-dialog-desktop.png`, for the item thread). Screens 1, 3 and 4 keep their approved pictures.
+Built headless with Playwright on the real web app (`web/dist` + e2e fake server). Expert parts use the app's own classes. Desktop 1440 px, phone 393 px. The approved screens stay. This rewrite changes the waiting text (screens 5, 6) and the Open terminal link (screen 6). Screen 2 (human, th_74042551b2): Instructions hint, the Start card's agent selects with the agent's logo, no rights line. Re-rendered: screen 2 desktop light, dark, phone and desktop with the Agent list open (`2-new-expert-agent-list-desktop.png`), the Start card with its agent list open (`start-card-agent-list-desktop.png`), screen 5 desktop light, dark, phone list and phone sheet, screen 6 desktop (`2-new-expert-{desktop,desktop-dark,phone}.png`, `5-expert-chats-{desktop,desktop-dark,list-phone}.png`, `5-expert-chat-open-phone.png`, `6-session-dialog-desktop.png`, for the item thread). Screens 1, 3 and 4 keep their approved pictures.
 
 1. Settings, Experts group (it_ca183094ec): list with agent, model, author and reason, unavailable state, New expert.
-2. New expert dialog (it_ca183094ec): prompt box with Fill in, Name, "Ask it about", Instructions, Agent, Model, Effort and the rights line of Appendix B.
+2. New expert dialog (it_ca183094ec): prompt box with Fill in, Name, "Ask it about", Instructions with its hint, Agent (logo in the field and in the list), Model and Effort as the Start card's selects. No rights line.
 3. Item Experts panel (it_6ecb454421): "Assigned" and "Suggested" as separate groups, suggested rows muted with Assign only.
 4. Assign an expert dialog (it_6ecb454421): expert, part, Required switch.
 5. Item Expert chats (this Spec): one row per session, one row waiting for you. Desktop light and dark, phone list, and one session open as a sheet on phone.
@@ -493,9 +494,9 @@ No. A person picks a chat by expert, asker and time. The id only matters for quo
 | About help | Agents read the name and this line to choose whom to ask: in pernix expert list and in start prompts. | Agents read the name and this line to pick whom to ask. |
 | About error, too long (new) | none | Keep it under 200 characters. |
 | Persona label | Persona | Instructions |
-| Persona help | The expert's own instructions. Item text and questions cannot change them. | What the expert is told before every question. Questions can't change it. |
-| Unit labels | Agent, Model, Effort | Agent, Model, Effort |
-| Rights line | Works in the asking agent's folder with its usual tools and your Orca permission setting. Pernix lists files that change in that folder while it works, and actions your setting refused. Actions your setting allows are not listed. | Works in its own Orca terminal, in the asking agent's folder, with its usual tools and your Orca permission setting. It is told not to change files unless asked. When it needs your permission, it waits for you in its terminal. Pernix lists files that change in that folder while it works. |
+| Persona help | The expert's own instructions. Item text and questions cannot change them. | Expert's system prompt or persona. Used to initialise the agent. No other agent sees this. (human, th_74042551b2) |
+| Unit labels | Agent, Model, Effort | Agent, Model, Effort (the Start card's selects, agent logo in the field) |
+| Rights line | Works in its own Orca terminal, in the asking agent's folder, with its usual tools and your Orca permission setting. It is told not to change files unless asked. When it needs your permission, it waits for you in its terminal. Pernix lists files that change in that folder while it works. | (removed, no replacement: human, th_74042551b2) |
 | Buttons | Cancel, Create expert | Cancel, Create expert |
 | Buttons, edit | none | Cancel, Save |
 
@@ -687,3 +688,4 @@ No. A person picks a chat by expert, asker and time. The id only matters for quo
 - 2026-12-25: human's second answers: no limits and no cost (D6, NG8), session row opens a dialog, Suggested has only Assign, split with item ids, copywriter texts (Appendix B).
 - 2026-12-25: human ruling th_74042551b2 (Q6, Q7) and requirements v4: experts run in Orca terminals, started as agents. D2 start command seam, D6a turn rule and stop by terminal close, D15 frame, D16 terminal close rules, D17 answers Q1-Q8, D18 checks; runner, `end_agent`, pid, boot id and start-time checks, `pernix-agent` crate and parsers removed; permission questions wait in the terminal; rights line, waiting texts and Open terminal (screens 2, 5, 6 re-rendered); A.2-A.4 replaced by A.5; OP1 Windows.
 - 2026-12-25: foreman check: expert waiting raises `WaitingHuman` `ExpertWaiting` on Needs you, card chip and item notice (D6a 5a), missing handles count only after a good `terminal.list` read (D6a 4, D16 4), 10 s tick while a turn is open and the Q5 gap named, `turn: u32`, Windows start in it_4dffe2cdb3, `terminal.close` for recorded handles only, signed-out case in the fake; OP1 closed.
+- 2026-12-25: human on screen 2 (th_74042551b2): Instructions hint, Start card agent selects with logo in field and list (shared `Select`/`Menu` change in it_ca183094ec), rights line removed (screen text, Appendix B, it_ca183094ec); instructions shown only to human and foreman (D7a), foreman notice names where to read them (HQ3); screen 2 re-rendered.
