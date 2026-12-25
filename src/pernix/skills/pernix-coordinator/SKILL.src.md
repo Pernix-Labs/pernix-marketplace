@@ -25,14 +25,14 @@ Plugin {{PLUGIN_VERSION}}. Requires pernix {{CLI_VERSION}}.
 3. Every question outside your authority goes to the foreman (`## Foreman`). Keep working on what it does not block.
 4. Never a built-in question tool.
 5. An opencode worker never gets `--model` or `--effort` on `orca orchestration worker-start`, a line Pernix prints included: Orca refuses them.
-6. Every question you ask goes through `orca orchestration ask` (`## Foreman`). Never a question as terminal text only. Every question you answer (a worker's, the foreman's) gets `orca orchestration reply --id <msg> --body "<answer>" --json`, never an `orca orchestration send`.
+6. Every question you ask goes through `orca orchestration ask` (`## Foreman`), never terminal text only. Every question you answer (a worker's, the foreman's) gets `orca orchestration reply --id <msg> --body "<answer>" --json`, never an `orca orchestration send`.
 7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`. On a reviewer's `worker_done`, read `pernix item show <id> --json` first and dispose only once its round shows the verdict; no verdict -> a task to its terminal to record it.
 8. Right after each `worker-start` and `pernix role start`, and on `tab-not-open`: `## Terminal check` in `resume.md`.
 9. Agents of the roles below you: the `pernix` skill, Role agents.
 
 ## Start
 
-Before `run-create`, read `pernix item show <id> --json`. If your item is past Planned and its worktree holds work (commits beyond the base, uncommitted changes, earlier workers in this worktree): read `resume.md`, run no assignee command, start no worker, and end the turn until mail `FOREMAN: linked`. On a match, create no Run.
+Before `run-create`, read `pernix item show <id> --json`. If your item is past Planned and its worktree holds work (commits beyond the base, uncommitted changes, earlier workers here): read `resume.md`, run no assignee command, start no worker, and end the turn until mail `FOREMAN: linked`. On a match, create no Run.
 
 ```sh
 orca status --json                                                # not ready -> orca open --json
@@ -231,10 +231,10 @@ After `pernix spec status <id>` exits 0, in this order:
 
 - No human reads the terminal, orchestration messages, asks or notifications. The only way to reach the human is an item thread (`pernix thread open`, `pernix thread reply`). Never use a built-in question tool.
 - You open a human-facing thread only on the foreman's `thread:` directive, and only on your own item. Never relay thread content to another channel.
-- Open: `pernix thread open <id> --title <title> --body-file <file> --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`.
-- Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences. Set `--needs-reply` only on a post that asks the human something.
+- Open: `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --no-reply --key <k>`.
+- Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences. `--needs-reply` asks the human something, `--no-reply` asks nothing.
 - `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`, for example `c-<item hex>-<n>`.
-- `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18: keep the command and retry it at the next wake (mail or doorbell) with the same `--key` and `--body-file`. Exit 17: shorten the body. Exit 2, exit 10, exit 15: fix the command. The same holds for `pernix thread open`.
+- `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18: keep the command and retry it at the next wake (mail or doorbell) with the same `--key` and `--body-file`. Exit 17: shorten the body. Exit 2, exit 10, exit 15: fix the command. Same for `pernix thread open`.
 
 Product change: a change to what the product does or its scope beyond the approved docs and the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
 - Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human's goal.

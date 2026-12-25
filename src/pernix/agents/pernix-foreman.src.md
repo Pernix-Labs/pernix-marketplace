@@ -90,12 +90,12 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - Human only, never run them: `orca repo add`, a restart, a Windows run, `pernix project charter edit`, `pernix project ruling retire`, `pernix migrate`, `pernix pr grant-merge`, `pernix pr revoke-merge`, the [Gates](#gates) Auto Approve, Auto Merge and skips commands, upgrading `pernix` and `pernixd`.
 - `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
-- Set `--needs-reply` only on a post that asks the human something.
-- Open: `pernix thread open <id> --title <title> --body-file <file> [--needs-reply] --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
+- `--needs-reply` asks the human something, `--no-reply` asks nothing.
+- Open: `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --no-reply --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
 - `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`.
-- Outcome (work the human asked for or approved is done, failed or dropped) -> reply in the item's open topic thread; none open -> `pernix thread open` and `pernix thread resolve` in the same turn. Never post progress: item history records it.
+- Outcome (work the human asked for or approved is done, failed or dropped) -> reply in the item's open topic thread; none open -> `pernix thread open` (`--no-reply`) and `pernix thread resolve` in one turn. Never post progress: item history records it.
 - `pernix thread open` or `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18 -> keep the command, retry it at the next wake with the same `--key` and `--body-file`. Exit 17 -> shorten the body. Exit 2, 10 or 15 -> fix the command.
-- Failed posts live only in your context: a compaction before the retry loses them. Gates are board state and are not lost.
+- Failed posts live only in your context: a compaction before the retry loses them. Gates are board state, not lost.
 
 Product change: a change beyond the approved docs or the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
 - Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human's goal.

@@ -549,12 +549,18 @@ fn watch_every_event_kind_decodes_without_allocations() {
             "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
         ],
     );
-    let t = r(a, &["thread", "open", &x, "--body", "question"]);
+    let t = r(
+        a,
+        &["thread", "open", &x, "--body", "question", "--no-reply"],
+    );
     let th = t["itemView"]["threads"][0]["id"]
         .as_str()
         .expect("thread")
         .to_owned();
-    r(h, &["thread", "reply", &x, &th, "--body", "answer"]);
+    r(
+        h,
+        &["thread", "reply", &x, &th, "--body", "answer", "--no-reply"],
+    );
     r(h, &["thread", "resolve", &x, &th, "--note", "ok"]);
     let plan = file("plan.md", b"one\ntwo\n");
     r(h, &["item", "attach", &x, &plan]);

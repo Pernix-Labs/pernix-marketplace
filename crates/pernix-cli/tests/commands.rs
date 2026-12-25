@@ -204,9 +204,15 @@ fn every_form_happy_path_and_rejection() {
     w.ok(h, &["item", "role-agent", &x, "qa", "--agent", "claude"]);
 
     // Threads.
-    let t = w.ok(a, &["thread", "open", &x, "--body", "question"]);
+    let t = w.ok(
+        a,
+        &["thread", "open", &x, "--body", "question", "--no-reply"],
+    );
     let th = id_of(&t, "threads");
-    w.ok(h, &["thread", "reply", &x, &th, "--body", "answer"]);
+    w.ok(
+        h,
+        &["thread", "reply", &x, &th, "--body", "answer", "--no-reply"],
+    );
     w.ok(h, &["thread", "resolve", &x, &th, "--note", "ok"]);
     w.ok(a, &["thread", "reopen", &x, &th]);
 
@@ -877,7 +883,14 @@ fn inline_body_over_the_limit_is_too_large_before_sending() {
     let o = pernix(
         &d,
         &fakes,
-        &["thread", "open", "it_0000000000", "--body", &big],
+        &[
+            "thread",
+            "open",
+            "it_0000000000",
+            "--body",
+            &big,
+            "--no-reply",
+        ],
         &[],
     );
     assert_eq!(
@@ -1000,7 +1013,7 @@ fn thread_open_title_flag_and_show_line() {
         .unwrap()
         .to_owned();
     let open = |extra: &[&str]| {
-        let mut a = vec!["--json", "thread", "open", &x, "--body", "q"];
+        let mut a = vec!["--json", "thread", "open", &x, "--body", "q", "--no-reply"];
         a.extend_from_slice(extra);
         let v = roundtrip!(Applied<'_>, expect(&d, &fakes, &[], &a, 0));
         let t = v["itemView"]["threads"]
@@ -1019,7 +1032,16 @@ fn thread_open_title_flag_and_show_line() {
         let o = pernix(
             &d,
             &fakes,
-            &["thread", "open", &x, "--body", "q", "--title", bad],
+            &[
+                "thread",
+                "open",
+                &x,
+                "--body",
+                "q",
+                "--title",
+                bad,
+                "--no-reply",
+            ],
             &[],
         );
         assert_eq!(o.status.code(), Some(2), "{bad:?}");
@@ -1051,7 +1073,10 @@ fn thread_read_command_and_unread_show_line() {
     let x = w.create("task", "Reads");
     // Past the read baseline (daemon start on a frozen clock).
     d.clock.advance(1_000);
-    let t = w.ok(Some(A), &["thread", "open", &x, "--body", "question"]);
+    let t = w.ok(
+        Some(A),
+        &["thread", "open", &x, "--body", "question", "--no-reply"],
+    );
     let th = id_of(&t, "threads");
     let po = t["itemView"]["threads"][0]["posts"][0]["id"]
         .as_str()
@@ -1402,7 +1427,16 @@ fn item_show_json_equals_http() {
     let title = "Retry budget for flaky CI";
     w.ok(
         a,
-        &["thread", "open", &x, "--body", "question", "--title", title],
+        &[
+            "thread",
+            "open",
+            &x,
+            "--body",
+            "question",
+            "--title",
+            title,
+            "--no-reply",
+        ],
     );
     w.ok(a, &["item", "branch", &x, "feat/parity"]);
     w.ok(a, &["item", "pushed", &x, &sha(1)]);

@@ -105,7 +105,7 @@ test('claim section', () => {
 test('items section', () => {
   has(section('Items'), '`pernix item list --json`', '`pernix item show <id> --json`', '`pernix item create', '`pernix item edit <id>', '`pernix item move <id> --to <status>`',
     '`pernix item dep add <id> <target>`', '`pernix item dep rm <id> <target>`', '`pernix item attach <id> <path>`', '`pernix item notes <id> <attachment>`',
-    'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them', 'create without it and ask the human on the new item\'s thread',
+    'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them', "create without it and ask the human on the new item's thread",
     '`pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`:', 'any own Auto Approve value,', 'Task or Spike to Spec is never refused that way',
     '`--qa <yes|no>`', '`pernix item qa <id> <yes|no>`', '`QaUndeclared`', '`--relates-to <item id>`')
 })
@@ -117,7 +117,7 @@ test('spike section', () => {
 
 test('docs section', () => {
   has(section('Docs'), '`requirements`', '`design`', '`tasks`', 'local files', '`pernix doc upload <id> <doc> <path>`', '`pernix doc submit <id> <doc>`',
-    '`pernix item notes <id> <attachment>`', 'Never edit a doc by changing files under `.pernix/`')
+    '`pernix item notes <id> <attachment>`', 'Never edit a doc under `.pernix/`')
 })
 
 test('threads section', () => {
@@ -168,7 +168,7 @@ test('doorbell section', () => {
 })
 
 test('codex unsupported stated', () => {
-  has(section('Doorbell'), 'Codex is not supported for doorbells: its sandbox blocks `orca`. There is no workaround.')
+  has(section('Doorbell'), 'Codex is not supported for doorbells: its sandbox blocks `orca`, with no workaround.')
 })
 
 test('never section', () => {
