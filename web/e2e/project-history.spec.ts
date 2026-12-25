@@ -1,9 +1,11 @@
+import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { CharterView, ProjectEventView, SystemStatus } from "../src/api";
 import {
   boardOf,
   charterView,
   contextView,
+  expertEvents,
   PROJECT_KEY,
   projectEvents,
   projectRow,
@@ -216,4 +218,28 @@ test("frame rereads first page only; with more loaded shows reload", async ({ fa
   await expect(titles(h)).toHaveCount(5);
   await expect(h.getByRole("status")).toHaveCount(0);
   expect(pages(fake)).toEqual([PAGE, PAGE, `${PAGE}&before=${projectEvents(4)[3].id}`, PAGE]);
+});
+
+test("expert lines show the reason and the instructions, and pass axe", async ({ fake, page }) => {
+  fake.setProject(NAME, projectView(), expertEvents());
+  await open(page, fake);
+  const h = await history(page);
+  await expect(titles(h)).toHaveText([
+    "Removed expert PostgreSQL DBA",
+    "Changed expert PostgreSQL DBA",
+    "Added expert PostgreSQL DBA",
+  ]);
+  const rows = h.locator(".px-proj__row");
+  await expect(rows.nth(2).locator(".px-proj__why")).toHaveText("design needs a DBA");
+  await expect(rows.nth(0).locator(".px-proj__details")).toHaveCount(0);
+  const persona = rows.nth(2).locator(".px-proj__details");
+  await persona.locator("summary").click();
+  await expect(persona.locator(".px-proj__quote")).toHaveText(
+    "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
+  );
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
 });

@@ -23,6 +23,7 @@ import type {
   DocState,
   EventKind,
   EventView,
+  ExpertView,
   Field,
   Flag,
   FlagKind,
@@ -1905,6 +1906,37 @@ export const projectEvents = (n: number): ProjectEventView[] =>
     if (k % 3 === 2) return { ...base, kind: "ruling-added", ruling: rulingView(k) };
     return { ...base, kind: "context-added", context: contextView(k) };
   });
+
+/** Expert lines for TC1: the foreman's add with reason and persona, a human edit, a removal. */
+export const expertEvents = (): ProjectEventView[] => {
+  const foreman = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };
+  const expert = (o: Partial<ExpertView>): ExpertView =>
+    ({
+      id: peId("e", 1),
+      name: "PostgreSQL DBA",
+      description: "Ask it about indexes and query plans",
+      instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
+      instructionsHidden: false,
+      agent: "claude",
+      model: "opus",
+      effort: null,
+      by: foreman,
+      at: T0 + 1000,
+      reason: "design needs a DBA",
+      ...o,
+    }) satisfies ExpertView;
+  const edited = expert({
+    instructions: "You are a PostgreSQL DBA. Answer with the query plan, the index and the risk.",
+    by: "human",
+    at: T0 + 2000,
+    reason: undefined,
+  });
+  return [
+    { id: peId("e", 3), kind: "expert-removed", by: "human", at: T0 + 3000, expert: edited },
+    { id: peId("e", 2), kind: "expert-edited", by: "human", at: T0 + 2000, expert: edited },
+    { id: peId("e", 1), kind: "expert-added", by: foreman, at: T0 + 1000, expert: expert({}) },
+  ];
+};
 
 /** W5 system with only the key-shaped sample project and one member repo. */
 export const systemSample = {
