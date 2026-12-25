@@ -39,7 +39,7 @@ fn claim_agent_model_and_partial_env() {
     );
     let id = out.lines().next().unwrap().to_owned();
     assert!(id.starts_with("it_"), "{out}");
-    let open = ["thread", "open", id.as_str(), "--body", "hi"];
+    let open = ["thread", "open", id.as_str(), "--body", "hi", "--no-reply"];
 
     // Full claim + agent/model: `cli-terminal`, the terminal's handle, the model recorded.
     let full = claim_env(A);

@@ -204,27 +204,36 @@ fn merge_refused_needs_attention() {
     );
 }
 
+/// A Draft waits for no one by its state alone, whoever made it and whatever it was before (W5).
 #[test]
-fn proposal_for_every_draft_but_a_never_approved_human_one() {
+fn draft_raises_no_flag_without_an_open_question() {
     let mut item = fixture(ItemType::Task, Status::Draft);
     item.actors.push(fm_agent());
-    let want = Some((FlagReason::Proposal, Millis(100)));
-    // Foreman, another agent, `pernix migrate`.
-    for by in [ActorRef::Agent(3), ActorRef::Agent(0), ActorRef::System] {
+    for by in [
+        ActorRef::Human,
+        ActorRef::Agent(3),
+        ActorRef::Agent(0),
+        ActorRef::System,
+    ] {
         item.created_by = by;
         for stale_go in [false, true] {
-            // true: stored by a version that kept the go on a move back to Draft.
             item.human_go = stale_go;
-            assert_eq!(get(&item, FlagKind::WaitingHuman), want, "{by:?}");
+            assert_eq!(get(&item, FlagKind::WaitingHuman), None, "{by:?}");
         }
     }
-    item.created_by = ActorRef::Human;
-    assert_eq!(get(&item, FlagKind::WaitingHuman), want, "stale go");
-    item.human_go = false;
-    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
-    item.created_by = ActorRef::System;
-    item.status = Status::Planned;
-    assert_eq!(get(&item, FlagKind::WaitingHuman), None);
+}
+
+/// An agent's open question on a Draft shows as the thread's turn, raised at the question.
+#[test]
+fn open_question_on_a_draft_raises_thread_turn() {
+    let mut item = fixture(ItemType::Task, Status::Draft);
+    let t = thread(1, ActorRef::Agent(0), 40);
+    let id = t.id;
+    item.threads.push(t);
+    assert_eq!(
+        get(&item, FlagKind::WaitingHuman),
+        Some((FlagReason::ThreadTurn(id), Millis(40)))
+    );
 }
 
 #[test]

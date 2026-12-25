@@ -137,8 +137,26 @@ fn caps_magic_bytes_svg_and_post_images() {
     let svg = t.file("logo.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
     let before = t.staging();
     for args in [
-        &["thread", "open", &x, "--body", "b", "--image", &fake][..],
-        &["thread", "open", &x, "--body", "b", "--image", &svg],
+        &[
+            "thread",
+            "open",
+            &x,
+            "--body",
+            "b",
+            "--image",
+            &fake,
+            "--no-reply",
+        ][..],
+        &[
+            "thread",
+            "open",
+            &x,
+            "--body",
+            "b",
+            "--image",
+            &svg,
+            "--no-reply",
+        ],
         &["item", "upload", &x, &svg],
         &["item", "attach", &x, &svg],
     ] {
@@ -153,7 +171,16 @@ fn caps_magic_bytes_svg_and_post_images() {
     let body = t.file("body.md", b"see *this*");
     let v = t.json(
         None,
-        &["thread", "open", &x, "--body-file", &body, "--image", &shot],
+        &[
+            "thread",
+            "open",
+            &x,
+            "--body-file",
+            &body,
+            "--image",
+            &shot,
+            "--no-reply",
+        ],
     );
     let item = &v["itemView"];
     let thread = &item["threads"][0];

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_agent_name, parse_idem_key, parse_machine_name, parse_model_name};
 use pernix_model::{
-    ActorRef, CaseReview, Category, Channel, Check, CheckState, Ci, Effort, Field, FlagReason, Id,
+    ActorRef, CaseReview, Category, Channel, Check, CheckState, Ci, Effort, Field, FlagKind, Id,
     ItemType, LwwLoss, Millis, Observations, Op, Post, Priority, RuleError, SealCheck, Size, Stage,
     StartRequest, Status, Thread, ThreadState, Verdict,
 };
@@ -328,9 +328,9 @@ fn pre_matrix_items_load_unchanged() {
 }
 
 /// `item-draft-go` was written by v0.0.16: approved, then moved back to Draft with `humanGo`
-/// kept. It loads and re-saves unchanged, waits for the human, and stays closed to T18 without a quote.
+/// kept. It loads and re-saves unchanged, carries no flag, and stays closed to T18 without a quote.
 #[test]
-fn old_draft_with_kept_go_loads_and_waits_for_the_human() {
+fn old_draft_with_kept_go_loads_and_stays_closed() {
     let s = Scratch::new();
     let staging = s.root.join("staging");
     let fixture = Path::new(FIXTURES).join("item-draft-go");
@@ -345,8 +345,8 @@ fn old_draft_with_kept_go_loads_and_waits_for_the_human() {
 
     let board = rules::VecBoard::default();
     let f = pernix_rules::flags(&item, &board, &Observations::default(), 2, rules::NOW);
-    assert!(f.iter().any(|f| f.reason == FlagReason::Proposal), "{f:?}");
-    // Closed by the stored flag and, once that is cleared, by history alone.
+    assert!(f.iter().all(|f| f.kind != FlagKind::WaitingHuman), "{f:?}");
+    // Closed by the kept go and, once that is cleared, by history alone.
     for go in [true, false] {
         item.human_go = go;
         let cmd = rules::cmd("k1", rules::mv_unquoted(Status::Abandoned));

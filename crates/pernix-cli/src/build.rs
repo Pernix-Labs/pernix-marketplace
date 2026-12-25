@@ -1132,7 +1132,7 @@ fn post(
     }
     let post = NewPost {
         body: a.body.as_deref().unwrap_or("").into(),
-        needs_reply: a.needs_reply,
+        needs_reply: a.reply.needs_reply,
         images: images.into(),
         cites: a.cite.clone().into(),
         title: None,
@@ -1537,8 +1537,8 @@ mod tests {
             }
             (["item", "note"], Some("delete")) => vec![ID, "--delete", "nt_0123456789"],
             (["item", "request-changes"], _) => vec![ID, "at_0123456789"],
-            (["thread", "open"], _) => vec![ID, "--body", "hi"],
-            (["thread", "reply"], _) => vec![ID, "th_0123456789", "--body", "hi"],
+            (["thread", "open"], _) => vec![ID, "--body", "hi", "--no-reply"],
+            (["thread", "reply"], _) => vec![ID, "th_0123456789", "--body", "hi", "--no-reply"],
             (["thread", "resolve" | "reopen"], _) => vec![ID, "th_0123456789"],
             (["item", "branch"], _) => vec![ID, "feat/x"],
             (["item", "pushed"], Some("pr")) => vec![ID, SHA, "--pr", "7"],
@@ -2133,6 +2133,7 @@ mod tests {
             "x.png",
             "--image",
             "y.gif",
+            "--no-reply",
         ]);
         assert!(matches!(p.steps[0], Step::Upload { image: true, .. }));
         assert!(matches!(p.steps[1], Step::Upload { image: true, .. }));
