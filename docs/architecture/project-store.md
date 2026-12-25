@@ -8,13 +8,13 @@ Spec: [2026-11-28-project-store](../specs/2026-11-28-project-store/requirements.
 
 | Component | Where | Role |
 |---|---|---|
-| Model | `crates/pernix-model/src/project.rs`, `wire.rs` | `ProjectEvent { id, k, at, by, project, op, origin }`, `ProjectOp` (`Charter`, `Ruling`, `Retire`, `Context`, `Remove`), id kind `pe`. `ContextTarget` is `Path`, `Link` or `Note { text, machine, replaces }` (it_3402bde059); a note's `why` is its title. `NOTES_MAX` = 30 active notes per project. `ContextView.kind` (`path`, `link`, `note`) names which of `path`, `link` and `text` is set. Views `ProjectView`, `CharterView`, `RulingView`, `ContextView`, `ProjectEventView`, command `ProjectCommand`, reply `ProjectWriteResult`. CLI-only `ProjectQuery`, `ProjectMigrateRequest`, `ProjectMigrateResult`. |
+| Model | `crates/pernix-model/src/project.rs`, `wire.rs` | `ProjectEvent { id, k, at, by, project, op, origin }`, `ProjectOp` (`Charter`, `Ruling`, `Retire`, `Context`, `Remove`, `Expert` ([experts](experts.md))), id kind `pe`. `ContextTarget` is `Path`, `Link` or `Note { text, machine, replaces }` (it_3402bde059); a note's `why` is its title. `NOTES_MAX` = 30 active notes per project. `ContextView.kind` (`path`, `link`, `note`) names which of `path`, `link` and `text` is set. Views `ProjectView`, `CharterView`, `RulingView`, `ContextView`, `ProjectEventView`, command `ProjectCommand`, reply `ProjectWriteResult`. CLI-only `ProjectQuery`, `ProjectMigrateRequest`, `ProjectMigrateResult`. |
 | Rules | `crates/pernix-rules/src/project.rs` | Pure. `fold` (dedupe by id, charter current = max `(v, id)`, conflicts off the `base` chain minus `resolves`; a note's `replaces` removes the note it names, never a path or link) and `check` (role, then shape, then state; `add-note` past `NOTES_MAX` without `replaces` is refused `bad-request`, field `replaces`). |
-| Store | `crates/pernix-store/src/project.rs`, `repo.rs` | `<login>/project/events.jsonl`, one compact JSON line per event, `deny_unknown_fields`. `Repo::project_events`, `Repo::append_project` (journal append), `Repo::is_writable`. Merge needs no new code: `*.jsonl` outside `items/` merges by line union. |
+| Store | `crates/pernix-store/src/project.rs`, `repo.rs` | `<login>/project/events.jsonl`, one compact JSON line per event, `deny_unknown_fields`. `Expert` events go to `<login>/project/experts.jsonl` instead. `Repo::project_events`, `Repo::append_project` (journal append), `Repo::is_writable`. Merge needs no new code: `*.jsonl` outside `items/` merges by line union. |
 | Engine | `crates/pernix-engine/src/project.rs` | `SlotProject` per repo slot in memory. `project_of` maps an Orca repo to its stored key. `project_command` (fan-out, partial failure count), `project_migrate`, `project_view`, `project_history`, repair. |
 | Events | `crates/pernix-engine/src/events.rs` | `EventLog::project`: `event: project` frame `{"project":"<key>"}` to UI streams. No `Meta`, so `pernix watch` never sees it. |
 | API | `crates/pernix-api/src/project.rs` | `GET /api/project`, `GET /api/project/history`, `POST /api/project/commands` (both listeners), `POST /api/project/migrate` (CLI listener, human only). |
-| CLI | `crates/pernix-cli/src/project.rs`, `forms.rs` | `pernix project show`, `charter [edit]`, `rulings [--all]`, `ruling add|retire`, `context [add|note|rm|show]` (`context --full` adds note texts; the list is one line per entry), `history`, `pause`, `resume` ([watch doorbell](watch-doorbell.md#pause-events); these two need `--project`, repeatable). The others take `--project <key>` (default: the project of the repo at the current directory) and `--json`. |
+| CLI | `crates/pernix-cli/src/project.rs`, `forms.rs` | `pernix project show`, `charter [edit]`, `rulings [--all]`, `ruling add|retire`, `context [add|note|rm|show]` (`context --full` adds note texts; the list is one line per entry), `history`, `pause`, `resume`, and `pernix expert add|edit|rm|show|list` ([experts](experts.md)) ([watch doorbell](watch-doorbell.md#pause-events); these two need `--project`, repeatable). The others take `--project <key>` (default: the project of the repo at the current directory) and `--json`. |
 
 ## Project key
 
@@ -50,7 +50,7 @@ sequenceDiagram
 |---|---|
 | read | every authenticated actor, both listeners |
 | `save-charter`, `retire-ruling` | H |
-| `add-ruling`, `add-context`, `remove-context`, `add-note` | H, FM |
+| `add-ruling`, `add-context`, `remove-context`, `add-note`, `add-expert`, `edit-expert`, `rm-expert` | H, FM |
 | project migrate | H, CLI listener |
 
 ## Compatibility
@@ -59,7 +59,7 @@ Store `SCHEMA` stays 1. `PROTOCOL` is 11 ([watch-doorbell](watch-doorbell.md#pro
 
 Notes (it_3402bde059) add the `context` keys `text`, `machine` and `replaces` with `SCHEMA` still 1, shipped in two releases instead of a bump: a bump changes nothing for repos already at `schema = 1` unless the marker is rewritten, and a rewritten marker makes a pernixd from before notes refuse every write in that repo. v0.0.19 is the release that carries the reader. From the release after it, `POST /api/project/commands` accepts `add-note`; a pernixd older than v0.0.19 fails its project file on the first note line, as below. Start the writes only after v0.0.19 or later is installed on every machine. Mixed CLI and daemon: an older `pernix` prints a note as a `link` with no target, and a newer `pernix` reading an older daemon infers a missing `kind` (`path` when `path` is set, else `link`); `PROTOCOL` stays, so `/healthz` does not catch the first. Ship both in one install.
 
-Any other change to the project line format, a new `op` or a new key, needs a store `SCHEMA` bump. Readers parse lines with `deny_unknown_fields`, and one bad line fails the whole file (D16), so a `SCHEMA` 1 reader would drop that repo's project data without a warning.
+Experts add the `expert` op in their own file, `experts.jsonl`, that an older pernixd never reads, so no bump ([experts](experts.md#compatibility)). Any other change to the `events.jsonl` line format, a new `op` or a new key, needs a store `SCHEMA` bump. Readers parse lines with `deny_unknown_fields`, and one bad line fails the whole file (D16), so a `SCHEMA` 1 reader would drop that repo's project data without a warning.
 
 ## Limits
 

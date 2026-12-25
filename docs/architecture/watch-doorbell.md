@@ -73,7 +73,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Orca-write placement
 
-`pernixd` writes two things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` (`crates/pernix-orca/src/focus.rs`) is its only socket write, from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus sends its name through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
+`pernixd` writes three things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` and `terminal.close` (`crates/pernix-orca/src/focus.rs`) are its only socket writes: focus from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)), close for an expert's recorded terminal ([experts](experts.md)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus and close send their names through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
 
 ## Protocol
 
