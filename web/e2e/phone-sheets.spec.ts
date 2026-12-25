@@ -1,4 +1,4 @@
-import { itemFor } from "./fake/fixtures";
+import { itemFor, SPEC, spec } from "./fake/fixtures";
 import { expect, test } from "./test";
 
 const ID = "it_0000000001";
@@ -30,6 +30,41 @@ test("a tap outside a sheet only closes it; the page under the tap does not chan
   await expect(sheet).toHaveCount(0);
   await expect(type.getByRole("radio", { name: "Spec", exact: true })).toBeChecked();
   expect(fake.commands()).toEqual([]);
+
+  // The notes card sheet on the item description closes on a touch outside it, and the press does not reach the page.
+  fake.setItem({
+    ...spec,
+    notes: [],
+    submissions: [],
+    description: "First line here\n\nSecond line of the description",
+    descriptionHtml: "<p>First line here</p>\n<p>Second line of the description</p>",
+  });
+  await page.goto(`/items/${SPEC}`);
+  const text = page.getByRole("group", { name: "Description" });
+  await text.focus();
+  // The notes part has loaded once the text carries the keyboard hint.
+  await expect(text).toHaveAttribute("aria-describedby", /.+/);
+  await expect(text).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Note" }).fill("Say which run");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Open note 1" }).click();
+  const card = page.locator(".px-note");
+  await expect(card).toBeVisible();
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as Window & { seen?: string[] }).seen = seen;
+    for (const type of ["pointerup", "mouseup", "click"])
+      addEventListener(type, (e) => seen.push(`${type} ${(e.target as Element).className}`), true);
+  });
+  await page.touchscreen.tap(200, 20);
+  await expect(card).toHaveCount(0);
+  const seen = await page.evaluate(() => (window as Window & { seen?: string[] }).seen ?? []);
+  expect(seen.length).toBeGreaterThan(0);
+  for (const line of seen) expect(line).toContain("px-scrim");
+  expect(fake.commands().filter((c) => c.body?.kind !== "add-note")).toEqual([]);
 });
 
 test("a 42-character model name is cut with an ellipsis; the Agent, Model and Effort fields stay inside the editor", async ({
