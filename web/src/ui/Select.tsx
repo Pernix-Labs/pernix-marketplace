@@ -128,7 +128,7 @@ export function Select(props: SelectProps) {
       )}
       {menu &&
         (mobile ? (
-          <BottomSheet title={label} onClose={close}>
+          <BottomSheet title={label} onClose={close} closeOnOutside>
             {menu}
           </BottomSheet>
         ) : (
