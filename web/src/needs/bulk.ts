@@ -1,4 +1,5 @@
 import { sendCommand } from "../assign/model";
+import { expire } from "../ui/toasts";
 
 export type Merge = "grant-merge" | "revoke-merge";
 export type Sent = { id: string; ok: true } | { id: string; ok: false; error: string };
@@ -21,13 +22,13 @@ export const sendAll = (ids: readonly string[], kind: Merge): Promise<Sent[]> =>
 /** Undo for the applied grants until `UNDO_MS` passes or `close` runs; `undo` is then null. */
 export function undoable(applied: readonly string[], onEnd: () => void) {
   let open = true;
-  const t = setTimeout(() => {
+  const stop = expire(UNDO_MS, () => {
     open = false;
     onEnd();
-  }, UNDO_MS);
+  });
   const close = () => {
     open = false;
-    clearTimeout(t);
+    stop();
   };
   return {
     close,

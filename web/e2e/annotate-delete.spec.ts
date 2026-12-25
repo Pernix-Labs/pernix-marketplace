@@ -72,6 +72,26 @@ test("window end: exactly one delete-note", async ({ page, fake }) => {
   expect(await shown(page)).toEqual(["1"]);
 });
 
+test("an open menu holds the Undo window: no delete-note while it is open, the window resumes after", async ({
+  page,
+  fake,
+}) => {
+  await open(page, fake);
+  await pause(page);
+  await remove(page, fake, 2);
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await expect(page.getByRole("menu", { name: "Account menu" })).toBeVisible();
+  await advance(page, fake, 6_500);
+  expect(deletes(fake)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Account menu" })).toHaveCount(0);
+  await expect(toast(page).getByRole("button", { name: "Undo" })).toBeVisible();
+  await advance(page, fake, 5_000);
+  expect(deletes(fake)).toEqual([]);
+  await advance(page, fake, 1_000);
+  await expect.poll(() => deletes(fake).length).toBe(1);
+});
+
 test("in-app link inside the window: one request at once, return equals the fake", async ({
   page,
   fake,

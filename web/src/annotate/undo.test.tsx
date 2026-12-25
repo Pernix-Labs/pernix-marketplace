@@ -37,7 +37,10 @@ vi.mock("../client/routes", () => ({
     return f.reply ? f.reply() : { ok: true, status: 200, value: {} };
   },
 }));
-vi.mock("../ui/toasts", () => ({ toast: (...a: unknown[]) => f.toasts.push(a) }));
+vi.mock("../ui/toasts", async (orig) => ({
+  ...(await orig<typeof import("../ui/toasts")>()),
+  toast: (...a: unknown[]) => f.toasts.push(a),
+}));
 const on = vi.fn();
 const off = vi.fn();
 vi.stubGlobal("addEventListener", on);

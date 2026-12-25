@@ -27,6 +27,7 @@ import { Icon } from "../ui/Icon";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
 import { Toast, ToastHost } from "../ui/Toast";
+import { expire } from "../ui/toasts";
 import { type Sent, sendAll, UNDO_MS, type Undo, undoable } from "./bulk";
 import { MessagesSection, News, useMessageQuestions } from "./Messages";
 import { needsGroups, type Row } from "./model";
@@ -101,11 +102,10 @@ export function NeedsPage() {
     focusH1.current = false;
     h1.current?.focus();
   }, [confirming]);
-  useEffect(() => {
-    if (!note || note.undo || note.retry) return;
-    const t = setTimeout(() => setNote(null), UNDO_MS);
-    return () => clearTimeout(t);
-  }, [note]);
+  useEffect(
+    () => (note && !note.undo && !note.retry ? expire(UNDO_MS, () => setNote(null)) : undefined),
+    [note],
+  );
   useEffect(() => () => note?.undo?.close(), [note]);
 
   const groups = board ? needsGroups(board.entries) : [];
