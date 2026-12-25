@@ -106,7 +106,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
 
 ## Tasks
 
-- [ ] 1 Types: pause record, wire, refusals, PROTOCOL 11
+- [x] 1 Types: pause record, wire, refusals, PROTOCOL 11
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/text.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/ts.rs, crates/pernix-engine/src/settings.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/src/conn.rs, crates/pernix-cli/tests/transport.rs, web/src/api/PauseView.ts, web/src/api/AgentSeen.ts, web/src/api/PauseRequest.ts, web/src/api/ResumeRequest.ts, web/src/api/Pauses.ts, web/src/api/PauseEvent.ts, web/src/api/Board.ts, web/src/api/ProjectView.ts, web/src/api/WatchLine.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
