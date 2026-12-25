@@ -3989,7 +3989,8 @@ impl Core {
         }
     }
 
-    /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5) and agent-unreachable.
+    /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5), agent-unreachable and
+    /// paused (R6.1, its project paused while an agent is open).
     /// The crossing shows on read even when no Orca change arrives.
     fn flags(&self, id: ItemId, d: Option<&Derived>) -> FlagSet {
         let Some(d) = d else {
@@ -4006,6 +4007,17 @@ impl Core {
                     kind: pernix_model::FlagKind::Attention,
                     reason: pernix_model::FlagReason::AgentUnreachable,
                     raised_at,
+                });
+            }
+            let pause = self
+                .index
+                .index(id)
+                .and_then(|ix| self.project_pause(self.index.project(self.index.get(ix)).as_str()));
+            if let Some(c) = pause {
+                f.insert(pernix_model::Flag {
+                    kind: pernix_model::FlagKind::Paused,
+                    reason: pernix_model::FlagReason::Paused,
+                    raised_at: c.at,
                 });
             }
         }

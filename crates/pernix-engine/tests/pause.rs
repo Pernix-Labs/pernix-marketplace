@@ -11,15 +11,16 @@ use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::roots::Root;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{
-    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
-    parse_repo_key,
+    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
+    parse_project_key, parse_repo_key, parse_task_id,
 };
 use pernix_model::wire::{BoardQuery, PauseBy, PauseRequest, ResumeRequest};
 use pernix_model::{
-    Action, Actor, AgentActor, Channel, Command, CommandKind, CreateItem, ItemId, ItemType, Millis,
-    RuleError, StartArgs, StartAssignee, Status,
+    Action, Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
+    ItemType, Millis, RuleError, StartArgs, StartAssignee, Status,
 };
 use pernix_store::GitEnv;
+use serde_json::{Value, json};
 use testutil::Scratch;
 
 const NOW: i64 = 1_000_000;
@@ -154,7 +155,7 @@ fn paused(core: &Core) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-fn create(core: &mut Core) -> ItemId {
+fn create(core: &mut Core, key: &str) -> ItemId {
     let c = CreateItem {
         priority: None,
         size: None,
@@ -177,7 +178,7 @@ fn create(core: &mut Core) -> ItemId {
         skips: None,
         skips_reason: None,
     };
-    let k = parse_idem_key("t").unwrap();
+    let k = parse_idem_key(key).unwrap();
     let mut out = Vec::new();
     core.create(
         c,
@@ -294,7 +295,7 @@ fn pause_survives_reopen() {
 fn start_refused_while_paused() {
     let env = Env::new();
     let mut core = env.core();
-    let id = create(&mut core);
+    let id = create(&mut core, "t");
     let fm = agent(2, true);
     for (reason, text) in [
         (
@@ -337,4 +338,104 @@ fn start_refused_while_paused() {
         &mut Vec::new(),
     )
     .unwrap();
+}
+
+fn run(core: &mut Core, id: ItemId, k: &str, kind: CommandKind, actor: &Actor) {
+    let cmd = Command {
+        key: parse_idem_key(k).unwrap(),
+        kind,
+    };
+    core.command(
+        id,
+        cmd,
+        actor,
+        Channel::Ui,
+        &mut |s, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap();
+}
+
+/// The human starts `id` for agent `n`: an open agent assignment.
+fn start_agent(core: &mut Core, id: ItemId, n: u8) {
+    let Actor::Agent(actor) = agent(n, false) else {
+        unreachable!()
+    };
+    let kind = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id(&format!("ctx_{n:012}")).unwrap(),
+            task: parse_task_id(&format!("task_{n:012}")).unwrap(),
+            worktree: "/wt".into(),
+            actor,
+            once: None,
+        }),
+        capacity_override: None,
+        quote: None,
+    });
+    run(core, id, &format!("st{n}"), kind, &Actor::Human);
+}
+
+fn item(core: &mut Core, id: ItemId) -> Value {
+    let mut out = Vec::new();
+    core.item(
+        id,
+        &Actor::Human,
+        Channel::CliHuman,
+        &mut |s, _| Arc::from(s),
+        &mut out,
+    )
+    .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+fn paused_flag(core: &mut Core, id: ItemId) -> Option<Value> {
+    item(core, id)["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["kind"] == "paused")
+        .cloned()
+}
+
+/// R6.1: the paused flag is on the item with an open agent assignment only, gone on resume.
+#[test]
+fn paused_flag_only_on_open_assignment() {
+    let env = Env::new();
+    let mut core = env.core();
+    let a = create(&mut core, "a");
+    let b = create(&mut core, "b");
+    start_agent(&mut core, a, 1);
+    core.pause(pause(&["proj"], Some("Orca Restart"), None), &Actor::Human)
+        .unwrap();
+    assert_eq!(
+        paused_flag(&mut core, a),
+        Some(json!({"kind": "paused", "reason": "paused", "raisedAt": NOW}))
+    );
+    assert_eq!(paused_flag(&mut core, b), None, "no open assignment");
+    core.resume(resume(&["proj"]), &Actor::Human).unwrap();
+    assert_eq!(paused_flag(&mut core, a), None, "gone after resume");
+}
+
+/// R6.3: the flag keeps the oldest reason, so an older assignment pause keeps its `raised_at`.
+#[test]
+fn older_assignment_pause_keeps_raised_at() {
+    let env = Env::new();
+    let mut core = env.core();
+    let a = create(&mut core, "a");
+    start_agent(&mut core, a, 1);
+    env.clock.0.store(NOW + 1, Ordering::Relaxed);
+    run(
+        &mut core,
+        a,
+        "ap",
+        CommandKind::Pause {
+            sha: None,
+            note: None,
+        },
+        &Actor::Human,
+    );
+    env.clock.0.store(NOW + 2, Ordering::Relaxed);
+    core.pause(pause(&["proj"], None, None), &Actor::Human)
+        .unwrap();
+    assert_eq!(paused_flag(&mut core, a).unwrap()["raisedAt"], NOW + 1);
 }
