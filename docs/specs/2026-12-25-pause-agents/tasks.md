@@ -168,7 +168,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests: `tests/watch.rs`: pause owed to foreman and assignee keys only, not to another project's assignee; resume only to keys with the pause delivered; `set_pauses` + Orca change owes after a simulated restart; a delivered key is not owed again. `line.rs` unit test: both texts and the no-reason form.
   - Gate: Rust gates, crates `pernix-engine`, `pernix-api`, `pernix-cli` (`--lib`).
 
-- [ ] 5 Stderr line for agents of a paused project
+- [x] 5 Stderr line for agents of a paused project
   - Deps: 3, 4
   - Files: crates/pernix-api/src/routes.rs, crates/pernix-engine/src/core.rs, crates/pernix-cli/src/http.rs, crates/pernix-cli/src/run.rs
   - Agent: claude:claude-opus-5-5:medium
