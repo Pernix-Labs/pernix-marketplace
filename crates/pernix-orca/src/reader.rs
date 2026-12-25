@@ -122,6 +122,8 @@ struct Paging {
     /// `workerList` recent rows (page 0 of `pages`) and their count in `scratch.a`; 0 = none.
     recent: usize,
     recent_page: bool,
+    /// Socket `workerList`: page number and `ends` index of the first retained page.
+    retained: Option<(u32, usize)>,
 }
 
 impl Paging {
@@ -138,6 +140,7 @@ impl Paging {
             path: None,
             recent: 0,
             recent_page: false,
+            retained: None,
         }
     }
 
@@ -151,6 +154,7 @@ impl Paging {
         self.path = Some(path);
         self.recent = 0;
         self.recent_page = false;
+        self.retained = None;
     }
 
     fn page(&self, i: usize) -> &[u8] {
@@ -293,7 +297,7 @@ fn put<T: ?Sized>(
     sec.partial = partial;
 }
 
-/// Recent rows whose dispatch is not among the active rows: active rows win (orca-reader R6.3).
+/// Recent (or retained) rows whose dispatch is not among the rows before: those win (orca-reader R6.3).
 fn merge_recent(active: &[Worker], recent: Vec<Worker>) -> Vec<Worker> {
     recent
         .into_iter()
@@ -1156,7 +1160,8 @@ impl Reader {
         }
         // `capped`: the page cap stopped the read with pages still left.
         // Socket `workerList` page 0 is the bounded recent read (orca-reader R3.1, R6.3); active
-        // pages follow. CLI-routed: active only, one page per floor slot (R5.6 budget).
+        // pages follow, then the retained pages. CLI-routed: active only, one page per floor slot
+        // (R5.6 budget).
         let first = u32::from(m == Method::WorkerList && path == Path::Socket);
         let (mut recent_drops, mut active_drops) = (0u32, 0u32);
         let capped = loop {
@@ -1164,6 +1169,8 @@ impl Reader {
             let recent = first == 1 && p.n == 0;
             let param = if recent {
                 Param::Recent
+            } else if let Some((r, _)) = p.retained {
+                Param::Retained((p.n > r).then_some(&p.cursor[..]))
             } else if p.n == first {
                 Param::None
             } else {
@@ -1245,7 +1252,16 @@ impl Reader {
                 p.recent_page = true;
             }
             let next = match m {
-                Method::WorkerList => recent || c.has_more == Some(true) && c.cursor.is_some(),
+                Method::WorkerList => {
+                    let more = c.has_more == Some(true) && c.cursor.is_some();
+                    // Socket: the retained pages follow the last active page.
+                    if !recent && !more && first == 1 && p.retained.is_none() {
+                        p.retained = Some((p.n, p.ends.len()));
+                        true
+                    } else {
+                        recent || more
+                    }
+                }
                 _ => {
                     let known = p.scratch.b[ids_from..]
                         .iter()
@@ -1257,7 +1273,9 @@ impl Reader {
             let cap = if m == Method::RunList && !self.runs_full {
                 1
             } else {
-                MAX_PAGES + first
+                // shortcut: retained rows never leave Orca's list, so past 20 pages (2000 rows) the
+                // read stays cut and nobody gets the R4.6 right; stop at known settled rows then.
+                p.retained.map_or(MAX_PAGES + first, |(r, _)| r + MAX_PAGES)
             };
             if !next || p.n >= cap {
                 break next;
@@ -1318,11 +1336,14 @@ impl Reader {
             }
         };
         let skip = usize::from(p.recent_page);
-        let built = self
-            .build_pages(0, m, path, skip..p.ends.len(), take)
-            .and_then(|a| Ok((a, self.build_pages(0, m, path, 0..skip, take)?)));
+        let end = p.retained.map_or(p.ends.len(), |r| r.1);
+        let built = self.build_pages(0, m, path, skip..end, take).and_then(|a| {
+            let retained = self.build_pages(0, m, path, end..p.ends.len(), take)?;
+            Ok((a, retained, self.build_pages(0, m, path, 0..skip, take)?))
+        });
         let rows = match built {
-            Ok((mut rows, recent)) => {
+            Ok((mut rows, retained, recent)) => {
+                rows.extend(merge_recent(&rows, retained));
                 rows.extend(merge_recent(&rows, recent));
                 rows
             }

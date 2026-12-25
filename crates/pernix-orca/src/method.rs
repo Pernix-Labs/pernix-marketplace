@@ -31,6 +31,10 @@ pub enum Method {
 /// Socket only: no CLI argv (R5.6 budget).
 pub const WORKER_RECENT_PARAMS: &[u8] = b"{\"limit\":100}";
 
+/// `workerList` retained read: Orca (1.4.321) gives a running coordinator's dispatch the terminal
+/// state `retained`, never `active`, so the active pages miss it. Socket only, paged to the end.
+pub const WORKER_RETAINED_PARAMS: &[u8] = b"{\"terminalState\":\"retained\"}";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     /// `terminal.list`, `inbox`; `status.get` every 5th T0.

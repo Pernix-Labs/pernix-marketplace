@@ -151,37 +151,19 @@ pub fn item_entry(item: &Item, role: AgentRole) -> Option<RoleAgent> {
 }
 
 /// The last item-level change of `role` and its actor. Coordinator: also agent, model and
-/// effort edits, but only those that set the current value: `item.md` merges by whole-file
-/// last-write-wins, so a losing clone's edit stays in history without being current. Newest is
-/// by event time, then later position: a merge appends the other clone's lines.
+/// effort edits.
 fn last_change(item: &Item, role: AgentRole) -> Option<(Option<RoleAgent>, ActorRef)> {
-    let now = item.agent.map(|agent| RoleAgent {
-        agent,
-        model: item.model,
-        effort: item.effort,
-    });
     item.history
         .as_slice()
         .iter()
-        .enumerate()
-        .filter_map(|(i, e)| match &e.op {
-            Op::RoleAgent(c)
-                if c.role == role && !c.once && (role != AgentRole::Coordinator || c.to == now) =>
-            {
-                Some(((e.at, i), (c.to, e.actor)))
-            }
-            Op::AgentModel(c)
-                if role == AgentRole::Coordinator && c.to == (item.agent, item.model) =>
-            {
-                Some(((e.at, i), (now, e.actor)))
-            }
-            Op::Effort { to, .. } if role == AgentRole::Coordinator && *to == item.effort => {
-                Some(((e.at, i), (now, e.actor)))
+        .rev()
+        .find_map(|e| match &e.op {
+            Op::RoleAgent(c) if c.role == role && !c.once => Some((c.to, e.actor)),
+            Op::AgentModel(_) | Op::Effort { .. } if role == AgentRole::Coordinator => {
+                Some((item_entry(item, role), e.actor))
             }
             _ => None,
         })
-        .max_by_key(|(newest, _)| *newest)
-        .map(|(_, change)| change)
 }
 
 /// The item's Coordinator entry as it stood just after history event `position`: today's fields,

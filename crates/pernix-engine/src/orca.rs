@@ -33,11 +33,22 @@ impl Published {
     pub fn of(reader: &Reader, changed: Sections, prev: Option<&Published>, now: u64) -> Published {
         let snap = Arc::clone(reader.snapshot());
         let inputs = [Sections::TERMINALS, Sections::RUNS, Sections::WORKERS];
+        // Open coordinator dispatches sit on the retained pages only a full socket read holds.
+        let w = &snap.workers;
+        let cut = w.read_at.is_none()
+            || w.path != Path::Socket
+            || w.partial.is_some_and(|x| x.cut())
+            || reader.last_error(pernix_orca::Method::WorkerList).is_some();
         let terms = match prev {
-            Some(p) if !inputs.iter().any(|&s| changed.contains(s)) => Arc::clone(&p.terms),
+            Some(p)
+                if !inputs.iter().any(|&s| changed.contains(s)) && p.terms.workers_cut() == cut =>
+            {
+                Arc::clone(&p.terms)
+            }
             _ => {
                 let mut t =
                     TermIndex::build(&snap.terminals.rows, &snap.runs.rows, &snap.workers.rows);
+                t.set_workers_cut(cut);
                 if let Some(p) = prev {
                     t.set_ids(Arc::clone(p.terms.ids()));
                 }

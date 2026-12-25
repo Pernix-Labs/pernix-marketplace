@@ -52,6 +52,8 @@ pub struct TermIndex {
     busy: Box<[u64]>,
     /// Identity records of changed agents; empty until set.
     ids: Arc<Identities>,
+    /// The worker rows may miss an open dispatch: nobody is foreman (R4.6).
+    workers_cut: bool,
 }
 
 /// Orca's tab id for a pane whose tab is not open (`pty:<ptyId>`).
@@ -148,14 +150,23 @@ impl TermIndex {
         &self.ids
     }
 
-    /// R4.6: claim bits ignored. A coordinator on any handle of the agent, and on no unsettled dispatch.
+    /// R4.6: claim bits ignored. A coordinator on any handle of the agent, on no unsettled dispatch,
+    /// with worker rows that hold every open dispatch.
     pub fn is_foreman(&self, handle: &str) -> bool {
         let hs = self.ids.handles(handle, self);
         let any = |set: &[u64]| {
             hs.iter()
                 .any(|h| set.binary_search(&fnv64(h.as_str())).is_ok())
         };
-        any(&self.coords) && !any(&self.busy)
+        !self.workers_cut && any(&self.coords) && !any(&self.busy)
+    }
+
+    pub fn workers_cut(&self) -> bool {
+        self.workers_cut
+    }
+
+    pub fn set_workers_cut(&mut self, cut: bool) {
+        self.workers_cut = cut;
     }
 }
 

@@ -562,8 +562,8 @@ fn version_change_reprobes() {
     assert_eq!(r.next_due(50 * S), 50 * S, "every tier due at once");
     r.tick(50 * S);
     assert_eq!(env.calls("repo.list"), 2);
-    // Recent page plus the active page per pass (R6.3).
-    assert_eq!(env.calls("orchestration.workerList"), 4);
+    // Recent, active and retained pages per pass (R6.3).
+    assert_eq!(env.calls("orchestration.workerList"), 6);
     assert_eq!(r.snapshot().worktrees.path, Path::Socket);
 }
 
@@ -726,11 +726,12 @@ fn worker_list_reads_every_page() {
         .filter(|(m, _)| &**m == "orchestration.workerList")
         .map(|(_, p)| String::from_utf8(p.into()).unwrap())
         .collect();
-    // One recent page only (its cursor is not followed), then every active page.
-    assert_eq!(params.len(), 3);
+    // One recent page only (its cursor is not followed), every active page, then retained.
+    assert_eq!(params.len(), 4);
     assert_eq!(params[0], r#"{"limit":100}"#);
     assert_eq!(params[1], r#"{"terminalState":"active"}"#);
     assert!(params[2].contains(r#""cursor":"c-1""#), "{params:?}");
+    assert_eq!(params[3], r#"{"terminalState":"retained"}"#);
 }
 
 #[test]
