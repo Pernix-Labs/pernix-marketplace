@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use pernix_model::expert::{check_description, check_persona};
-use pernix_model::text::check_reason;
+use pernix_model::text::{TextError, check_reason};
 use pernix_model::text::{
     check_body, check_context_link, check_context_path, check_context_why, check_note_machine,
     check_note_text, check_note_title, check_quote,
@@ -308,10 +308,10 @@ pub enum Refusal {
     },
 }
 
-/// Experts Appendix B texts of refused expert writes; `RuleError::ExpertsWho` prints `EXPERTS_WHO`.
-pub const EXPERTS_WHO: &str = "Only the human or the foreman can change experts. Ask the foreman.";
+/// Experts Appendix B texts of refused expert writes; `RuleError::ExpertsWho` prints its own.
 pub const NAME_TAKEN: &str = "Another expert already has this name.";
 pub const DESCRIPTION_LONG: &str = "Keep it under 200 characters.";
+pub const DESCRIPTION_LINE: &str = "Keep it on one line.";
 pub const PERSONA_BIG: &str = "The instructions are over 100 KB. Shorten them.";
 
 /// Refusals of a note's fields, each naming the field and its limit (`check_note_*`).
@@ -333,7 +333,7 @@ const NOTE_MACHINE_LIMIT: Refusal = Refusal::BadValue {
 pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
     use ProjectCommand as C;
     let roles = creation_roles(actor);
-    // Experts are project context: human or foreman, `EXPERTS_WHO` (experts D7).
+    // Experts are project context: human or foreman, `ExpertsWho` (experts D7).
     if matches!(
         cmd,
         C::AddExpert { .. } | C::EditExpert { .. } | C::RmExpert { .. }
@@ -517,14 +517,14 @@ pub fn check(
         C::AddExpert {
             name,
             description,
-            persona,
+            instructions,
             agent,
             reason,
         } => {
             let def = expert_shape(
                 name,
                 description,
-                persona,
+                instructions,
                 agent.unwrap_or_else(RoleAgent::builtin),
                 reason.as_deref(),
             )?;
@@ -539,7 +539,7 @@ pub fn check(
             expert,
             name,
             description,
-            persona,
+            instructions,
             agent,
             reason,
         } => {
@@ -547,7 +547,7 @@ pub fn check(
             let def = expert_shape(
                 name.as_deref().unwrap_or(cur.name.as_str()),
                 description.as_deref().unwrap_or(&cur.description),
-                persona.as_deref().unwrap_or(&cur.persona),
+                instructions.as_deref().unwrap_or(&cur.persona),
                 agent.unwrap_or(cur.agent),
                 reason.as_deref(),
             )?;
@@ -590,22 +590,28 @@ fn expert_shape(
     reason: Option<&str>,
 ) -> Result<ExpertDef, Refusal> {
     let name = ExpertName::parse(name).map_err(|_| Refusal::BadRequest("name"))?;
-    if check_description(description).is_err() {
-        return Err(if description.trim().is_empty() {
-            Refusal::BadRequest("description")
-        } else {
-            Refusal::BadValue {
+    match check_description(description) {
+        Ok(_) => {}
+        Err(_) if description.trim().is_empty() => return Err(Refusal::BadRequest("description")),
+        Err(TextError::TooLong { .. }) => {
+            return Err(Refusal::BadValue {
                 field: "description",
                 reason: DESCRIPTION_LONG,
-            }
-        });
+            });
+        }
+        Err(_) => {
+            return Err(Refusal::BadValue {
+                field: "description",
+                reason: DESCRIPTION_LINE,
+            });
+        }
     }
     if check_persona(persona).is_err() {
         return Err(if persona.trim().is_empty() {
-            Refusal::BadRequest("persona")
+            Refusal::BadRequest("instructions")
         } else {
             Refusal::BadValue {
-                field: "persona",
+                field: "instructions",
                 reason: PERSONA_BIG,
             }
         });

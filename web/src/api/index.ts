@@ -50,6 +50,7 @@ export type * from "./CmdTag";
 export type * from "./CommandKind";
 export type * from "./ConsultFileView";
 export type * from "./ConsultLive";
+export type * from "./ConsultRefusal";
 export type * from "./ConsultSessionView";
 export type * from "./ConsultTurnView";
 export type * from "./ContextKind";

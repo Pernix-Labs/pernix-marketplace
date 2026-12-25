@@ -69,8 +69,8 @@ pub use command::{
     NewPost, RestartArgs, StartArgs, StartAssignee,
 };
 pub use consult::{
-    ConsultFile, ConsultLine, ExpertRef, FailReason, GitFile, GitSnapshot, ORCA_ANSWER_CAP,
-    QUESTION_MAX, TurnOutcome,
+    ConsultFile, ConsultLine, ConsultPost, ExpertRef, FailReason, GitFile, GitSnapshot,
+    ORCA_ANSWER_CAP, QUESTION_MAX, TurnOutcome,
 };
 pub use dag::{
     Coord, Dag, DagChange, DagCommand, DagCoord, DagRefusal, DagVerdict, IssueLevel,
@@ -78,10 +78,10 @@ pub use dag::{
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
-    Action, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure, PreSet,
-    PreconditionReport, RowId, RuleError,
+    Action, ConsultRefusal, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure,
+    PreSet, PreconditionReport, RowId, RuleError,
 };
-pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX};
+pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX, same_name};
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };

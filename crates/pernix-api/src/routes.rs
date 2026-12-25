@@ -287,7 +287,9 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/dag/spec", get(dag::spec))
         .route(
             "/api/items/{id}/consultations",
-            get(crate::consult::list).post(crate::consult::post),
+            get(crate::consult::list)
+                .post(crate::consult::post)
+                .layer(DefaultBodyLimit::max(cap(crate::consult::CONSULT_MAX))),
         )
         .route(
             "/api/items/{id}/consultations/{cs}/stop",

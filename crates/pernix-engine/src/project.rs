@@ -66,7 +66,7 @@ fn load(s: &Slot) -> SlotProject {
     }
 }
 
-fn actor_view(a: &Actor) -> ActorView<'_> {
+pub(crate) fn actor_view(a: &Actor) -> ActorView<'_> {
     match a {
         Actor::Human => ActorView::Human,
         Actor::System => ActorView::System,
@@ -170,6 +170,7 @@ pub fn expert_view(id: ProjectEventId, e: &ProjectEvent, reveal: bool) -> Option
     let d = rules::expert_def(e)?;
     Some(ExpertView {
         id,
+        rev: e.id,
         name: d.name.as_str(),
         description: Cow::Borrowed(&d.description),
         instructions: reveal.then_some(Cow::Borrowed(&*d.persona)),
@@ -269,7 +270,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
             C::AddExpert {
                 name,
                 description,
-                persona,
+                instructions,
                 agent,
                 reason,
             },
@@ -281,7 +282,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
         ) => {
             **name == *d.name.as_str()
                 && *description == d.description
-                && *persona == d.persona
+                && *instructions == d.persona
                 && agent.unwrap_or_else(pernix_model::RoleAgent::builtin) == d.agent
                 && *reason == d.reason
         }
@@ -290,7 +291,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 expert,
                 name,
                 description,
-                persona,
+                instructions,
                 agent,
                 reason,
             },
@@ -303,7 +304,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
             expert == x
                 && name.as_deref().is_none_or(|n| n == d.name.as_str())
                 && description.as_ref().is_none_or(|v| *v == d.description)
-                && persona.as_ref().is_none_or(|v| *v == d.persona)
+                && instructions.as_ref().is_none_or(|v| *v == d.persona)
                 && agent.is_none_or(|a| a == d.agent)
                 && *reason == d.reason
         }
@@ -968,19 +969,6 @@ impl Core {
     }
 }
 
-/// What `pernix expert ask` needs to start an expert (experts D2): the one place its
-/// instructions leave pernixd, into the expert terminal's start command (task 5 ruling).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExpertStart {
-    /// Id of the expert's add event.
-    pub expert: ProjectEventId,
-    /// Id of its last add or edit event.
-    pub rev: ProjectEventId,
-    pub name: Box<str>,
-    pub agent: pernix_model::RoleAgent,
-    pub persona: Box<str>,
-}
-
 impl Core {
     /// The one live expert of `key` named `name` with its instructions, for an expert start.
     /// Same refusals as [`Core::project_expert`].
@@ -988,7 +976,7 @@ impl Core {
         &self,
         key: &ProjectKey,
         name: &str,
-    ) -> Result<ExpertStart, CoreError> {
+    ) -> Result<pernix_model::wire::ExpertStartView, CoreError> {
         let id = self.project_expert(key, name)?;
         let fold = rules::fold(all(&self.projects), key);
         let x = fold
@@ -997,12 +985,12 @@ impl Core {
             .find(|x| x.id() == id)
             .ok_or(CoreError::NoEntry("expert"))?;
         let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
-        Ok(ExpertStart {
+        Ok(pernix_model::wire::ExpertStartView {
             expert: id,
             rev: x.def_ev.id,
             name: d.name.as_str().into(),
             agent: d.agent,
-            persona: d.persona.clone(),
+            instructions: d.persona.clone(),
         })
     }
 

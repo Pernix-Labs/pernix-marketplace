@@ -3,19 +3,20 @@
 //! machine's expert terminals that saves turn ends, raises `ExpertWaiting` and closes terminals.
 
 use std::borrow::Cow;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
-use pernix_model::wire::{
-    ActorView, ConsultFileView, ConsultLive, ConsultSessionView, ConsultTurnView,
-};
+use pernix_model::wire::{ConsultFileView, ConsultLive, ConsultSessionView, ConsultTurnView};
 use pernix_model::{
-    Actor, AgentRole, ConsultId, ConsultLine, FailReason, Handle, IdemKey, ItemId, MachineName,
-    Millis, TurnOutcome,
+    Actor, AgentRole, ConsultId, ConsultLine, ConsultPost, FailReason, Handle, IdemKey, Item,
+    ItemId, MachineName, Millis, TurnOutcome,
 };
 use pernix_orca::Snapshot;
 use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
+
+use crate::project::actor_view;
 
 /// The latest turn of one session whose expert terminal runs on this machine.
 #[derive(Clone, Debug)]
@@ -55,8 +56,10 @@ pub struct Consults {
     open: Arc<AtomicBool>,
     /// Expert terminals this pernixd closed, once each.
     closed: HashSet<Handle>,
-    /// Recent `Idempotency-Key`s of posted lines and what they recorded, newest last.
-    keys: VecDeque<(ItemId, IdemKey, ConsultLine)>,
+    /// Recent `Idempotency-Key`s of posted lines, the body and what it recorded, newest last.
+    keys: VecDeque<(ItemId, IdemKey, ConsultPost, ConsultLine)>,
+    /// Lines of each noted item: a merge that changes the count announces its sessions.
+    counts: HashMap<ItemId, usize>,
 }
 
 /// Posted keys remembered: a CLI retry comes within seconds.
@@ -71,6 +74,7 @@ impl Default for Consults {
             open: Arc::new(AtomicBool::new(false)),
             closed: HashSet::new(),
             keys: VecDeque::new(),
+            counts: HashMap::new(),
         }
     }
 }
@@ -84,13 +88,7 @@ fn row<'s>(snap: &'s Snapshot, terminal: &str) -> Option<AgentRow<'s>> {
         .find(|a| a.address.as_deref() == Some(terminal))?;
     Some(AgentRow {
         address: a.address.as_deref().unwrap_or(""),
-        state: match &*a.state {
-            "working" => RowState::Working,
-            "done" => RowState::Done,
-            "waiting" => RowState::Waiting,
-            "blocked" => RowState::Blocked,
-            _ => RowState::Other,
-        },
+        state: RowState::parse(&a.state),
         state_started_at: Millis(a.state_started_at.unwrap_or(0)),
         last_assistant_message: a.last_assistant_message.as_deref().unwrap_or(""),
         program_kind: a.program_kind.as_deref(),
@@ -132,19 +130,29 @@ fn failed(id: ConsultId, turn: u32, reason: FailReason, at: Millis) -> ConsultLi
 }
 
 impl Consults {
-    /// The line a post with `key` recorded on `item`.
-    pub fn recorded(&self, item: ItemId, key: &IdemKey) -> Option<ConsultLine> {
+    /// The line a post with `key` recorded on `item`; `Err` when that post had another body.
+    pub fn recorded(
+        &self,
+        item: ItemId,
+        key: &IdemKey,
+        post: &ConsultPost,
+    ) -> Option<Result<ConsultLine, ()>> {
         self.keys
             .iter()
-            .find(|(i, k, _)| *i == item && k == key)
-            .map(|(.., l)| l.clone())
+            .find(|(i, k, ..)| *i == item && k == key)
+            .map(|(_, _, p, l)| if p == post { Ok(l.clone()) } else { Err(()) })
     }
 
-    pub fn remember(&mut self, item: ItemId, key: IdemKey, line: ConsultLine) {
+    pub fn remember(&mut self, item: ItemId, key: IdemKey, post: ConsultPost, line: ConsultLine) {
         if self.keys.len() == KEYS {
             self.keys.pop_front();
         }
-        self.keys.push_back((item, key, line));
+        self.keys.push_back((item, key, post, line));
+    }
+
+    /// Whether `h` is an expert terminal this machine watches, on any item (experts D9).
+    pub fn is_expert_terminal(&self, h: &Handle) -> bool {
+        self.terms.iter().any(|t| t.terminal == *h)
     }
 
     /// Shared with the Orca thread (`orca::Shared::experts`).
@@ -152,15 +160,29 @@ impl Consults {
         Arc::clone(&self.open)
     }
 
-    /// Replaces `item`'s sessions from its `lines`; only those started on `machine` are watched.
-    pub fn note(&mut self, item: ItemId, machine: Option<MachineName>, lines: &[ConsultLine]) {
+    /// Replaces `item`'s sessions from its `lines`; only those started on `machine` are watched,
+    /// and none of a sealed item (its lines are refused). True when the item's line count
+    /// changed since the last note.
+    pub fn note(
+        &mut self,
+        item: &Item,
+        machine: Option<MachineName>,
+        lines: &[ConsultLine],
+    ) -> bool {
+        use pernix_rules::consult as rules;
+        let lines = if item.status.is_terminal() {
+            &[][..]
+        } else {
+            lines
+        };
+        let changed = self.counts.insert(item.id, lines.len()) != Some(lines.len());
         let old: Vec<Term> = self
             .terms
             .iter()
-            .filter(|t| t.item == item)
+            .filter(|t| t.item == item.id)
             .cloned()
             .collect();
-        self.terms.retain(|t| t.item != item);
+        self.terms.retain(|t| t.item != item.id);
         for l in lines {
             let ConsultLine::Started {
                 id,
@@ -177,30 +199,20 @@ impl Consults {
                 continue;
             }
             let (id, turn) = (*id, *turn);
-            let sent_at = lines.iter().find_map(|l| match l {
-                ConsultLine::Sent {
-                    id: i,
-                    turn: t,
-                    sent_at,
-                    ..
-                } if (*i, *t) == (id, turn) => Some(*sent_at),
+            let sent_at = match rules::sent(lines, id, turn) {
+                Some(ConsultLine::Sent { sent_at, .. }) => Some(*sent_at),
                 _ => None,
-            });
-            let ended = lines.iter().find_map(|l| match l {
-                ConsultLine::Ended {
-                    id: i,
-                    turn: t,
-                    outcome,
-                    ..
-                } if (*i, *t) == (id, turn) => Some(outcome.clone()),
+            };
+            let ended = match rules::ended(lines, id, turn) {
+                Some(ConsultLine::Ended { outcome, .. }) => Some(outcome.clone()),
                 _ => None,
-            });
+            };
             let waiting_since = old
                 .iter()
                 .find(|t| (t.id, t.turn) == (id, turn) && ended.is_none())
                 .and_then(|t| t.waiting_since);
             let term = Term {
-                item,
+                item: item.id,
                 id,
                 turn,
                 terminal: *terminal,
@@ -212,14 +224,19 @@ impl Consults {
                 ended,
                 waiting_since,
             };
-            // The latest turn of a session stands for it.
-            match self.terms.iter_mut().find(|t| t.item == item && t.id == id) {
+            // The latest turn of a session stands for it; the first `started` of a turn wins.
+            match self
+                .terms
+                .iter_mut()
+                .find(|t| t.item == item.id && t.id == id)
+            {
                 Some(t) if t.turn < turn => *t = term,
                 Some(_) => {}
                 None => self.terms.push(term),
             }
         }
         self.set_open();
+        changed
     }
 
     fn set_open(&self) {
@@ -322,24 +339,14 @@ impl Consults {
         turn: u32,
         fresh: Option<&Snapshot>,
     ) -> Option<ConsultLine> {
-        let terminal = lines.iter().find_map(|l| match l {
-            ConsultLine::Started {
-                id: i,
-                turn: t,
-                terminal,
-                ..
-            } if (*i, *t) == (id, turn) => Some(*terminal),
-            _ => None,
-        })?;
-        let sent_at = lines.iter().find_map(|l| match l {
-            ConsultLine::Sent {
-                id: i,
-                turn: t,
-                sent_at,
-                ..
-            } if (*i, *t) == (id, turn) => Some(*sent_at),
-            _ => None,
-        })?;
+        use pernix_rules::consult as rules;
+        let Some(ConsultLine::Started { terminal, .. }) = rules::started(lines, id, turn) else {
+            return None;
+        };
+        let Some(ConsultLine::Sent { sent_at, .. }) = rules::sent(lines, id, turn) else {
+            return None;
+        };
+        let sent_at = *sent_at;
         answered(
             id,
             turn,
@@ -348,17 +355,26 @@ impl Consults {
         )
     }
 
-    /// The item's sessions, oldest first (`GET /api/items/{id}/consultations`). `live` and
-    /// `terminal` come from the last Orca read, never from the lines. `coordinator`: the
-    /// assignee's handle, the only asker whose role the board knows.
+    /// The item's sessions, oldest first (`GET /api/items/{id}/consultations`), only `only`
+    /// when given. `live` and `terminal` come from the last Orca read, never from the lines.
+    /// `coordinator`: the assignee's handle, the only asker whose role the board knows. `cli`:
+    /// the CLI listener, which alone gets each turn's `sentAt` and `sentGit`.
     pub fn sessions<'a>(
         &'a self,
         lines: &'a [ConsultLine],
         machine: Option<MachineName>,
         coordinator: Option<&Handle>,
+        only: Option<ConsultId>,
+        cli: bool,
     ) -> Vec<ConsultSessionView<'a>> {
         let mut out: Vec<ConsultSessionView<'a>> = Vec::new();
-        for l in lines {
+        // Per session: the last turn's terminal and whether it runs on this machine.
+        let mut last: Vec<(u32, &'a str, bool)> = Vec::new();
+        for l in lines.iter().filter(|l| only.is_none_or(|c| c == l.id())) {
+            let ix = out.iter().position(|s| s.id == l.id());
+            let turn_of = |out: &mut Vec<ConsultSessionView<'a>>, turn: u32| {
+                ix.and_then(|i| out[i].turns.iter_mut().position(|t| t.turn == turn))
+            };
             match l {
                 ConsultLine::Started {
                     id,
@@ -371,12 +387,18 @@ impl Consults {
                     q,
                     agent,
                     files,
-                    rev,
                     ..
                 } => {
+                    // Two computers may both write a turn between syncs: the first one wins.
+                    if turn_of(&mut out, *turn).is_some() {
+                        continue;
+                    }
                     let t = ConsultTurnView {
                         turn: *turn,
                         at: *at,
+                        asker: actor_view(by),
+                        asker_role: matches!(by, Actor::Agent(a) if Some(&a.handle) == coordinator)
+                            .then_some(AgentRole::Coordinator),
                         q: Cow::Borrowed(q),
                         ended_at: None,
                         answer: None,
@@ -395,55 +417,51 @@ impl Consults {
                         stopped_by: None,
                         sent_at: None,
                         sent_git: None,
-                        rev: *rev,
-                        agent: Some(*agent),
                     };
                     let ours = Some(*m) == machine;
-                    let open = ours && listed(&self.snap, terminal.as_str());
-                    let live = self.live_of(terminal.as_str(), ours);
-                    match out.iter_mut().find(|s| s.id == *id) {
-                        Some(s) => {
-                            s.turns.push(t);
-                            s.terminal = open.then_some(terminal.as_str());
-                            s.live = Some(live);
+                    match ix {
+                        Some(i) => {
+                            out[i].turns.push(t);
+                            if *turn > last[i].0 {
+                                last[i] = (*turn, terminal.as_str(), ours);
+                                out[i].machine = m.as_str();
+                            }
                         }
-                        None => out.push(ConsultSessionView {
-                            id: *id,
-                            expert: Cow::Borrowed(name),
-                            machine: m.as_str(),
-                            asker: actor_view(by),
-                            expert_model: agent.model.as_ref().map(|m| Cow::Borrowed(m.as_str())),
-                            asker_role:
-                                matches!(by, Actor::Agent(a) if Some(&a.handle) == coordinator)
-                                    .then_some(AgentRole::Coordinator),
-                            turns: vec![t],
-                            live: Some(live),
-                            terminal: open.then_some(terminal.as_str()),
-                        }),
+                        None => {
+                            out.push(ConsultSessionView {
+                                id: *id,
+                                expert_name: Cow::Borrowed(name),
+                                machine: m.as_str(),
+                                expert_model: agent
+                                    .model
+                                    .as_ref()
+                                    .map(|m| Cow::Borrowed(m.as_str())),
+                                turns: vec![t],
+                                live: None,
+                                terminal: None,
+                            });
+                            last.push((*turn, terminal.as_str(), ours));
+                        }
                     }
                 }
-                ConsultLine::Stop { id, turn, by, .. } => {
-                    if let Some(s) = out.iter_mut().find(|s| s.id == *id) {
-                        s.live = Some(ConsultLive::Stopping);
-                        if let Some(t) = s.turns.iter_mut().find(|t| t.turn == *turn) {
-                            t.stopped_by.get_or_insert_with(|| actor_view(by));
-                        }
+                ConsultLine::Stop { turn, by, .. } => {
+                    if let (Some(i), Some(k)) = (ix, turn_of(&mut out, *turn)) {
+                        out[i].turns[k]
+                            .stopped_by
+                            .get_or_insert_with(|| actor_view(by));
                     }
                 }
                 ConsultLine::Ended {
-                    id,
                     turn,
                     at,
                     outcome,
                     changed_while_working,
                     ..
                 } => {
-                    let Some(s) = out.iter_mut().find(|s| s.id == *id) else {
+                    let (Some(i), Some(k)) = (ix, turn_of(&mut out, *turn)) else {
                         continue;
                     };
-                    let Some(t) = s.turns.iter_mut().find(|t| t.turn == *turn) else {
-                        continue;
-                    };
+                    let t = &mut out[i].turns[k];
                     if t.ended_at.is_some() {
                         continue; // first `ended` wins
                     }
@@ -458,26 +476,33 @@ impl Consults {
                     t.changed_while_working = changed_while_working
                         .as_ref()
                         .map(|v| v.iter().map(|p| Cow::Borrowed(&**p)).collect());
-                    if s.turns.last().is_some_and(|t| t.turn == *turn) {
-                        s.live = None;
-                    }
                 }
                 ConsultLine::Sent {
-                    id,
-                    turn,
-                    sent_at,
-                    git,
+                    turn, sent_at, git, ..
                 } => {
-                    let t = out
-                        .iter_mut()
-                        .find(|s| s.id == *id)
-                        .and_then(|s| s.turns.iter_mut().find(|t| t.turn == *turn));
-                    if let Some(t) = t {
-                        t.sent_at = Some(*sent_at);
-                        t.sent_git = git.as_ref().map(Cow::Borrowed);
+                    if let (true, Some(i), Some(k)) = (cli, ix, turn_of(&mut out, *turn)) {
+                        let t = &mut out[i].turns[k];
+                        t.sent_at.get_or_insert(*sent_at);
+                        if t.sent_git.is_none() {
+                            t.sent_git = git.as_ref().map(Cow::Borrowed);
+                        }
                     }
                 }
             }
+        }
+        // `live` from the last turn once every line is in: line order across computers is not
+        // time order, so a late `stop` of an ended turn changes nothing.
+        for (s, &(_, terminal, ours)) in out.iter_mut().zip(&last) {
+            s.turns.sort_by_key(|t| t.turn);
+            let Some(t) = s.turns.last().filter(|t| t.ended_at.is_none()) else {
+                continue;
+            };
+            s.live = Some(if t.stopped_by.is_some() {
+                ConsultLive::Stopping
+            } else {
+                self.live_of(terminal, ours)
+            });
+            s.terminal = (ours && listed(&self.snap, terminal)).then_some(terminal);
         }
         out
     }
@@ -495,15 +520,170 @@ impl Consults {
     }
 }
 
-fn actor_view(a: &Actor) -> ActorView<'_> {
-    match a {
-        Actor::Human => ActorView::Human,
-        Actor::System => ActorView::System,
-        Actor::Agent(a) => ActorView::Agent {
-            handle: a.handle.as_str(),
-            agent: a.agent.as_str(),
-            model: a.model.as_ref().map(|m| m.as_str()),
-            foreman: a.foreman,
-        },
+/// `terminal.close` of expert terminals on their own thread, off the core lock: no Orca socket
+/// call runs under it (watch-doorbell). A close in flight is not sent twice; a failed one is
+/// sent again on a later publish.
+pub struct Closer {
+    tx: mpsc::Sender<Handle>,
+    done: mpsc::Receiver<(Handle, bool)>,
+    pending: HashSet<Handle>,
+}
+
+impl Closer {
+    pub fn new(cfg: &pernix_orca::Config) -> Closer {
+        let (tx, rx) = mpsc::channel::<Handle>();
+        let (dtx, done) = mpsc::channel();
+        let mut w = pernix_orca::Focus::new(cfg);
+        let spawned = std::thread::Builder::new()
+            .name("pernix-close".into())
+            .spawn(move || {
+                for h in rx {
+                    let r = w.close(h.as_str());
+                    if let Err(e) = &r {
+                        eprintln!("pernixd: closing expert terminal {h} failed: {e:?}");
+                    }
+                    if dtx.send((h, r.is_ok())).is_err() {
+                        return;
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            eprintln!("pernixd: no thread for expert terminal closes: {e}");
+        }
+        Closer {
+            tx,
+            done,
+            pending: HashSet::new(),
+        }
+    }
+
+    /// Queues the close of `h` unless one is in flight.
+    pub fn close(&mut self, h: Handle) {
+        if self.pending.insert(h) && self.tx.send(h).is_err() {
+            self.pending.remove(&h);
+        }
+    }
+
+    /// Closes that finished since the last call: the handles that closed.
+    pub fn finished(&mut self) -> Vec<Handle> {
+        let mut ok = Vec::new();
+        while let Ok((h, closed)) = self.done.try_recv() {
+            self.pending.remove(&h);
+            if closed {
+                ok.push(h);
+            }
+        }
+        ok
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! `sessions` over lines in union order (review DATA-7, DATA-8, CTR-9) and its filter.
+
+    use pernix_model::text::{parse_handle, parse_machine_name};
+    use pernix_model::{ExpertRef, ProjectEventId, RoleAgent};
+
+    use super::*;
+
+    const CS: [u8; 5] = [7; 5];
+
+    fn started(turn: u32, machine: &str, terminal: &str) -> ConsultLine {
+        ConsultLine::Started {
+            id: ConsultId::from_raw(CS),
+            turn,
+            at: Millis(i64::from(turn)),
+            by: Actor::Human,
+            expert: ExpertRef::Project(ProjectEventId::from_raw([1; 5])),
+            rev: None,
+            name: "DBA".into(),
+            agent: RoleAgent::builtin(),
+            machine: parse_machine_name(machine).unwrap(),
+            terminal: parse_handle(terminal).unwrap(),
+            q: format!("q{turn}").into(),
+            files: Vec::new(),
+        }
+    }
+
+    fn answered(turn: u32, a: &str) -> ConsultLine {
+        ConsultLine::Ended {
+            id: ConsultId::from_raw(CS),
+            turn,
+            at: Millis(10),
+            outcome: TurnOutcome::Answered {
+                a: a.into(),
+                cut: false,
+            },
+            ms: 1,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    }
+
+    fn stop(turn: u32) -> ConsultLine {
+        ConsultLine::Stop {
+            id: ConsultId::from_raw(CS),
+            turn,
+            at: Millis(11),
+            by: Actor::Human,
+        }
+    }
+
+    fn view(lines: &[ConsultLine]) -> serde_json::Value {
+        let c = Consults::default();
+        serde_json::to_value(c.sessions(lines, None, None, None, false)).unwrap()
+    }
+
+    /// DATA-7: one computer recorded the answer, the other a stop; the union puts the stop
+    /// last: the chat is answered, not stopping.
+    #[test]
+    fn late_stop_of_an_ended_turn_leaves_it_ended() {
+        let v = view(&[started(1, "a", "term_e1"), answered(1, "Yes."), stop(1)]);
+        assert!(v[0]["live"].is_null(), "{v}");
+        assert_eq!(v[0]["turns"][0]["answer"], "Yes.");
+    }
+
+    /// DATA-8: two computers wrote turn 2 between syncs: one turn 2, the first, and its end.
+    #[test]
+    fn first_started_of_a_turn_wins() {
+        let v = view(&[
+            started(1, "a", "term_e1"),
+            answered(1, "one"),
+            started(2, "a", "term_e1"),
+            started(2, "b", "term_e2"),
+            answered(2, "two"),
+        ]);
+        let turns = v[0]["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), 2, "{v}");
+        assert_eq!(turns[1]["answer"], "two");
+        assert!(v[0]["live"].is_null(), "{v}");
+        assert_eq!(v[0]["machine"], "a");
+    }
+
+    /// CTR-9: a follow-up from another computer moves the session's machine with it.
+    #[test]
+    fn machine_follows_the_last_turn() {
+        let v = view(&[
+            started(1, "a", "term_e1"),
+            answered(1, "one"),
+            started(2, "b", "term_e2"),
+        ]);
+        assert_eq!(v[0]["machine"], "b", "{v}");
+        assert_eq!(v[0]["live"], "answering");
+    }
+
+    /// DATA-9: the filter keeps one session.
+    #[test]
+    fn filter_keeps_one_session() {
+        let mut other = started(1, "a", "term_e3");
+        if let ConsultLine::Started { id, .. } = &mut other {
+            *id = ConsultId::from_raw([8; 5]);
+        }
+        let lines = [started(1, "a", "term_e1"), other];
+        let c = Consults::default();
+        let only = Some(ConsultId::from_raw([8; 5]));
+        let v = c.sessions(&lines, None, None, only, false);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].id, ConsultId::from_raw([8; 5]));
     }
 }

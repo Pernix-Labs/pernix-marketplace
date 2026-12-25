@@ -180,6 +180,11 @@ pub enum RuleError {
     },
     /// An expert write by anyone but the human or the foreman (experts D7, Appendix B).
     ExpertsWho,
+    /// A consultation line or expert start the session's state or the caller does not allow
+    /// (experts D6a, D9).
+    Consult {
+        code: ConsultRefusal,
+    },
     /// Agents of the project are paused: no start (pause-agents C3). `reason` as stored. Boxed
     /// to keep the enum at 40 bytes.
     ProjectPaused {
@@ -347,6 +352,7 @@ impl fmt::Display for RuleError {
             Self::HeadRequired => f.write_str("a review verdict needs the head it reviewed"),
             Self::Listen { code } => fmt::Display::fmt(code, f),
             Self::Message { code } => fmt::Display::fmt(code, f),
+            Self::Consult { code } => fmt::Display::fmt(code, f),
             Self::ProjectPaused { project, reason } => match reason {
                 Some(reason) => write!(
                     f,
@@ -383,6 +389,35 @@ impl fmt::Display for MessageRefusal {
             Self::Done => "the message is already done",
             Self::QuestionOpen => "a question is open: wait for the answer",
             Self::NoQuestion => "no open question to answer",
+        })
+    }
+}
+
+/// Why a consultation line or an expert start was refused (experts D6a, D9).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConsultRefusal {
+    /// `started` whose turn is not the session's next one.
+    TurnOrder,
+    /// `started` while the session's last turn is still open.
+    TurnOpen,
+    /// `sent`, `stop` or `ended` without an open turn.
+    NoOpenTurn,
+    /// `stop` by someone other than the turn's asker, the foreman or the human.
+    StopWho,
+    /// An expert terminal asks for an expert start (experts Q3, D9).
+    ExpertAsksExpert,
+}
+
+impl fmt::Display for ConsultRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TurnOrder => "not the session's next turn",
+            Self::TurnOpen => "still answering",
+            Self::NoOpenTurn => "no open turn",
+            Self::StopWho => "only the asker, the foreman or the human can stop",
+            Self::ExpertAsksExpert => "an expert can't ask another expert",
         })
     }
 }

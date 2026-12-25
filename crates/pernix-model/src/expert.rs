@@ -46,8 +46,13 @@ impl ExpertName {
 
     /// Case-insensitive name compare (unique per scope).
     pub fn same(&self, other: &str) -> bool {
-        self.0.to_lowercase() == other.to_lowercase()
+        same_name(&self.0, other)
     }
+}
+
+/// The one expert name compare, Unicode case folded: the CLI and pernixd match alike.
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 impl std::fmt::Display for ExpertName {

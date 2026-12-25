@@ -31,8 +31,7 @@ pub enum Accept<'l> {
 }
 
 /// Checks `line` against the item and its recorded `lines` (file order). `experts` is the
-/// project's expert fold; a global expert's liveness is the caller's check (it lives in this
-/// machine's settings).
+/// project's expert fold; a global expert is refused until global experts exist.
 pub fn check<'l>(
     line: &ConsultLine,
     item: &Item,
@@ -47,16 +46,15 @@ pub fn check<'l>(
     let end = ended(lines, id, turn);
     match line {
         ConsultLine::Started { expert, .. } => {
-            if let ExpertRef::Project(pe) = expert
-                && !experts.iter().any(|x| x.id() == *pe && x.live())
-            {
+            // Global experts come with it_987ccdc321: refused until it adds their lookup.
+            let live = match expert {
+                ExpertRef::Project(pe) => experts.iter().any(|x| x.id() == *pe && x.live()),
+                ExpertRef::Global => false,
+            };
+            if !live {
                 return Err(Refusal::ExpertGone);
             }
-            let last = lines
-                .iter()
-                .filter(|l| l.id() == id && matches!(l, ConsultLine::Started { .. }))
-                .map(ConsultLine::turn)
-                .max();
+            let last = last_started(lines, id).map(ConsultLine::turn);
             if turn != last.unwrap_or(0) + 1 {
                 return Err(Refusal::TurnOrder);
             }
@@ -87,16 +85,35 @@ pub fn check<'l>(
     }
 }
 
-fn started(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultLine> {
+/// The first `started` line of turn `turn` of session `id`: the first one wins.
+pub fn started(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultLine> {
     lines
         .iter()
         .find(|l| l.id() == id && l.turn() == turn && matches!(l, ConsultLine::Started { .. }))
 }
 
-fn ended(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultLine> {
+/// The first `sent` line of the turn.
+pub fn sent(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultLine> {
+    lines
+        .iter()
+        .find(|l| l.id() == id && l.turn() == turn && matches!(l, ConsultLine::Sent { .. }))
+}
+
+/// The first `ended` line of the turn: the first one wins.
+pub fn ended(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultLine> {
     lines
         .iter()
         .find(|l| l.id() == id && l.turn() == turn && matches!(l, ConsultLine::Ended { .. }))
+}
+
+/// The first `started` line of the session's last turn.
+pub fn last_started(lines: &[ConsultLine], id: ConsultId) -> Option<&ConsultLine> {
+    let turn = lines
+        .iter()
+        .filter(|l| l.id() == id && matches!(l, ConsultLine::Started { .. }))
+        .map(ConsultLine::turn)
+        .max()?;
+    started(lines, id, turn)
 }
 
 /// The turn's asker, the foreman and the human (D6a 7).
@@ -120,6 +137,19 @@ pub enum RowState {
     Other,
 }
 
+impl RowState {
+    /// Orca's `state` word: the one mapping the CLI and pernixd both use.
+    pub fn parse(s: &str) -> RowState {
+        match s {
+            "working" => RowState::Working,
+            "done" => RowState::Done,
+            "waiting" => RowState::Waiting,
+            "blocked" => RowState::Blocked,
+            _ => RowState::Other,
+        }
+    }
+}
+
 /// The fields of an Orca `worktree ps` agent row the rules read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AgentRow<'a> {
@@ -138,7 +168,7 @@ pub struct AgentRow<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct End<'a> {
     pub a: &'a str,
-    /// Orca cut it at `ORCA_ANSWER_CAP` characters.
+    /// Orca cut it at `ORCA_ANSWER_CAP` UTF-16 units (a JavaScript string length).
     pub cut: bool,
 }
 
@@ -148,7 +178,7 @@ pub fn turn_end<'a>(row: &AgentRow<'a>, terminal: &str, sent_at: Millis) -> Opti
     (row.address == terminal && row.state == RowState::Done && row.state_started_at > sent_at).then(
         || End {
             a: row.last_assistant_message,
-            cut: row.last_assistant_message.chars().count() >= ORCA_ANSWER_CAP,
+            cut: row.last_assistant_message.encode_utf16().count() >= ORCA_ANSWER_CAP,
         },
     )
 }

@@ -5,7 +5,7 @@ mod support;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::ProjectCommand;
 use pernix_model::*;
-use pernix_rules::project::{EXPERTS_WHO, ExpertMiss, Fold, NAME_TAKEN, Refusal, check, fold};
+use pernix_rules::project::{ExpertMiss, Fold, NAME_TAKEN, Refusal, check, fold};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use support::*;
@@ -713,7 +713,7 @@ fn add_expert(name: &str) -> ProjectCommand {
     ProjectCommand::AddExpert {
         name: name.into(),
         description: "Indexes".into(),
-        persona: "You are a DBA.".into(),
+        instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
     }
@@ -776,7 +776,7 @@ fn experts_same_name_ambiguous_and_unique() {
         expert: pe(1),
         name: Some(to.into()),
         description: None,
-        persona: None,
+        instructions: None,
         agent: None,
         reason: None,
     };
@@ -829,11 +829,36 @@ fn experts_who_may_write() {
         run(&f, &add_expert("bad/name"), &ag()),
         Err(Refusal::Rule(RuleError::ExpertsWho))
     );
-    assert_eq!(RuleError::ExpertsWho.to_string(), EXPERTS_WHO);
+    assert_eq!(
+        RuleError::ExpertsWho.to_string(),
+        "Only the human or the foreman can change experts. Ask the foreman."
+    );
+    // Review CTR-8: a short description with a tab or line break gets its own reason.
+    for (d, why) in [
+        ("a\tb", "Keep it on one line."),
+        ("a\nb", "Keep it on one line."),
+        (&*"d".repeat(201), "Keep it under 200 characters."),
+    ] {
+        let cmd = ProjectCommand::AddExpert {
+            name: "D".into(),
+            description: d.into(),
+            instructions: "p".into(),
+            agent: None,
+            reason: None,
+        };
+        assert_eq!(
+            run(&f, &cmd, &H),
+            Err(Refusal::BadValue {
+                field: "description",
+                reason: why
+            }),
+            "{d:?}"
+        );
+    }
     let codex = ProjectCommand::AddExpert {
         name: "C".into(),
         description: "d".into(),
-        persona: "p".into(),
+        instructions: "p".into(),
         agent: Some(RoleAgent {
             agent: text::parse_agent_name("codex").unwrap(),
             model: None,

@@ -2383,6 +2383,22 @@ fn consultations_append_and_reload() {
     let got = append_consult(&dir, item.id, &mut p, &lines[0], &mut buf, None);
     assert!(matches!(got, Err(StoreError::Sealed { .. })), "{got:?}");
     assert_eq!(fs::read(dir.join("consultations.jsonl")).unwrap(), before);
+
+    // CTR-11: read leniently: a line kind from a newer pernixd is skipped, a new key ignored.
+    let mut more = before;
+    more.extend_from_slice(b"{\"line\":\"later-kind\",\"id\":\"cs_3f9a12bc04\",\"turn\":1}\n");
+    more.extend_from_slice(
+        b"{\"line\":\"sent\",\"id\":\"cs_3f9a12bc04\",\"turn\":2,\"sentAt\":50,\"git\":null,\"newKey\":1}\n",
+    );
+    fs::write(dir.join("consultations.jsonl"), more).unwrap();
+    let mut want = lines.to_vec();
+    want.push(ConsultLine::Sent {
+        id,
+        turn: 2,
+        sent_at: Millis(50),
+        git: None,
+    });
+    assert_eq!(load_consults(&dir, &mut buf).unwrap(), want);
 }
 
 /// Experts D4: `Repo::append_consult` writes under a save intent and carries the item's hash,

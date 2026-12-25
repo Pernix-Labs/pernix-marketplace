@@ -471,7 +471,7 @@ pub struct Core {
     /// Consultation watch over this machine's expert terminals (experts D6a, D16), memory only.
     consults: crate::consult::Consults,
     /// `terminal.close` writer for expert terminals (D16), made on first use.
-    closer: Option<pernix_orca::Focus>,
+    closer: Option<crate::consult::Closer>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
     /// Handles of `open`, shared with every `TermIndex` (R4.6).
@@ -1159,7 +1159,7 @@ impl Core {
             };
             // Unreadable lines watch nothing; `consultations` reports the error.
             let lines = repo.consults(id).unwrap_or_default();
-            self.consults.note(id, machine, &lines);
+            self.consults.note(&item, machine, &lines);
             note_open(&mut self.open, &item);
             let mut d = derive(
                 &item,
@@ -1642,6 +1642,9 @@ impl Core {
                     .saturating_add(usize::from(applied.count));
             self.write_applied(slot, &item, range, None, true, actor, channel, render, out);
             return Ok(());
+        }
+        if item.status.is_terminal() && !status.is_terminal() {
+            self.consult_seal(id);
         }
         let repo = open_repo_mut(&mut self.repos[slot])?;
         // R2-10: a round opened after a rebase starts at the merge-base, not the old head.
@@ -3607,6 +3610,18 @@ impl Core {
                 return;
             };
             let Ok(item) = repo.load(id) else { continue };
+            // Lines a merge brought in (a stop or an end on another computer) reach the watch.
+            let lines = repo.consults(id).unwrap_or_default();
+            let machine = self.repos[slot].machine();
+            if self.consults.note(&item, machine, &lines) {
+                let mut sessions: Vec<pernix_model::ConsultId> = Vec::new();
+                for l in &lines {
+                    if !sessions.contains(&l.id()) {
+                        sessions.push(l.id());
+                        self.log.consultation(id, l.id(), now);
+                    }
+                }
+            }
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
             self.watch.reopen(&item, &fresh);
@@ -3914,11 +3929,12 @@ impl Core {
     /// Consultation watch of one Orca publish (experts D6a 3-5a, D16 4): saves turn ends as
     /// the system, closes expert terminals, reflags waiting items.
     fn observe_consults(&mut self, snap: &Arc<pernix_orca::Snapshot>) {
+        self.closes_done();
         let now = self.cfg.clock.now();
         for act in self.consults.observe(snap, now) {
             match act {
                 crate::consult::Act::End(id, line) => {
-                    if let Err(e) = self.consult_append(id, *line, false, &Actor::System) {
+                    if let Err(e) = self.consult_append(id, *line) {
                         eprintln!("pernixd: consultation end on {id} refused: {e:?}");
                     }
                 }
@@ -3948,56 +3964,23 @@ impl Core {
         Ok((slot, item, lines))
     }
 
-    /// Records one consultation line (experts D11) and returns the recorded line: a second
-    /// `ended` of a turn is a no-op returning the first. `new_session`: a `started` without an
-    /// id gets a new `cs_` id. `by` of `started` and `stop` is the caller; `machine` of
-    /// `started` is this machine's.
+    /// Records one consultation line (experts D11) after the rules and returns the recorded
+    /// line: a second `ended` of a turn is a no-op returning the first.
     pub fn consult_append(
         &mut self,
         id: ItemId,
-        mut line: pernix_model::ConsultLine,
-        new_session: bool,
-        actor: &Actor,
+        line: pernix_model::ConsultLine,
     ) -> Result<pernix_model::ConsultLine, CoreError> {
-        use pernix_model::ConsultLine as L;
         use pernix_rules::consult::Accept;
         let (slot, item, lines) = self.consult_lines(id)?;
         let here = self.repos[slot].machine();
-        match &mut line {
-            L::Started {
-                id: cs,
-                by,
-                machine,
-                q,
-                ..
-            } => {
-                // An expert turn starts an agent: refused in a paused project (pause-agents C3).
-                self.refuse_paused(&item)?;
-                if q.len() > pernix_model::QUESTION_MAX {
-                    return Err(CoreError::BadValue {
-                        field: "q",
-                        reason: "the question is over 1 MB",
-                    });
-                }
-                *by = *actor;
-                *machine = here.ok_or(CoreError::Unavailable("machine"))?;
-                if new_session {
-                    *cs = self.fresh_consult_id(&lines);
-                }
-            }
-            L::Stop { by, .. } => *by = *actor,
-            L::Sent { .. } | L::Ended { .. } => {}
-        }
-        let experts: Vec<pernix_rules::project::ExpertState<'_>> = match &line {
-            L::Started {
-                expert: pernix_model::ExpertRef::Project(pe),
-                ..
-            } => {
-                let all = || self.projects.iter().flat_map(|p| &p.events);
-                match all().find(|e| e.id == *pe) {
-                    Some(e) => pernix_rules::project::fold(all(), &e.project).experts,
-                    None => Vec::new(),
-                }
+        let experts = match &line {
+            pernix_model::ConsultLine::Started { .. } => {
+                pernix_rules::project::fold(
+                    self.projects.iter().flat_map(|p| &p.events),
+                    &item.project,
+                )
+                .experts
             }
             _ => Vec::new(),
         };
@@ -4006,43 +3989,150 @@ impl Core {
             Ok(Accept::Append) => {}
             Err(r) => return Err(consult_refusal(r)),
         }
+        drop(experts);
         let now = self.cfg.clock.now();
         let repo = open_repo_mut(&mut self.repos[slot])?;
         repo.append_consult(id, &line, now).map_err(save_error)?;
         let mut lines = lines;
         lines.push(line.clone());
-        self.consults.note(id, here, &lines);
+        self.consults.note(&item, here, &lines);
         self.log.consultation(id, line.id(), now);
         self.reflag(id, now);
         Ok(line)
+    }
+
+    /// The stored line of a posted one: pernixd sets `by` and `machine` of a `started` line, and
+    /// its `name`, `rev` and `agent` from the expert `expert` names; a follow-up into the
+    /// session's live terminal keeps those of the session's last turn (experts D16).
+    fn consult_line(
+        &mut self,
+        id: ItemId,
+        post: pernix_model::ConsultPost,
+        actor: &Actor,
+    ) -> Result<pernix_model::ConsultLine, CoreError> {
+        use pernix_model::{ConsultLine as L, ConsultPost as P};
+        Ok(match post {
+            P::Sent {
+                id,
+                turn,
+                sent_at,
+                git,
+            } => L::Sent {
+                id,
+                turn,
+                sent_at,
+                git,
+            },
+            P::Ended {
+                id,
+                turn,
+                at,
+                outcome,
+                ms,
+                changed_while_working,
+                whole_wait,
+            } => L::Ended {
+                id,
+                turn,
+                at,
+                outcome,
+                ms,
+                changed_while_working,
+                whole_wait,
+            },
+            P::Started {
+                id: cs,
+                turn,
+                at,
+                expert,
+                terminal,
+                q,
+                files,
+            } => {
+                let (slot, item, lines) = self.consult_lines(id)?;
+                // An expert turn starts an agent: refused in a paused project (pause-agents C3).
+                self.refuse_paused(&item)?;
+                if q.len() > pernix_model::QUESTION_MAX {
+                    return Err(CoreError::BadValue {
+                        field: "q",
+                        reason: "the question is over 1 MB",
+                    });
+                }
+                let machine = self.repos[slot]
+                    .machine()
+                    .ok_or(CoreError::Unavailable("machine"))?;
+                let kept = match pernix_rules::consult::last_started(&lines, cs) {
+                    Some(L::Started {
+                        expert: e,
+                        terminal: t,
+                        rev,
+                        name,
+                        agent,
+                        ..
+                    }) if *t == terminal && *e == expert => Some((*rev, name.clone(), *agent)),
+                    _ => None,
+                };
+                let (rev, name, agent) = match (kept, expert) {
+                    (Some(k), _) => k,
+                    (None, pernix_model::ExpertRef::Project(pe)) => {
+                        let events = self.projects.iter().flat_map(|p| &p.events);
+                        let fold = pernix_rules::project::fold(events, &item.project);
+                        let x = fold.experts.iter().find(|x| x.id() == pe && x.live());
+                        let d = x
+                            .and_then(|x| Some((x.def_ev.id, x.def()?)))
+                            .ok_or(CoreError::NoEntry("expert"))?;
+                        (Some(d.0), d.1.name.as_str().into(), d.1.agent)
+                    }
+                    // Global experts come with it_987ccdc321.
+                    (None, pernix_model::ExpertRef::Global) => {
+                        return Err(CoreError::NoEntry("expert"));
+                    }
+                };
+                L::Started {
+                    id: cs,
+                    turn,
+                    at,
+                    by: *actor,
+                    expert,
+                    rev,
+                    name,
+                    agent,
+                    machine,
+                    terminal,
+                    q,
+                    files,
+                }
+            }
+        })
     }
 
     /// `POST /api/items/{id}/expert-start`: expert `name` of `id`'s project with its
     /// instructions, for `pernix expert ask` to build the start command. The start route hands
     /// the instructions to the CLI of any verified agent so that it can start the expert, a rule
     /// for the normal path, not a secret store. Refused, nothing written, for an expert terminal
-    /// of the item (experts Q3, D9), on a sealed item, in a paused project (as an agent start)
-    /// and for an expert not in the item's project. An unverified claim never reaches it (`Who`).
-    pub fn expert_launch(
+    /// of any item this machine watches or that the item records (experts Q3, D9), on a sealed
+    /// item, in a paused project (as an agent start) and for an expert not in the item's
+    /// project. An unverified claim never reaches it (`Who`).
+    pub fn expert_start(
         &mut self,
         id: ItemId,
         name: &str,
         actor: &Actor,
-    ) -> Result<crate::project::ExpertStart, CoreError> {
+    ) -> Result<pernix_model::wire::ExpertStartView, CoreError> {
         let (_, item, lines) = self.consult_lines(id)?;
         let expert_terminal = |h: &Handle| {
-            lines.iter().any(
-                |l| matches!(l, pernix_model::ConsultLine::Started { terminal, .. } if terminal == h),
-            )
+            self.consults.is_expert_terminal(h)
+                || lines.iter().any(
+                    |l| matches!(l, pernix_model::ConsultLine::Started { terminal, .. } if terminal == h),
+                )
         };
         match actor {
             Actor::Human => {}
             Actor::Agent(a) if !expert_terminal(&a.handle) => {}
             _ => {
-                return Err(CoreError::BadValue {
-                    field: "actor",
-                    reason: "an expert can't ask another expert",
-                });
+                return Err(CoreError::Rule(RuleError::Consult {
+                    code: pernix_model::ConsultRefusal::ExpertAsksExpert,
+                }));
             }
         }
         if item.status.is_terminal() {
@@ -4052,38 +4142,31 @@ impl Core {
         self.project_expert_start(&item.project, name)
     }
 
-    /// `POST /api/items/{id}/consultations`: `consult_append` once per `Idempotency-Key`.
+    /// `POST /api/items/{id}/consultations`: one line per `Idempotency-Key`; the same key with
+    /// another body is `idempotency-conflict`, as on the other write routes.
     pub fn consult_post(
         &mut self,
         id: ItemId,
         key: IdemKey,
-        line: pernix_model::ConsultLine,
-        new_session: bool,
+        post: pernix_model::ConsultPost,
         actor: &Actor,
     ) -> Result<pernix_model::ConsultLine, CoreError> {
-        if let Some(l) = self.consults.recorded(id, &key) {
-            return Ok(l);
+        match self.consults.recorded(id, &key, &post) {
+            Some(Ok(l)) => return Ok(l),
+            Some(Err(())) => return Err(CoreError::Rule(RuleError::IdempotencyConflict)),
+            None => {}
         }
-        let l = self.consult_append(id, line, new_session, actor)?;
-        self.consults.remember(id, key, l.clone());
+        let line = self.consult_line(id, post.clone(), actor)?;
+        let l = self.consult_append(id, line)?;
+        self.consults.remember(id, key, post, l.clone());
         Ok(l)
-    }
-
-    fn fresh_consult_id(&self, lines: &[pernix_model::ConsultLine]) -> pernix_model::ConsultId {
-        loop {
-            let mut b = [0u8; 5];
-            self.cfg.entropy.fill(&mut b);
-            let cs = pernix_model::ConsultId::from_raw(b);
-            if !lines.iter().any(|l| l.id() == cs) {
-                return cs;
-            }
-        }
     }
 
     /// Stop of an open turn (D6a 7): `stop`, the row read once (an answer that already ended
     /// the turn is recorded as answered), else `failed: stopped`, then `terminal.close` when the
-    /// `started` line's machine is this one. Returns the recorded `ended` line. `fresh`: the
-    /// row read the route forced; `None` (no fresh read) falls back to the last row seen.
+    /// `started` line's machine is this one. Returns the recorded `ended` line; a turn the watch
+    /// ended since the route's check returns that end and still closes. `fresh`: the row read
+    /// the route forced; `None` (no fresh read) falls back to the last row seen.
     pub fn consult_stop(
         &mut self,
         id: ItemId,
@@ -4093,7 +4176,24 @@ impl Core {
     ) -> Result<pernix_model::ConsultLine, CoreError> {
         use pernix_model::ConsultLine as L;
         let (slot, _, lines) = self.consult_lines(id)?;
-        let (turn, terminal, machine) = last_started(&lines, cs)?;
+        let Some(L::Started {
+            turn,
+            terminal,
+            machine,
+            ..
+        }) = pernix_rules::consult::last_started(&lines, cs)
+        else {
+            return Err(CoreError::NoEntry("consultation"));
+        };
+        let (turn, terminal, machine) = (*turn, *terminal, *machine);
+        let ours = self.repos[slot].machine() == Some(machine);
+        if let Some(end) = pernix_rules::consult::ended(&lines, cs, turn) {
+            let end = end.clone();
+            if ours {
+                self.consult_close(id, &terminal);
+            }
+            return Ok(end);
+        }
         let now = self.cfg.clock.now();
         let stop = L::Stop {
             id: cs,
@@ -4101,7 +4201,7 @@ impl Core {
             at: now,
             by: *actor,
         };
-        self.consult_append(id, stop, false, actor)?;
+        self.consult_append(id, stop)?;
         let end = self
             .consults
             .ended_by_row(&lines, cs, turn, fresh)
@@ -4116,9 +4216,9 @@ impl Core {
                 changed_while_working: None,
                 whole_wait: false,
             });
-        let end = self.consult_append(id, end, false, &Actor::System)?;
+        let end = self.consult_append(id, end)?;
         // Another machine's terminal is closed by its own pernixd once the lines sync.
-        if self.repos[slot].machine() == Some(machine) {
+        if ours {
             self.consult_close(id, &terminal);
         }
         Ok(end)
@@ -4134,7 +4234,9 @@ impl Core {
         actor: &Actor,
     ) -> Result<(), CoreError> {
         let (_, item, lines) = self.consult_lines(id)?;
-        let (turn, ..) = last_started(&lines, cs)?;
+        let turn = pernix_rules::consult::last_started(&lines, cs)
+            .ok_or(CoreError::NoEntry("consultation"))?
+            .turn();
         let stop = pernix_model::ConsultLine::Stop {
             id: cs,
             turn,
@@ -4146,8 +4248,53 @@ impl Core {
             .map_err(consult_refusal)
     }
 
+    /// Experts D6a, review DATA-6: an item about to be sealed ends its open turns as stopped
+    /// and closes their terminals; once sealed, no line can be added.
+    fn consult_seal(&mut self, id: ItemId) {
+        use pernix_model::ConsultLine as L;
+        let Ok((slot, _, lines)) = self.consult_lines(id) else {
+            return;
+        };
+        let here = self.repos[slot].machine();
+        let mut open: Vec<(pernix_model::ConsultId, u32, Handle, bool)> = Vec::new();
+        for l in &lines {
+            if let Some(L::Started {
+                turn,
+                terminal,
+                machine,
+                ..
+            }) = pernix_rules::consult::last_started(&lines, l.id())
+                && pernix_rules::consult::ended(&lines, l.id(), *turn).is_none()
+                && !open.iter().any(|(cs, ..)| *cs == l.id())
+            {
+                open.push((l.id(), *turn, *terminal, Some(*machine) == here));
+            }
+        }
+        let now = self.cfg.clock.now();
+        for (cs, turn, terminal, ours) in open {
+            let end = L::Ended {
+                id: cs,
+                turn,
+                at: now,
+                outcome: pernix_model::TurnOutcome::Failed {
+                    reason: pernix_model::FailReason::Stopped,
+                },
+                ms: 0,
+                changed_while_working: None,
+                whole_wait: false,
+            };
+            if let Err(e) = self.consult_append(id, end) {
+                eprintln!("pernixd: consultation end on {id} before its seal refused: {e:?}");
+            }
+            if ours {
+                self.consult_close(id, &terminal);
+            }
+        }
+    }
+
     /// `terminal.close` of an expert terminal, only for a handle a `started` line of this
-    /// machine records (D16): any other handle is refused before Orca is called.
+    /// machine records (D16): any other handle is refused before Orca is called. The close runs
+    /// on the closer thread, off the core lock.
     fn consult_close(&mut self, id: ItemId, handle: &Handle) {
         let Ok((slot, _, lines)) = self.consult_lines(id) else {
             return;
@@ -4160,17 +4307,29 @@ impl Core {
             return;
         }
         let cfg = &self.cfg.orca;
-        let w = self
-            .closer
-            .get_or_insert_with(|| pernix_orca::Focus::new(cfg));
-        match w.close(handle.as_str()) {
-            Ok(()) => self.consults.closed(*handle),
-            Err(e) => eprintln!("pernixd: closing expert terminal {handle} failed: {e:?}"),
+        self.closer
+            .get_or_insert_with(|| crate::consult::Closer::new(cfg))
+            .close(*handle);
+    }
+
+    /// Closes the closer thread finished: no watch asks for those terminals again.
+    fn closes_done(&mut self) {
+        if let Some(c) = self.closer.as_mut() {
+            for h in c.finished() {
+                self.consults.closed(h);
+            }
         }
     }
 
-    /// `GET /api/items/{id}/consultations`: the item's sessions, oldest first.
-    pub fn consultations(&mut self, id: ItemId, out: &mut Vec<u8>) -> Result<(), CoreError> {
+    /// `GET /api/items/{id}/consultations`: the item's sessions, oldest first, only `only` when
+    /// given. `cli`: the CLI listener, which alone gets each turn's send time and snapshot.
+    pub fn consultations(
+        &mut self,
+        id: ItemId,
+        only: Option<pernix_model::ConsultId>,
+        cli: bool,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
         let (slot, item, lines) = self.consult_lines(id)?;
         let coordinator = match item.assignee {
             pernix_model::Assignee::Agent(i) => item.actors.get(usize::from(i)).map(|a| &a.handle),
@@ -4178,7 +4337,7 @@ impl Core {
         };
         let v = self
             .consults
-            .sessions(&lines, self.repos[slot].machine(), coordinator);
+            .sessions(&lines, self.repos[slot].machine(), coordinator, only, cli);
         json!(v, out);
         Ok(())
     }
@@ -5208,44 +5367,18 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
     })
 }
 
-/// Turn, terminal and machine of session `cs`'s last `started` line.
-fn last_started(
-    lines: &[pernix_model::ConsultLine],
-    cs: pernix_model::ConsultId,
-) -> Result<(u32, Handle, pernix_model::MachineName), CoreError> {
-    lines
-        .iter()
-        .filter_map(|l| match l {
-            pernix_model::ConsultLine::Started {
-                id: i,
-                turn,
-                terminal,
-                machine,
-                ..
-            } if *i == cs => Some((*turn, *terminal, *machine)),
-            _ => None,
-        })
-        .max_by_key(|&(t, ..)| t)
-        .ok_or(CoreError::NoEntry("consultation"))
-}
-
 fn consult_refusal(r: pernix_rules::consult::Refusal) -> CoreError {
+    use pernix_model::ConsultRefusal as C;
     use pernix_rules::consult::Refusal;
-    let refused = |reason: &'static str| CoreError::BadValue {
-        field: "turn",
-        reason,
+    let code = match r {
+        Refusal::Sealed => return CoreError::Rule(RuleError::ItemTerminal),
+        Refusal::ExpertGone => return CoreError::NoEntry("expert"),
+        Refusal::TurnOrder => C::TurnOrder,
+        Refusal::TurnOpen => C::TurnOpen,
+        Refusal::NoOpenTurn => C::NoOpenTurn,
+        Refusal::StopWho => C::StopWho,
     };
-    match r {
-        Refusal::Sealed => CoreError::Rule(RuleError::ItemTerminal),
-        Refusal::ExpertGone => CoreError::NoEntry("expert"),
-        Refusal::TurnOrder => refused("not the session's next turn"),
-        Refusal::TurnOpen => refused("still answering"),
-        Refusal::NoOpenTurn => refused("no open turn"),
-        Refusal::StopWho => CoreError::BadValue {
-            field: "stop",
-            reason: "only the asker, the foreman or the human can stop",
-        },
-    }
+    CoreError::Rule(RuleError::Consult { code })
 }
 
 #[cfg(test)]

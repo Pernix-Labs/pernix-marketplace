@@ -290,7 +290,7 @@ fn set_watched_bands() {
 }
 
 #[test]
-fn expert_rows_parse_and_set_experts_keeps_t1_at_10s() {
+fn expert_rows_parse_and_set_consults_open_keeps_t1_at_10s() {
     let env = Env::new("rd-expert", false);
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -326,12 +326,12 @@ fn expert_rows_parse_and_set_experts_keeps_t1_at_10s() {
     // Unwatched: T1 every 60 s; an open expert turn moves it to 10 s, T0 stays unwatched.
     r.tick(10 * S);
     assert_eq!(env.calls("worktree.ps"), 1);
-    r.set_experts(true);
+    r.set_consults_open(true);
     assert_eq!(r.next_due(10 * S), 10 * S, "T1 due at 0 + 10 s");
     r.tick(10 * S);
     assert_eq!(env.calls("worktree.ps"), 2);
     assert_eq!(r.next_due(10 * S), 20 * S, "T0 band stays 10 s");
-    r.set_experts(false);
+    r.set_consults_open(false);
     r.tick(20 * S);
     assert_eq!(env.calls("worktree.ps"), 2, "back to 60 s");
 }

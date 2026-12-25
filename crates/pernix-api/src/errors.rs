@@ -11,7 +11,7 @@ use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
     AuthReason, Error, ErrorDetail, ErrorKind, ListenRefusal, StoreErrorView, VerifyReason,
 };
-use pernix_model::{DagRefusal, ImageReject, RuleError};
+use pernix_model::{ConsultRefusal, DagRefusal, ImageReject, RuleError};
 
 /// `tab-not-open`: an unattended agent may not open the tab itself, so it reads its way out here.
 /// CLI text and `--json` print it whole. The watch state line cuts it at 200 chars, so what the
@@ -73,6 +73,9 @@ fn rule_status(e: &RuleError) -> StatusCode {
         RuleError::ActorNotAllowed { .. }
         | RuleError::HumanOnly { .. }
         | RuleError::ExpertsWho
+        | RuleError::Consult {
+            code: ConsultRefusal::StopWho | ConsultRefusal::ExpertAsksExpert,
+        }
         | RuleError::NotIndependent { .. } => StatusCode::FORBIDDEN,
         RuleError::Text(_)
         | RuleError::Id(_)

@@ -6,14 +6,14 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use axum::extract::rejection::BytesRejection;
-use axum::extract::{Path, State};
+use axum::extract::rejection::{BytesRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use bytes::Bytes;
 use pernix_engine::Core;
 use pernix_engine::pernix_orca::Snapshot;
-use pernix_model::{Actor, ConsultId, ConsultLine, ItemId};
+use pernix_model::{Actor, ConsultId, ConsultLine, ConsultPost, ItemId};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -22,20 +22,33 @@ use crate::routes::{
     to_json, with_core,
 };
 
-/// Placeholder id of a `started` that opens a new session; replaced by a fresh `cs_` id.
-const NEW_SESSION: &str = "cs_0000000000";
+/// Body cap of a posted line: a question of `QUESTION_MAX` bytes with every byte escaped
+/// (`\u00XX`, 6 bytes), the capped git snapshot and the envelope.
+pub const CONSULT_MAX: u64 = 8 << 20;
+
+#[derive(serde::Deserialize)]
+pub struct ListQuery {
+    session: Option<String>,
+}
 
 pub async fn list(
     _g: Gate,
     State(c): State<Conn>,
     who: Result<Who, ApiError>,
     Path(id): Path<String>,
+    q: Result<Query<ListQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     who?;
     let id = item_id(&id)?;
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let only = q
+        .session
+        .map(|s| ConsultId::parse(&s).map_err(|_| ApiError::BadRequest("session")))
+        .transpose()?;
+    let cli = c.info.listener == Listener::Cli;
     with_core(&c.app, move |core, _| {
         let mut out = Vec::new();
-        core.consultations(id, &mut out)?;
+        core.consultations(id, only, cli, &mut out)?;
         Ok(json(out))
     })
     .await
@@ -53,10 +66,11 @@ pub async fn post(
     let who = who?;
     let key = idem_key(&headers)?;
     let id = item_id(&id)?;
-    let (line, new_session) = line(&json_body(body, JSON_MAX)?)?;
-    let sent = matches!(line, ConsultLine::Sent { .. });
+    let post: ConsultPost = serde_json::from_slice(&json_body(body, CONSULT_MAX)?)
+        .map_err(|e| ApiError::Body(e.to_string().into()))?;
+    let sent = matches!(post, ConsultPost::Sent { .. });
     let r = with_core(&c.app, move |core, _| {
-        Ok(core.consult_post(id, key, line, new_session, &who.actor)?)
+        Ok(core.consult_post(id, key, post, &who.actor)?)
     })
     .await?;
     // The turn's end is due soon: read Orca now, as other writes do (D6a 3).
@@ -64,25 +78,6 @@ pub async fn post(
         force_read(&c.app);
     }
     Ok(to_json(&r))
-}
-
-/// One posted line. A `started` may leave out `id` (new session), `by` and `machine`
-/// (pernixd sets both).
-fn line(body: &[u8]) -> Result<(ConsultLine, bool), ApiError> {
-    let bad = |e: serde_json::Error| ApiError::Body(e.to_string().into());
-    let mut v: serde_json::Value = serde_json::from_slice(body).map_err(bad)?;
-    let mut new_session = false;
-    if let Some(o) = v.as_object_mut()
-        && o.get("line").and_then(|l| l.as_str()) == Some("started")
-    {
-        if !o.contains_key("id") {
-            o.insert("id".into(), NEW_SESSION.into());
-            new_session = true;
-        }
-        o.entry("by").or_insert_with(|| "human".into());
-        o.entry("machine").or_insert_with(|| "unset".into());
-    }
-    Ok((serde_json::from_value(v).map_err(bad)?, new_session))
 }
 
 /// `POST /api/items/{id}/expert-start` (CLI): the expert `name` of the item's project with its
@@ -107,16 +102,10 @@ pub async fn expert_start(
     let req: Req = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|e| ApiError::Body(e.to_string().into()))?;
     let x = with_core(&c.app, move |core, _| {
-        Ok(core.expert_launch(id, &req.name, &who.actor)?)
+        Ok(core.expert_start(id, &req.name, &who.actor)?)
     })
     .await?;
-    Ok(to_json(&serde_json::json!({
-        "expert": x.expert,
-        "rev": x.rev,
-        "name": x.name,
-        "agent": x.agent,
-        "persona": x.persona,
-    })))
+    Ok(to_json(&x))
 }
 
 pub async fn stop(
@@ -313,7 +302,7 @@ mod tests {
         let add = ProjectCommand::AddExpert {
             name: "PostgreSQL DBA".into(),
             description: "Schema design".into(),
-            persona: "You are a DBA.".into(),
+            instructions: "You are a DBA.".into(),
             agent: None,
             reason: None,
         };
@@ -359,25 +348,29 @@ mod tests {
                 &mut Vec::new(),
             )
             .unwrap();
-        // As the CLI posts it: no id, no `by`, no `machine`.
-        let body = serde_json::json!({"line": "started", "turn": 1, "at": 1,
-            "expert": ExpertRef::Project(pe), "rev": pe, "name": "PostgreSQL DBA",
-            "agent": RoleAgent::builtin(), "terminal": E, "q": "Which index?", "files": []});
-        let (started, new) = line(body.to_string().as_bytes()).unwrap();
-        assert!(new);
-        let s1 = core.consult_append(id, started, new, &agent(A)).unwrap();
+        // As the CLI posts it: the expert id only, no `by`, `machine`, `name`, `rev`, `agent`.
+        let body = serde_json::json!({"line": "started", "id": "cs_3f9a12bc04", "turn": 1,
+            "at": 1, "expert": ExpertRef::Project(pe), "terminal": E, "q": "Which index?",
+            "files": []});
+        let started: ConsultPost = serde_json::from_value(body).unwrap();
+        let key = |k: &str| parse_idem_key(k).unwrap();
+        let s1 = core
+            .consult_post(id, key("s1"), started, &agent(A))
+            .unwrap();
         let cs = s1.id();
-        let sent = ConsultLine::Sent {
+        let sent = ConsultPost::Sent {
             id: cs,
             turn: 1,
             sent_at: Millis(2),
             git: None,
         };
-        core.consult_append(id, sent, false, &agent(A)).unwrap();
+        core.consult_post(id, key("s2"), sent, &agent(A)).unwrap();
         assert!(
-            matches!(s1, ConsultLine::Started { by, machine, .. }
-                if by == agent(A) && Some(machine) == core.slots()[0].machine()),
-            "pernixd sets by and machine"
+            matches!(&s1, ConsultLine::Started { by, machine, name, rev, agent: unit, .. }
+                if *by == agent(A) && Some(*machine) == core.slots()[0].machine()
+                    && &**name == "PostgreSQL DBA" && *rev == Some(pe)
+                    && *unit == RoleAgent::builtin()),
+            "pernixd sets by, machine, name, rev and agent: {s1:?}"
         );
         World {
             _s: s,
@@ -388,13 +381,25 @@ mod tests {
         }
     }
 
+    /// The closes the fake saw, waiting up to 5 s for the first: they run off the core lock.
     fn closes(w: &World) -> Vec<String> {
-        w.fake
-            .calls()
-            .into_iter()
-            .filter(|(m, _)| &**m == pernix_orca::CLOSE)
-            .map(|(_, p)| String::from_utf8(p.into()).unwrap())
-            .collect()
+        closes_of(&w.fake)
+    }
+
+    fn closes_of(fake: &FakeRuntime) -> Vec<String> {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let got: Vec<String> = fake
+                .calls()
+                .into_iter()
+                .filter(|(m, _)| &**m == pernix_orca::CLOSE)
+                .map(|(_, p)| String::from_utf8(p.into()).unwrap())
+                .collect();
+            if !got.is_empty() || std::time::Instant::now() >= until {
+                return got;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     fn stopped(end: &ConsultLine) -> bool {
@@ -447,6 +452,68 @@ mod tests {
         );
     }
 
+    /// API-2: the watch recorded the answer between the route's check and its stop: the stop
+    /// returns that answer and still closes the terminal.
+    #[test]
+    fn stop_after_the_watch_ended_the_turn_returns_that_end_and_closes() {
+        let mut w = world();
+        let answer = ConsultLine::Ended {
+            id: w.cs,
+            turn: 1,
+            at: Millis(5),
+            outcome: TurnOutcome::Answered {
+                a: "Yes.".into(),
+                cut: false,
+            },
+            ms: 3,
+            changed_while_working: None,
+            whole_wait: false,
+        };
+        w.core.consult_append(w.id, answer.clone()).unwrap();
+        let end = stop_in(&mut w.core, w.id, w.cs, &Actor::Human, None).unwrap();
+        assert_eq!(end, answer);
+        assert_eq!(closes(&w), [format!(r#"{{"terminal":"{E}"}}"#)]);
+    }
+
+    /// API-1: the same key with another body is refused; with the same body it is the first
+    /// line again.
+    #[test]
+    fn same_key_other_body_is_a_conflict() {
+        let mut w = world();
+        let key = parse_idem_key("ex-1").unwrap();
+        let end = |a: &str| ConsultPost::Ended {
+            id: w.cs,
+            turn: 1,
+            at: Millis(5),
+            outcome: TurnOutcome::Answered {
+                a: a.into(),
+                cut: false,
+            },
+            ms: 3,
+            changed_while_working: None,
+            whole_wait: false,
+        };
+        let first = w
+            .core
+            .consult_post(w.id, key.clone(), end("Yes."), &agent(A))
+            .unwrap();
+        let again = w
+            .core
+            .consult_post(w.id, key.clone(), end("Yes."), &agent(A))
+            .unwrap();
+        assert_eq!(first, again);
+        let other = w.core.consult_post(w.id, key, end("No."), &agent(A));
+        assert!(
+            matches!(
+                other,
+                Err(pernix_engine::CoreError::Rule(
+                    pernix_model::RuleError::IdempotencyConflict
+                ))
+            ),
+            "{other:?}"
+        );
+    }
+
     #[test]
     fn stop_by_another_agent_is_refused_before_orca() {
         let mut w = world();
@@ -492,7 +559,7 @@ mod tests {
             .await;
             assert_eq!(r.is_ok(), ok, "{who:?} {r:?}");
             assert_eq!(reads.load(Ordering::Relaxed), u64::from(ok), "{who:?}");
-            assert_eq!(fake.calls().is_empty(), !ok, "{who:?}");
+            assert_eq!(closes_of(&fake).is_empty(), !ok, "{who:?}");
             drop(core);
             drop(s);
         }

@@ -2872,18 +2872,13 @@ pub struct ProjectView<'a> {
 pub struct ConsultSessionView<'a> {
     pub id: crate::id::ConsultId,
     /// Expert name as its first turn recorded it.
-    pub expert: Cow<'a, str>,
-    /// Machine whose terminal runs the expert.
+    pub expert_name: Cow<'a, str>,
+    /// Machine whose terminal runs the expert: that of the last turn's `started` line.
     pub machine: &'a str,
-    pub asker: ActorView<'a>,
     /// Model of the expert's agent unit, as its first turn recorded it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub expert_model: Option<Cow<'a, str>>,
-    /// Role the asker claimed, when it claimed one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(optional))]
-    pub asker_role: Option<crate::role_agent::AgentRole>,
     pub turns: Vec<ConsultTurnView<'a>>,
     /// State of the open turn, from the last Orca row read; None when no turn is open.
     pub live: Option<ConsultLive>,
@@ -2901,6 +2896,13 @@ pub struct ConsultSessionView<'a> {
 pub struct ConsultTurnView<'a> {
     pub turn: u32,
     pub at: Millis,
+    /// Who asked this turn: any agent may follow up (D16).
+    pub asker: ActorView<'a>,
+    /// `coordinator` when the asker is the item's current assignee; derived at read time, so
+    /// an old turn loses it when the coordinator is replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub asker_role: Option<crate::role_agent::AgentRole>,
     pub q: Cow<'a, str>,
     /// Set once the turn ended.
     pub ended_at: Option<Millis>,
@@ -2920,24 +2922,15 @@ pub struct ConsultTurnView<'a> {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub stopped_by: Option<ActorView<'a>>,
     /// `sent_at` of the turn's `sent` line: `pernix expert wait` applies the turn rule (D6a 1).
-    /// CLI only, not in the web types.
+    /// Only on the CLI listener, not in the web types.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub sent_at: Option<Millis>,
-    /// Git snapshot of the `sent` line: `wait` lists files changed since (D3). CLI only.
+    /// Git snapshot of the `sent` line: `wait` lists files changed since (D3). Only on the CLI
+    /// listener.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub sent_git: Option<Cow<'a, crate::consult::GitSnapshot>>,
-    /// Expert rev of the turn's `started` line: a follow-up into the live terminal keeps it.
-    /// CLI only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(skip))]
-    pub rev: Option<ProjectEventId>,
-    /// Agent unit of the turn's `started` line: a follow-up into the live terminal keeps it.
-    /// CLI only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "ts", ts(skip))]
-    pub agent: Option<crate::role_agent::RoleAgent>,
 }
 
 /// A file named in a question: name and size only.
@@ -2969,6 +2962,8 @@ pub enum ConsultLive {
 pub struct ExpertView<'a> {
     /// Id of its add event.
     pub id: ProjectEventId,
+    /// Id of its last add or edit event: the `rev` a turn records.
+    pub rev: ProjectEventId,
     pub name: &'a str,
     /// "Ask it about".
     pub description: Cow<'a, str>,
@@ -2983,6 +2978,20 @@ pub struct ExpertView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub reason: Option<Cow<'a, str>>,
+}
+
+/// `POST /api/items/{id}/expert-start`: what `pernix expert ask` needs to start the expert
+/// (experts D2). The one place its instructions leave pernixd. CLI only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpertStartView {
+    /// Id of the expert's add event.
+    pub expert: ProjectEventId,
+    /// Id of its last add or edit event.
+    pub rev: ProjectEventId,
+    pub name: Box<str>,
+    pub agent: crate::role_agent::RoleAgent,
+    pub instructions: Box<str>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -3228,7 +3237,7 @@ pub enum ProjectCommand {
     AddExpert {
         name: Box<str>,
         description: Box<str>,
-        persona: Box<str>,
+        instructions: Box<str>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         agent: Option<crate::role_agent::RoleAgent>,
@@ -3247,7 +3256,7 @@ pub enum ProjectCommand {
         description: Option<Box<str>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
-        persona: Option<Box<str>>,
+        instructions: Option<Box<str>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         agent: Option<crate::role_agent::RoleAgent>,

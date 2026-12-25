@@ -19,13 +19,13 @@ use pernix_engine::watch::{CHANNEL, KeyRef, SLICE, WatchArgs};
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{
     ContentHash, parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key,
-    parse_machine_name, parse_model_name, parse_project_key, parse_repo_key, parse_task_id,
+    parse_project_key, parse_repo_key, parse_task_id,
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, ConsultFile, ConsultId,
-    ConsultLine, CreateItem, ExpertRef, FailReason, FlagKind, FlagReason, ItemId, ItemType, Millis,
-    ProjectEventId, RoleAgent, StartArgs, StartAssignee, Status, TurnOutcome,
+    ConsultLine, ConsultPost, CreateItem, ExpertRef, FailReason, FlagKind, FlagReason, ItemId,
+    ItemType, Millis, ProjectEventId, StartArgs, StartAssignee, Status, TurnOutcome,
 };
 use pernix_orca::fake::{FakeRuntime, Script};
 use pernix_orca::{CliEnv, Method, Project, Reader, Sections, Snapshot, Timeouts};
@@ -216,6 +216,17 @@ impl Env {
             .map(|(_, p)| serde_json::from_slice::<Value>(&p).unwrap()["terminal"].to_string())
             .collect()
     }
+
+    /// `closes` once it holds `n`, waiting up to 5 s: closes run on their own thread.
+    fn closes_wait(&self, n: usize) -> Vec<String> {
+        for _ in 0..250 {
+            if self.closes().len() >= n {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.closes()
+    }
 }
 
 fn asker() -> Actor {
@@ -236,7 +247,7 @@ fn setup_as(core: &mut Core, status: Status) -> (ItemId, ProjectEventId) {
     let add = ProjectCommand::AddExpert {
         name: "PostgreSQL DBA".into(),
         description: "Schema design".into(),
-        persona: "You are a DBA.".into(),
+        instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
     };
@@ -285,21 +296,28 @@ fn setup_as(core: &mut Core, status: Status) -> (ItemId, ProjectEventId) {
     (id, pe)
 }
 
-fn started(cs: ConsultId, turn: u32, pe: ProjectEventId) -> ConsultLine {
-    ConsultLine::Started {
+fn started(cs: ConsultId, turn: u32, pe: ProjectEventId) -> ConsultPost {
+    ConsultPost::Started {
         id: cs,
         turn,
         at: Millis(SENT - 100),
-        by: Actor::Human,
         expert: ExpertRef::Project(pe),
-        rev: Some(pe),
-        name: "PostgreSQL DBA".into(),
-        agent: RoleAgent::builtin(),
-        machine: parse_machine_name("unset").unwrap(),
         terminal: parse_handle(E).unwrap(),
         q: "Which index?".into(),
         files: Vec::new(),
     }
+}
+
+/// Posts `p` as `by` under a fresh `Idempotency-Key`, as the CLI does.
+fn post(
+    core: &mut Core,
+    id: ItemId,
+    p: ConsultPost,
+    by: &Actor,
+) -> Result<ConsultLine, pernix_engine::CoreError> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let key = format!("k{}", N.fetch_add(1, Ordering::Relaxed));
+    core.consult_post(id, parse_idem_key(&key).unwrap(), p, by)
 }
 
 fn sent(cs: ConsultId, turn: u32) -> ConsultLine {
@@ -313,24 +331,22 @@ fn sent(cs: ConsultId, turn: u32) -> ConsultLine {
 
 /// Opens session `cs_…` with turn 1 started and sent by the asker; returns its id.
 fn ask(core: &mut Core, id: ItemId, pe: ProjectEventId) -> ConsultId {
-    let any = ConsultId::from_raw([0; 5]);
-    let s = core
-        .consult_append(id, started(any, 1, pe), true, &asker())
-        .unwrap();
-    core.consult_append(id, sent(s.id(), 1), false, &asker())
-        .unwrap();
-    s.id()
+    let cs = ConsultId::from_raw([7; 5]);
+    post(core, id, started(cs, 1, pe), &asker()).unwrap();
+    core.consult_append(id, sent(cs, 1)).unwrap();
+    cs
 }
 
+/// The sessions as the CLI listener reads them.
 fn sessions(core: &mut Core, id: ItemId) -> Value {
     let mut out = Vec::new();
-    core.consultations(id, &mut out).unwrap();
+    core.consultations(id, None, true, &mut out).unwrap();
     serde_json::from_slice(&out).unwrap()
 }
 
 fn ended(core: &mut Core, id: ItemId) -> Vec<TurnOutcome> {
     let mut out = Vec::new();
-    core.consultations(id, &mut out).unwrap();
+    core.consultations(id, None, true, &mut out).unwrap();
     let v: Value = serde_json::from_slice(&out).unwrap();
     v.as_array()
         .unwrap()
@@ -350,7 +366,8 @@ fn ended(core: &mut Core, id: ItemId) -> Vec<TurnOutcome> {
 }
 
 /// The four fields task 8 added: `expertModel`, `askerRole` (the asker is the item's
-/// coordinator), `files` and `stoppedBy`; and task 5's `sentAt`, `sentGit` and `rev`.
+/// coordinator), `files` and `stoppedBy`; task 5's `sentAt` and `sentGit`, only on the CLI
+/// listener (review CTR-6), and the asker on each turn (CTR-1).
 #[test]
 fn sessions_carry_model_role_files_and_who_stopped() {
     let env = Env::new();
@@ -384,16 +401,16 @@ fn sessions_carry_model_role_files_and_who_stopped() {
     )
     .unwrap();
     let mut line = started(ConsultId::from_raw([0; 5]), 1, pe);
-    if let ConsultLine::Started { agent, files, .. } = &mut line {
-        agent.model = Some(parse_model_name("opus").unwrap());
+    if let ConsultPost::Started { files, .. } = &mut line {
         files.push(ConsultFile {
             name: "design.md".into(),
             bytes: 61_000,
             sha256: ContentHash([0; 32]),
         });
     }
-    let cs = core.consult_append(id, line, true, &asker()).unwrap().id();
+    let cs = post(&mut core, id, line, &asker()).unwrap().id();
     let git = pernix_model::GitSnapshot {
+        root: "/wt".into(),
         files: vec![pernix_model::GitFile {
             path: "src/a.rs".into(),
             sha256: Some(ContentHash([1; 32])),
@@ -405,25 +422,34 @@ fn sessions_carry_model_role_files_and_who_stopped() {
         sent_at: Millis(SENT),
         git: Some(git.clone()),
     };
-    core.consult_append(id, sent, false, &asker()).unwrap();
+    core.consult_append(id, sent).unwrap();
     let stop = ConsultLine::Stop {
         id: cs,
         turn: 1,
         at: Millis(SENT),
         by: Actor::Human,
     };
-    core.consult_append(id, stop, false, &Actor::Human).unwrap();
+    core.consult_append(id, stop).unwrap();
     let v = sessions(&mut core, id);
     let s = &v[0];
-    // CLI-only fields for `pernix expert wait` (task 5): sent time, sent snapshot, rev.
+    // CLI-only fields for `pernix expert wait` (task 5): sent time, sent snapshot.
     assert_eq!(s["turns"][0]["sentAt"], SENT, "{s}");
     assert_eq!(
         s["turns"][0]["sentGit"],
         serde_json::to_value(&git).unwrap()
     );
-    assert_eq!(s["turns"][0]["rev"], serde_json::to_value(pe).unwrap());
+    let mut ui = Vec::new();
+    core.consultations(id, None, false, &mut ui).unwrap();
+    let ui: Value = serde_json::from_slice(&ui).unwrap();
+    let t = ui[0]["turns"][0].as_object().unwrap();
+    assert!(
+        !t.contains_key("sentAt") && !t.contains_key("sentGit"),
+        "{ui}"
+    );
+    assert_eq!(s["expertName"], "PostgreSQL DBA", "{s}");
     assert_eq!(s["expertModel"], "opus", "{s}");
-    assert_eq!(s["askerRole"], "coordinator", "{s}");
+    assert_eq!(s["turns"][0]["askerRole"], "coordinator", "{s}");
+    assert_eq!(s["turns"][0]["asker"]["agent"]["handle"], A, "{s}");
     assert_eq!(
         s["turns"][0]["files"],
         json!([{ "name": "design.md", "bytes": 61_000 }])
@@ -486,7 +512,7 @@ fn lines_persist_stream_to_ui_only_and_show_each_state() {
     let s = sessions(&mut core, id);
     assert_eq!(s[0]["id"], cs.to_string());
     assert_eq!(s[0]["live"], "answering");
-    assert_eq!(s[0]["asker"]["agent"]["handle"], A);
+    assert_eq!(s[0]["turns"][0]["asker"]["agent"]["handle"], A);
     assert_eq!(s[0]["terminal"], E, "open on this machine");
 
     env.rows(&[agent_row("waiting", SENT + 300, "", true)]);
@@ -499,7 +525,7 @@ fn lines_persist_stream_to_ui_only_and_show_each_state() {
         at: Millis(SENT + 400),
         by: Actor::Human,
     };
-    core.consult_append(id, stop, false, &Actor::Human).unwrap();
+    core.consult_append(id, stop).unwrap();
     assert_eq!(sessions(&mut core, id)[0]["live"], "stopping");
     let end = ConsultLine::Ended {
         id: cs,
@@ -512,11 +538,9 @@ fn lines_persist_stream_to_ui_only_and_show_each_state() {
         changed_while_working: None,
         whole_wait: false,
     };
-    core.consult_append(id, end, false, &Actor::System).unwrap();
-    core.consult_append(id, started(cs, 2, pe), false, &asker())
-        .unwrap();
-    core.consult_append(id, sent(cs, 2), false, &asker())
-        .unwrap();
+    core.consult_append(id, end).unwrap();
+    post(&mut core, id, started(cs, 2, pe), &asker()).unwrap();
+    core.consult_append(id, sent(cs, 2)).unwrap();
     let answer = ConsultLine::Ended {
         id: cs,
         turn: 2,
@@ -529,7 +553,7 @@ fn lines_persist_stream_to_ui_only_and_show_each_state() {
         changed_while_working: Some(vec!["src/a.rs".into()]),
         whole_wait: true,
     };
-    core.consult_append(id, answer, false, &asker()).unwrap();
+    core.consult_append(id, answer).unwrap();
 
     // Seven appends and the waiting row: eight `consultation` frames on the UI ring, none on
     // the watch stream.
@@ -604,7 +628,7 @@ fn pernixd_saves_the_answer_and_second_ended_is_a_no_op() {
         changed_while_working: Some(Vec::new()),
         whole_wait: true,
     };
-    let got = core.consult_append(id, late, false, &asker()).unwrap();
+    let got = core.consult_append(id, late).unwrap();
     assert!(
         matches!(&got, ConsultLine::Ended { outcome, ms: 3394, .. } if *outcome == want),
         "{got:?}"
@@ -688,7 +712,7 @@ fn asker_gone_closes_the_idle_expert_terminal() {
     env.read(&mut core);
     env.terminals(&[E, "term_00000000-0000-4000-8000-0000000000b2"]);
     env.read(&mut core);
-    assert_eq!(env.closes(), [format!("\"{E}\"")]);
+    assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
     env.terminals(&[E]);
     env.read(&mut core);
     assert_eq!(env.closes().len(), 1, "once");
@@ -706,10 +730,20 @@ fn failed_close_is_retried() {
     env.terminals(&[E]);
     env.fake.focus_error("internal");
     env.read(&mut core);
-    assert_eq!(env.closes().len(), 1, "failed close");
-    env.read(&mut core);
+    assert_eq!(env.closes_wait(1).len(), 1, "failed close");
+    // The failure comes back from the closer thread; a later publish sends it again.
+    for _ in 0..250 {
+        env.read(&mut core);
+        if env.closes().len() >= 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert_eq!(env.closes().len(), 2, "retried");
-    env.read(&mut core);
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(20));
+        env.read(&mut core);
+    }
     assert_eq!(env.closes().len(), 2, "once closed");
 }
 
@@ -758,10 +792,10 @@ fn started_in_a_paused_project_is_refused() {
         quote: None,
     };
     core.pause(req, &Actor::Human).unwrap();
-    let r = core.consult_append(
+    let r = post(
+        &mut core,
         id,
         started(ConsultId::from_raw([0; 5]), 1, pe),
-        true,
         &asker(),
     );
     assert!(
@@ -774,4 +808,186 @@ fn started_in_a_paused_project_is_refused() {
         "{r:?}"
     );
     assert_eq!(sessions(&mut core, id), json!([]));
+}
+
+fn expert_terminal() -> Actor {
+    Actor::Agent(AgentActor {
+        handle: parse_handle(E).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: None,
+        foreman: false,
+    })
+}
+
+/// Review DATA-6: abandoning the item ends its open turn as stopped and closes the terminal;
+/// nothing is left open on the sealed item.
+#[test]
+fn seal_ends_open_turns_as_stopped_and_closes() {
+    let mut env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    ask(&mut core, id, pe);
+    env.terminals(&[E, A]);
+    env.read(&mut core);
+    let abandon = CommandKind::Move(pernix_model::MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("gone".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    let cmd = Command {
+        key: parse_idem_key("ab").unwrap(),
+        kind: abandon,
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        ended(&mut core, id),
+        [TurnOutcome::Failed {
+            reason: FailReason::Stopped
+        }]
+    );
+    assert!(sessions(&mut core, id)[0]["live"].is_null());
+    assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
+}
+
+/// Review CTR-2: a global expert is refused until global experts exist; nothing is written.
+#[test]
+fn global_expert_is_refused() {
+    let env = Env::new();
+    let mut core = env.core();
+    let (id, _) = setup(&mut core);
+    let mut p = started(
+        ConsultId::from_raw([1; 5]),
+        1,
+        ProjectEventId::from_raw([1; 5]),
+    );
+    if let ConsultPost::Started { expert, .. } = &mut p {
+        *expert = ExpertRef::Global;
+    }
+    let r = post(&mut core, id, p, &asker());
+    assert!(
+        matches!(r, Err(pernix_engine::CoreError::NoEntry("expert"))),
+        "{r:?}"
+    );
+    assert_eq!(sessions(&mut core, id), json!([]));
+}
+
+/// Review API-5: an expert terminal of one item cannot start an expert on another item.
+#[test]
+fn expert_terminal_cannot_start_an_expert_on_another_item() {
+    let mut env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    ask(&mut core, id, pe);
+    env.read(&mut core);
+    let other = core
+        .create(
+            CreateItem {
+                priority: None,
+                size: None,
+                category: None,
+                ty: ItemType::Task,
+                needs_qa: Some(true),
+                status: Status::Draft,
+                title: "Other".into(),
+                description: "Body".into(),
+                project: parse_project_key("proj").unwrap(),
+                repo: parse_repo_key("pernix").unwrap(),
+                agent: None,
+                model: None,
+                effort: None,
+                auto_approve: None,
+                auto_merge: None,
+                relates_to: Box::new([]),
+                quote: None,
+                deps: None,
+                skips: None,
+                skips_reason: None,
+            },
+            parse_idem_key("i2").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut |s: &str, _| Arc::from(s),
+            &mut Vec::new(),
+        )
+        .unwrap();
+    let r = core.expert_start(other, "PostgreSQL DBA", &expert_terminal());
+    assert!(
+        matches!(
+            r,
+            Err(pernix_engine::CoreError::Rule(
+                pernix_model::RuleError::Consult {
+                    code: pernix_model::ConsultRefusal::ExpertAsksExpert
+                }
+            ))
+        ),
+        "{r:?}"
+    );
+    assert!(core.expert_start(other, "PostgreSQL DBA", &asker()).is_ok());
+}
+
+/// Review CTR-3: pernixd records the expert's name, rev and unit; a follow-up into the live
+/// terminal keeps those of the last turn after an edit, a new terminal takes the edit.
+#[test]
+fn follow_up_into_the_live_terminal_keeps_the_rev() {
+    let env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    let cs = ask(&mut core, id, pe);
+    let edit = ProjectCommand::EditExpert {
+        expert: pe,
+        name: None,
+        description: None,
+        instructions: Some("You are a careful DBA.".into()),
+        agent: None,
+        reason: None,
+    };
+    let rev2 = core
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &edit,
+            parse_idem_key("x2").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap()
+        .id;
+    let answer = |turn| ConsultLine::Ended {
+        id: cs,
+        turn,
+        at: Millis(SENT + 10),
+        outcome: TurnOutcome::Answered {
+            a: "Yes.".into(),
+            cut: false,
+        },
+        ms: 1,
+        changed_while_working: None,
+        whole_wait: false,
+    };
+    core.consult_append(id, answer(1)).unwrap();
+    let rev_of = |l: &ConsultLine| match l {
+        ConsultLine::Started { rev, name, .. } => {
+            assert_eq!(&**name, "PostgreSQL DBA");
+            *rev
+        }
+        _ => unreachable!(),
+    };
+    let same = post(&mut core, id, started(cs, 2, pe), &asker()).unwrap();
+    assert_eq!(rev_of(&same), Some(pe), "same terminal keeps the rev");
+    core.consult_append(id, answer(2)).unwrap();
+    let mut fresh = started(cs, 3, pe);
+    if let ConsultPost::Started { terminal, .. } = &mut fresh {
+        *terminal = parse_handle("term_00000000-0000-4000-8000-0000000000e2").unwrap();
+    }
+    let new = post(&mut core, id, fresh, &asker()).unwrap();
+    assert_eq!(rev_of(&new), Some(rev2), "a new terminal takes the edit");
 }

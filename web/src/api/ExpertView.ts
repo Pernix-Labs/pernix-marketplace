@@ -11,7 +11,11 @@ export type ExpertView = {
 /**
  * Id of its add event.
  */
-id: string, name: string, 
+id: string, 
+/**
+ * Id of its last add or edit event: the `rev` a turn records.
+ */
+rev: string, name: string, 
 /**
  * "Ask it about".
  */

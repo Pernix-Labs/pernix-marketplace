@@ -11,7 +11,8 @@ use crate::time::Millis;
 
 /// Bytes of one question (D6 store guard).
 pub const QUESTION_MAX: usize = 1024 * 1024;
-/// Characters of `lastAssistantMessage` Orca gives at most; an answer this long is `cut` (D6).
+/// UTF-16 units of `lastAssistantMessage` Orca gives at most (a JavaScript string length); an
+/// answer this long is `cut` (D6).
 pub const ORCA_ANSWER_CAP: usize = 8000;
 
 /// Which expert a turn asked.
@@ -42,6 +43,10 @@ pub struct GitFile {
 /// `git status --porcelain=v2` of the asker's worktree just before the send (D3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitSnapshot {
+    /// The worktree root it was read in: an end compares only a snapshot of the same root
+    /// (review DATA-5). Empty in a line from before it.
+    #[serde(default)]
+    pub root: Box<str>,
     pub files: Vec<GitFile>,
 }
 
@@ -115,6 +120,68 @@ pub enum ConsultLine {
         /// One `ask` process saw both the send and the end.
         whole_wait: bool,
     },
+}
+
+/// The body of `POST /api/items/{id}/consultations`: what the CLI knows. pernixd fills the
+/// rest of a `started` line itself (`by`, `machine`, `name`, `rev`, `agent`) from the caller
+/// and the expert `expert` names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "line",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ConsultPost {
+    Started {
+        id: ConsultId,
+        turn: u32,
+        at: Millis,
+        expert: ExpertRef,
+        terminal: Handle,
+        q: Box<str>,
+        files: Vec<ConsultFile>,
+    },
+    Sent {
+        id: ConsultId,
+        turn: u32,
+        sent_at: Millis,
+        git: Option<GitSnapshot>,
+    },
+    Ended {
+        id: ConsultId,
+        turn: u32,
+        at: Millis,
+        outcome: TurnOutcome,
+        ms: u64,
+        changed_while_working: Option<Vec<Box<str>>>,
+        whole_wait: bool,
+    },
+}
+
+impl ConsultPost {
+    pub const fn id(&self) -> ConsultId {
+        match self {
+            Self::Started { id, .. } | Self::Sent { id, .. } | Self::Ended { id, .. } => *id,
+        }
+    }
+
+    pub const fn turn(&self) -> u32 {
+        match self {
+            Self::Started { turn, .. } | Self::Sent { turn, .. } | Self::Ended { turn, .. } => {
+                *turn
+            }
+        }
+    }
+
+    /// The `Idempotency-Key` suffix of this line kind.
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Started { .. } => "started",
+            Self::Sent { .. } => "sent",
+            Self::Ended { .. } => "ended",
+        }
+    }
 }
 
 impl ConsultLine {

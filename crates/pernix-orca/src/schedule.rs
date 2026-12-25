@@ -43,7 +43,7 @@ impl Due {
 pub struct Schedule {
     watched: bool,
     /// This machine has an open expert turn: T1 at the watched band (experts D6a 3).
-    experts: bool,
+    consults_open: bool,
     /// Any agent `working`/`waiting` or blocked (R6.4).
     hot: bool,
     inbox_moved_at: Option<u64>,
@@ -66,7 +66,7 @@ impl Schedule {
     pub fn new(now_ms: u64) -> Schedule {
         Schedule {
             watched: false,
-            experts: false,
+            consults_open: false,
             hot: false,
             inbox_moved_at: None,
             t0_count: 0,
@@ -85,8 +85,8 @@ impl Schedule {
     }
 
     /// Counts as watched for T1 only (experts D6a 3).
-    pub fn set_experts(&mut self, experts: bool) {
-        self.experts = experts;
+    pub fn set_consults_open(&mut self, open: bool) {
+        self.consults_open = open;
     }
 
     pub fn set_hot(&mut self, hot: bool) {
@@ -114,7 +114,7 @@ impl Schedule {
     fn cadence_ms(&self, tier: Tier, now_ms: u64) -> u64 {
         S * self.slowed_s(match tier {
             Tier::T0 => self.band_s(now_ms),
-            Tier::T1 if self.watched || self.experts => 10,
+            Tier::T1 if self.watched || self.consults_open => 10,
             Tier::T1 => 60,
             Tier::T2 | Tier::T2r => 60,
             Tier::T2b => 300,

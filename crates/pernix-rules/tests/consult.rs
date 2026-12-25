@@ -253,6 +253,44 @@ fn turn_end_boot_done() {
     assert_eq!(first_end(&rows, 1500), answer(a));
 }
 
+/// Review CTR-2: a global expert is refused until global experts exist.
+#[test]
+fn global_expert_is_refused() {
+    let mut line = started(1, as_());
+    if let ConsultLine::Started { expert, .. } = &mut line {
+        *expert = ExpertRef::Global;
+    }
+    assert_eq!(
+        run(&line, Status::InProgress, &[], false),
+        Err(Refusal::ExpertGone)
+    );
+}
+
+/// Review CTR-10: Orca's cap counts UTF-16 units: an answer of emoji is cut at 4000 of them.
+#[test]
+fn turn_end_cut_counts_utf16_units() {
+    let emoji: &'static str = "\u{1F600}".repeat(ORCA_ANSWER_CAP / 2).leak();
+    assert!(
+        turn_end(&row(RowState::Done, 5, emoji), T, Millis(0))
+            .unwrap()
+            .cut
+    );
+}
+
+/// Review DRY-2: Orca's state words.
+#[test]
+fn row_state_words() {
+    for (w, s) in [
+        ("working", RowState::Working),
+        ("done", RowState::Done),
+        ("waiting", RowState::Waiting),
+        ("blocked", RowState::Blocked),
+        ("idle", RowState::Other),
+    ] {
+        assert_eq!(RowState::parse(w), s, "{w}");
+    }
+}
+
 #[test]
 fn turn_end_cut_at_orca_cap() {
     let long: &'static str = "x".repeat(ORCA_ANSWER_CAP).leak();

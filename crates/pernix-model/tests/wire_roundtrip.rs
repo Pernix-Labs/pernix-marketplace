@@ -2302,6 +2302,7 @@ fn project_wire_round_trip() {
             role_agents: None,
             experts: Some(vec![ExpertView {
                 id: rev,
+                rev,
                 name: "PostgreSQL DBA",
                 description: Cow::Borrowed("Indexes"),
                 instructions: Some(Cow::Borrowed(TRICKY)),
@@ -2413,22 +2414,22 @@ fn project_wire_round_trip() {
         ),
         // ProjectOp::Expert add, edit, remove (experts task 1).
         (
-            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","persona":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r"}"#,
+            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","instructions":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r"}"#,
             ProjectCommand::AddExpert {
                 name: "PostgreSQL DBA".into(),
                 description: "d".into(),
-                persona: "p".into(),
+                instructions: "p".into(),
                 agent: Some(pernix_model::RoleAgent::builtin()),
                 reason: Some("r".into()),
             },
         ),
         (
-            r#"{"kind":"edit-expert","expert":"pe_0102030405","persona":"p2"}"#,
+            r#"{"kind":"edit-expert","expert":"pe_0102030405","instructions":"p2"}"#,
             ProjectCommand::EditExpert {
                 expert: rev,
                 name: None,
                 description: None,
-                persona: Some("p2".into()),
+                instructions: Some("p2".into()),
                 agent: None,
                 reason: None,
             },
@@ -2841,6 +2842,7 @@ fn consult_lines_wire() {
             turn: 1,
             sent_at: Millis(20),
             git: Some(GitSnapshot {
+                root: "/wt".into(),
                 files: vec![
                     GitFile {
                         path: "a.rs".into(),
@@ -2886,6 +2888,55 @@ fn consult_lines_wire() {
             at: Millis(50),
             outcome: TurnOutcome::Failed {
                 reason: FailReason::Stopped,
+            },
+            ms: 0,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    );
+}
+
+/// Review CTR-4: the posted body carries no server-owned field; one is refused.
+#[test]
+fn consult_post_wire() {
+    let id = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+    let started = ConsultPost::Started {
+        id,
+        turn: 1,
+        at: Millis(10),
+        expert: ExpertRef::Project(ProjectEventId::from_raw([1; 5])),
+        terminal: parse_handle("term_e1").unwrap(),
+        q: TRICKY.into(),
+        files: vec![],
+    };
+    roundtrip!(ConsultPost, started.clone());
+    let json = serde_json::to_string(&started).unwrap();
+    assert!(
+        json.starts_with(r#"{"line":"started","id":"cs_3f9a12bc04""#),
+        "{json}"
+    );
+    let owned = json.replacen('{', r#"{"by":"human","#, 1);
+    assert!(
+        serde_json::from_str::<ConsultPost>(&owned).is_err(),
+        "{owned}"
+    );
+    roundtrip!(
+        ConsultPost,
+        ConsultPost::Sent {
+            id,
+            turn: 1,
+            sent_at: Millis(20),
+            git: None,
+        }
+    );
+    roundtrip!(
+        ConsultPost,
+        ConsultPost::Ended {
+            id,
+            turn: 1,
+            at: Millis(40),
+            outcome: TurnOutcome::Failed {
+                reason: FailReason::Closed,
             },
             ms: 0,
             changed_while_working: None,

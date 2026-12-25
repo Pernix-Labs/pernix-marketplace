@@ -864,13 +864,15 @@ fn snap<K: PartialEq + Copy>(
     Ok(())
 }
 
-/// Lines of `consultations.jsonl` in file order; none when the file is missing.
+/// Lines of `consultations.jsonl` in file order; none when the file is missing. Read leniently
+/// on purpose (experts D11): a line this version cannot decode, such as a new line kind from a
+/// newer pernixd, is skipped, and unknown keys are ignored, so it never hides the other chats.
 pub fn load_consults(dir: &Path, buf: &mut Vec<u8>) -> Result<Vec<ConsultLine>, StoreError> {
     let path = dir.join(CONSULTATIONS);
     let mut out = Vec::new();
     if read_opt(&path, buf)? {
         jsonl(&path, buf, |l| {
-            out.push(serde_json::from_slice(l).map_err(|_| Corruption::Json)?);
+            out.extend(serde_json::from_slice(l).ok());
             Ok(())
         })?;
     }

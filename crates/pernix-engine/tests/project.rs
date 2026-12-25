@@ -1532,7 +1532,7 @@ fn experts_add_edit_remove_survive_reopen() {
     let add = |name: &str| ProjectCommand::AddExpert {
         name: name.into(),
         description: "Schema design".into(),
-        persona: "You are a DBA.".into(),
+        instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
     };
@@ -1552,7 +1552,7 @@ fn experts_add_edit_remove_survive_reopen() {
         expert: dba.id,
         name: None,
         description: Some("Indexes".into()),
-        persona: None,
+        instructions: None,
         agent: None,
         reason: Some("query plans too".into()),
     };

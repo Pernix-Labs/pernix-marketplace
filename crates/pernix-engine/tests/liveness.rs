@@ -1125,7 +1125,7 @@ fn agents_only_change_runs_the_join() {
             pernix_engine::meter::Meter::new(pernix_engine::meter::MIN_GAP_MS).view(),
         ),
         scans: std::sync::OnceLock::new(),
-        experts: std::sync::OnceLock::new(),
+        consults_open: std::sync::OnceLock::new(),
     };
     let cur = || Arc::clone(&*shared.cur.read().unwrap());
     // Takes the stored wake-up, if any.
