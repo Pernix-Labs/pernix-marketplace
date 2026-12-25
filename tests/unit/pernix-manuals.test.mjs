@@ -1178,7 +1178,7 @@ function transitions() {
   const rows = [...src.matchAll(/row\(\s*RowId::(T\d+),\s*([\s\S]*?),\s*Target::(?:Fixed\((\w+)\)|NextStage),\s*(\w+(?: \| \w+)*),\s*&\[([^\]]*)\],\s*([\s\S]*?),\s*Inputs::/g)]
     .map(([, id, f, to, , actors, p]) => ({ id, from: from(f), to: to ? [kebabStatus(to)] : null, actors: list(actors), pres: pres(p) }))
   for (const r of rows) r.to ??= [...new Set(r.from.flatMap((s) => next[s] ?? []))]
-  assert.equal(rows.length, 18)
+  assert.equal(rows.length, 19)
   return { rows, next }
 }
 
@@ -1267,6 +1267,8 @@ const ROLE_TABLE = [
   ['F', 'FM', 'item cleanup <x> --fate <x>', 'pr'],
   ['F', 'FM', 'item end <x> --reason done', 'pr'],
   ['F', 'FM', 'item move <x> --to done', 'pr'],
+  // T19: closed without a PR, on the human's word (in-progress allowed; the coordinator is refused).
+  ['F', 'FM', 'item move <x> --to done --reason "" --quote ""', 'in-progress'],
   ['F', 'FM', 'item move <x> --to pr --pr <x>', 'qa'],
   ['F', 'FM', 'item move <x> --to in-progress --reason ""', 'pr'],
   ['F', '!FM', 'item skips', 'planned'],
@@ -1432,8 +1434,8 @@ test('merged line runs the final sequence, nothing moves to done by itself', () 
 })
 
 test('PR closed without merge: nothing recorded, the human is asked', () => {
-  has(section(F, 'PR verdict'), 'A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it.',
-    'reply on the item\'s open topic thread asking the human what to do')
+  has(section(F, 'PR verdict'), 'A PR closed without merge: the watch prints the `pr` line `pr closed unmerged` and the item stays in Pr.',
+    'Reply on the item\'s open topic thread asking the human what to do', 'On his word, close it: `pernix item move <id> --to done --reason "<reason>" --quote "<verbatim>"`.')
 })
 
 test('until merge gates the merge, not the start', () => {

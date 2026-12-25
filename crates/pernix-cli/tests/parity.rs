@@ -181,13 +181,17 @@ fn daemon_verbs_are_svc_forms() {
     }
 }
 
+/// Tags only the CI loop writes (it_a420aa4cb8): no command names them, so no form.
+const NO_FORM: [CmdTag; 1] = [CmdTag::RecordClosed];
+
 #[test]
 fn every_tag_in_exactly_one_form() {
     for tag in CmdTag::ALL {
         let rows: Vec<_> = FORMS.iter().filter(|f| f.tag == Some(tag)).collect();
+        let want = usize::from(!NO_FORM.contains(&tag));
         assert_eq!(
             rows.len(),
-            1,
+            want,
             "tag {tag:?} has {} forms: {rows:?}",
             rows.len()
         );

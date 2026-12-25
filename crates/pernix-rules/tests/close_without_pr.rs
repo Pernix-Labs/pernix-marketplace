@@ -73,7 +73,14 @@ fn done_without_pr_needs_word_and_no_open_pr() {
 /// An item that waits for a Spec closed without a PR resolves its edge, as after a normal Done.
 #[test]
 fn waiting_item_resolves_after_done_without_pr() {
+    let empty = VecBoard::default();
+    let mut target = fixture(ItemType::Spec, Status::InProgress);
+    target.assignee = Assignee::None;
+    target.assignments = fixture(ItemType::Spec, Status::Done).assignments;
+    apply(&mut target, cmd("k0", mv(Status::Done)), &H, &ctx(&empty)).unwrap();
+    assert_eq!(target.outcome, Some(Outcome::ClosedWithoutPr));
+
     let mut board = VecBoard::default();
-    let closed = board.add(5, Status::Done);
-    assert_eq!(edge_state(&board, closed), EdgeState::Resolved);
+    board.put(&target);
+    assert_eq!(edge_state(&board, target.id), EdgeState::Resolved);
 }

@@ -1425,6 +1425,9 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
                 Category::Chore,
             ][usize::from(p % 4)],
         },
+        46 => C::RecordClosed {
+            closed: p.is_multiple_of(2),
+        },
         _ => C::Move(MoveArgs {
             to: Status::ALL[usize::from(p % 9)],
             reason: ropt(q),

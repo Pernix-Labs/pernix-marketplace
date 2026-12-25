@@ -16,7 +16,7 @@ const C: &str = "c3"; // Spike assignee
 const D: &str = "d4"; // QA runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 56] = [
+const TAGS: [&str; 57] = [
     "move",
     "start",
     "request-start",
@@ -73,15 +73,17 @@ const TAGS: [&str; 56] = [
     "edit-priority",
     "edit-size",
     "edit-category",
+    "record-closed",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
 /// HTTP they have a rejection only.
-const SYSTEM_ONLY: [&str; 4] = [
+const SYSTEM_ONLY: [&str; 5] = [
     "record-ci",
     "record-conflict",
     "record-merged",
     "record-merge-refused",
+    "record-closed",
 ];
 
 /// `dag` over `/commands` is override only (spec-engine D7), which needs a materialized DAG with an
@@ -378,6 +380,7 @@ async fn every_command_kind_happy_path_and_rejection() {
         json!({"kind": "record-conflict", "conflict": false}),
         json!({"kind": "record-merged", "sha": sha(4)}),
         json!({"kind": "record-merge-refused", "head": sha(4), "message": "refused"}),
+        json!({"kind": "record-closed", "closed": true}),
     ];
     for (i, body) in sys.iter().enumerate() {
         let before = item(&h, &x).await["history"].clone();

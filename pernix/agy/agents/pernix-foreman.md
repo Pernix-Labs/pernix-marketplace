@@ -253,7 +253,7 @@ On a `pr` line or C's verdict question:
 - Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).
 - Merge permission: approve a pull request only after the independent Code Review and your own requirement check, always. The daemon merges only with `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`, else after the human's grant.
 - Merge left to the human (project data unknown, `autoMerge` true, `pr.permission` null) -> reply to C's question with the verdict and `merge left to the human` ([C traffic](#c-traffic)); once project data is known, run `pernix pr merge <id>` yourself.
-- A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).
+- A PR closed without merge: the watch prints the `pr` line `pr closed unmerged` and the item stays in Pr. Reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`). On his word, close it: `pernix item move <id> --to done --reason "<reason>" --quote "<verbatim>"`.
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
 - A push in Pr resets the verdict: judge the new head. More than a main merge and its conflict fixes -> `pernix item move <id> --to in-progress --reason "<why>"`, never approve.
 

@@ -601,9 +601,9 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
     case "not-merged":
       return "Not merged yet.";
     case "cleanup-pending":
-      return "A worktree is not cleaned up yet: the foreman removes it first.";
+      return "Cleanup is still running.";
     case "assignment-not-ended":
-      return "The assignment is still open: wait for it to end, or move the item back to Planned to end it.";
+      return "The assignment is still open.";
     case "assignment-not-done":
       return "The assignment did not end as done.";
     case "superseded-by-invalid":

@@ -214,9 +214,7 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
     }))
 }
 
-/// R2-4: an open PR whose GitHub `mergeable` differs from the stored `conflict` is recorded.
-/// GitHub runs no `pull_request` CI on a conflicting PR, so CI alone would stay pending.
-/// The closed fact follows GitHub: `CLOSED` sets it, an open PR clears it (it_a420aa4cb8).
+/// A PR GitHub reports `CLOSED` sets `closed_at`; an open PR clears it (it_a420aa4cb8).
 pub fn closed_change(pr: &PrState, obs: &Obs) -> Option<CommandKind> {
     match obs {
         Obs::Pr(o) if o.state == PrGh::Closed && pr.closed_at.is_none() => {
@@ -229,6 +227,8 @@ pub fn closed_change(pr: &PrState, obs: &Obs) -> Option<CommandKind> {
     }
 }
 
+/// R2-4: an open PR whose GitHub `mergeable` differs from the stored `conflict` is recorded.
+/// GitHub runs no `pull_request` CI on a conflicting PR, so CI alone would stay pending.
 pub fn conflict_change(pr: &PrState, obs: &Obs) -> Option<CommandKind> {
     match obs {
         Obs::Pr(o) if o.state == PrGh::Open && o.conflict.is_some_and(|c| c != pr.conflict) => {
