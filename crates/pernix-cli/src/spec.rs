@@ -194,7 +194,8 @@ impl Daemon {
             Local::Unreachable => {
                 conn::unreachable(err, &self.data, &self.listener, &io::Error::other("lost"));
             }
-            Local::Protocol => {} // `healthz` printed the mismatch line
+            Local::Protocol => {}  // `healthz` printed the mismatch line
+            Local::ExpertRun => {} // `request` printed the refusal
             _ => {
                 let _ = writeln!(err, "internal: unexpected response from pernixd");
             }

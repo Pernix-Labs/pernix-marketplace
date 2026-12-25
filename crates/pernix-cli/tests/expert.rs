@@ -403,7 +403,7 @@ fn other_agents_do_not_see_instructions() {
     assert!(!text.contains("You are a DBA."), "{text}");
 }
 
-/// Under `PERNIX_EXPERT_RUN` every write is refused before it is sent; reads and the two
+/// Under `PERNIX_EXPERT_RUN` every write is refused before it is sent; reads and the three
 /// read-only POSTs still work.
 #[test]
 fn expert_run_refuses_writes_and_keeps_reads() {

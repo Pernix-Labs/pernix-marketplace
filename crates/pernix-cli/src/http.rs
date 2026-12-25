@@ -118,9 +118,6 @@ fn head_into(
     c.write_all(b"\r\n")
 }
 
-/// Writes one request, parses the response head from a 4 KiB stack buffer. A daemon may answer
-/// and close before reading the body (a refused upload): on a write error its answer, when one
-/// parses, wins over `Unreachable`.
 /// Refusal of a write from an expert terminal (experts D9), printed before any request is sent.
 const EXPERT_RUN_REFUSED: &str = "An expert can't change the board. Read commands still work.";
 
@@ -143,6 +140,9 @@ fn expert_run_refuses(method: Method, path: &str) -> bool {
         .any(|&(m, p)| m == method.as_str() && p == bare)
 }
 
+/// Writes one request, parses the response head from a 4 KiB stack buffer. A daemon may answer
+/// and close before reading the body (a refused upload): on a write error its answer, when one
+/// parses, wins over `Unreachable`.
 pub fn request(
     conn: &mut Conn,
     method: Method,

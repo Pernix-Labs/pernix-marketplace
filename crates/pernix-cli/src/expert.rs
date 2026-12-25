@@ -82,23 +82,38 @@ fn experts(v: &Value) -> Option<Vec<ExpertView<'_>>> {
     Some(p.experts.unwrap_or_default())
 }
 
-/// The expert named `name`, case-insensitive (experts R10.2).
-fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Option<&'a ExpertView<'b>> {
-    list.iter().find(|e| e.name.eq_ignore_ascii_case(name))
+/// The live experts named `name`, case-insensitive (experts R10.2). Two machines may add one
+/// name, so several match (experts D4 `Ambiguous`).
+fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Vec<&'a ExpertView<'b>> {
+    list.iter()
+        .filter(|e| e.name.eq_ignore_ascii_case(name))
+        .collect()
 }
 
-/// The expert of `name`, or a usage line naming the list command.
+/// The one expert named `name`: a usage line naming the list command when none, the clash
+/// refusal (rule exit 10) when two.
 fn named<'a, 'b>(
     list: &'a [ExpertView<'b>],
     name: &str,
     err: &mut dyn Write,
 ) -> Result<&'a ExpertView<'b>, u8> {
-    find(list, name).ok_or_else(|| {
-        project::usage(
+    let hits = find(list, name);
+    match hits.as_slice() {
+        [e] => Ok(*e),
+        [] => Err(project::usage(
             err,
-            &format!("No expert named {name} in this project. Run pernix expert list."),
-        )
-    })
+            &format!(
+                "No expert named \"{name}\" in this project. Run pernix expert list --item <id>."
+            ),
+        )),
+        _ => {
+            let _ = writeln!(
+                err,
+                "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
+            );
+            Err(exit::code(ErrorKind::Rule))
+        }
+    }
 }
 
 fn experts_or_internal<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<ExpertView<'a>>, u8> {
@@ -115,6 +130,10 @@ fn show(
 ) -> Result<(), u8> {
     let v = project_value(d, key, err)?;
     let list = experts_or_internal(&v, err)?;
+    let hits = find(&list, &n.name);
+    if hits.len() > 1 {
+        return show_clash(&hits, &n.name, global.json, out);
+    }
     let e = named(&list, &n.name, err)?;
     if global.json {
         return line(out, &to_json(e));
@@ -138,6 +157,23 @@ fn show(
             s.push_str("Instructions: shown only to the human and the foreman.\n");
         }
         None => {}
+    }
+    write_out(out, &s)
+}
+
+/// `show` of a name two live experts share: both, each with its id, author and time (exit 0).
+fn show_clash(
+    hits: &[&ExpertView<'_>],
+    name: &str,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<(), u8> {
+    if json {
+        return line(out, &to_json(&hits));
+    }
+    let mut s = format!("Two experts are named \"{name}\" in this project.\n");
+    for e in hits {
+        let _ = writeln!(s, "{}  Changed by {} at {}", e.id, actor(&e.by), utc(e.at));
     }
     write_out(out, &s)
 }
@@ -586,4 +622,71 @@ fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
 
 fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     out.write_all(s.as_bytes()).map_err(|_| Local::Local.code())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use pernix_model::wire::ActorView;
+    use pernix_model::{Millis, ProjectEventId};
+
+    use super::*;
+
+    fn view<'a>(raw: u8, name: &'a str) -> ExpertView<'a> {
+        ExpertView {
+            id: ProjectEventId::from_raw([0, 0, 0, 0, raw]),
+            name,
+            description: Cow::Borrowed("Schema design"),
+            instructions: None,
+            instructions_hidden: true,
+            agent: "claude",
+            model: None,
+            effort: None,
+            by: ActorView::Human,
+            at: Millis(1_767_225_600_000),
+            reason: None,
+        }
+    }
+
+    /// Two live experts named one: edit and rm get the clash line and rule exit 10 (D4, R10.2).
+    #[test]
+    fn clash_refuses_with_the_rule_exit() {
+        let list = [view(1, "PostgreSQL DBA"), view(2, "postgresql dba")];
+        let mut err = Vec::new();
+        assert_eq!(
+            named(&list, "PostgreSQL DBA", &mut err).err(),
+            Some(exit::code(ErrorKind::Rule))
+        );
+        assert_eq!(
+            String::from_utf8(err).expect("utf-8"),
+            "Two experts are named \"PostgreSQL DBA\" in this project. Ask the foreman to remove one.\n"
+        );
+    }
+
+    /// No live expert of the name: the Appendix B line with `--item <id>`.
+    #[test]
+    fn missing_name_names_the_list_command() {
+        let mut err = Vec::new();
+        assert_eq!(named(&[], "Mongo DBA", &mut err).err(), Some(2));
+        assert_eq!(
+            String::from_utf8(err).expect("utf-8"),
+            "No expert named \"Mongo DBA\" in this project. Run pernix expert list --item <id>.\n"
+        );
+    }
+
+    /// `show` of a clash names both experts with their ids, author and time (exit 0).
+    #[test]
+    fn show_clash_names_both() {
+        let (a, b) = (view(1, "PostgreSQL DBA"), view(2, "postgresql dba"));
+        let mut out = Vec::new();
+        show_clash(&[&a, &b], "PostgreSQL DBA", false, &mut out).expect("shown");
+        let text = String::from_utf8(out).expect("utf-8");
+        assert!(
+            text.starts_with("Two experts are named \"PostgreSQL DBA\" in this project.\n"),
+            "{text}"
+        );
+        assert!(text.contains(&format!("{}  Changed by ", a.id)), "{text}");
+        assert!(text.contains(&format!("{}  Changed by ", b.id)), "{text}");
+    }
 }
