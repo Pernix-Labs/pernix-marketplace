@@ -878,6 +878,68 @@ test("a failed image shows its message; arrows move on from it (R7)", async ({ p
   await expect(modal.getByRole("status")).toHaveText("a.png, 1 of 3");
 });
 
+/** Focus is inside the open dialog, never on the body. */
+const focusIn = (modal: Locator) =>
+  expect.poll(() => modal.evaluate((m) => m.contains(document.activeElement))).toBe(true);
+
+test("image focused: a step onto a failed image keeps focus in the dialog, the next image takes it back (R7, R5)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [
+    shot("a.png"),
+    { name: "broken.png", bytes: Buffer.from("not a png") },
+    { name: "broken2.png", bytes: Buffer.from("not a png either") },
+    shot("d.png"),
+  ]);
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await zoomCtl(modal).focus();
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("broken.png, 2 of 4");
+  await expect(modal.getByRole("alert")).toBeVisible();
+  await focusIn(modal);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("broken2.png, 3 of 4");
+  await expect(modal.getByRole("alert")).toBeVisible();
+  await focusIn(modal);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("d.png, 4 of 4");
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("image focused: an arrow pressed again before the image has loaded keeps focus in the dialog (R5)", async ({
+  page,
+  fake,
+}) => {
+  const thumb = await postOf(page, fake, [shot("a.png"), shot("b.png"), shot("c.png")]);
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  // b.png is held unloaded until the step past it.
+  await page.route("**/at_0000000061**", async (r) => {
+    await held;
+    await r.continue();
+  });
+  await thumb.click();
+  const modal = page.getByRole("dialog");
+  await zoomCtl(modal).focus();
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 3");
+  await focusIn(modal);
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("c.png, 3 of 3");
+  release();
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
+});
+
 test("one image: no footer, no Zoom in or Zoom out button, arrows do nothing (R1, R4, R6)", async ({
   page,
   fake,

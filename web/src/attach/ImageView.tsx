@@ -83,8 +83,6 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
   );
   const area = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
-  // Set by a step taken with the image focused: its key change drops focus, so the next image takes it back.
-  const refocus = useRef(false);
   const view = useRef<View>({ scale: 0, x: 0, y: 0, w: 0 });
   const open = useRef(1);
   const drag = useRef<{ x: number; y: number; sx: number; sy: number; on: boolean } | null>(null);
@@ -160,14 +158,13 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
     if (img.current?.naturalWidth === v.w) show(v.scale, v.x, v.y);
     else show(0, 0, 0);
     // Focus only once shown: an image that is not loaded is hidden, and hidden takes no focus.
-    if (refocus.current) {
-      refocus.current = false;
-      img.current?.focus({ preventScroll: true });
-    }
+    if (document.activeElement === area.current) img.current?.focus({ preventScroll: true });
   };
 
   const go = (step: number) => {
-    refocus.current = document.activeElement === img.current;
+    // The step unmounts the image (new key): park focus on the area, never on the body, until the next image loads.
+    const f = document.activeElement;
+    if (f === img.current || f === area.current) area.current?.focus({ preventScroll: true });
     const next = (at + step + n) % n;
     setAt(next);
     setFailed(false);
