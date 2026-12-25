@@ -301,11 +301,10 @@ impl Consults {
         machine: Option<MachineName>,
         lines: &[ConsultLine],
     ) -> bool {
-        let recorded = lines.iter().any(|l| {
+        lines.iter().any(|l| {
             matches!(l, ConsultLine::Started { machine: m, terminal, .. }
                 if Some(*m) == machine && terminal == handle)
-        });
-        recorded
+        })
     }
 
     /// `terminal.close` of `handle` succeeded: no watch asks for it again. A failed close
