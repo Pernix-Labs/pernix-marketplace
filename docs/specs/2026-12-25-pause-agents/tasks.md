@@ -197,7 +197,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests: one table test of `seen` in `pause.rs` over a fake `Published`, the cases listed in design "Unit tests" `pause.rs seen` (assignee working / idle / blocked / gone / no agent row, unreachable but working, run worker working and settled, other project's assignee, unmatched row, foreman before and after `ForemanClear`, Orca unavailable; line bell `Owed`, `Rung`, `Rung` then working then idle, delivered, no mailbox / failing / both sends used).
   - Gate: Rust gates, crate `pernix-engine`.
 
-- [ ] 7 Paused flag on items with an open agent assignment
+- [x] 7 Paused flag on items with an open agent assignment
   - Deps: 6
   - Files: crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/pause.rs
   - Agent: claude:claude-haiku-5-5:high
