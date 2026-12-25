@@ -151,19 +151,22 @@ pub fn item_entry(item: &Item, role: AgentRole) -> Option<RoleAgent> {
 }
 
 /// The last item-level change of `role` and its actor. Coordinator: also agent, model and
-/// effort edits.
+/// effort edits. Newest is by event time, then later position: a merge appends the other
+/// clone's lines.
 fn last_change(item: &Item, role: AgentRole) -> Option<(Option<RoleAgent>, ActorRef)> {
     item.history
         .as_slice()
         .iter()
-        .rev()
-        .find_map(|e| match &e.op {
-            Op::RoleAgent(c) if c.role == role && !c.once => Some((c.to, e.actor)),
+        .enumerate()
+        .filter_map(|(i, e)| match &e.op {
+            Op::RoleAgent(c) if c.role == role && !c.once => Some(((e.at, i), (c.to, e.actor))),
             Op::AgentModel(_) | Op::Effort { .. } if role == AgentRole::Coordinator => {
-                Some((item_entry(item, role), e.actor))
+                Some(((e.at, i), (item_entry(item, role), e.actor)))
             }
             _ => None,
         })
+        .max_by_key(|(newest, _)| *newest)
+        .map(|(_, change)| change)
 }
 
 /// The item's Coordinator entry as it stood just after history event `position`: today's fields,
