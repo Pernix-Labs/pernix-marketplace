@@ -46,7 +46,7 @@ The banner keeps its title and its first line. A second line says whether a rest
 
 1. "2 agents are still finishing their step." (one agent: "1 agent is still finishing its step.")
 2. "The agent on <item title> waits for an answer. A restart loses it." (or "A worker on <item title>", "The foreman")
-3. "Pernix can't see what <who> is doing."
+3. "Pernix can't see what <who> is doing." For an agent that Pernix cannot tie to an item or to the foreman, <who> is "an agent in Orca" (design.md Q1 O1).
 4. "All agents in <projects> are waiting. <n> agents still work in other projects."
 5. "All agents are waiting. You can restart now."
 
@@ -54,7 +54,7 @@ Sentences 2 to 5 count every agent on this computer, not only those of the pause
 
 Resume while stopping: when no paused project has fully stopped, every Resume icon button (board banner, item banner, top bar) is busy. It keeps its size and place, gets the disabled background, and its `play` icon turns into the busy indicator. Its accessible name and tooltip are "Resume agents, 2 agents are still stopping" (one agent: "1 agent is still stopping"), and it carries `aria-busy="true"`. The build uses `aria-disabled="true"` and ignores clicks, instead of native `disabled`, so keyboard users still reach the button and hear why. When the last agent stops, the play icon and the plain name come back without a reload.
 
-Busy indicator (new, F11): a ring drawn on the 16 grid with a 1.5 stroke, a faint full circle with a solid quarter arc, in the icon's own ink colour. Its shape differs from every icon, so it does not rely on colour. It turns once per 900 ms only under `prefers-reduced-motion: no-preference`. With reduced motion it stays still and still reads as busy, together with the disabled look and the name. The pictures are shot with reduced motion, so they show the still form. The build adds it once to the UI kit, for example as a `busy` prop on IconButton, with the CSS in `render/pause.css`.
+Busy indicator (F11): the app's existing `px-edit__spin` ring (`web/src/item/edit.css`, the inline edit's saving ring) replaces the `play` icon in the same 16 px box. This follows design.md C10 and Q2 O1, and it replaces the ring this section first proposed, which was drawn separately. The ring has a gap and differs from every icon in shape, so it does not rely on colour. It turns only without reduced motion. Under `prefers-reduced-motion: reduce` the app's global rule in `web/src/ui/base.css` stops it, and it still reads as busy together with the disabled look and the name. The pictures are shot with reduced motion, so they show the still form. The build moves the ring to the UI kit so IconButton can use it outside the item page.
 
 Resume dialog: a paused project that is still stopping is listed, disabled and not chosen, with helper "Paused · Orca Restart · 2 agents are still stopping". A project that has fully stopped can be resumed at once, so the banner button is enabled as soon as one paused project has stopped.
 
@@ -63,4 +63,4 @@ Resume dialog: a paused project that is still stopping is listed, disabled and n
 - `11 Top bar stopping · Desktop.png` (with the tooltip), `11 Top bar stopping · Phone.png`: every project paused, so the top bar shows the busy Resume. Each project has one agent left, so these read 3 agents.
 - `12 Agent waits for an answer · Desktop.png`, `12 Agent waits for an answer · Phone.png`
 - `13 Resume dialog, one project stopping · Desktop.png`
-- `14 Board, other projects work · Desktop.png`, `15 Board, agent not visible · Desktop.png`: the two sentences from the foreman's change to R9.
+- `14 Board, other projects work · Desktop.png`, `15 Board, agent not visible · Desktop.png` ("Pernix can't see what an agent in Orca is doing."): the two sentences from the foreman's change to R9.

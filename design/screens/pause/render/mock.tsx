@@ -9,22 +9,11 @@ import { Select } from "../../../../web/src/ui/Select";
 import { TextField } from "../../../../web/src/ui/TextField";
 import { Toast } from "../../../../web/src/ui/Toast";
 import { useMobile } from "../../../../web/src/ui/media";
+import "../../../../web/src/item/edit.css";
 import "./pause.css";
 
 // The two icons the build adds to web/src/ui/icons.ts, drawn like the design system's (16 grid, 1.5 stroke).
 const PATH = { pause: "M5.5 3.5 L5.5 12.5 M10.5 3.5 L10.5 12.5", play: "M5 3.5 L12 8 L5 12.5 Z" };
-
-// Busy indicator for icon buttons (F11): a faint ring with a quarter arc, same grid and stroke. Its shape differs
-// from play, so it does not rely on colour; it turns only without prefers-reduced-motion (pause.css).
-function PxBusy() {
-  return (
-    <svg class="px-icon px-busy" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.3" />
-      <path class="px-busy__arc" d="M8 2.75 A5.25 5.25 0 0 1 13.25 8" fill="none" stroke="currentColor"
-        stroke-width="1.5" stroke-linecap="round" />
-    </svg>
-  );
-}
 
 function PxIcon({ name }: { name: keyof typeof PATH }) {
   return (
@@ -44,7 +33,8 @@ function IconBtn({ icon, label, variant, size, onClick, busy }: {
     <button type="button" aria-label={label} title={label} onClick={busy ? undefined : onClick}
       aria-disabled={busy || undefined} aria-busy={busy || undefined}
       class={`px-iconbtn px-iconbtn--${variant} px-iconbtn--${size}${busy ? " px-iconbtn--busy" : ""}`}>
-      {busy ? <PxBusy /> : <PxIcon name={icon} />}
+      {/* Busy look (design C10): the app's px-edit__spin ring in place of the icon, still under reduced motion. */}
+      {busy ? <span class="px-edit__spin" aria-hidden="true" /> : <PxIcon name={icon} />}
     </button>
   );
 }

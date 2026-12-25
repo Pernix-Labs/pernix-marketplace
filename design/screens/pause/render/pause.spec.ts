@@ -201,7 +201,7 @@ test("restart: resume dialog, one project stopping", async ({ fake, page }, info
 // Foreman's correction to R9: agents of projects that are not paused, and agents Pernix cannot see.
 for (const [file, status] of [
   ["14 Board, other projects work", "All agents in alpha and beta are waiting. 3 agents still work in other projects."],
-  ["15 Board, agent not visible", "Pernix can't see what the foreman is doing."],
+  ["15 Board, agent not visible", "Pernix can't see what an agent in Orca is doing."],
 ]) {
   test(`restart: ${file}`, async ({ fake, page }, info) => {
     test.skip(info.project.name === "mobile", "desktop only");

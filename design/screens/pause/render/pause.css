@@ -22,16 +22,6 @@
 .px-iconbtn--busy:hover {
   background: var(--sunken);
 }
-.px-iconbtn--busy .px-icon {
+.px-iconbtn--busy .px-edit__spin {
   color: var(--ink-2);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .px-busy {
-    animation: px-busy-turn 900ms linear infinite;
-  }
-}
-@keyframes px-busy-turn {
-  to {
-    transform: rotate(360deg);
-  }
 }
