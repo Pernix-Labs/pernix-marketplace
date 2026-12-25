@@ -43,7 +43,11 @@ fn set_terminals(d: &Daemon, v: &Value) {
 #[tokio::test(flavor = "current_thread")]
 async fn claim_rules_reasons_read_now_and_foreman() {
     let mut d = Daemon::new("actors");
-    one_repo(&d, "alice", &[A, "b2", "e5", "f6", "f7", "00", "01", "c9"]);
+    one_repo(
+        &d,
+        "alice",
+        &[A, "b2", "e5", "f6", "f7", "00", "01", "02", "c9"],
+    );
     let mut t = terminals(&d);
     for row in t["terminals"].as_array_mut().expect("rows") {
         let h = row["handle"].as_str().expect("handle").to_owned();
@@ -59,10 +63,11 @@ async fn claim_rules_reasons_read_now_and_foreman() {
         }
     }
     set_terminals(&d, &t);
-    // Foreman: `00` coordinates a run; `01` coordinates one too but is a dispatched worker.
+    // Foreman: `00` and `02` coordinate runs; `01` coordinates one too but is a dispatched worker.
     let mut runs = fixture("orchestration.runList.json");
     runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
     runs["runs"][1]["coordinator_handle"] = json!(handle("01"));
+    runs["runs"][2]["coordinator_handle"] = json!(handle("02"));
     std::fs::write(
         d.fixtures.join("orchestration.runList.json"),
         runs.to_string(),
@@ -162,7 +167,9 @@ async fn claim_rules_reasons_read_now_and_foreman() {
     // A dispatched worker is never stored as foreman: not from the request, and not for a run
     // coordinator whose dispatch the read worker list lacks (R4.6).
     let h = human(&d, &session);
-    for (k, n, claimed) in [("s1", A, true), ("s2", "00", false)] {
+    // A run coordinator with an open assignment is not the foreman, so in s2 `02` sends the
+    // `restart`.
+    for (k, n, claimed, by) in [("s1", A, true, "00"), ("s2", "00", false, "02")] {
         let x = create(&h, k, "task", "Assigned").await;
         let am = json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"});
         ok(&cmd(&h, &x, "m0", &am).await);
@@ -177,7 +184,11 @@ async fn claim_rules_reasons_read_now_and_foreman() {
         let restart = json!({"kind": "restart", "cause": "gone", "start": {
             "dispatch": "ctx_000000000002", "task": "task_000000000002", "worktree": "/wt/a1",
             "actor": a}});
-        let r = ok(&cmd(&agent(&d, "00"), &x, "m3", &restart).await);
+        if n == "00" {
+            // `00` holds the assignment, so it is no foreman and its `restart` is refused.
+            err(&cmd(&agent(&d, "00"), &x, "m3x", &restart).await, 403);
+        }
+        let r = ok(&cmd(&agent(&d, by), &x, "m3", &restart).await);
         let recs = r["itemView"]["assignments"].as_array().expect("records");
         assert_eq!(recs.len(), 2);
         for rec in recs {
@@ -223,8 +234,8 @@ async fn late_run_coordinator_creates_as_foreman() {
 }
 
 /// A resumed coordinator (`b2`) coordinates a run before Orca's worker list shows its new
-/// dispatch, so it still counts as foreman itself. Its record stores it as a worker, also when
-/// the caller's own foreman bit comes from the forced runs read (F7).
+/// dispatch. Its record stores it as a worker, also when the caller's own foreman bit comes from
+/// the forced runs read (F7). It holds the open assignment, so it is never the foreman itself.
 #[tokio::test(flavor = "current_thread")]
 async fn dispatched_terminal_is_stored_as_worker_while_worker_list_lags() {
     let mut d = Daemon::new("actors-late-rd");
@@ -263,15 +274,15 @@ async fn dispatched_terminal_is_stored_as_worker_while_worker_list_lags() {
     assert_eq!(rec["handle"], handle("b2"), "{v}");
     assert_eq!(rec["foreman"], false, "{v}");
     assert_eq!(v["itemView"]["assignee"]["agent"]["handle"], handle("b2"));
-    // The worker list still lacks the dispatch: live, `b2` counts as foreman.
+    // The worker list still lacks the dispatch, but `b2` holds the open assignment: no foreman.
     let post = json!({"kind": "open-thread", "body": "live", "needsReply": false, "images": [], "cites": []});
     let v = ok(&cmd(&agent(&d, "b2"), &x, "m4", &post).await);
-    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], true, "{v}");
-    // Still counted as foreman, it records its own worker and stays the assignee.
+    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], false, "{v}");
+    // As the assignee, not as foreman, it records its own worker and stays the assignee.
     let own = json!({"kind": "record-dispatch", "dispatch": "ctx_000000000003",
         "task": "task_000000000003", "worktree": "/wt/a1", "actor": actor(A)});
     let v = ok(&cmd(&agent(&d, "b2"), &x, "m5", &own).await);
-    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], true, "{v}");
+    assert_eq!(v["events"][0]["actor"]["agent"]["foreman"], false, "{v}");
     let recs = &v["itemView"]["assignments"];
     assert_eq!(recs[2]["actor"]["agent"]["handle"], handle(A), "{v}");
     assert_eq!(v["itemView"]["assignee"]["agent"]["handle"], handle("b2"));
