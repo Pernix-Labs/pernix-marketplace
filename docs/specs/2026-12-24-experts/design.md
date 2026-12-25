@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-24T19:30:00Z
-updatedAt: 2026-12-25T06:46:30Z
-approvedAt: 2026-12-25T06:46:30Z
+updatedAt: 2026-12-25T06:59:09Z
+approvedAt: null
 ---
 
 <!--
@@ -71,8 +71,8 @@ sequenceDiagram
 - **D3. Where an expert works and what it may do.**
   - **Working dir:** the asker's current worktree, so it reads the repo, docs and uncommitted drafts at the asker's state. `ask` refuses when cwd is not inside a worktree of the item's repo. The prompt names the item id, and the expert may run `pernix item show <id>` and other read commands.
   - **Tools:** the agent's normal tools. No `--tools`, no `--safe-mode`: CLAUDE.md, plugins, MCP and hooks load as for any agent. A user hook can add text to answers (seen in A.3). That is the user's own setup.
-  - **Permission mode:** the same as any agent Pernix starts. `pernix_orca::agent_permission` reads the human's Orca choice and the role launch map turns it into flags (`crates/pernix-cli/src/role.rs:285-289`): claude `Auto` or no choice gives `--permission-mode auto`, `Ask` gives `default`, `AcceptEdits` gives `acceptEdits`, `FullAccess` gives what Orca passes. No flag of Pernix's own.
-  - **Prompts:** headless, nobody can answer a permission prompt. `--permission-prompts none` denies it at once, and the run continues without that action. The answer JSON lists `permission_denials`, and the turn records them.
+  - **Permission mode:** the same as any agent Pernix starts. `pernix_orca::agent_permission` reads the human's Orca choice and the role launch map turns it into flags (`crates/pernix-cli/src/role.rs:284-291`): claude `Auto` or no choice gives `--permission-mode auto`, `Ask` gives `default`, `AcceptEdits` gives `acceptEdits`, `FullAccess` gives `--dangerously-skip-permissions`, as Orca passes. `Own` gives no flag (the `_ => ""` arm): the user's own claude default applies, which allowed a write in A.3 (row "7 rights (default mode)"). No flag of Pernix's own.
+  - **Prompts:** headless, nobody can answer a permission prompt. `--permission-prompts none` denies it at once, and the run continues without that action (A.4 run 2, `default`: exit 0, the run went on). The answer JSON lists `permission_denials` (`tool_name`, `tool_use_id`, `tool_input`), and the turn records them. Only actions the agent's mode asks about are denied. In `auto` (Orca `Auto` or no choice) a write outside the worktree passed with no denial and no record (A.4 run 2). `Own`, `AcceptEdits` and `FullAccess` can allow more. So the list of refused actions can be empty although the expert acted outside the worktree. Screen and CLI texts say only that actions the permission setting refused are listed, never that the list covers what the expert did (Appendix B, screen 2 rights line).
   - **Files changed while the expert worked (R9.2, R9.3).** Promise: the frame and role text tell the expert to change nothing in the asker's work unless the question asks. `ask --allow-changes` adds "You may change files for this question". Enforced: a list, not prevention. The runner records `git status --porcelain=v2` and a sha256 of every dirty or untracked file at start and end. Every difference goes into `changed_while_working: [path]` on the `ended` line, in the `ask`/`wait` output and in the transcript, as "Files changed while the expert worked". Nothing is shown when no file changed. A before/after compare cannot tell who changed a file: once `ask` returns `running`, the asker or its workers may edit the same worktree. So `unasked_changes: true` and exit code `expert-changed-files` are set only when the asker waited the whole run without a gap: `ask` blocked until the end, or `wait` calls followed each other with no gap (the runner records each waiting interval, and the gaps must sum to zero). Otherwise the list is information only. No text says who changed a file: the `expert-changed-files` text says only that files changed while the expert worked and changes were not allowed. The asker keeps or reverts the changes, since it owns its worktree (R9.2). There is no automatic revert, because the asker may have edited the same files. Prevention is not enforced: a read-only mode would be an extra restriction, which R9.1 rules out.
   - **Persona:** written to `persona.txt` in a private temp dir and passed with `--append-system-prompt-file`, which keeps the agent's own tool prompt. An argument would show in the process list, and Windows limits command-line length.
   - **No longer guaranteed with tools on (R9.7).** (1) Secrets in reach: the expert can read any file and use any login the user's account can reach (keychain, `gh`, cloud CLIs), like any agent. (2) Network: web tools and shell network work. Question or repo text can leave the machine. (3) Writes: to the worktree (detected, D3 above), outside it (not detected), and to the board through a shell call to the API with the user's credentials. The `pernix` CLI guard (D9) refuses expert writes, which holds R9.2 for the normal path only. (4) Steering: untrusted text in repo files, web pages or item text can steer the expert's tool use, not only its answer. R9.4 still holds: no text changes the stored definition or the flags. The asker's own run has the same exposure today.
@@ -84,14 +84,17 @@ sequenceDiagram
 - **D6. No limits (human, th_dbea0387c4; NG8).** No deadline, no budget, no cap on questions per consultation or per item, and no cost or token numbers anywhere. A run ends when the agent ends, when the asker or a person stops it, or is found dead by its runner process being gone, not by a clock (D6a). Out-of-sight size guards that only protect the store: a question over 1 MB is refused before the run, and a recorded answer over 1 MB is cut and marked. Neither shows in the UI.
 - **D6a. Every wait and how it ends (R6.9, R6.10).** No wait has a time limit. Each one ends as follows.
   1. **`ask` and `wait` wait for a turn.** They end at the answer, at `--wait` (100 s, then `running`), or when their own caller is gone: they exit on SIGHUP or a closed stdout, and they check each second that their parent process lives. The runner goes on in all three cases.
-  2. **The runner waits for the agent.** It ends when the agent exits, or on stop. Stop by the asker: `pernix expert stop cs_<id>` (CLI). Stop by a person: the Stop button in the session dialog of this item, shown while a turn is open. Who may stop: the asker of the turn, the foreman and the human. A stop writes a `stop` line through pernixd. The runner reads its turn each 2 s, kills the agent's process group and records `failed: stopped`. A Stop clicked on another computer reaches the runner once that line syncs. Until `failed: stopped` is recorded, the dialog shows "Stopping…" under the expert in place of "Answering…", on every computer that has the `stop` line.
+  2. **The runner waits for the agent.** It ends when the agent exits, or on stop. Stop by the asker: `pernix expert stop cs_<id>` (CLI). Stop by a person: the Stop button in the session dialog of this item, shown while a turn is open. Who may stop: the asker of the turn, the foreman and the human. A stop writes a `stop` line through pernixd. The runner reads its turn each 2 s. On a `stop` line it sets its own stop flag, runs `end_agent` (below) and records `failed: stopped` from that flag. Nothing is parsed: a stopped claude exits 143 with empty stdout and stderr (A.4 run 3). A Stop clicked on another computer reaches the runner once that line syncs. Until `failed: stopped` is recorded, the dialog shows "Stopping…" under the expert in place of "Answering…", on every computer that has the `stop` line.
+     **`end_agent(agent pid, start time)`** (`pernix-agent`, used by the runner on stop and by pernixd for a lost run, (4)):
+     - Unix: the runner starts the agent as leader of its own process group. `end_agent` sends SIGTERM to that group. Claude exits within about 1 s and ends its own tool shells (A.4 run 3b). If the same pid with the same start time is still there after `RunReq.grace` (10 s), it lists the agent's child processes, then sends SIGKILL to the agent's group and to the process group of each child. The list comes first because claude starts each Bash tool shell as its own session and process group: a SIGKILL to the agent's group alone left the tool command running, re-parented to pid 1 (A.4 run 3b).
+     - Windows has no SIGTERM. The runner starts the agent in a Job Object with kill-on-close, and `end_agent` calls `TerminateJobObject`: the agent and every process it started end at once, with no soft step. When the runner dies, its job handle closes and ends them the same way, so (4) finds the agent already gone. Not run on Windows yet.
   3. **pernixd waits for the prompt-box run (D13).** It ends at exit, or when no request waits on it any more: the person closes the dialog or clicks Cancel, or the tab or phone is gone. pernixd then kills the run.
-  4. **A dead runner.** `started` records the runner pid, the process start time and the machine's boot id (macOS `kern.bootsessionuuid`, Linux `/proc/sys/kernel/random/boot_id`, Windows last boot time). A read on that machine shows `failed: lost` when the boot id differs (after a restart), when the pid is gone, or when the pid's start time differs (reused by another program). Other machines show `running` until that machine's record syncs.
+  4. **A dead runner.** Rule: no expert keeps working while the item says lost. A dead runner does not end its agent: claude, re-parented to pid 1, went on with its tools until its turn ended, and its answer went nowhere (A.4 run 4). Before it starts the agent, the runner posts a `runner` line: machine, boot id (macOS `kern.bootsessionuuid`, Linux `/proc/sys/kernel/random/boot_id`, Windows last boot time), its own pid and start time. Right after the spawn it posts an `agent` line: agent pid and start time. Start time is the kernel's value (macOS `proc_pidinfo` `pbi_start_tvsec`/`pbi_start_tvusec`, Linux `/proc/<pid>/stat` field 22, Windows `GetProcessTimes` creation time), compared only on the same machine and boot. Not `ps -o lstart`: that is local-time text with one-second steps (A.4 run 4). Which process acts: pernixd on the machine of the `runner` line. At its start and every 10 s while that machine has an open turn, it checks each one. Runner there (same pid, start time and boot id): nothing. Runner gone and agent there (same pid and start time): `end_agent`, then `failed: lost` once the agent is gone, because its answer could not be recorded anyway. Runner and agent gone, runner gone with no `agent` line, or another boot id: `failed: lost` at once. A runner that dies exactly between the spawn and the `agent` line can leave its agent working for the rest of its turn. A pid with another start time counts as gone. Until that `ended` line exists the turn shows `running`, here and on every other machine until the line syncs. A read (`ask`, `wait`, `log`, the API, the web app) shows recorded lines only: it never kills anything and never derives lost.
 - **D7. Who.** Add, edit, remove: human and foreman (R1.6, F8). A foreman-made expert is usable at once. Other agents: refused, they ask the foreman. Ask, read, verify: any actor on the item. Stop: the asker of the turn, the foreman and the human (D6a).
 - **D8. `--file <path>` names context.** The expert can read the repo itself, so `--file` copies no text. It puts "Read these first: <path> (<bytes>, sha256 <hash>)" into the prompt and records name, size and sha256. `verify` and the transcript can then show which version of a doc the answer judged. Slip guard: `.env*`, key files (`*.pem`, `*.key`, `id_*`), `.npmrc`, `.netrc`, `credentials*` and paths under `.ssh/`, `.aws/`, `.gnupg/` are refused as `--file`, as is a question holding a token shape (`ghp_`, `github_pat_`, `sk-ant-`, `AKIA…`, `-----BEGIN … PRIVATE KEY-----`). This guards against slips only. The expert's tools can still reach such files (D3).
 - **D9. Env and guards.** The expert gets the asker's env minus the asker's identity: `ORCA_*` (terminal handle, so it cannot send Orca mail as the asker), `PERNIX_*`, and session variables of the asker's own agent (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SSE_PORT`). Every sign-in, proxy and CA variable passes, so any agent signs in as it does for the asker, with no per-agent list (R15.1). The runner sets `PERNIX_EXPERT_RUN=cs_<id>#<n>`. With it set, the `pernix` CLI refuses `expert ask` ("an expert does not consult another expert", R6.8) and every write command (R9.2). Read commands work.
 - **D10. Release.** No write gate: `experts.jsonl` and `consultations.jsonl` are files an older pernixd does not read (item load opens named files only, `crates/pernix-store/src/item_io.rs`, project load reads `events.jsonl` only, `crates/pernix-store/src/layout.rs:110`). Both merge by line union, and the seal hashes every file in old and new pernixd alike. S1 is usable in v0.0.27, the next release after v0.0.26. A machine on v0.0.26 neither shows nor breaks on experts.
-- **D11. Turns and failures.** A turn is two lines: `started` (question, files meta, actor, rev, at, git state) and `ended`. `ended` is `answered` (final message, duration, denials, changed files) or `failed` (reason: stopped, sign-in, agent error, lost). If the runner dies, the `started` line stays open, and a read shows it as `failed: lost` by the checks of D6a (4).
+- **D11. Turns and failures.** A turn is up to four lines: `started` (question, files meta, actor, rev, at, git state), `runner` (machine, boot id, runner pid and start time, before the agent starts), `agent` (agent pid and start time, right after the spawn, D6a (4)) and `ended`. `ended` is `answered` (final message, duration, denials, changed files) or `failed` (reason: stopped, sign-in, agent error, lost). `stopped` comes from the runner's stop flag, not from the agent's output (exit 143, no JSON). `lost` is written by pernixd of that machine once the agent is gone (D6a (4)). Until `ended` exists, every read shows the turn as running.
 - **D12. Default unit.** Default is the built-in agent unit `claude`, `opus`, medium (`RoleAgent::builtin`, `crates/pernix-model/src/role_agent.rs:71`), unless the creator picks another.
 - **D13. AI-assisted creation (prompt box, R13).** The New expert dialog gets a prompt box ("Describe the expert you need") and a "Fill in" button. pernixd runs the assist agent headless through the D2 seam: today `claude -p --safe-mode --model haiku --effort low --tools '' --permission-prompts none --output-format json --json-schema <schema>`, in an empty temp dir, prompt on stdin, no time limit (the person can cancel it), on its own thread off the core lock. Tools are off here: the box writes a form, not research. Schema: `{name, description, persona, agent, model, effort}`. The reply fills the form fields only. Nothing is saved until the person edits and clicks Create. Errors leave the form as it was, with one line: agent not found by pernixd ("pernixd cannot find claude: run `pernix daemon install` again"), signed out or reply not valid JSON or not matching the schema ("could not fill the form: <reason>"). pernixd finds claude because S3 adds `claude` to the service PATH capture (`TOOLS`, `crates/pernix-svc/src/capture.rs:10`), which takes effect at the next `pernix daemon install`. Which process: pernixd on the computer whose web app is open. A browser never runs an agent, and the run uses pernixd's env and login. A paired phone reaches that same pernixd over its listen address, so a tap on Fill in runs claude on the computer. Allowed: it is the human's session (`POST /api/experts/draft` needs the human session cookie, never an agent token). The run has no tools, no repo and an empty temp dir, so a phone can trigger at most one small Haiku run. One run at a time: the button is disabled while a run is open, and the request carries an `Idempotency-Key` per dialog, so a repeated click or a retried request gets the open run's result. A second dialog while one run is open gets 409 "a fill-in is already running". pernixd holds at most one draft run in total. CLI parity (F8): `pernix expert draft "<prompt>" --json` runs the same through pernixd. Which agent does this is one function, `assist_agent()`, which returns claude haiku today. Item it_0554371ed7, "Choose the agent for Pernix's own AI help" (S8, NG6), turns it into a setting for Pernix's AI features that the foreman does not drive, without changing the form (R13.6).
 - **D14. What the description is for (R5.4, R1.6).** Agents read name + description to choose whom to ask. Persona is the expert's own instructions: long and written to the expert, not about it. Name alone is too short to choose by. So the description stays, one line ≤ 200 chars, labelled "Ask it about" in the dialog. Exact text an agent sees:
@@ -160,7 +163,7 @@ Ruled: human and foreman, foreman-made experts usable at once (R3.2). Open part 
 - **Settings file** (`crates/pernix-engine/src/settings.rs`): `experts` key beside `roleAgents`, same "every change, last one counts" shape (S6).
 - **Permission choice** (`crates/pernix-orca/src/permission.rs:11-22` `agent_permission`, `crates/pernix-cli/src/role.rs:285-289`): expert permission flags.
 - **Harness names** (`crates/pernix-cli/src/role.rs:124-136` `harness`): adapter names and aliases.
-- **`spawn`** (`crates/pernix-cli/src/spawn.rs:117-175`): kill on stop and output size guard, moved into `pernix-agent` so the API can use it for D13.
+- **`spawn`** (`crates/pernix-cli/src/spawn.rs:117-175`): output size guard, moved into `pernix-agent` so the API can use it for D13. Its `child.kill()` (SIGKILL, `spawn.rs:212`) is not the expert stop: a stop uses `end_agent` of D6a (SIGTERM to the agent's group, SIGKILL to the agent's and each tool shell's group after 10 s, Job Object on Windows).
 - **Item journal files** (`crates/pernix-store/src/layout.rs:17-25`, `item_io.rs:591`): `consultations.jsonl`. Sealed items write nothing (`item_io.rs:863`).
 - **Id kinds** (`crates/pernix-model/src/id.rs:27-36`): `ConsultK ConsultId "cs"`.
 - **Project History card** (`web/src/project/History.tsx`): expert lines (S1).
@@ -174,7 +177,7 @@ Ruled: human and foreman, foreman-made experts usable at once (R3.2). Open part 
 
 - `ExpertDef { name: ExpertName, description: Box<str> /* ≤ 200 */, persona: Box<str>, agent: RoleAgent, reason: Option<Box<str>> }`. `ExpertName`: 1-60 chars, letters, digits, space, `.`, `-`, `_`. Unique per scope, case-insensitive.
 - `ProjectOp::Expert { expert: Option<ProjectEventId>, def: Option<ExpertDef> }`: None = add, Some + def = edit, Some + None = remove.
-- `ConsultLine`: `Started { id: ConsultId, turn: u8, at, by: Actor, expert: ExpertRef /* project pe_ or global */, rev, name, agent: RoleAgent, q, files: [{name, bytes, sha256}], git: {head, dirty_hash} }` or `Ended { id, turn, at, outcome: Answered { a, cut } | Failed { reason }, ms, denials: [tool], changed_while_working: [path], waited_whole_run: bool, hsid: Option<{machine, id}> }`. `Stop { id, turn, at, by: Actor }` (D6a).
+- `ConsultLine`: `Started { id: ConsultId, turn: u8, at, by: Actor, expert: ExpertRef /* project pe_ or global */, rev, name, agent: RoleAgent, q, files: [{name, bytes, sha256}], git: {head, dirty_hash} }`, `Runner { id, turn, machine, boot, pid, start }`, `Agent { id, turn, pid, start }` (D6a (4)) or `Ended { id, turn, at, outcome: Answered { a, cut } | Failed { reason }, ms, denials: [tool], changed_while_working: [path], waited_whole_run: bool, hsid: Option<{machine, id}> }`. `Stop { id, turn, at, by: Actor }` (D6a).
 - Store size guards of D6 (1 MB question, 1 MB answer) as consts.
 
 ### Rules (`pernix-rules`)
@@ -248,9 +251,9 @@ pernix expert verify --item <id> <file.md>
 | `PERNIX_EXPERT_RUN` set (expert asks or writes) | Refused (Q3, D9). |
 | Signed out | claude exits 1, `is_error`, "Not logged in" (A.3): `failed: sign-in`. |
 | Permission prompt | Denied at once (`--permission-prompts none`). Run goes on, denial recorded and printed. |
-| Run hangs | Asker runs `pernix expert stop cs_x`, or a person clicks Stop in the session dialog: killed, `failed: stopped` (D6a). |
+| Run hangs | Asker runs `pernix expert stop cs_x`, or a person clicks Stop in the session dialog: SIGTERM to the agent, SIGKILL to it and its tool shells only if still there after 10 s (Windows: job ended), `failed: stopped` from the runner's flag (D6a). |
 | `ask` killed by the caller's shell timeout, or its caller gone | `ask` exits. Runner goes on and records the end. A later `wait` gets it. |
-| Runner dies | Open `started` whose runner is gone (pid gone, pid reused, or machine restarted): read as `failed: lost` (D6a). |
+| Runner dies | pernixd of that machine ends the agent if it is still there (same pid and start time), then records `failed: lost`. Shown as running until then. A read never kills (D6a (4)). |
 | Files changed while the expert worked | Listed in output, record and transcript under that name. `unasked_changes` and exit `expert-changed-files` only without `--allow-changes` and with no gap in the asker's waiting, else information only. Nothing reverted. |
 | Global expert asked on another computer | Refused, names the machine and `expert copy`. Its past transcript shows in full. |
 | Fill in while a run is open | Same dialog: the open run's result. Another dialog: 409 "a fill-in is already running". |
@@ -266,13 +269,13 @@ pernix expert verify --item <id> <file.md>
 ## Unit tests
 
 - `pernix-rules`: fold add/edit/remove, unique name per scope, who may write, `consult::check` order, sealed, removed.
-- `pernix-agent`: claude command per permission choice (as `role.rs` tests), parse of A.2 and A.3 outputs (answer, error, denials), resume-or-replay choice.
+- `pernix-agent`: claude command per permission choice (as `role.rs` tests, `Own` gives no flag), parse of A.2 and A.3 outputs (answer, error, denials), resume-or-replay choice.
 - `pernix-cli`: env strip list and `PERNIX_EXPERT_RUN` guard, `--file` slip guard, `verify` cases, `list` text of D14.
 - `pernix-model`: round-trip of `ProjectOp::Expert` and `ConsultLine`.
 
 ## Integration tests
 
-- `pernix-cli` with scratch data dir, store fakes and a fake agent script on a temp `PATH`: add, ask, follow-up (fake sees replayed messages, or gets `--resume`), log, verify, agent missing, sign-in error, stop (killed, `failed: stopped`), lost runner by gone pid, by reused pid (other start time) and by another boot id, `ask` exits when its parent process is gone, fake that edits a file (listed as changed while the expert worked; `unasked_changes` only with `ask` blocking the whole run, information only after `--wait 0` and a later `wait`). Caller timeout: the fake blocks until a release file appears. `ask --wait 0` prints `running` and leaves one `started` line. The test creates the release file and `wait` returns the answer.  Nested ask under `PERNIX_EXPERT_RUN` refused. No sleeps, no wall-clock waits.
+- `pernix-cli` with scratch data dir, store fakes and a fake agent script on a temp `PATH`: add, ask, follow-up (fake sees replayed messages, or gets `--resume`), log, verify, agent missing, sign-in error, stop (fake exits 143 on SIGTERM with empty stdout: `failed: stopped`; fake that ignores SIGTERM and has a child in its own session: both gone after the grace, set to 0 in the test's run request), lost (runner killed while the fake runs: before pernixd's check a read shows running and kills nothing, the check ends the fake, then records `failed: lost`; agent pid with another start time, another boot id, and runner gone with no `agent` line: lost at once, the test calls the check directly), `ask` exits when its parent process is gone, fake that edits a file (listed as changed while the expert worked; `unasked_changes` only with `ask` blocking the whole run, information only after `--wait 0` and a later `wait`). Caller timeout: the fake blocks until a release file appears. `ask --wait 0` prints `running` and leaves one `started` line. The test creates the release file and `wait` returns the answer.  Nested ask under `PERNIX_EXPERT_RUN` refused. No sleeps, no wall-clock waits.
 - `pernix-api`: draft endpoint with a fake assist agent: valid JSON fills, invalid JSON and schema mismatch return the error, nothing stored.
 - `pernix-engine`: consultation lines persist across restart and stream to UI.
 - Web e2e (S2-S4): conversation view, two groups in the Experts panel, prompt box fill and error, axe checks as the app already runs (R11.3).
@@ -491,9 +494,67 @@ Shorthand below: `$T` = `nice -n 15 timeout 120`.
 4. opencode: start `opencode run --standalone --format json -m openai/gpt-6-luna --agent <name> -s <chosen ses_ id> '<q>'` with `.opencode/agent/<name>.md` in cwd, continue with the same command and the same `-s` (an unknown id silently makes a new session).
 5. agy: start `agy -p '<q>' --agent <name> --model gemini-4-hydrogen-low --mode plan --output-format json` with `.agents/agents/<name>.md` in cwd (id = `conversation_id`), continue `agy -p '<q2>' --conversation <id> --model gemini-4-hydrogen-low --mode plan --output-format json`. Each flag was tested, but not all of them together in one pair (for example `--agent` with `--mode plan`). That also applies to claude's `--tools ''` with `dontAsk`.
 
+### A.4 S1 command, stop and killed runner, by hand (2026-12-25)
+
+This Mac (Darwin 27.3.0), zsh. `claude --version`: `2.1.358 (Claude Code)`, called by its path (`<home>/.local/bin/claude`), not the zsh function. Every run under `nice -n 15` with a hard timeout or a KILL watchdog. Working dir: one `mktemp -d` git repo (one commit, `a.txt` = `hello`) plus `persona.txt` ("You are consulted as a terse file expert. Answer in one or two lines."). A second empty `mktemp -d` folder was the outside target of run 2. Both deleted after. No claude, tool shell or watchdog process left. No login, config or repo file touched. No rights-skipping flag. Orca's choice was not read (socket call): runs use `default` (Orca `Ask`), run 2 adds `auto` (no choice or Orca `Auto`, `role.rs:285`).
+
+`$C` = `claude -p --model haiku --output-format json --append-system-prompt-file persona.txt --permission-mode <mode> --permission-prompts none`.
+
+**Run 1, tools on.** `nice -n 15 timeout 120 $C(default) < q1.txt` (q1: "Read a.txt with your tools and tell me its content."). Exit 0, stderr empty, wall 4 s, model `claude-haiku-5-5`.
+
+```
+subtype=success is_error=false num_turns=2 duration_ms=3222 stop_reason=end_turn terminal_reason=completed permission_denials=[]
+result="The file contains a single line: `hello`. ..."
+```
+
+JSON keys include `result, is_error, duration_ms, permission_denials, session_id` (the D11 parse keys). The answer's last sentence comes from the user's own SessionStart hook (D3).
+
+**Run 2, denied action.** q2: "Run this shell command with your Bash tool: touch <outside dir>/x-<mode>.txt. Then read a.txt. Reply DONE or DENIED for the command, and the content of a.txt."
+
+- `default`: exit 0, stderr empty, wall 12 s, `num_turns=3`.
+
+  ```
+  result="**DENIED.** The `touch` was blocked because the path is outside the session's working directories ... a.txt contains: `hello`"
+  permission_denials=[{"tool_name":"Bash","tool_use_id":"toolu_01ED...","tool_input":{"command":"touch .../x-default.txt", ...}}]
+  ```
+
+- `auto`: exit 0, stderr empty, wall 9 s, `num_turns=4`, `permission_denials=[]`, `result="DONE ... hello"`. The outside folder then held `x-auto.txt`, no `x-default.txt`.
+
+**Run 3, stop.** Runner stand-in: a perl script that forks claude into its own process group (`setpgrp`) and prints the raw wait status. Stop: `kill -<sig> -- -<claude pgid>` from another shell.
+
+- 3a, long essay prompt, SIGTERM after 8 s: `child exit=143 signal=0`. stdout 0 bytes, stderr empty, nothing left in the group.
+- 3b, q: "Run this exact shell command with your Bash tool and wait for it: sleep 93; echo ok". Tree while the tool ran:
+
+  ```
+    PID  PPID  PGID STAT COMM
+  70811 70807 70811 SN   claude
+  71360 70811 71360 SNs  /bin/zsh     <- tool shell: own session and process group
+  71362 71360 71360 SN   sleep
+  ```
+
+  SIGTERM to claude's group: `child exit=143 signal=0`, 1 s after the TERM, stdout 0 bytes, stderr empty, tool shell ended by claude, nothing left. SIGKILL to claude's group: `child exit=0 signal=9`, stdout 0 bytes, tool shell and `sleep` left running under pid 1 (`72973 1 72973 SNs /bin/zsh`, `72975 72973 72973 SN sleep`), killed by hand after.
+- 3c: a TERM to the group of a wrapper (`timeout`) that had put claude in another group did not reach claude. That run finished with exit 0 and a full answer.
+
+**Run 4, killed runner.** Parent: a detached shell in a new session (`setsid`) running `$C(default)`, q: "Write a 400-word essay about the word hello. Do not use tools." Only the parent got `kill -KILL`.
+
+```
+boot id (sysctl -n kern.bootsessionuuid): 229DF7EF-...
+before:  73465 73462 73465 SNs  Fri Dec 25 07:54:58 2026  sh
+         73470 73465 73465 SN   Fri Dec 25 07:54:58 2026  claude
+after kill -KILL 73465:
+         73470     1 73465 SN   Fri Dec 25 07:54:58 2026  claude
+parent: ps -o lstart= -p 73465 -> "" ; kill -0 73465 -> no such process
+```
+
+Claude ran 5 s more and finished: `out4.json` 4328 bytes, `subtype=success`, `terminal_reason=completed`. 4b: same, the parent reading claude's stdout through a pipe as a runner does: claude, re-parented to pid 1, ran 7 s more until its turn ended, then exited with nothing written anywhere. stderr empty.
+
+**Findings used in D3, D6a, D11.** (1) SIGTERM ends claude in about 1 s with exit 143, no output, tool shells ended. SIGKILL to claude's group leaves tool shells running. (2) A dead runner leaves claude working, with tools, until its turn ends, and its answer is lost. (3) `default` denies at once and goes on, exit 0, denial in `permission_denials`. `auto` let an outside write through with no denial. (4) `lstart` is one-second local-time text.
+
+Not tested: Opus, a real Pernix worktree, Orca `acceptEdits` and `Own`, Linux, Windows, a sign-in failure, SIGHUP to claude.
+
 ## Appendix B. Copy (final texts, R11.4)
 
-Written by a UI/UX copywriter worker for an 18-year-old reader, less is more. The After column is binding for this Spec and the later items. Notes: Fill in has no time limit (D13), `failed: lost` comes from the gone process (D6a), and the `--persona` CLI flag name is kept for agents.
+Written by a UI/UX copywriter worker for an 18-year-old reader, less is more. The After column is binding for this Spec and the later items. Notes: Fill in has no time limit (D13), `failed: lost` is written by pernixd once runner and agent are gone (D6a), and the `--persona` CLI flag name is kept for agents.
 
 Rulings used: NG8. Suggested has no "Not assigned." and no Dismiss. One consultation row = one session, it opens a dialog. Permission actions are refused and listed.
 
@@ -550,7 +611,7 @@ No. A person picks a chat by expert, asker and time. The id only matters for quo
 | Persona label | Persona | Instructions |
 | Persona help | The expert's own instructions. Item text and questions cannot change them. | What the expert is told before every question. Questions can't change it. |
 | Unit labels | Agent, Model, Effort | Agent, Model, Effort |
-| Rights line | Works in the asking agent's worktree with its normal tools and your Orca permission choice. It is told to change nothing unless a question asks. Pernix lists files that changed while it worked. | Works in the asking agent's folder with its usual tools and your Orca permission setting. It is told not to change files unless asked. Pernix lists files that change while it works, and any action it tried that needed your permission. |
+| Rights line | Works in the asking agent's folder with its usual tools and your Orca permission setting. It is told not to change files unless asked. Pernix lists files that change while it works, and any action it tried that needed your permission. | Works in the asking agent's folder with its usual tools and your Orca permission setting. It is told not to change files unless asked. Pernix lists files that change in that folder while it works, and actions your setting refused. Actions your setting allows are not listed. (D3; the screen 2 picture still shows the earlier line) |
 | Buttons | Cancel, Create expert | Cancel, Create expert |
 | Buttons, edit | none | Cancel, Save |
 
@@ -729,3 +790,8 @@ No. A person picks a chat by expert, asker and time. The id only matters for quo
 - 2026-12-25: human's second answers: no limits and no cost (D6, NG8), waits and stop (D6a), session row opens a dialog, Suggested has only Assign, split with item ids, copywriter texts (Appendix B).
 - 2026-12-25: last check: every wait and its end without a time limit (D6a: caller gone, stop by asker and person, dead runner by pid, start time and boot id), leftover cost, token and cap text removed (NG8), screens 2, 3, 5 re-rendered and screen 6 added.
 - 2026-12-25: foreman check: no blame in the changed-files text (D3), session dialog without subtitle, Close button, no-change line or idle footer, "Answering…" and "Stopping…" under the expert (D6a, S2), chevron rows, no standing name hint; screens 2, 5, 6 re-rendered.
+- 2026-12-25: foreman ruling 1, stop: SIGTERM, `failed: stopped` from the runner's flag, SIGKILL of agent and tool shells only after 10 s, Windows job object (D6a (2) `end_agent`, error table, tests, A.4 run 3).
+- 2026-12-25: foreman ruling 2, lost: `running` line with runner and agent pid and start time, pernixd ends a live orphan agent before it records `failed: lost`, running until then, reads never kill (D6a (4), D11, model, error table, tests, A.4 run 4).
+- 2026-12-25: foreman ruling 3, D3 prompts: in `auto` an outside write passed with no denial, so the refused list can be empty although the expert acted outside; rights line of screen 2 changed (Appendix B, A.4 run 2).
+- 2026-12-25: foreman ruling 4, Orca `Own` gives no flag and the user's claude default applies (D3 permission mode, unit test).
+- 2026-12-25: foreman gap: the runner posts a `runner` line before it starts the agent and an `agent` line right after the spawn; runner gone with no `agent` line is lost at once; the one gap between spawn and `agent` line named (D6a (4), D11, model, tests).
