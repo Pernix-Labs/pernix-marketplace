@@ -318,6 +318,14 @@ pub const PERSONA_BIG: &str = "The instructions are over 100 KB. Shorten them.";
 pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
     use ProjectCommand as C;
     let roles = creation_roles(actor);
+    // Experts are project context: human or foreman, `EXPERTS_WHO` (experts D7).
+    if matches!(
+        cmd,
+        C::AddExpert { .. } | C::EditExpert { .. } | C::RmExpert { .. }
+    ) && !roles.contains(Role::FM)
+    {
+        return Err(Refusal::Rule(RuleError::ExpertsWho));
+    }
     let (human_only, action) = match cmd {
         C::SaveCharter { .. } => (true, Action::EditCharter),
         C::RetireRuling { .. } => (true, Action::RetireRuling),
@@ -325,11 +333,7 @@ pub fn authorize(cmd: &ProjectCommand, actor: &Actor) -> Result<(), Refusal> {
         C::AddContext { .. } | C::RemoveContext { .. } => (false, Action::EditContext),
         C::AddNote { .. } => (false, Action::EditContext),
         C::SetRoleAgent { .. } => (false, Action::SetRoleAgent),
-        // Experts are project context: human or foreman, `EXPERTS_WHO` (experts D7).
         C::AddExpert { .. } | C::EditExpert { .. } | C::RmExpert { .. } => {
-            if !roles.contains(Role::FM) {
-                return Err(Refusal::Rule(RuleError::ExpertsWho));
-            }
             (false, Action::EditContext)
         }
     };
