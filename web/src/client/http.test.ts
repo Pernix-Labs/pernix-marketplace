@@ -10,6 +10,7 @@ import { createItem } from "./create";
 import { call, configureClient } from "./http";
 import * as listen from "./listen";
 import * as loginApi from "./login";
+import * as pauseApi from "./pause";
 import * as render from "./render";
 import * as routes from "./routes";
 import { action, board, command, exchange, item } from "./routes";
@@ -239,6 +240,8 @@ const PINS: Record<string, Pin> = {
   "routes.sync": [() => routes.sync(b, k), "POST", "/api/repos/sync", k],
   "routes.readNow": [() => routes.readNow(k), "POST", "/api/orca/read-now", k],
   "login.login": [() => loginApi.login(b, k), "POST", "/api/repos/login", k],
+  "pause.pause": [() => pauseApi.pause(b, k), "POST", "/api/pauses", k],
+  "pause.resume": [() => pauseApi.resume(b, k), "POST", "/api/pauses/resume", k],
   "routes.logins": [() => routes.logins(b, k), "PUT", "/api/logins", k],
   "search.boardSearch": [
     () => search.boardSearch("a b&c"),

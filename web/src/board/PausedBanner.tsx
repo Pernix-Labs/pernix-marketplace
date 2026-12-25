@@ -31,17 +31,17 @@ export function PausedBanner({
 }) {
   const pauses = board?.pauses ?? [];
   if (!pauses.length) return null;
-  const t = boardPauseBanner(pauses, now);
+  const banner = boardPauseBanner(pauses, now);
   return (
     <div class="px-board__paused">
       <Banner
         tone="warning"
-        title={t.title}
+        title={banner.title}
         size={mobile ? "mobile" : "desktop"}
         role="status"
         iconAction={<ResumeAction board={board} mobile={mobile} />}
       >
-        {t.lines.map((l, i) => (
+        {banner.lines.map((l, i) => (
           <Fragment key={i}>
             {l}
             <br />

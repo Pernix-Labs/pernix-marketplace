@@ -1,5 +1,6 @@
 import { type ComponentType, h, render } from "preact";
 import type { Board, SystemStatus } from "../api";
+import { orcaProjects } from "../text/labels";
 import { resumeBusyName } from "../text/pause";
 import { toast } from "../ui/toasts";
 
@@ -41,7 +42,7 @@ export function resumeState(board: Board | null): { busy: boolean; label: string
 /** Top bar control: Resume once every Orca project is paused (R1.2), else Pause (R1.1). */
 export function barControl(board: Board | null, system: SystemStatus | null) {
   const paused = new Set(board?.pauses?.map((p) => p.project));
-  const rows = system?.projects ?? [];
+  const rows = orcaProjects(system);
   // Pauses are keyed by the Orca project name, not the row key.
   if (rows.length && rows.every((r) => paused.has(r.name)))
     return { icon: "play" as const, ...resumeState(board), open: openResume };

@@ -3,6 +3,7 @@ import { refusal } from "../client/http";
 import { newKey } from "../client/key";
 import { pause } from "../client/pause";
 import { useLive } from "../live";
+import { orcaProjects } from "../text/labels";
 import { pausedHelper, workingText } from "../text/pause";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
@@ -21,7 +22,7 @@ export function PauseDialog({ onClose }: { onClose(): void }) {
   const { board, system, writable } = useLive();
   const size = useMobile() ? "touch" : "md";
   const paused = new Map(board?.pauses?.map((p) => [p.project, p]));
-  const rows = (system?.projects ?? []).map((r) => ({
+  const rows = orcaProjects(system).map((r) => ({
     name: r.name,
     working: board?.entries.filter((e) => e.project === r.name && e.liveness).length ?? 0,
     pause: paused.get(r.name),

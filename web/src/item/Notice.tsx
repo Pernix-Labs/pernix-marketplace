@@ -106,13 +106,13 @@ export function noticeFor(
   if (r === "terminal-gone") return goneNotice(v);
   const pause = board?.pauses?.find((p) => p.project === v.project);
   if (pause) {
-    const t = itemPauseBanner(pause, now);
+    const banner = itemPauseBanner(pause, now);
     return {
       tone: "warning",
-      title: t.title,
+      title: banner.title,
       body: (
         <>
-          {t.lines[0]}
+          {banner.lines[0]}
           <br />
           {restartSentence(board?.restart ?? [], [pause])}
         </>
