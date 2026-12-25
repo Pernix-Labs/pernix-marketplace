@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T11:07:32Z
+updatedAt: 2026-12-25T11:32:32Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -117,7 +117,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: `wire_roundtrip.rs`: `ProjectOp::Expert` add, edit, remove. `ExpertName` accept and refuse cases as unit test in `expert.rs`. `pernix-rules/tests/project.rs`: fold add/edit/remove, `Ambiguous`, unique name case-insensitive, who may write. `pernix-store/tests/project.rs`: `experts.jsonl` round trip and line-union merge. `pernix-engine/tests/project.rs`: add, edit, remove in view and history, still there after a core reopen (R10.1). One D7a test (foreman ruling msg_768a0e09ba89) in `crates/pernix-api/src/project.rs`: a non-foreman agent's `GET /api/project` and history event carry no instructions, the human and the foreman get them.
   - Gate: Rust gates, crates `pernix-model`, `pernix-rules`, `pernix-store`, `pernix-engine`, `pernix-api`. Web: `pnpm run typecheck`, `pnpm run lint`.
 
-- [ ] 2 Consultation record: lines, turn rule, flag reason, item journal
+- [x] 2 Consultation record: lines, turn rule, flag reason, item journal
   - Deps: 1
   - Files: crates/pernix-model/src/consult.rs, crates/pernix-model/src/id.rs, crates/pernix-model/src/flag.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/consult.rs, crates/pernix-rules/src/flags.rs, crates/pernix-rules/src/lib.rs, crates/pernix-rules/tests/consult.rs, crates/pernix-rules/tests/flags.rs, crates/pernix-store/src/layout.rs, crates/pernix-store/src/item_io.rs, crates/pernix-store/tests/roundtrip.rs, web/src/api/FlagReason.ts, web/src/api/EventKind.ts, web/src/api/ConsultSessionView.ts, web/src/api/ConsultTurnView.ts, web/src/api/ConsultLive.ts, web/src/text/flags.ts, web/src/needs/waits.ts, web/src/needs/model.ts, web/src/item/Header.tsx
   - Agent: claude:claude-opus-5-5:medium
