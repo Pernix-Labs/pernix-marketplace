@@ -58,7 +58,12 @@ fn create(d: &Daemon, fakes: &Path, who: Option<&str>, title: &str) -> String {
 }
 
 fn open_thread(d: &Daemon, fakes: &Path, who: Option<&str>, it: &str, body: &str) -> String {
-    let v = run(d, fakes, who, &["thread", "open", it, "--body", body]);
+    let v = run(
+        d,
+        fakes,
+        who,
+        &["thread", "open", it, "--body", body, "--no-reply"],
+    );
     v["itemView"]["threads"]
         .as_array()
         .and_then(|a| a.last())
@@ -68,7 +73,12 @@ fn open_thread(d: &Daemon, fakes: &Path, who: Option<&str>, it: &str, body: &str
 }
 
 fn reply(d: &Daemon, fakes: &Path, who: Option<&str>, it: &str, th: &str, body: &str) {
-    run(d, fakes, who, &["thread", "reply", it, th, "--body", body]);
+    run(
+        d,
+        fakes,
+        who,
+        &["thread", "reply", it, th, "--body", body, "--no-reply"],
+    );
 }
 
 fn file(d: &Daemon, name: &str, body: &[u8]) -> String {
@@ -238,7 +248,7 @@ fn self_exclusion_own_command_subagent_and_ui_human() {
         &d,
         &fakes,
         &env_ref(&sub),
-        &["thread", "reply", &it, &th, "--body", "sub"],
+        &["thread", "reply", &it, &th, "--body", "sub", "--no-reply"],
     );
     // Human through the UI: self for the human watch, delivered to A.
     let rt = rt();

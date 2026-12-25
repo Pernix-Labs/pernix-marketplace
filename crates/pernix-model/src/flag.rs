@@ -36,6 +36,7 @@ pub enum FlagReason {
     DocApproval(DocKind),
     ThreadTurn(ThreadId),
     MergePermission,
+    // Not raised any more; kept so stored and wire values still parse.
     Proposal,
     AgentBlocked,
     PrVerdict,

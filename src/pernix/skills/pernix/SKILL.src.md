@@ -13,7 +13,7 @@ Write threads, descriptions, docs, notes and reports in markdown: links as `[tex
 
 - Call `pernix`. When `pernix` is not on PATH, call `"$PERNIX_BIN"` with the same arguments.
 - `pernix daemon status` checks the daemon.
-- On exit 3 (daemon unreachable), run `pernix daemon start` once. If the command still exits 3, stop and report to the coordinator or human.
+- On exit 3 (daemon unreachable), run `pernix daemon start` once. If it still exits 3, stop and report to the coordinator or human.
 - The session bootstrap installs or upgrades `pernix` and `pernixd` together at session start. You do nothing for it.
 - Never run `pernix daemon install`, `pernix daemon uninstall` or `pernix daemon stop`.
 
@@ -31,9 +31,9 @@ An item id is `it_` plus 10 hex characters.
 
 - List: `pernix item list --json`. Filter with `--project <key>`, `--repo <key>` or `--text <text>`.
 - Read: `pernix item show <id> --json`.
-- Create: `pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file>`. The foreman adds `--category <category>`, and `--size <size>` for a Spec or Spike. Add `--relates-to <item id>` to link the new item to another, such as a Spike it follows up.
+- Create: `pernix item create --type <spec|task|spike> --title <title> --project <key> --repo <key> --description-file <file>`. The foreman adds `--category <category>`, and `--size <size>` for a Spec or Spike. Add `--relates-to <item id>` to link it to another item, such as a Spike it follows up.
 - A Task carries a QA declaration: `--qa <yes|no>` on create, or `pernix item qa <id> <yes|no>` (foreman or human). A Task with no declaration does not start (exit 10 naming `QaUndeclared`). Spec and Spike take none.
-- Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.
+- Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on its thread.
 - Edit: `pernix item edit <id> --title <title>` or `pernix item edit <id> --description-file <file>`.
 - Size: `--size <tiny|small|medium|large>` on create or edit. Task `tiny` only, Spec `small`, `medium` or `large`, Spike any. Another size, a Spec or Spike created by the foreman without one, or a Task changed to Spec without one: exit 10 `SizeNotAllowed`. Change both at once: `pernix item edit <id> --type spec --size <size>`.
 - Category: `--category <feature|bug|nfr|chore>` on create or edit, any type. Any item created by the foreman without one: exit 10 `CategoryRequired`.
@@ -43,11 +43,11 @@ An item id is `it_` plus 10 hex characters.
 - Human's item: `pernix item start <id> --human`. The foreman: `pernix item start <id> --human --quote "<verbatim>"`. No time: `pernix item move <id> --to planned --quote "<verbatim>"`, or `--to draft --reason <text> --quote "<verbatim>"`. Without the quote: exit 10 `HumanWordRequired`.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.
-- Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an attachment id or a stored file name. Read the notes on the item description: `pernix item notes <id> --description`.
+- Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an id or a stored file name. Read the notes on the item description: `pernix item notes <id> --description`.
 
 ## Spike
 
-A Spike is research that ends in a report: it goes Planned -> In Progress -> Done with no branch, PR, Code Review or QA.
+A Spike is research ending in a report: Planned -> In Progress -> Done, with no branch, PR, Code Review or QA.
 
 - Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
 - Foreman or human: `pernix spike accept <id>` once a follow-up item links back (created as in Items, with `--relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
@@ -60,13 +60,13 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
 - Change requests arrive as notes: read them with `pernix item notes <id> <attachment>`, the command the watch line carries.
-- Never edit a doc by changing files under `.pernix/`. Edit the local file and upload it again.
+- Never edit a doc under `.pernix/`. Edit the local file and upload it again.
 
 ## Threads
 
-- A new comment opens a new thread: `pernix thread open <id> --title <title> --body <text>`. Use `--body-file <file>` instead of `--body` for long text.
-- Add `--needs-reply` when you need an answer. Add `--cite <item id>` to cite another item.
-- A follow-up replies inside its thread: `pernix thread reply <id> <thread> --body <text>`.
+- A new comment opens a new thread: `pernix thread open <id> --title <title> --body <text> --needs-reply`. Use `--body-file <file>` for long text.
+- Every open and reply takes one mark: `--needs-reply` asks the human something, `--no-reply` asks nothing. Neither or both: exit 2. An open question stays open until the human posts or it is resolved. Add `--cite <item id>` to cite an item.
+- A follow-up replies inside its thread: `pernix thread reply <id> <thread> --body <text> --no-reply`.
 - Close a thread: `pernix thread resolve <id> <thread>`. Open it again: `pernix thread reopen <id> <thread>`.
 - Mark a thread read: `pernix thread read <id> <thread>`.
 
@@ -84,10 +84,10 @@ A Spike is research that ends in a report: it goes Planned -> In Progress -> Don
 
 ## Role agents
 
-- The five built-in roles are `coordinator`, `product`, `architect`, `teamlead` and `qa`. Each start takes agent, model and effort as one unit from the first level that has an entry: one start, item, project, global, built-in (`claude`, `opus`, `medium`).
+- The five built-in roles are `coordinator`, `product`, `architect`, `teamlead` and `qa`. Each start takes agent, model and effort as one unit from the first level with an entry: one start, item, project, global, built-in (`claude`, `opus`, `medium`).
 - Read: `pernix item show <id> --json` lists `roleAgents`, each role's entry and its `level`. `pernix project show --project <key> --json` lists the project entries. The `settings role-agents` form of `pernix` lists the global ones and every earlier global change.
 - Set with `--agent <agent>`, and `--model <model>` and `--effort <effort>` when wanted; `--unset` removes the level's entry:
-  - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only. Where `pernix agents` lists models for the agent, a missing or unlisted model exits 10 `ModelMissing`; so does an effort the model does not list, only while the list is fresh (printed without a `source:` line). `--unset` falls to the project, then global, then built-in entry: it runs the alias `opus` only when that entry names it.
+  - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only. A model `pernix agents` does not list exits 10 `ModelMissing`, and so does an effort it does not list, while the list is fresh (printed without a `source:` line). `--unset` falls to the project, then global, then built-in entry: it runs the alias `opus` only when that entry names it.
   - Project: `pernix project role-agent <role> --project <key> --agent <agent> --quote "<verbatim>" --key <k>`. Global: the `settings role-agent <role> --agent <agent> --quote "<verbatim>"` form of `pernix`. The human, or the foreman on the human's word.
   - One start: `pernix item start <id> --use-agent <agent>`, or the Coordinator's `pernix role start <id> <role> --spec-file <file> --use-agent <agent>` for the four roles below it, with `--use-model` and `--use-effort` when wanted. The item keeps its own entry.
 - An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
@@ -121,7 +121,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 - A line is about an item (`<item> <kind> ...`) or about a message from the human to the foreman (`<message> message ...`, `<message> message-answer ...`), see Messages.
 - Claude wakes on the Orca message. OpenCode and agy take the wake at turn end.
 - Subscriptions come from auto-watch. To add an item, run `pernix watch --item <id> --drain`.
-- Codex is not supported for doorbells: its sandbox blocks `orca`. There is no workaround.
+- Codex is not supported for doorbells: its sandbox blocks `orca`, with no workaround.
 - Line format: `pernix watch --help`.
 
 ## Messages
@@ -151,7 +151,7 @@ The human writes to the foreman from the web app. A message id is `ms_` plus 10 
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread, file, project, ruling or context entry |
 | 17 | too-large | body or file too large |
-| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or is still opening after `repo login`. The message names the reason and the next step; retry only when it says the repo is still opening or that Pernix tries again by itself |
+| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or still opening after `repo login`. Retry only when the message says the repo is still opening or that Pernix tries again by itself |
 | 75 | locked | install lock held by another process |
 
 ## Never

@@ -1316,10 +1316,7 @@ fn t17_clears_the_go_and_t18_stays_closed() {
         apply(&mut i, cmd("k2", mv(Status::Draft)), &fm(), &ctx(&b)).unwrap();
         assert!(!i.human_go);
         let f = flags(&i, &b, &Observations::default(), 2, NOW);
-        assert!(
-            f.iter()
-                .any(|f| f.reason == FlagReason::Proposal && f.raised_at == i.status_since)
-        );
+        assert!(f.iter().all(|f| f.kind != FlagKind::WaitingHuman));
         let before = i.clone();
         let got = apply(
             &mut i,
@@ -1340,29 +1337,25 @@ fn t17_clears_the_go_and_t18_stays_closed() {
     }
 }
 
-/// The human's own Draft waits for no go until it was Planned once and moved back.
+/// A Draft carries no flag without an open question, human-made or not (W5).
 #[test]
-fn human_draft_is_marked_only_after_a_move_back() {
+fn draft_carries_no_flag_when_moved_back() {
     let b = no_board();
-    let marked_at = |i: &Item| {
+    let waiting = |i: &Item| {
         flags(i, &b, &Observations::default(), 2, NOW)
             .iter()
-            .find(|f| f.reason == FlagReason::Proposal)
-            .map(|f| f.raised_at)
+            .any(|f| f.kind == FlagKind::WaitingHuman)
     };
     for first in [Status::Draft, Status::Planned] {
         let args = create_args(ItemType::Task, first);
         let mut i = create(args, key("c1"), &H, &ctx(&b)).unwrap();
-        assert_eq!(marked_at(&i), None, "new {first:?}");
+        assert!(!waiting(&i), "new {first:?}");
         if first == Status::Draft {
             apply(&mut i, cmd("k1", mv(Status::Planned)), &H, &ctx(&b)).unwrap();
-            assert_eq!(marked_at(&i), None);
         }
         apply(&mut i, cmd("k2", mv(Status::Draft)), &H, &ctx(&b)).unwrap();
         assert!(!i.human_go);
-        assert_eq!(marked_at(&i), Some(i.status_since), "created {first:?}");
-        apply(&mut i, cmd("k3", mv(Status::Planned)), &H, &ctx(&b)).unwrap();
-        assert_eq!(marked_at(&i), None);
+        assert!(!waiting(&i), "moved back {first:?}");
     }
 }
 
