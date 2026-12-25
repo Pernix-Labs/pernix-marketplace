@@ -28,8 +28,6 @@ pub enum Param<'a> {
     Agent(&'a str),
     /// `workerList` only: the recent read's params replace the table params.
     Recent,
-    /// `workerList` only: the retained read's params replace the table params; `Some` = its cursor.
-    Retained(Option<&'a [u8]>),
 }
 
 /// A successful call: the `result` value's bytes inside the reused response buffer.
@@ -319,11 +317,7 @@ impl Client {
                 params = crate::method::WORKER_RECENT_PARAMS;
                 None
             }
-            Param::Retained(c) if method == Method::WorkerList => {
-                params = crate::method::WORKER_RETAINED_PARAMS;
-                c.map(|c| (&b"cursor"[..], c))
-            }
-            Param::Recent | Param::Retained(_) => return Err(self.err(method, ENVELOPE)),
+            Param::Recent => return Err(self.err(method, ENVELOPE)),
             Param::Handle(h) if valid_handle(h) => Some((&b"terminal"[..], h.as_bytes())),
             // Nothing sent (R3.4).
             Param::Handle(_) => return Err(self.err(method, ENVELOPE)),

@@ -470,6 +470,8 @@ pub struct Core {
     scans: Arc<AtomicU32>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
+    /// Handles of `open`, shared with every `TermIndex` (R4.6).
+    assignees: crate::verify::Assignees,
     /// The last Orca publish, for the restart view (pause-agents C9).
     orca_pub: Option<Published>,
     /// Restart view of the last run; empty while no project is paused (C9).
@@ -812,6 +814,7 @@ impl Core {
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
             paused_lines: PausedLines::default(),
+            assignees: crate::verify::Assignees::default(),
             orca_pub: None,
             restart: Vec::new(),
             foreman_clear: pause::ForemanClear::default(),
@@ -1088,6 +1091,28 @@ impl Core {
             let ids: Vec<ItemId> = ixs.into_iter().map(|ix| self.index.get(ix).id).collect();
             self.derive_ids(&ids, false);
         }
+        self.note_assignees();
+    }
+
+    /// Republishes the handles of `open` to every `TermIndex` (R4.6).
+    fn note_assignees(&self) {
+        let mut v: Vec<u64> = self
+            .open
+            .iter()
+            .map(|o| crate::verify::fnv64(o.handle.as_str()))
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        *self
+            .assignees
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = v.into();
+    }
+
+    /// Shares the open-assignment handles with the Orca thread's `TermIndex` (R4.6).
+    pub fn set_assignees(&mut self, a: crate::verify::Assignees) {
+        self.assignees = a;
+        self.note_assignees();
     }
 
     fn derive_ids(&mut self, ids: &[ItemId], seen_too: bool) {
@@ -1679,6 +1704,7 @@ impl Core {
         now: Millis,
     ) {
         note_open(&mut self.open, item);
+        self.note_assignees();
         self.note_pause_audience();
         let board = IndexBoard {
             index: &self.index,

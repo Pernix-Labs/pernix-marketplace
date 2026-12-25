@@ -176,6 +176,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     let orca_stop = Arc::new(AtomicBool::new(false));
     let repos_changed = Arc::new(Notify::new());
     let ids = Arc::new(identity::load(&data, clock.now(), start_of(procs.clone())));
+    let assignees = pernix_engine::verify::Assignees::default();
     let shared = orca_thread(
         cfg.orca.clone(),
         Arc::clone(&clock),
@@ -185,6 +186,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         meter_gap_ms.unwrap_or(meter::MIN_GAP_MS),
         counts_allocs,
         ids,
+        Arc::clone(&assignees),
     )?;
     let minter = routes::Minter {
         tokens: Arc::new(Mutex::new(OpenTokens::default())),
@@ -196,7 +198,8 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         listen_every.unwrap_or(added::EVERY),
         listen_limits.unwrap_or(listen::ADDED_LIMITS),
     ));
-    let core = Core::new(cfg, boot);
+    let mut core = Core::new(cfg, boot);
+    core.set_assignees(assignees);
     let _ = shared.scans.set(core.scans());
     let core = Arc::new(Mutex::new(core));
 
@@ -382,6 +385,7 @@ fn orca_thread(
     gap_ms: u64,
     counts_allocs: bool,
     ids: Arc<Identities>,
+    assignees: pernix_engine::verify::Assignees,
 ) -> io::Result<Arc<Shared>> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -392,9 +396,9 @@ fn orca_thread(
             let now = clock.mono_ms();
             let mut first = Published::of(&reader, Sections::ALL, None, now);
             // Later views copy the records through `Published::of`.
-            Arc::get_mut(&mut first.terms)
-                .expect("first view is not shared yet")
-                .set_ids(ids);
+            let t = Arc::get_mut(&mut first.terms).expect("first view is not shared yet");
+            t.set_ids(ids);
+            t.set_assignees(assignees);
             let shared = Arc::new(Shared {
                 cur: RwLock::new(Arc::new(first)),
                 watched: AtomicBool::new(false),

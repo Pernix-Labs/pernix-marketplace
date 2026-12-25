@@ -147,10 +147,6 @@ fn scripted_session_uses_only_table_methods_and_argv() {
                     // R3.1 `workerList` recent row, socket only.
                     || (m == Method::WorkerList
                         && params.as_bytes() == pernix_orca::method::WORKER_RECENT_PARAMS)
-                    // `workerList` retained pages, socket only (item it_9c1c88ca3a).
-                    || (m == Method::WorkerList
-                        && (params.as_bytes() == pernix_orca::method::WORKER_RETAINED_PARAMS
-                            || params.starts_with(r#"{"terminalState":"retained","cursor":""#)))
             }
             _ => params == table,
         };

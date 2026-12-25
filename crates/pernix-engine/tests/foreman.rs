@@ -1,86 +1,202 @@
-//! Foreman right from a real reader pass over the fake Orca (R4.6, item it_9c1c88ca3a).
+//! Foreman right against the board's open assignments (R4.6, item it_9c1c88ca3a).
 
 #[path = "../../pernix-store/src/testutil.rs"]
 mod testutil;
 
-use std::path::Path;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use pernix_engine::orca::Published;
-use pernix_orca::fake::FakeRuntime;
-use pernix_orca::{CliEnv, Reader, Sections, Timeouts};
+use pernix_engine::core::RepoState;
+use pernix_engine::roots::Root;
+use pernix_engine::verify::{Assignees, TermIndex};
+use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+use pernix_model::text::{
+    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_project_key,
+    parse_repo_key, parse_task_id,
+};
+use pernix_model::{
+    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, EndReason,
+    ItemId, ItemType, Millis, StartArgs, StartAssignee, Status,
+};
+use pernix_orca::Run;
+use pernix_store::GitEnv;
 use testutil::Scratch;
 
+const REPO: &str = "pernix";
 const COORD: &str = "term_00000000-0000-4000-8000-0000000000c1";
 const FOREMAN: &str = "term_00000000-0000-4000-8000-0000000000f1";
 
-/// Orca 1.4.321: a running coordinator's dispatch is `retained`, never `active`, and 100 newer
-/// dispatches push it out of the recent page. It is row 101: the coordinator is still no foreman.
-#[test]
-fn coordinator_with_open_dispatch_past_the_recent_page_is_no_foreman() {
-    let s = Scratch::new();
-    let fx = s.root.join("fixtures");
-    std::fs::create_dir_all(&fx).unwrap();
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/orca/1.4.259");
-    for f in std::fs::read_dir(&src).unwrap() {
-        let f = f.unwrap();
-        if f.file_type().unwrap().is_file() {
-            std::fs::copy(f.path(), fx.join(f.file_name())).unwrap();
+struct TestClock;
+impl Clock for TestClock {
+    fn now(&self) -> Millis {
+        Millis(1_000_000)
+    }
+    fn mono_ms(&self) -> u64 {
+        50_000
+    }
+}
+
+#[derive(Default)]
+struct TestEntropy(AtomicU64);
+impl Entropy for TestEntropy {
+    fn fill(&self, buf: &mut [u8]) {
+        for chunk in buf.chunks_mut(5) {
+            let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+            chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x77][..chunk.len()]);
         }
     }
-    let run = |id: &str, h: &str| format!(r#"{{"id":"{id}","coordinator_handle":"{h}"}}"#);
-    let runs = [run("run_c1", COORD), run("run_f1", FOREMAN)].join(",");
-    let write = |name: &str, body: String| std::fs::write(fx.join(name), body).unwrap();
-    write(
-        "orchestration.runList.json",
-        format!(r#"{{"runs":[{runs}],"nextCursor":null}}"#),
-    );
-    let page = |rows: Vec<String>, more: bool| {
-        let cursor = if more { r#""r-1""# } else { "null" };
-        format!(
-            r#"{{"workers":[{}],"page":{{"hasMore":{more},"nextCursor":{cursor}}}}}"#,
-            rows.join(",")
-        )
-    };
-    write("orchestration.workerList.json", page(Vec::new(), false));
-    let settled = (0..100)
-        .map(|i| {
-            format!(
-                r#"{{"dispatchId":"ctx_{i:012x}","agentTerminalHandle":"term_00000000-0000-4000-8000-{i:012x}","dispatchStatus":"succeeded","workerState":"succeeded","terminalState":"released"}}"#
-            )
-        })
-        .collect();
-    write("orchestration.workerList.recent.json", page(settled, true));
-    let open = format!(
-        r#"{{"dispatchId":"ctx_c0000000c001","agentTerminalHandle":"{COORD}","dispatchStatus":"dispatched","workerState":"ready","terminalState":"retained"}}"#
-    );
-    write(
-        "orchestration.workerList.retained.json",
-        page(vec![open], false),
-    );
+}
 
-    let fake = FakeRuntime::start(&fx);
-    let secs = Duration::from_secs(2);
-    let mut reader = Reader::new(pernix_orca::Config {
-        user_data_dir: Some(fake.user_data_dir().to_owned()),
-        orca_cli: Some(fake.user_data_dir().join("no-orca")),
-        cli_env: CliEnv::default(),
-        timeouts: Timeouts {
-            socket: secs,
-            worker_list: secs,
-            cli: secs,
+fn core(s: &Scratch) -> Core {
+    let data = s.root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let (clear, set) = s.env();
+    let cfg = Config {
+        data: DataDir(data),
+        cap: 2,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
         },
-    });
-    let mut now = 1_000;
-    let read = |r: &Reader| {
-        let s = r.snapshot();
-        s.workers.read_at.is_some() && s.runs.read_at.is_some()
+        orca: pernix_orca::Config {
+            user_data_dir: Some(s.root.join("orca")),
+            orca_cli: None,
+            cli_env: pernix_orca::CliEnv(Box::new([])),
+            timeouts: pernix_orca::Timeouts::default(),
+        },
+        orca_install_dir: None,
+        clock: Arc::new(TestClock) as Arc<dyn Clock>,
+        entropy: Arc::new(TestEntropy::default()) as Arc<dyn Entropy>,
+        github: Arc::new(pernix_engine::ci::testing::Scripted::default()),
     };
-    while !read(&reader) && now < 100_000 {
-        reader.tick(now);
-        now += 1_000;
+    let root = Root {
+        orca_id: REPO.into(),
+        name: "".into(),
+        path: s.repo("r"),
+        folder: false,
+        remote: None,
+    };
+    let mut core = Core::open(cfg, &[root], 7);
+    if core.slots()[0].state == RepoState::NeedsLogin {
+        core.bind_login(REPO, "alice", None).unwrap();
     }
-    let p = Published::of(&reader, Sections::ALL, None, now);
-    assert!(!p.terms.is_foreman(COORD), "open dispatch on row 101");
-    assert!(p.terms.is_foreman(FOREMAN), "the foreman keeps his right");
+    assert!(core.slots()[0].repo.is_some());
+    core
+}
+
+fn agent(h: &str, foreman: bool) -> AgentActor {
+    AgentActor {
+        handle: parse_handle(h).unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: None,
+        foreman,
+    }
+}
+
+fn run(core: &mut Core, id: ItemId, k: &str, kind: CommandKind, actor: &Actor) {
+    let ch = match actor {
+        Actor::Agent(_) => Channel::CliTerminal,
+        _ => Channel::Ui,
+    };
+    let cmd = Command {
+        key: parse_idem_key(k).unwrap(),
+        kind,
+    };
+    core.command(
+        id,
+        cmd,
+        actor,
+        ch,
+        &mut |s, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap_or_else(|e| panic!("{k}: {e:?}"));
+}
+
+/// A run coordinator with an open assignment whose dispatch is in no worker list is no foreman;
+/// `item end` gives the right back, the real foreman keeps it throughout.
+#[test]
+fn coordinator_with_open_assignment_is_no_foreman() {
+    let s = Scratch::new();
+    let mut core = core(&s);
+    // As pernixd wires it: one set shared by `Core` and every `TermIndex`.
+    let assignees = Assignees::default();
+    core.set_assignees(Arc::clone(&assignees));
+    let runs = [COORD, FOREMAN].map(|h| Run {
+        id: format!("run_{}", &h[h.len() - 2..]).into(),
+        coordinator_handle: Some(h.into()),
+    });
+    let mut t = TermIndex::build(&Arc::from(Vec::new()), &runs, &[]);
+    t.set_assignees(assignees);
+    assert!(t.is_foreman(COORD), "no assignment yet");
+
+    let c = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
+        ty: ItemType::Task,
+        needs_qa: Some(false),
+        status: Status::Planned,
+        title: "t".into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: parse_agent_name("claude").ok(),
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: None,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    let key = parse_idem_key("c").unwrap();
+    let id = core
+        .create(
+            c,
+            key,
+            &Actor::Human,
+            Channel::Ui,
+            &mut |s, _| Arc::from(s),
+            &mut Vec::new(),
+        )
+        .unwrap();
+    let start = StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id("ctx_c0000000c001").unwrap(),
+            task: parse_task_id("task_c0000000c001").unwrap(),
+            worktree: "/wt".into(),
+            actor: agent(COORD, false),
+            once: None,
+        }),
+        capacity_override: None,
+        quote: None,
+    };
+    run(
+        &mut core,
+        id,
+        "st",
+        CommandKind::Start(start),
+        &Actor::Human,
+    );
+    assert!(!t.is_foreman(COORD), "open assignment");
+    assert!(t.is_foreman(FOREMAN), "the foreman keeps his right");
+
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Done,
+        cause: None,
+    };
+    run(
+        &mut core,
+        id,
+        "end",
+        end,
+        &Actor::Agent(agent(FOREMAN, true)),
+    );
+    assert!(t.is_foreman(COORD), "assignment ended");
+    assert!(t.is_foreman(FOREMAN), "the foreman keeps his right");
 }

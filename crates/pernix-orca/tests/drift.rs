@@ -397,8 +397,6 @@ fn worker_null_dispatch_drops_the_row() {
     let env = Env::new("dr-wnull");
     let path = drift("worker-null-dispatch.json");
     env.set("orchestration.workerList", &fs::read(&path).unwrap());
-    let none = br#"{"workers":[],"page":{"hasMore":false,"nextCursor":null}}"#;
-    env.set("orchestration.workerList.retained", none);
     let mut r = env.reader();
     r.tick(0);
     let n = rows(&json(&path), "workers").len();
