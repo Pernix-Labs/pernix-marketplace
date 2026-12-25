@@ -3794,7 +3794,7 @@ impl Core {
         actor: &Actor,
     ) -> Result<pernix_model::ConsultLine, CoreError> {
         use pernix_model::ConsultLine as L;
-        use pernix_rules::consult::{Accept, Refusal};
+        use pernix_rules::consult::Accept;
         let (slot, item, lines) = self.consult_lines(id)?;
         let here = self.repos[slot].machine();
         match &mut line {
@@ -3833,24 +3833,10 @@ impl Core {
             }
             _ => Vec::new(),
         };
-        let refused = |reason: &'static str| CoreError::BadValue {
-            field: "turn",
-            reason,
-        };
         match pernix_rules::consult::check(&line, &item, &lines, &experts) {
             Ok(Accept::Recorded(first)) => return Ok(first.clone()),
             Ok(Accept::Append) => {}
-            Err(Refusal::Sealed) => return Err(CoreError::Rule(RuleError::ItemTerminal)),
-            Err(Refusal::ExpertGone) => return Err(CoreError::NoEntry("expert")),
-            Err(Refusal::TurnOrder) => return Err(refused("not the session's next turn")),
-            Err(Refusal::TurnOpen) => return Err(refused("still answering")),
-            Err(Refusal::NoOpenTurn) => return Err(refused("no open turn")),
-            Err(Refusal::StopWho) => {
-                return Err(CoreError::BadValue {
-                    field: "stop",
-                    reason: "only the asker, the foreman or the human can stop",
-                });
-            }
+            Err(r) => return Err(consult_refusal(r)),
         }
         let now = self.cfg.clock.now();
         let repo = open_repo_mut(&mut self.repos[slot])?;
@@ -3904,22 +3890,7 @@ impl Core {
     ) -> Result<pernix_model::ConsultLine, CoreError> {
         use pernix_model::ConsultLine as L;
         let (slot, _, lines) = self.consult_lines(id)?;
-        let Some((turn, terminal, machine)) = lines
-            .iter()
-            .filter_map(|l| match l {
-                L::Started {
-                    id: i,
-                    turn,
-                    terminal,
-                    machine,
-                    ..
-                } if *i == cs => Some((*turn, *terminal, *machine)),
-                _ => None,
-            })
-            .max_by_key(|&(t, ..)| t)
-        else {
-            return Err(CoreError::NoEntry("consultation"));
-        };
+        let (turn, terminal, machine) = last_started(&lines, cs)?;
         let now = self.cfg.clock.now();
         let stop = L::Stop {
             id: cs,
@@ -3948,6 +3919,28 @@ impl Core {
             self.consult_close(id, &terminal);
         }
         Ok(end)
+    }
+
+    /// The refusals of `consult_stop` (unknown session, no open turn, not the asker, the
+    /// foreman or the human), with nothing written and no Orca call: the stop route checks
+    /// them before its row read (D6a 7).
+    pub fn consult_may_stop(
+        &mut self,
+        id: ItemId,
+        cs: pernix_model::ConsultId,
+        actor: &Actor,
+    ) -> Result<(), CoreError> {
+        let (_, item, lines) = self.consult_lines(id)?;
+        let (turn, ..) = last_started(&lines, cs)?;
+        let stop = pernix_model::ConsultLine::Stop {
+            id: cs,
+            turn,
+            at: self.cfg.clock.now(),
+            by: *actor,
+        };
+        pernix_rules::consult::check(&stop, &item, &lines, &[])
+            .map(drop)
+            .map_err(consult_refusal)
     }
 
     /// `terminal.close` of an expert terminal, only for a handle a `started` line of this
@@ -4995,6 +4988,46 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
         branch,
         pr_stage: item.status == S::Pr,
     })
+}
+
+/// Turn, terminal and machine of session `cs`'s last `started` line.
+fn last_started(
+    lines: &[pernix_model::ConsultLine],
+    cs: pernix_model::ConsultId,
+) -> Result<(u32, Handle, pernix_model::MachineName), CoreError> {
+    lines
+        .iter()
+        .filter_map(|l| match l {
+            pernix_model::ConsultLine::Started {
+                id: i,
+                turn,
+                terminal,
+                machine,
+                ..
+            } if *i == cs => Some((*turn, *terminal, *machine)),
+            _ => None,
+        })
+        .max_by_key(|&(t, ..)| t)
+        .ok_or(CoreError::NoEntry("consultation"))
+}
+
+fn consult_refusal(r: pernix_rules::consult::Refusal) -> CoreError {
+    use pernix_rules::consult::Refusal;
+    let refused = |reason: &'static str| CoreError::BadValue {
+        field: "turn",
+        reason,
+    };
+    match r {
+        Refusal::Sealed => CoreError::Rule(RuleError::ItemTerminal),
+        Refusal::ExpertGone => CoreError::NoEntry("expert"),
+        Refusal::TurnOrder => refused("not the session's next turn"),
+        Refusal::TurnOpen => refused("still answering"),
+        Refusal::NoOpenTurn => refused("no open turn"),
+        Refusal::StopWho => CoreError::BadValue {
+            field: "stop",
+            reason: "only the asker, the foreman or the human can stop",
+        },
+    }
 }
 
 #[cfg(test)]

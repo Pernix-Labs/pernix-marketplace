@@ -3,7 +3,8 @@
 //! (CLI, one line per `Idempotency-Key`) and `POST /api/items/{id}/consultations/{cs}/stop`
 //! (both listeners). pernixd records and closes; the CLI starts and types.
 
-use std::sync::Arc;
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
@@ -93,14 +94,42 @@ pub async fn stop(
     let who = who?;
     let id = item_id(&id)?;
     let cs = ConsultId::parse(&cs).map_err(|_| ApiError::BadRequest("consultation"))?;
-    // D6a 7 "reads the row once": an answer that ended the turn since the last publish wins.
-    let (p, fresh) = read_newer(&c.app).await;
-    let snap = fresh.then(|| Arc::clone(&p.snap));
-    let r = with_core(&c.app, move |core, _| {
-        stop_in(core, id, cs, &who.actor, snap.as_deref())
-    })
-    .await?;
+    let app = Arc::clone(&c.app);
+    let read = || async move {
+        // D6a 7 "reads the row once": an answer that ended the turn since the last publish wins.
+        let (p, fresh) = read_newer(&app).await;
+        fresh.then(|| Arc::clone(&p.snap))
+    };
+    let r = stop_route(&c.app.core, id, cs, who.actor, read).await?;
     Ok(to_json(&r))
+}
+
+/// The stop route after its extractors: refusals under the core lock first, then `read` (the
+/// forced Orca row read), then `stop_in`. A refused stop never reads Orca.
+async fn stop_route<F, Fut>(
+    core: &Arc<Mutex<Core>>,
+    id: ItemId,
+    cs: ConsultId,
+    actor: Actor,
+    read: F,
+) -> Result<ConsultLine, ApiError>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Option<Arc<Snapshot>>>,
+{
+    let c = Arc::clone(core);
+    tokio::task::spawn_blocking(move || lock(&c).consult_may_stop(id, cs, &actor))
+        .await
+        .map_err(|_| ApiError::Unavailable("core"))??;
+    let snap = read().await;
+    let c = Arc::clone(core);
+    tokio::task::spawn_blocking(move || stop_in(&mut lock(&c), id, cs, &actor, snap.as_deref()))
+        .await
+        .map_err(|_| ApiError::Unavailable("core"))?
+}
+
+fn lock(core: &Mutex<Core>) -> MutexGuard<'_, Core> {
+    core.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// D6a 7 under the core lock: the rules refuse anyone but the turn's asker, the foreman and
@@ -400,5 +429,38 @@ mod tests {
         let r = stop_in(&mut w.core, w.id, unknown, &Actor::Human, None);
         assert!(r.is_err(), "{r:?}");
         assert!(w.fake.calls().is_empty(), "{:?}", w.fake.calls());
+    }
+
+    /// The route body refuses before its Orca row read; an accepted stop reads once.
+    #[tokio::test]
+    async fn refused_stop_makes_no_orca_read() {
+        let other = agent("term_00000000-0000-4000-8000-0000000000b2");
+        let unknown = ConsultId::from_raw([9; 5]);
+        for (who, unrecorded, ok) in [
+            (other, false, false),
+            (Actor::Human, true, false),
+            (Actor::Human, false, true),
+        ] {
+            let World {
+                _s: s,
+                fake,
+                core,
+                id,
+                cs,
+            } = world();
+            let core = Arc::new(Mutex::new(core));
+            let reads = AtomicU64::new(0);
+            let cs = if unrecorded { unknown } else { cs };
+            let r = stop_route(&core, id, cs, who, || async {
+                reads.fetch_add(1, Ordering::Relaxed);
+                None
+            })
+            .await;
+            assert_eq!(r.is_ok(), ok, "{who:?} {r:?}");
+            assert_eq!(reads.load(Ordering::Relaxed), u64::from(ok), "{who:?}");
+            assert_eq!(fake.calls().is_empty(), !ok, "{who:?}");
+            drop(core);
+            drop(s);
+        }
     }
 }
