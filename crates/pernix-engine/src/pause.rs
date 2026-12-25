@@ -9,7 +9,7 @@ use pernix_model::wire::{
     self, AgentSeen, AgentState, AgentWho, PauseBy, PauseView, ProjectPauseChange,
 };
 use pernix_model::{Action, Actor, Handle, Item, ItemId, Millis, ProjectKey, RuleError};
-use pernix_orca::{Agent, OrcaState, Terminal};
+use pernix_orca::{Agent, Terminal};
 
 use crate::core::{Core, CoreError};
 use crate::liveness::Open;
@@ -169,32 +169,39 @@ pub enum LineBell {
     Rung(Millis),
 }
 
-/// Rung lines after which Orca showed the agent row working, blocked or gone once: Orca's row
-/// decides again (C9). Memory only.
+/// Rung lines after which Orca showed the agent row working or blocked once after an idle
+/// publish, or gone: Orca's row decides again (C9). Memory only. `false` = an idle publish seen
+/// since the send: the turn running at the send (or the one Orca held the mail for) has ended.
 #[derive(Debug, Default)]
-pub struct Woke(HashSet<(Handle, Millis)>);
+pub struct Woke(HashMap<(Handle, Millis), bool>);
 
 impl Woke {
-    /// Notes, on an Orca publish, every rung line whose agent row now shows a turn.
+    /// Notes, on an Orca publish, every rung line whose agent row now shows a new turn.
     pub fn observe(&mut self, p: &Published, bells: &HashMap<Handle, LineBell>) {
         self.0
-            .retain(|(h, at)| bells.get(h) == Some(&LineBell::Rung(*at)));
+            .retain(|(h, at), _| bells.get(h) == Some(&LineBell::Rung(*at)));
         for (h, b) in bells {
             let LineBell::Rung(at) = *b else { continue };
             let term = p.terms.at(h.as_str());
-            let woke = match term.and_then(|r| agent_row(p, r)) {
-                Some(a) => &*a.state == "working" || a.blocked == Some(true),
-                None => term.is_none(),
-            };
-            if woke {
-                self.0.insert((*h, at));
+            let turn = term
+                .and_then(|r| agent_row(p, r))
+                .is_some_and(|a| &*a.state == "working" || a.blocked == Some(true));
+            let e = self.0.entry((*h, at));
+            if term.is_none() {
+                e.insert_entry(true);
+            } else if !turn {
+                e.or_insert(false);
+            } else if let std::collections::hash_map::Entry::Occupied(mut o) = e {
+                o.insert(true);
             }
         }
     }
 
     /// `bells` without the rung lines Orca's row decides again.
     pub fn filter(&self, mut bells: HashMap<Handle, LineBell>) -> HashMap<Handle, LineBell> {
-        bells.retain(|h, b| !matches!(*b, LineBell::Rung(at) if self.0.contains(&(*h, at))));
+        bells.retain(
+            |h, b| !matches!(*b, LineBell::Rung(at) if self.0.get(&(*h, at)) == Some(&true)),
+        );
         bells
     }
 }
@@ -241,7 +248,12 @@ fn agent_row<'p>(p: &'p Published, r: &Terminal) -> Option<&'p Agent> {
 /// State of an agent by its terminal row and line bell (C9 table); `None` = not listed.
 fn state_of(p: &Published, term: Option<&Terminal>, bell: Option<LineBell>) -> Option<AgentState> {
     let Some(a) = agent_row(p, term?) else {
-        return Some(AgentState::Unseen);
+        // The line bell row comes first in the C9 table.
+        return Some(if bell.is_some() {
+            AgentState::Working
+        } else {
+            AgentState::Unseen
+        });
     };
     if a.blocked == Some(true) {
         Some(AgentState::Waiting)
@@ -253,10 +265,11 @@ fn state_of(p: &Published, term: Option<&Terminal>, bell: Option<LineBell>) -> O
 }
 
 /// The restart view (C9, R9.1-R9.5): every agent on this computer that is not idle, by Orca's
-/// rows. Agents of a paused project carry it; any other agent has `project: None`.
+/// rows. Agents of a paused project carry it; any other agent has `project: None`. `p: None` =
+/// Orca not read yet, seen as unavailable.
 #[allow(clippy::too_many_arguments)] // the C9 inputs, each read once
 pub fn seen(
-    p: &Published,
+    p: Option<&Published>,
     open: &[Open],
     titles: &dyn Fn(ItemId) -> Option<String>,
     project_of: &dyn Fn(ItemId) -> Option<ProjectKey>,
@@ -264,14 +277,10 @@ pub fn seen(
     clear: &ForemanClear,
     bells: &HashMap<Handle, LineBell>,
 ) -> Vec<AgentSeen> {
-    let up = !matches!(
-        p.state,
-        OrcaState::Unavailable { .. } | OrcaState::Unsupported { .. }
-    );
+    let up = p.filter(|p| crate::orca::up(&p.state));
     let mut out = Vec::new();
     // Panes already listed: an agent counts once, and not again as `Other`.
     let mut panes: HashSet<&str> = HashSet::new();
-    let snap = &p.snap;
     let push = |out: &mut Vec<AgentSeen>, project: Option<ProjectKey>, who, title, state| {
         out.push(AgentSeen {
             project: project.map(|k| k.as_str().to_owned()),
@@ -283,7 +292,7 @@ pub fn seen(
     for o in open {
         let project = project_of(o.item).filter(|k| paused.contains(k));
         let title = titles(o.item);
-        if !up {
+        let Some(p) = up else {
             push(
                 &mut out,
                 project,
@@ -292,7 +301,8 @@ pub fn seen(
                 AgentState::Unseen,
             );
             continue;
-        }
+        };
+        let snap = &p.snap;
         let worker = snap
             .workers
             .rows
@@ -351,7 +361,7 @@ pub fn seen(
         }
     }
     // The foreman counts for each paused project it is not clear of, else as another agent.
-    let state = if up {
+    let state = if let Some(p) = up {
         let mut s = None;
         for h in &clear.foremen {
             let Some(r) = p.terms.at(h.as_str()) else {
@@ -374,7 +384,7 @@ pub fn seen(
         }
         s
     } else {
-        (!clear.foremen.is_empty()).then_some(AgentState::Unseen)
+        Some(AgentState::Unseen)
     };
     if let Some(s) = state {
         let mut owed = paused
@@ -388,8 +398,8 @@ pub fn seen(
             push(&mut out, Some(*k), AgentWho::Foreman, None, s);
         }
     }
-    if up {
-        for a in snap.agents.rows.iter() {
+    if let Some(p) = up {
+        for a in p.snap.agents.rows.iter() {
             if panes.contains(&*a.pane_key) {
                 continue;
             }
@@ -413,7 +423,7 @@ mod tests {
     use pernix_model::text::{parse_dispatch_id, parse_handle, parse_project_key};
     use pernix_model::{AgentName, ItemId};
     use pernix_orca::bell::Mailbox;
-    use pernix_orca::{Path, Reason, Run, Worker};
+    use pernix_orca::{OrcaState, Path, Reason, Run, Worker};
 
     use super::*;
     use crate::journal::{Op, Out, State};
@@ -534,7 +544,7 @@ mod tests {
         let titles = |id: ItemId| Some(format!("t{}", id.raw()[0]));
         let project_of = |id: ItemId| Some(pk(if id.raw()[0] < 50 { "P" } else { "Q" }));
         seen(
-            &publish(f),
+            Some(&publish(f)),
             open,
             &titles,
             &project_of,
@@ -636,6 +646,13 @@ mod tests {
                 vec![(P, A, Some("t1"), Waiting)],
             ),
             (
+                "no agent row + owed",
+                fake(&[("a", None)]),
+                &one,
+                &owed,
+                vec![(P, A, Some("t1"), Working)],
+            ),
+            (
                 "delivered + idle",
                 fake(&[("a", idle)]),
                 &one,
@@ -720,11 +737,40 @@ mod tests {
             [(P, A, Some("t1"), Unseen), (P, F, None, Unseen)],
             "orca unavailable"
         );
+        // Orca down, no open assignee, no foreman key known yet: the foreman is unseen.
+        assert_eq!(
+            rows(&run(&f, &[], &nobody, &none)),
+            [(P, F, None, Unseen)],
+            "orca unavailable, no foremen"
+        );
+        // Orca not read yet: as unavailable.
+        let v = seen(
+            None,
+            &one,
+            &|_| Some("t1".into()),
+            &|_| Some(pk("P")),
+            &[pk("P")],
+            &nobody,
+            &none,
+        );
+        assert_eq!(
+            rows(&v),
+            [(P, A, Some("t1"), Unseen), (P, F, None, Unseen)],
+            "no publish"
+        );
 
-        // Rung, then Orca shows the row working once, then idle: not listed.
+        // Rung while the row works (the turn running at the send), then idle: still stopping.
+        let (working_f, idle_f) = (fake(&[("a", working)]), fake(&[("a", idle)]));
         let mut woke = Woke::default();
-        woke.observe(&publish(&fake(&[("a", working)])), &rung);
-        let idle_f = fake(&[("a", idle)]);
+        woke.observe(&publish(&working_f), &rung);
+        woke.observe(&publish(&idle_f), &rung);
+        assert_eq!(
+            rows(&run(&idle_f, &one, &nobody, &woke.filter(rung.clone()))),
+            [(P, A, Some("t1"), Working)],
+            "rung at a turn, then idle"
+        );
+        // Then Orca shows a new turn, then idle: not listed.
+        woke.observe(&publish(&working_f), &rung);
         assert_eq!(
             rows(&run(&idle_f, &one, &nobody, &woke.filter(rung.clone()))),
             [],

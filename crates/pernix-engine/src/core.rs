@@ -826,6 +826,8 @@ impl Core {
             .set_messages(self.messages.unfinished().flat_map(messages::events));
         self.watch.set_pauses(&self.settings.pauses);
         self.note_pause_audience();
+        // A stored pause shows Orca unseen until the first publish (C9).
+        self.restart_seen(false);
     }
 
     /// Changes `from..` of `projectPauses` are stored: the watch owes their lines (pause-agents
@@ -850,10 +852,10 @@ impl Core {
             self.woke = pause::Woke::default();
             return;
         }
-        // shortcut: nothing until the first Orca publish, which comes at daemon start.
-        let Some(p) = &self.orca_pub else { return };
+        // No publish yet: Orca not read, so `seen` shows it as unavailable.
+        let p = self.orca_pub.as_ref();
         let bells = self.watch.pause_bells();
-        if publish && crate::orca::up(&p.state) {
+        if let Some(p) = p.filter(|p| publish && crate::orca::up(&p.state)) {
             self.woke.observe(p, &bells);
             let (foremen, heard) = self.watch.pause_foremen();
             self.foreman_clear.update(p, foremen, &heard, &paused);
