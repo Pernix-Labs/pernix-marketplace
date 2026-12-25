@@ -21,8 +21,14 @@ const projects = (paused: string[]) =>
 function boardWith(paused: string[]): Board {
   const b = withLiveness(boardOf(24));
   const flag: Flag = { kind: "paused", reason: "paused", raisedAt: Date.now() - 12 * 60_000 };
-  for (const e of b.entries)
-    e.flags = paused.includes(e.project) && e.agent ? [flag] : e.flags.filter((f) => f.kind !== "paused");
+  for (const e of b.entries) {
+    e.flags = e.flags.filter((f) => f.kind !== "paused");
+    if (paused.includes(e.project) && e.agent) e.flags.push(flag);
+  }
+  // One paused card that also waits on you, in the first column so the phone shows it too.
+  const both = b.entries.find((e) => e.status === "draft" && e.flags.some((f) => f.kind === "paused"));
+  if (both && !both.flags.some((f) => f.kind === "waiting-human"))
+    both.flags.push({ kind: "waiting-human", reason: "proposal", raisedAt: Date.now() - 40 * 60_000 });
   return b;
 }
 

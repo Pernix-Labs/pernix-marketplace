@@ -20,7 +20,9 @@ Pause opens a dialog, which is a bottom sheet on a phone. It has three fields. P
 
 ## Paused state
 
-A warning banner above the columns names the paused projects, the reason, who paused them and when. Cards whose agent is paused show the existing Paused flag with its age. On the item page, the project banner replaces the item's own "Paused" notice, so the page never shows two.
+A warning banner above the columns names the paused projects, the reason, who paused them and when. Paused is added to a card's flags and never replaces one: Board item 1 shows Tampered, Waiting on you and Paused, and Needs you keeps its count while agents are paused. The app already shows every flag on a card, so the build only has to add the paused flag next to the others. On the item page, the project banner replaces the item's own "Paused" notice, so the page never shows two.
+
+On a phone the banner's Resume icon button sits at the right at touch size, with the text wrapping beside it, as on desktop. Today the app's Banner puts a mobile action under the text, so the build places icon-only actions at the right at every size.
 
 - `02 Board paused · Desktop.png`, `02 Board paused · Dark · Desktop.png`, `02 Board paused · Phone.png`, `02 Board paused · Dark · Phone.png`
 - `03 Item paused · Desktop.png`, `03 Item paused · Phone.png`

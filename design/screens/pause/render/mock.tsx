@@ -140,12 +140,15 @@ const api = {
       if (b.querySelector(".px-banner__title")?.textContent === "Paused") (b as HTMLElement).style.display = "none";
     const wrap = host(a, a.parentElement, "px-pause-banner");
     render(
-      <Banner tone="warning" title={t.title} size={mobile ? "mobile" : "desktop"}
-        action={<IconBtn icon="play" label="Resume agents" variant="secondary" size={mobile ? "touch" : "sm"} />}>
+      <Banner tone="warning" title={t.title} size={mobile ? "mobile" : "desktop"}>
         {t.body + extra}
       </Banner>,
       wrap,
     );
+    // The Banner puts a mobile action under the text; an icon-only action goes at the right at every size.
+    const b = wrap.querySelector(".px-banner");
+    if (b) render(<IconBtn icon="play" label="Resume agents" variant="secondary" size={mobile ? "touch" : "sm"} />,
+      host(null, b));
   },
   dialog(s: State) {
     const el = document.createElement("div");

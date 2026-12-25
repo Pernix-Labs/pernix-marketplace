@@ -7,3 +7,7 @@
 .px-board .px-pause-banner > .px-banner {
   margin: var(--space-2) var(--space-4) 0;
 }
+.px-banner > .px-iconbtn {
+  flex: none;
+  margin-left: auto;
+}
