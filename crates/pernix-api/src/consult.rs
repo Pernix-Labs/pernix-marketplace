@@ -3,19 +3,22 @@
 //! (CLI, one line per `Idempotency-Key`) and `POST /api/items/{id}/consultations/{cs}/stop`
 //! (both listeners). pernixd records and closes; the CLI starts and types.
 
+use std::sync::Arc;
+
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use bytes::Bytes;
 use pernix_engine::Core;
+use pernix_engine::pernix_orca::Snapshot;
 use pernix_model::{Actor, ConsultId, ConsultLine, ItemId};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
 use crate::routes::{
-    Conn, Gate, JSON_MAX, Who, force_read, idem_key, item_id, json, json_body, only, to_json,
-    with_core,
+    Conn, Gate, JSON_MAX, Who, force_read, idem_key, item_id, json, json_body, only, read_newer,
+    to_json, with_core,
 };
 
 /// Placeholder id of a `started` that opens a new session; replaced by a fresh `cs_` id.
@@ -90,19 +93,27 @@ pub async fn stop(
     let who = who?;
     let id = item_id(&id)?;
     let cs = ConsultId::parse(&cs).map_err(|_| ApiError::BadRequest("consultation"))?;
-    let r = with_core(&c.app, move |core, _| stop_in(core, id, cs, &who.actor)).await?;
+    // D6a 7 "reads the row once": an answer that ended the turn since the last publish wins.
+    let (p, fresh) = read_newer(&c.app).await;
+    let snap = fresh.then(|| Arc::clone(&p.snap));
+    let r = with_core(&c.app, move |core, _| {
+        stop_in(core, id, cs, &who.actor, snap.as_deref())
+    })
+    .await?;
     Ok(to_json(&r))
 }
 
 /// D6a 7 under the core lock: the rules refuse anyone but the turn's asker, the foreman and
-/// the human before anything is written or Orca is called.
+/// the human before anything is written or Orca is called. `fresh`: the row read forced for
+/// this stop, `None` when it did not come in time.
 fn stop_in(
     core: &mut Core,
     id: ItemId,
     cs: ConsultId,
     actor: &Actor,
+    fresh: Option<&Snapshot>,
 ) -> Result<ConsultLine, ApiError> {
-    Ok(core.consult_stop(id, cs, actor)?)
+    Ok(core.consult_stop(id, cs, actor, fresh)?)
 }
 
 #[cfg(test)]
@@ -339,17 +350,45 @@ mod tests {
     fn stop_by_asker_or_human_closes_the_recorded_terminal() {
         for who in [agent(A), Actor::Human] {
             let mut w = world();
-            let end = stop_in(&mut w.core, w.id, w.cs, &who).unwrap();
+            let end = stop_in(&mut w.core, w.id, w.cs, &who, None).unwrap();
             assert!(stopped(&end), "{end:?}");
             assert_eq!(closes(&w), [format!(r#"{{"terminal":"{E}"}}"#)], "{who:?}");
         }
+    }
+
+    /// D6a 7: the row read for the stop ended the turn after the last publish: the answer is
+    /// recorded, not `failed: stopped`.
+    #[test]
+    fn stop_reads_the_row_once_and_keeps_an_answer() {
+        let mut w = world();
+        let mut snap = pernix_orca::Snapshot::empty();
+        snap.agents.rows = Arc::from([pernix_orca::Agent {
+            worktree_id: "w".into(),
+            pane_key: "t:l".into(),
+            parent_pane_key: None,
+            state: "done".into(),
+            agent_type: Some("claude".into()),
+            blocked: None,
+            blocked_source: None,
+            address: Some(E.into()),
+            state_started_at: Some(5),
+            last_assistant_message: Some("Yes.".into()),
+            program_kind: None,
+            program_message: None,
+        }]);
+        let end = stop_in(&mut w.core, w.id, w.cs, &Actor::Human, Some(&snap)).unwrap();
+        assert!(
+            matches!(&end, ConsultLine::Ended { outcome: TurnOutcome::Answered { a, .. }, .. }
+                if &**a == "Yes."),
+            "{end:?}"
+        );
     }
 
     #[test]
     fn stop_by_another_agent_is_refused_before_orca() {
         let mut w = world();
         let other = agent("term_00000000-0000-4000-8000-0000000000b2");
-        let r = stop_in(&mut w.core, w.id, w.cs, &other);
+        let r = stop_in(&mut w.core, w.id, w.cs, &other, None);
         assert!(r.is_err(), "{r:?}");
         assert!(w.fake.calls().is_empty(), "{:?}", w.fake.calls());
     }
@@ -358,7 +397,7 @@ mod tests {
     fn stop_of_an_unrecorded_terminal_is_refused_without_orca() {
         let mut w = world();
         let unknown = ConsultId::from_raw([9; 5]);
-        let r = stop_in(&mut w.core, w.id, unknown, &Actor::Human);
+        let r = stop_in(&mut w.core, w.id, unknown, &Actor::Human, None);
         assert!(r.is_err(), "{r:?}");
         assert!(w.fake.calls().is_empty(), "{:?}", w.fake.calls());
     }

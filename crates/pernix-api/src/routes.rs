@@ -738,7 +738,7 @@ async fn check(
 /// force point. Unchanged reads do not republish, so a new `Arc` is no sign of a read. Returns
 /// the view and whether that read is in it. The stamp is shared by all views, so a fresh stamp
 /// is checked, then the view is loaded again: that one holds the read's rows.
-async fn read_newer(app: &App) -> (Arc<Published>, bool) {
+pub(crate) async fn read_newer(app: &App) -> (Arc<Published>, bool) {
     let t_force = force_read(app);
     let t0 = tokio::time::Instant::now();
     loop {

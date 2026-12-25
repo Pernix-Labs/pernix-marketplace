@@ -3757,20 +3757,13 @@ impl Core {
                     }
                 }
                 crate::consult::Act::Close(id, handle) => self.consult_close(id, &handle),
-                crate::consult::Act::Reflag(id) => {
+                crate::consult::Act::Reflag(id, cs) => {
                     self.reflag(id, now);
                     // Answering and waiting are read from Orca: UI streams reread the sessions.
-                    self.log.consultation(id, self.waiting_id(id), now);
+                    self.log.consultation(id, cs, now);
                 }
             }
         }
-    }
-
-    /// The session a reflag concerns, for the event (any session of the item will do).
-    fn waiting_id(&self, id: ItemId) -> pernix_model::ConsultId {
-        self.consults
-            .waiting(id)
-            .map_or(pernix_model::ConsultId::from_raw([0; 5]), |(c, _)| c)
     }
 
     /// The flag the Orca thread reads to keep T1 at 10 s while a turn is open (D6a 3).
@@ -3900,12 +3893,14 @@ impl Core {
 
     /// Stop of an open turn (D6a 7): `stop`, the row read once (an answer that already ended
     /// the turn is recorded as answered), else `failed: stopped`, then `terminal.close` when the
-    /// `started` line's machine is this one. Returns the recorded `ended` line.
+    /// `started` line's machine is this one. Returns the recorded `ended` line. `fresh`: the
+    /// row read the route forced; `None` (no fresh read) falls back to the last row seen.
     pub fn consult_stop(
         &mut self,
         id: ItemId,
         cs: pernix_model::ConsultId,
         actor: &Actor,
+        fresh: Option<&pernix_orca::Snapshot>,
     ) -> Result<pernix_model::ConsultLine, CoreError> {
         use pernix_model::ConsultLine as L;
         let (slot, _, lines) = self.consult_lines(id)?;
@@ -3935,7 +3930,7 @@ impl Core {
         self.consult_append(id, stop, false, actor)?;
         let end = self
             .consults
-            .ended_by_row(&lines, cs, turn)
+            .ended_by_row(&lines, cs, turn, fresh)
             .unwrap_or(L::Ended {
                 id: cs,
                 turn,
@@ -3972,8 +3967,9 @@ impl Core {
         let w = self
             .closer
             .get_or_insert_with(|| pernix_orca::Focus::new(cfg));
-        if let Err(e) = w.close(handle.as_str()) {
-            eprintln!("pernixd: closing expert terminal {handle} failed: {e:?}");
+        match w.close(handle.as_str()) {
+            Ok(()) => self.consults.closed(*handle),
+            Err(e) => eprintln!("pernixd: closing expert terminal {handle} failed: {e:?}"),
         }
     }
 

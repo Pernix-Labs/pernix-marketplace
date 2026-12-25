@@ -674,7 +674,27 @@ fn asker_gone_closes_the_idle_expert_terminal() {
     assert_eq!(env.closes().len(), 1, "once");
 }
 
-/// D6a 5a: a waiting row raises `WaitingHuman` `ExpertWaiting`; a `done` row clears it.
+/// D16 2 and 4: a `terminal.close` that fails is tried again on the next publish.
+#[test]
+fn failed_close_is_retried() {
+    let mut env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    ask(&mut core, id, pe);
+    env.rows(&[agent_row("done", SENT + 50, "Yes.", false)]);
+    env.read(&mut core);
+    env.terminals(&[E]);
+    env.fake.focus_error("internal");
+    env.read(&mut core);
+    assert_eq!(env.closes().len(), 1, "failed close");
+    env.read(&mut core);
+    assert_eq!(env.closes().len(), 2, "retried");
+    env.read(&mut core);
+    assert_eq!(env.closes().len(), 2, "once closed");
+}
+
+/// D6a 5a: a waiting row raises `WaitingHuman` `ExpertWaiting`; a `done` row clears it. Both
+/// `consultation` events name the session.
 #[test]
 fn waiting_row_raises_expert_waiting_and_done_clears_it() {
     let mut env = Env::new();
@@ -682,10 +702,25 @@ fn waiting_row_raises_expert_waiting_and_done_clears_it() {
     let (id, pe) = setup(&mut core);
     let cs = ask(&mut core, id, pe);
     assert_eq!(waiting_flag(&core, id), None);
+    let Since::Replay(it) = core.log().since(core.log().boot(), 0) else {
+        panic!()
+    };
+    let from = it.last().map_or(0, |e| e.pos);
     env.rows(&[agent_row("waiting", SENT + 300, "", true)]);
     env.read(&mut core);
     assert_eq!(waiting_flag(&core, id), Some(FlagReason::ExpertWaiting(cs)));
     env.rows(&[agent_row("done", SENT + 900, "Approved and done.", false)]);
     env.read(&mut core);
     assert_eq!(waiting_flag(&core, id), None);
+    let Since::Replay(it) = core.log().since(core.log().boot(), from) else {
+        panic!()
+    };
+    let frames: Vec<String> = it
+        .map(|e| String::from_utf8(e.frame.to_vec()).unwrap())
+        .filter(|f| f.contains("\"kind\":\"consultation\""))
+        .collect();
+    assert_eq!(frames.len(), 3, "raise, end, clear: {frames:?}");
+    for f in &frames {
+        assert!(f.contains(&cs.to_string()), "{f}");
+    }
 }
