@@ -189,7 +189,7 @@ test("image thumb opens the overlay; Escape closes it and focus returns", async 
   const thumb = card(page).getByRole("button", { name: "shot.png" });
   await thumb.click();
   const dialog = page.getByRole("dialog", { name: "shot.png" });
-  await expect(dialog.getByRole("img", { name: "shot.png" })).toHaveAttribute(
+  await expect(dialog.getByRole("button", { name: "Zoom image" })).toHaveAttribute(
     "src",
     `/api/items/${ID}/attachments/${a.id}`,
   );

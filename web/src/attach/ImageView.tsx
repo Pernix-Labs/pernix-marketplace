@@ -2,7 +2,6 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AttachmentView } from "../api";
 import { useRoute } from "../router";
-import { Button } from "../ui/Button";
 import { open as modals } from "../ui/Dialog";
 import { IconButton } from "../ui/IconButton";
 import { useMobile } from "../ui/media";
@@ -171,6 +170,12 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
     if (!moved.current) toggle({ x: e.clientX, y: e.clientY });
   };
 
+  const onImgKey = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    if (img.current) toggle(centre(img.current));
+  };
+
   const onDown = (e: PointerEvent) => {
     moved.current = false;
     if (e.pointerType !== "mouse" || e.button !== 0 || !area.current) return;
@@ -275,6 +280,23 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
     };
   }, [mobile]);
 
+  // Window level and layout effect: keys work with focus on the body, from the commit on.
+  const step = useRef(go);
+  step.current = go;
+  useLayoutEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (n < 2 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const el = area.current;
+      // A zoomed image larger than its area moves under the arrows (native scroll).
+      if (el && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)) return;
+      e.preventDefault();
+      step.current(e.key === "ArrowLeft" ? -1 : 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [n]);
+
   useEffect(() => {
     const onDown = (e: Event) => {
       down.current = e.target;
@@ -307,40 +329,26 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
       onClose={onClose}
       closeOnOutside
       footer={
-        <div class="px-imgview__bar">
-          {n > 1 && (
+        n > 1 && (
+          <div class="px-imgview__bar">
             <IconButton
               icon="chevron-left"
               label="Previous image"
               size={mobile ? "touch" : "sm"}
               onClick={() => go(-1)}
             />
-          )}
-          {n > 1 && <span>{`${at + 1} of ${n}`}</span>}
-          {n > 1 && (
+            <span>{`${at + 1} of ${n}`}</span>
             <IconButton
               icon="chevron-right"
               label="Next image"
               size={mobile ? "touch" : "sm"}
               onClick={() => go(1)}
             />
-          )}
-          <span class="px-sr-only" role="status">
-            {status}
-          </span>
-          {!failed && (
-            <Button
-              variant="ghost"
-              size={mobile ? "touch" : "sm"}
-              onClick={() => {
-                const el = area.current;
-                if (el) toggle(centre(el));
-              }}
-            >
-              {zoomed ? "Zoom out" : "Zoom in"}
-            </Button>
-          )}
-        </div>
+            <span class="px-sr-only" role="status">
+              {status}
+            </span>
+          </div>
+        )
       }
     >
       <div
@@ -367,12 +375,17 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
             {FAILED}
           </p>
         ) : (
-          // biome-ignore lint/a11y/useKeyWithClickEvents: the Zoom button is the keyboard route
+          // biome-ignore lint/a11y/useSemanticElements: the image keeps its size and alt, a button would not
           <img
             key={pic.id}
             ref={keep(img)}
             src={src}
             alt={pic.name}
+            // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the image is the zoom toggle
+            role="button"
+            aria-label="Zoom image"
+            aria-pressed={zoomed}
+            tabIndex={0}
             draggable={false}
             onLoad={onLoad}
             onError={() => {
@@ -380,6 +393,7 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
               setFailed(true);
             }}
             onClick={onClick}
+            onKeyDown={onImgKey}
           />
         )}
       </div>

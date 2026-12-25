@@ -90,13 +90,10 @@
 }
 .px-imgview__bar {
   display: flex;
-  flex: 1;
+  justify-content: center;
+  width: 100%;
   align-items: center;
   gap: var(--space-1);
   color: var(--ink-2);
   font: var(--type-label-13);
-}
-.px-imgview__bar .px-btn {
-  width: auto;
-  margin-left: auto;
 }

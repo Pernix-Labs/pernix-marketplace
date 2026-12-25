@@ -143,7 +143,11 @@ test("New item: images show as thumbnails from the files in the browser; one ope
   const view = page.getByRole("dialog", { name: "one.png" });
   await expect(view).toContainText("1 of 2");
   await expect
-    .poll(() => view.getByRole("img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .poll(() =>
+      view
+        .getByRole("button", { name: "Zoom image" })
+        .evaluate((i) => (i as HTMLImageElement).naturalWidth),
+    )
     .toBe(1);
   await page.getByRole("button", { name: "Next image" }).click();
   await expect(page.getByRole("dialog", { name: "two.png" })).toContainText("2 of 2");
