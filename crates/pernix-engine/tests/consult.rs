@@ -149,7 +149,12 @@ impl Env {
     }
 
     fn core(&self) -> Core {
-        let data = self.s.root.join("data");
+        self.core_at(&self.main, "data")
+    }
+
+    /// A core over clone `main` with its own data dir: another computer of the same human.
+    fn core_at(&self, main: &Path, data: &str) -> Core {
+        let data = self.s.root.join(data);
         fs::create_dir_all(&data).unwrap();
         let (clear, set) = self.s.env();
         let cfg = Config {
@@ -175,7 +180,7 @@ impl Env {
         let root = Root {
             orca_id: "pernix".into(),
             name: "".into(),
-            path: self.main.clone(),
+            path: main.to_owned(),
             folder: false,
             remote: None,
         };
@@ -1030,4 +1035,126 @@ fn follow_up_into_the_live_terminal_keeps_the_rev() {
     }
     let new = post(&mut core, id, fresh, &asker()).unwrap();
     assert_eq!(rev_of(&new), Some(rev2), "a new terminal takes the edit");
+}
+
+/// `from` commits and pushes, `to` fetches and merges.
+fn sync(env: &Env, from: &mut Core, to: &mut Core) {
+    env.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    let now = env.clock.now();
+    from.commit_due(now, true);
+    let (job, key) = from.push_job(0).expect("push");
+    from.fold_push(&key, job.run(), now);
+    let (job, key) = to.fetch_job(0).expect("fetch");
+    to.fold_fetch(&key, job.run(), now);
+}
+
+/// This computer (`mac-a`, the expert's) and another one (`mac-b`) of one remote.
+fn two_computers(env: &Env) -> (Core, Core) {
+    let bare = env.s.bare("remote.git");
+    env.s.ok(
+        &env.main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    env.s.ok(&env.main, &["push", "-q", "origin", "main"]);
+    env.s.ok(&env.main, &["config", "pernix.machine", "mac-a"]);
+    let other = env.s.clone(&bare, "b");
+    env.s.ok(&other, &["config", "pernix.machine", "mac-b"]);
+    let mut a = env.core();
+    assert!(a.set_push("pernix", true).unwrap());
+    let mut b = env.core_at(&other, "data-b");
+    assert!(b.set_push("pernix", true).unwrap());
+    (a, b)
+}
+
+/// Review DATA-3: a stop line another computer recorded reaches this computer's watch through
+/// the merge, and the expert's terminal closes here.
+#[test]
+fn merged_stop_closes_the_expert_terminal() {
+    let mut env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let (id, pe) = setup(&mut a);
+    let cs = ask(&mut a, id, pe);
+    env.read(&mut a);
+    sync(&env, &mut a, &mut b);
+    b.consult_stop(id, cs, &Actor::Human, None).unwrap();
+    sync(&env, &mut b, &mut a);
+    assert_eq!(
+        ended(&mut a, id),
+        [TurnOutcome::Failed {
+            reason: FailReason::Stopped
+        }]
+    );
+    env.read(&mut a);
+    assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
+}
+
+/// Review DATA-3, R2-1: another computer seals the item while the expert's terminal here is
+/// idle; the merge closes it, and so does a restart while Orca still lists it.
+#[test]
+fn merged_seal_closes_the_idle_expert_terminal_also_after_a_restart() {
+    let mut env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let (id, pe) = setup(&mut a);
+    ask(&mut a, id, pe);
+    env.rows(&[agent_row("done", SENT + 50, "Yes.", false)]);
+    env.read(&mut a);
+    assert!(matches!(
+        ended(&mut a, id)[..],
+        [TurnOutcome::Answered { .. }]
+    ));
+    sync(&env, &mut a, &mut b);
+    let abandon = CommandKind::Move(pernix_model::MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("gone".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    let cmd = Command {
+        key: parse_idem_key("ab").unwrap(),
+        kind: abandon,
+    };
+    b.command(
+        id,
+        cmd,
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    sync(&env, &mut b, &mut a);
+    env.read(&mut a);
+    assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
+    drop(a);
+    let mut a = env.core();
+    env.read(&mut a);
+    assert_eq!(env.closes_wait(2).len(), 2, "after a restart");
+}
+
+/// Review R2-4: a question that did not reach the live terminal ends `not-sent`; the watch keeps
+/// the terminal for the next question.
+#[test]
+fn not_sent_keeps_the_expert_terminal() {
+    let mut env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    let cs = ask(&mut core, id, pe);
+    let end = ConsultLine::Ended {
+        id: cs,
+        turn: 1,
+        at: Millis(SENT + 5),
+        outcome: TurnOutcome::Failed {
+            reason: FailReason::NotSent,
+        },
+        ms: 0,
+        changed_while_working: None,
+        whole_wait: false,
+    };
+    core.consult_append(id, end).unwrap();
+    for _ in 0..3 {
+        env.read(&mut core);
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(env.closes(), Vec::<String>::new());
 }

@@ -519,7 +519,7 @@ mod tests {
         let mut w = world();
         let other = agent("term_00000000-0000-4000-8000-0000000000b2");
         let r = stop_in(&mut w.core, w.id, w.cs, &other, None);
-        assert!(r.is_err(), "{r:?}");
+        assert_eq!(r.map_err(|e| e.status().as_u16()).err(), Some(403));
         assert!(w.fake.calls().is_empty(), "{:?}", w.fake.calls());
     }
 

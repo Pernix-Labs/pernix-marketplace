@@ -136,5 +136,7 @@ mod tests {
         let n = ExpertName::parse("PostgreSQL DBA").unwrap();
         assert!(n.same("postgresql dba"));
         assert!(!n.same("PostgreSQL DBA2"));
+        // Review DRY-1: case folds beyond ASCII.
+        assert!(ExpertName::parse("Ärzte").unwrap().same("ärzte"));
     }
 }

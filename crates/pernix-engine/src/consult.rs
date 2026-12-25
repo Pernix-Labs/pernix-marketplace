@@ -33,6 +33,8 @@ struct Term {
     ended: Option<TurnOutcome>,
     /// Since when the open turn's row waits for a person (D6a 5a).
     waiting_since: Option<Millis>,
+    /// The item is sealed: never an open turn, its terminal closes (review R2-1).
+    sealed: bool,
 }
 
 /// What the watch asks the core to do.
@@ -161,9 +163,9 @@ impl Consults {
         Arc::clone(&self.open)
     }
 
-    /// Replaces `item`'s sessions from its `lines`; only those started on `machine` are watched,
-    /// and none of a sealed item (its lines are refused). True when the item's line count
-    /// changed since the last note.
+    /// Replaces `item`'s sessions from its `lines`; only those started on `machine` are watched.
+    /// A sealed item's terminals stay watched, never as open turns, and close (review R2-1).
+    /// True when the item's line count changed since the last note.
     pub fn note(
         &mut self,
         item: &Item,
@@ -171,11 +173,7 @@ impl Consults {
         lines: &[ConsultLine],
     ) -> bool {
         use pernix_rules::consult as rules;
-        let lines = if item.status.is_terminal() {
-            &[][..]
-        } else {
-            lines
-        };
+        let sealed = item.status.is_terminal();
         let changed = self.counts.insert(item.id, lines.len()) != Some(lines.len());
         let old: Vec<Term> = self
             .terms
@@ -224,6 +222,7 @@ impl Consults {
                 sent_at,
                 ended,
                 waiting_since,
+                sealed,
             };
             // The latest turn of a session stands for it; the first `started` of a turn wins.
             match self
@@ -241,7 +240,7 @@ impl Consults {
     }
 
     fn set_open(&self) {
-        let open = self.terms.iter().any(|t| t.ended.is_none());
+        let open = self.terms.iter().any(|t| t.ended.is_none() && !t.sealed);
         self.open.store(open, Ordering::Release);
     }
 
@@ -249,7 +248,7 @@ impl Consults {
     pub fn waiting(&self, item: ItemId) -> Option<(ConsultId, Millis)> {
         self.terms
             .iter()
-            .filter(|t| t.item == item && t.ended.is_none())
+            .filter(|t| t.item == item && t.ended.is_none() && !t.sealed)
             .filter_map(|t| Some((t.id, t.waiting_since?)))
             .min_by_key(|&(_, at)| at)
     }
@@ -268,7 +267,7 @@ impl Consults {
         let mut acts = Vec::new();
         for t in &mut self.terms {
             let r = row(snap, t.terminal.as_str());
-            if t.ended.is_none() {
+            if t.ended.is_none() && !t.sealed {
                 let end = r
                     .as_ref()
                     .zip(t.sent_at)
@@ -301,7 +300,7 @@ impl Consults {
             );
             // Any good read will do: a failed close is retried while the asker stays gone.
             let asker_gone = ok && t.asker.is_some_and(|h| !listed(snap, h.as_str()));
-            if (stopped || asker_gone)
+            if (stopped || t.sealed || asker_gone)
                 && listed(snap, t.terminal.as_str())
                 && !self.closed.contains(&t.terminal)
             {
@@ -327,6 +326,15 @@ impl Consults {
 
     /// `terminal.close` of `handle` succeeded: no watch asks for it again. A failed close
     /// stays unrecorded, so the next publish retries it.
+    /// `item` is being sealed: its watched turns are no longer open and their terminals close
+    /// on each publish until closed (review R2-1).
+    pub fn seal(&mut self, item: ItemId) {
+        for t in self.terms.iter_mut().filter(|t| t.item == item) {
+            t.sealed = true;
+        }
+        self.set_open();
+    }
+
     pub fn closed(&mut self, handle: Handle) {
         self.closed.insert(handle);
     }
@@ -903,7 +911,8 @@ impl crate::core::Core {
     }
 
     /// Experts D6a, review DATA-6: an item about to be sealed ends its open turns as stopped
-    /// and closes their terminals; once sealed, no line can be added.
+    /// and closes their terminals; the watch closes the idle ones of this machine on the next
+    /// publish, when Orca still lists them (review R2-1). Once sealed, no line can be added.
     pub(crate) fn consult_seal(&mut self, id: ItemId) {
         use pernix_model::ConsultLine as L;
         let Ok((slot, _, lines)) = self.consult_lines(id) else {
@@ -944,6 +953,7 @@ impl crate::core::Core {
                 self.consult_close(id, &terminal);
             }
         }
+        self.consults.seal(id);
     }
 
     /// `terminal.close` of an expert terminal, only for a handle a `started` line of this

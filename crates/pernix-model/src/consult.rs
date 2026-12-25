@@ -57,6 +57,9 @@ pub enum FailReason {
     /// The expert's terminal is gone from a good `terminal.list` read (D6a 4).
     Closed,
     Stopped,
+    /// The question did not reach the live terminal (`terminal send` failed); the terminal
+    /// stays for the next question (review R2-4).
+    NotSent,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

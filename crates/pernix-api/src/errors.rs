@@ -423,6 +423,21 @@ mod tests {
                 422,
                 "rule",
             ),
+            // Review API-4: who may not is 403, a turn state is 409.
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Consult {
+                    code: ConsultRefusal::StopWho,
+                })),
+                403,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Consult {
+                    code: ConsultRefusal::TurnOpen,
+                })),
+                409,
+                "rule",
+            ),
             (
                 ApiError::Core(CoreError::Rule(RuleError::Text(TextError::Shape {
                     field: TextField::Title,

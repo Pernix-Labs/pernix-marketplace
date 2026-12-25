@@ -20,7 +20,7 @@ askerRole?: AgentRole, q: string,
 /**
  * Set once the turn ended.
  */
-endedAt: Millis | null, answer: string | null, cut: boolean, failed: "closed" | "stopped" | null, changedWhileWorking?: Array<string>, 
+endedAt: Millis | null, answer: string | null, cut: boolean, failed: "closed" | "stopped" | "not-sent" | null, changedWhileWorking?: Array<string>, 
 /**
  * Files the asker named with `--file` (D8).
  */
