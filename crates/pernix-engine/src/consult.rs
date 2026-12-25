@@ -33,7 +33,7 @@ struct Term {
     ended: Option<TurnOutcome>,
     /// Since when the open turn's row waits for a person (D6a 5a).
     waiting_since: Option<Millis>,
-    /// The item is sealed: never an open turn, its terminal closes (review R2-1).
+    /// The item is sealed: never an open turn, its terminal is closed (review R2-1).
     sealed: bool,
 }
 

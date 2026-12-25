@@ -399,7 +399,7 @@ fn open_terminal(
     let h = h.as_str().to_owned();
     // Review R2-3: the pid tells a later ask that this one still runs.
     let turn = o.turn.to_string();
-    let pid = std::process::id().to_string();
+    let pid = crate::spawn::own_pid().to_string();
     remember(
         o.chats,
         &[&cs_text, &item_text, &h, o.asker, &turn, &pid],
