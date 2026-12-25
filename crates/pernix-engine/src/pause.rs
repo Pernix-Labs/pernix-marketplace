@@ -95,8 +95,9 @@ impl Core {
                 by: *actor,
                 quote: quote.map(str::to_owned),
             }));
+        let from = self.settings.pauses.len();
         self.save_settings(next)?;
-        // Task 4: the watch is told here (`watch.pauses_changed`), after the write (design C2).
+        self.pauses_changed(from, at);
         self.log.resync();
         Ok(wire::Pauses {
             pauses: self.pause_views(),

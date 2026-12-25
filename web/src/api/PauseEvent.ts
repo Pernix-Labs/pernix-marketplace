@@ -2,6 +2,7 @@
 import type { Millis } from "./Millis";
 
 /**
- * One pause or resume watch line (pause-agents C5): the frame data of `pause` lines.
+ * One pause or resume watch line (pause-agents C5): the frame data of `pause` lines. `n` is the
+ * change's index in `projectPauses`, its watch identity `pz<n>`.
  */
-export type PauseEvent = { project: string, name: string, paused: boolean, reason?: string, by: "human" | "foreman", at: Millis, };
+export type PauseEvent = { n: number, project: string, name: string, paused: boolean, reason?: string, by: "human" | "foreman", at: Millis, };

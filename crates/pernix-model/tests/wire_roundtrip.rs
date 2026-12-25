@@ -2777,6 +2777,7 @@ fn pause_agents_wire() {
     roundtrip!(PauseView, no_reason);
     let line = WatchLine::Pause {
         pause: PauseEvent {
+            n: 3,
             project: "pernix".into(),
             name: "Pernix".into(),
             paused: true,
@@ -2787,7 +2788,7 @@ fn pause_agents_wire() {
     };
     let json = serde_json::to_string(&line).unwrap();
     assert!(
-        json.starts_with(r#"{"type":"pause","pause":{"project":"pernix""#),
+        json.starts_with(r#"{"type":"pause","pause":{"n":3,"project":"pernix""#),
         "{json}"
     );
     roundtrip!(WatchLine, line);

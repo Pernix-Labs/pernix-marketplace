@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pernix_model::note;
-use pernix_model::text::{parse_machine_name, parse_repo_key};
+use pernix_model::text::{parse_machine_name, parse_project_key, parse_repo_key};
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -21,8 +21,8 @@ use pernix_model::wire::{
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
     IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, Millis, ModelName,
-    Observations, Op, PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField,
-    ThreadId, ThreadState,
+    Observations, Op, PostId, ProjectKey, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError,
+    TextField, ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -797,6 +797,36 @@ impl Core {
         });
         self.watch
             .set_messages(self.messages.unfinished().flat_map(messages::events));
+        self.watch.set_pauses(&self.settings.pauses);
+        self.note_pause_audience();
+    }
+
+    /// Changes `from..` of `projectPauses` are stored: the watch owes their lines (pause-agents
+    /// C2, C5), after the write.
+    pub(crate) fn pauses_changed(&mut self, from: usize, now: Millis) {
+        self.note_pause_audience();
+        self.watch.pause(&self.settings.pauses, from, now);
+    }
+
+    /// Open assignment handles of each paused project, for the pause lines (pause-agents C5).
+    /// Called whenever `open` or the pauses change.
+    pub(crate) fn note_pause_audience(&mut self) {
+        let mut a: HashMap<ProjectKey, Vec<Handle>> = self
+            .settings
+            .paused()
+            .filter_map(|(p, _)| parse_project_key(p).ok())
+            .map(|k| (k, Vec::new()))
+            .collect();
+        if !a.is_empty() {
+            for o in &self.open {
+                if let Some(ix) = self.index.index(o.item)
+                    && let Some(hs) = a.get_mut(self.index.project(self.index.get(ix)))
+                {
+                    hs.push(o.handle);
+                }
+            }
+        }
+        self.watch.set_pause_audience(a);
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.
@@ -948,6 +978,7 @@ impl Core {
             self.verify_seals();
         }
         self.load_projects();
+        self.note_pause_audience();
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
@@ -1547,6 +1578,7 @@ impl Core {
         now: Millis,
     ) {
         note_open(&mut self.open, item);
+        self.note_pause_audience();
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,

@@ -302,11 +302,13 @@ pub struct AgentSeen {
     pub state: AgentState,
 }
 
-/// One pause or resume watch line (pause-agents C5): the frame data of `pause` lines.
+/// One pause or resume watch line (pause-agents C5): the frame data of `pause` lines. `n` is the
+/// change's index in `projectPauses`, its watch identity `pz<n>`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PauseEvent {
+    pub n: u32,
     pub project: String,
     pub name: String,
     pub paused: bool,
