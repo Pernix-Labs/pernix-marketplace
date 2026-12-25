@@ -204,6 +204,9 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/items/{id}/role-start", On::Cli),
     r("POST", "/api/items/{id}/dag", On::Cli),
     r("GET", "/api/items/{id}/dag/spec", On::Cli),
+    r("GET", "/api/items/{id}/consultations", On::Both),
+    r("POST", "/api/items/{id}/consultations", On::Cli),
+    r("POST", "/api/items/{id}/consultations/{cs}/stop", On::Both),
     r("POST", "/api/items/{id}/threads/{th}/read", On::Both),
     r("GET", "/api/items/{id}/seal", On::Both),
     r("POST", "/api/items/{id}/seal/restore", On::Both),
@@ -277,6 +280,14 @@ pub fn router() -> Router<Conn> {
         .route("/api/items/{id}/role-start", post(start::role_start))
         .route("/api/items/{id}/dag", post(dag::dag))
         .route("/api/items/{id}/dag/spec", get(dag::spec))
+        .route(
+            "/api/items/{id}/consultations",
+            get(crate::consult::list).post(crate::consult::post),
+        )
+        .route(
+            "/api/items/{id}/consultations/{cs}/stop",
+            post(crate::consult::stop),
+        )
         .route("/api/items/{id}/threads/{th}/read", post(mark_read))
         .route("/api/items/{id}/uploads", post(uploads))
         .route("/api/items/{id}/attachments/{at}", get(attachment))
@@ -744,7 +755,7 @@ async fn read_newer(app: &App) -> (Arc<Published>, bool) {
 
 /// Asks the Orca thread for one read; returns the force point (`Clock::mono_ms`, the Orca
 /// thread's clock).
-fn force_read(app: &App) -> u64 {
+pub(crate) fn force_read(app: &App) -> u64 {
     let t = app.clock.mono_ms();
     app.orca.read_now.store(true, Ordering::Release);
     app.orca.thread.unpark();
@@ -2049,7 +2060,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 62);
+        assert_eq!(ROUTES.len(), 65);
     }
 
     #[test]

@@ -368,6 +368,34 @@ impl EventLog {
         })
     }
 
+    /// A consultation line of `item` (experts D11): an `ev` frame for UI streams, kind
+    /// `consultation`. No history line, no `Meta`, so `pernix watch` and the doorbell never see it.
+    pub fn consultation(&mut self, item: ItemId, id: pernix_model::ConsultId, at: Millis) -> u64 {
+        let pos = self.next;
+        let v = EventView {
+            id: EventId {
+                item,
+                key: "",
+                group: 0,
+            },
+            pos,
+            boot: self.boot,
+            at,
+            actor: ActorView::System,
+            channel: Channel::System,
+            kind: EventKind::Consultation,
+            summary: "".into(),
+            detail: EventDetail::Consultation { consultation: id },
+            thread: None,
+        };
+        let frame = encode(self.boot, pos, &v);
+        self.push(Ev {
+            pos,
+            frame,
+            audience: Audience::All,
+        })
+    }
+
     /// `event: message` with `{}`: UI streams reread the foreman messages (foreman-messages C4,
     /// C8). A ring position like `project`.
     pub fn message(&mut self) -> u64 {

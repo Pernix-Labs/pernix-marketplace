@@ -2099,6 +2099,10 @@ pub enum EventDetail<'a> {
         reason: FlagReason,
         dispatch: DispatchId,
     },
+    /// A consultation line was recorded (experts D11), not history: UI streams only.
+    Consultation {
+        consultation: crate::id::ConsultId,
+    },
 }
 
 // ---- system status (R15) ----

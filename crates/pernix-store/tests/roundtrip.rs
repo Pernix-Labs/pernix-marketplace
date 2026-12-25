@@ -2384,3 +2384,57 @@ fn consultations_append_and_reload() {
     assert!(matches!(got, Err(StoreError::Sealed { .. })), "{got:?}");
     assert_eq!(fs::read(dir.join("consultations.jsonl")).unwrap(), before);
 }
+
+/// Experts D4: `Repo::append_consult` writes under a save intent and carries the item's hash,
+/// so a later save keeps the line without a hand-edit scan and the commit holds it.
+#[test]
+fn repo_consult_append_survives_save_and_commits() {
+    use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
+    struct Never;
+    impl PushPolicy for Never {
+        fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
+            false
+        }
+    }
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: &main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Never,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    let mut repo = Repo::open(&o, Millis(0)).unwrap().0;
+    let mut item = rules::fixture(ItemType::Task, Status::InProgress);
+    repo.create(&item, Millis(10)).unwrap();
+    let line = ConsultLine::Sent {
+        id: ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]),
+        turn: 1,
+        sent_at: Millis(20),
+        git: None,
+    };
+    repo.append_consult(item.id, &line, Millis(20)).unwrap();
+    item.title = "Renamed after the consultation".into();
+    repo.save(&item, Millis(30)).unwrap();
+    assert_eq!(repo.consults(item.id).unwrap(), [line]);
+    let out = repo.commit(Millis(100_000)).unwrap();
+    assert!(out.reports.is_empty(), "{:?}", out.reports);
+    let rel = repo
+        .item_dir(item.id)
+        .unwrap()
+        .join("consultations.jsonl")
+        .strip_prefix(repo.data_dir())
+        .unwrap()
+        .to_owned();
+    let data = repo.data_dir().to_owned();
+    let committed = s.ok(&data, &["show", &format!("HEAD:{}", rel.display())]);
+    assert!(committed.contains("\"line\":\"sent\""), "{committed}");
+}

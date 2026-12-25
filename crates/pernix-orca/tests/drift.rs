@@ -134,6 +134,11 @@ fn agent(worktree_id: &str, a: &Value) -> Agent {
         agent_type: st(a, "agentType"),
         blocked,
         blocked_source,
+        address: st(a, "address"),
+        state_started_at: a["stateStartedAt"].as_i64(),
+        last_assistant_message: st(a, "lastAssistantMessage"),
+        program_kind: st(&a["programStatus"], "kind"),
+        program_message: st(&a["programStatus"], "message"),
     }
 }
 

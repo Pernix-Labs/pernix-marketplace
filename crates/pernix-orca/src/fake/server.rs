@@ -22,7 +22,7 @@ pub(super) struct Shared {
     pub token: String,
     pub app_version: Option<String>,
     pub reject_token: bool,
-    /// One-shot `terminal.focus` error code.
+    /// One-shot `terminal.focus` or `terminal.close` error code.
     pub focus_error: Option<String>,
     /// One-shot wait before the next `terminal.focus` reply.
     pub focus_delay: Option<Duration>,
@@ -337,7 +337,8 @@ fn answer(state: &State, line: &[u8]) -> (Duration, Vec<u8>) {
     if s.reject_token || req.token != s.token.as_bytes() {
         return (none, env.error("unauthorized", "fake: auth token rejected"));
     }
-    if *req.method == *crate::FOCUS {
+    // `terminal.close` answers as `terminal.focus` does: ok for a listed handle (experts D16).
+    if *req.method == *crate::FOCUS || *req.method == *crate::CLOSE {
         let code = s.focus_error.take();
         let delay = s.focus_delay.take().unwrap_or(none);
         let list = default_fixture(&s.fixtures, Method::TerminalList, b"{}");

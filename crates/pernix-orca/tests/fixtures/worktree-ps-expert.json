@@ -1,0 +1,37 @@
+{
+  "worktrees": [
+    {
+      "worktreeId": "r1::/h/u/a",
+      "repoId": "r1",
+      "path": "/h/u/a",
+      "agents": [
+        {
+          "paneKey": "tab-a:leaf-1",
+          "state": "done",
+          "agentType": "claude",
+          "agentWait": null,
+          "address": "term_00000000-0000-4000-8000-000000000001",
+          "stateStartedAt": 1766660003394,
+          "prompt": "What is the package name in crates/pernix-cli/Cargo.toml?",
+          "lastAssistantMessage": "QUILL: The package name is `pernix-cli` (line 2).\nNothing was changed.",
+          "programStatus": null
+        },
+        {
+          "paneKey": "tab-b:leaf-2",
+          "state": "waiting",
+          "agentType": "claude",
+          "agentWait": null,
+          "address": "term_00000000-0000-4000-8000-000000000002",
+          "stateStartedAt": 1766660005000,
+          "lastAssistantMessage": "",
+          "toolName": "Bash",
+          "programStatus": {
+            "state": "blocked",
+            "kind": "permission",
+            "message": "approve Bash: touch /tmp/pernix-expert-probe.txt"
+          }
+        }
+      ]
+    }
+  ]
+}

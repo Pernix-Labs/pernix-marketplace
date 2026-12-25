@@ -214,3 +214,26 @@ fn scripted_session_uses_only_table_methods_and_argv() {
         );
     }
 }
+
+// Experts D16: `terminal.close` is the second write beside `terminal.focus`. It carries one
+// validated handle, nothing else, and an invalid handle reaches no socket.
+#[test]
+fn terminal_close_sends_one_validated_handle() {
+    let fake = FakeRuntime::start(&recorded(""));
+    let mut w = pernix_orca::Focus::new(&Config {
+        user_data_dir: Some(fake.user_data_dir().to_owned()),
+        ..Config::default()
+    });
+    let listed = "term_00000000-0000-4000-8000-00000000005f";
+    w.close(listed).unwrap();
+    assert_eq!(
+        w.close("term_bad\",\"x\":\"y"),
+        Err(pernix_orca::ErrorKind::NotAllowed)
+    );
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    let (name, params) = &calls[0];
+    assert_eq!(&**name, pernix_orca::CLOSE);
+    let v: Value = serde_json::from_slice(params).unwrap();
+    assert_eq!(v, serde_json::json!({ "terminal": listed }));
+}
