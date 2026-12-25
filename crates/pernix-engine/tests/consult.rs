@@ -18,13 +18,14 @@ use pernix_engine::roots::Root;
 use pernix_engine::watch::{CHANNEL, KeyRef, SLICE, WatchArgs};
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{
-    parse_agent_name, parse_handle, parse_idem_key, parse_machine_name, parse_project_key,
-    parse_repo_key,
+    ContentHash, parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key,
+    parse_machine_name, parse_model_name, parse_project_key, parse_repo_key, parse_task_id,
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
-    Actor, AgentActor, Channel, ConsultId, ConsultLine, CreateItem, ExpertRef, FailReason,
-    FlagKind, FlagReason, ItemId, ItemType, Millis, ProjectEventId, RoleAgent, Status, TurnOutcome,
+    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, ConsultFile, ConsultId,
+    ConsultLine, CreateItem, ExpertRef, FailReason, FlagKind, FlagReason, ItemId, ItemType, Millis,
+    ProjectEventId, RoleAgent, StartArgs, StartAssignee, Status, TurnOutcome,
 };
 use pernix_orca::fake::{FakeRuntime, Script};
 use pernix_orca::{CliEnv, Method, Project, Reader, Sections, Snapshot, Timeouts};
@@ -228,6 +229,10 @@ fn asker() -> Actor {
 
 /// A project expert and a Task item.
 fn setup(core: &mut Core) -> (ItemId, ProjectEventId) {
+    setup_as(core, Status::Draft)
+}
+
+fn setup_as(core: &mut Core, status: Status) -> (ItemId, ProjectEventId) {
     let add = ProjectCommand::AddExpert {
         name: "PostgreSQL DBA".into(),
         description: "Schema design".into(),
@@ -254,7 +259,7 @@ fn setup(core: &mut Core) -> (ItemId, ProjectEventId) {
                 category: None,
                 ty: ItemType::Task,
                 needs_qa: Some(true),
-                status: Status::Draft,
+                status,
                 title: "Item".into(),
                 description: "Body".into(),
                 project: parse_project_key("proj").unwrap(),
@@ -342,6 +347,71 @@ fn ended(core: &mut Core, id: ItemId) -> Vec<TurnOutcome> {
             },
         })
         .collect()
+}
+
+/// The four fields task 8 added: `expertModel`, `askerRole` (the asker is the item's
+/// coordinator), `files` and `stoppedBy`.
+#[test]
+fn sessions_carry_model_role_files_and_who_stopped() {
+    let env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup_as(&mut core, Status::Planned);
+    let Actor::Agent(me) = asker() else {
+        unreachable!()
+    };
+    let start = CommandKind::Start(StartArgs {
+        assignee: StartAssignee::Agent(AssignmentStart {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: parse_task_id("task_000000000001").unwrap(),
+            worktree: "/wt".into(),
+            actor: me,
+            once: None,
+        }),
+        capacity_override: None,
+        quote: None,
+    });
+    let cmd = Command {
+        key: parse_idem_key("st").unwrap(),
+        kind: start,
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let mut line = started(ConsultId::from_raw([0; 5]), 1, pe);
+    if let ConsultLine::Started { agent, files, .. } = &mut line {
+        agent.model = Some(parse_model_name("opus").unwrap());
+        files.push(ConsultFile {
+            name: "design.md".into(),
+            bytes: 61_000,
+            sha256: ContentHash([0; 32]),
+        });
+    }
+    let cs = core.consult_append(id, line, true, &asker()).unwrap().id();
+    let stop = ConsultLine::Stop {
+        id: cs,
+        turn: 1,
+        at: Millis(SENT),
+        by: Actor::Human,
+    };
+    core.consult_append(id, stop, false, &Actor::Human).unwrap();
+    let v = sessions(&mut core, id);
+    let s = &v[0];
+    assert_eq!(s["expertModel"], "opus", "{s}");
+    assert_eq!(s["askerRole"], "coordinator", "{s}");
+    assert_eq!(
+        s["turns"][0]["files"],
+        json!([{ "name": "design.md", "bytes": 61_000 }])
+    );
+    assert_eq!(
+        s["turns"][0]["stoppedBy"],
+        serde_json::to_value(pernix_model::wire::ActorView::Human).unwrap()
+    );
 }
 
 fn waiting_flag(core: &Core, id: ItemId) -> Option<FlagReason> {
