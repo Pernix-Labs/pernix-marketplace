@@ -443,8 +443,10 @@ fn closed_pr_not_polled_again_until_new_head() {
     let (mut core, id) = w.pr(Some("github.com/o/r"));
     let before = log_len(&core);
     w.poll(&mut core, Ok(fixture("closed")));
-    assert_eq!(log_len(&core), before, "closed unmerged: no command");
-    assert_eq!(load(&core, id).pr.unwrap().merged, None);
+    // The closed fact is recorded once; the PR stays unmerged (it_a420aa4cb8).
+    assert_eq!(log_len(&core), before + 1, "closed unmerged: one record");
+    let pr = load(&core, id).pr.unwrap();
+    assert_eq!((pr.merged, pr.closed_at.is_some()), (None, true));
     never_polled(&w, &mut core);
     let t = w.now();
     push(HEAD_B).run(&mut core, id, 100);

@@ -6,7 +6,7 @@ use pernix_model::wire::{CiRecState, CiWait};
 use pernix_model::{Ci, CommandKind, GitSha, ItemId, Millis, PrState};
 
 use super::github_slug;
-use super::map::{AggCtx, Ask, Decision, Obs, conflict_change, decide, parse};
+use super::map::{AggCtx, Ask, Decision, Obs, closed_change, conflict_change, decide, parse};
 use super::port::Fail;
 use crate::sched::SlotIx;
 
@@ -482,7 +482,10 @@ impl Recorder {
                         now,
                         zero_since: p.zero_since.unwrap_or(now),
                     };
-                    if let Some(kind) = conflict_change(pr, obs) {
+                    for kind in [conflict_change(pr, obs), closed_change(pr, obs)]
+                        .into_iter()
+                        .flatten()
+                    {
                         let d = Decision::Record {
                             kind,
                             running: false,
@@ -804,7 +807,13 @@ mod tests {
         // A repeat of a stopped item is out of the due set until note sees a new head.
         let closed = br#"{"data":{"i0":{"pullRequest":{"state":"CLOSED","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}"#;
         let ds = r.fold(&round, Ok(closed), now, MID, |_| Some(&st));
-        assert_eq!(ds, [(id(3), Decision::Stop)]);
+        // The closed fact is recorded once, then the item stops (it_a420aa4cb8).
+        let record = Decision::Record {
+            kind: pernix_model::CommandKind::RecordClosed { closed: true },
+            running: false,
+            mismatch: false,
+        };
+        assert_eq!(ds, [(id(3), record), (id(3), Decision::Stop)]);
         assert_eq!(r.due(), Some(at(now, FAST)));
         r.note(
             id(3),

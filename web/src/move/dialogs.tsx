@@ -181,6 +181,11 @@ export function InputDialog({
             {`${a.agent.agent}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
           </p>
         ),
+        to === "done" && needs.reason && (
+          <p key="d" class={mobile ? "px-mv-drop" : "px-mv-drop px-mv-drop--label"}>
+            This closes the item without a pull request.
+          </p>
+        ),
         needs.reason && reason("Required. Kept in history."),
         needs.quote && (
           <Textarea label="Quote" size={size} required submit={go} onInput={set("quote")} />
@@ -230,7 +235,7 @@ export function FailedDialog({
       onClose={onClose}
     >
       <p class="px-mv-needs">
-        <Segs segs={preFailureSegs(report.primary, { item })} />
+        <Segs segs={preFailureSegs(report.primary, { item, row: report.row })} />
       </p>
       <p class="px-mv-needs">
         Moving <Copyable text={id}>{id}</Copyable> to {st} needs:

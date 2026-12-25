@@ -324,6 +324,10 @@ pub enum CommandKind {
     EditCategory {
         category: Category,
     },
+    /// Written by the CI loop when the linked PR closes unmerged (`true`) or opens again (`false`).
+    RecordClosed {
+        closed: bool,
+    },
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { item } from "../../e2e/fake/fixtures";
+import { item, merging } from "../../e2e/fake/fixtures";
 import type {
   Action,
   DagCoordView,
@@ -161,6 +161,7 @@ const pres = variants<Pre>()(
   "spike-accepted",
   "follow-up",
   "review-on-head",
+  "pr-not-linked",
 );
 true satisfies Covers<Pre, typeof pres>;
 
@@ -205,6 +206,7 @@ const failures = variants<PreFailure>()(
   "spike-not-accepted",
   "follow-up-missing",
   "review-not-on-head",
+  "pr-linked",
 );
 true satisfies Covers<PreFailure, typeof failures>;
 
@@ -408,6 +410,7 @@ const actions = variants<Action>()(
   "edit-context",
   "record-dispatch",
   "record-pr",
+  "record-closed",
   "request-merge",
   "record-merge-refused",
   "declare-qa",
@@ -570,6 +573,44 @@ test("start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)", () => {
   );
   expect(preFailureText("agent-missing")).toBe("Choose an agent.");
   expect(preFailureText("model-missing")).toBe("Choose a model.");
+  const t19 = (primary: PreFailure) =>
+    ruleText({ preconditions: { row: "T19", checked: [], failed: [], primary } });
+  expect(t19("assignment-not-ended")).toBe(
+    "An agent still works on this item. Move it back to Planned to end that work, or wait.",
+  );
+  expect(t19("cleanup-pending")).toBe(
+    "The work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first.",
+  );
+  // A refused Done says who may (TC2), and an open linked PR is named (TC5).
+  const task: ItemView = { ...item("it_3f9a01c2d4"), type: "task", pr: null };
+  const open: ItemView = {
+    ...task,
+    pr: { ...(merging.pr as NonNullable<ItemView["pr"]>), number: 7 },
+  };
+  const done = { "actor-not-allowed": { role: "AS", action: { move: "done" } } } as const;
+  expect(ruleText(done, { item: task })).toBe(
+    "Only the human, or the foreman on the human's word, can close an item without a pull request.",
+  );
+  expect(ruleText(done, { item: open })).toBe(
+    "Only the foreman or the human can move an item to Done.",
+  );
+  expect(ruleText(done, { item: { ...open, pr: { ...open.pr!, merged: "abc" } } })).toBe(
+    "Only the foreman or the human can move an item to Done.",
+  );
+  expect(ruleText(done, { item: { ...task, type: "spike" } })).toBe(
+    "The assignee may not move to Done.",
+  );
+  expect(ruleText(done)).toBe("The assignee may not move to Done.");
+  const t14: RuleError = {
+    preconditions: { row: "T14", checked: [], failed: [], primary: "not-merged" },
+  };
+  expect(ruleText(t14, { item: open })).toBe(
+    "Pull request #7 is still open. The item closes after its merge.",
+  );
+  expect(ruleText(t14, { item: task })).toBe("Not merged yet.");
+  expect(preFailureText("pr-linked", { item: open })).toBe(
+    "Pull request #7 is still open. The item closes after its merge.",
+  );
   expect(targetHint("in-progress", { ...none, assignee: true })).toBe(
     "Asks the foreman to start it",
   );

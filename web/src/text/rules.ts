@@ -6,6 +6,7 @@ import type {
   Needs,
   PreFailure,
   Role,
+  RowId,
   RuleError,
   Stage,
   Status,
@@ -25,9 +26,10 @@ import {
 } from "./labels";
 import { assertNever } from "./never";
 
-/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. */
+/** `item: null`: the item is unknown (entry-moves path); `skips` then come from the board entry. `limit`: a limit write. `cancel`: a cancel-start-request. `row`: the refused row of a precondition report. */
 export type RuleCtx = {
   item?: ItemView | null;
+  row?: RowId;
   skips?: readonly Stage[];
   limit?: true;
   cancel?: true;
@@ -173,6 +175,8 @@ export function actionText(a: Action): string {
       return "handle a message";
     case "pause-agents":
       return "pause or resume agents";
+    case "record-closed":
+      return "record the pull request state";
     default:
       return assertNever(a, "do that");
   }
@@ -330,7 +334,8 @@ export function ruleSegs(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     }
     if ("duplicate-dispatch" in e)
       return ["Dispatch ", idSeg(e["duplicate-dispatch"].dispatch), " is already recorded."];
-    if ("preconditions" in e) return preFailureSegs(e.preconditions.primary, ctx);
+    if ("preconditions" in e)
+      return preFailureSegs(e.preconditions.primary, { ...ctx, row: e.preconditions.row });
   }
   return [ruleText(e, ctx, fallback)];
 }
@@ -409,6 +414,17 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     if (v.action === "start")
       return v.role === "H" ? "Only the foreman starts workers" : "Only you can request a start";
     if (v.action === "override" && ctx.limit) return "Only you or the foreman can change the limit";
+    // Spec and Task only: a Spike's Done (T15) also allows its assignee.
+    if (
+      typeof v.action === "object" &&
+      v.action.move === "done" &&
+      ctx.item &&
+      ctx.item.type !== "spike"
+    )
+      // A merged PR counts as linked: only a PR closed unmerged gets the no-PR text.
+      return ctx.item.pr && ctx.item.pr.closedAt === undefined
+        ? "Only the foreman or the human can move an item to Done."
+        : "Only the human, or the foreman on the human's word, can close an item without a pull request.";
     return `${cap(roleText(v.role))} may not ${actionText(v.action)}.`;
   }
   if ("human-only" in e) return `Only you may ${actionText(e["human-only"].action)}.`;
@@ -416,7 +432,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     const { field, status } = e["field-locked"];
     return `${fieldLabel(field)} is locked in ${statusLabel(status)}.`;
   }
-  if ("preconditions" in e) return preFailureText(e.preconditions.primary, ctx);
+  if ("preconditions" in e)
+    return preFailureText(e.preconditions.primary, { ...ctx, row: e.preconditions.row });
   if ("not-independent" in e) {
     const r = e["not-independent"].role;
     switch (r) {
@@ -530,6 +547,12 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   return assertNever(e, fallback);
 }
 
+/** The number of the item's linked pull request while it is open, else null. */
+function openPr(item: ItemView): number | null {
+  const pr = item.pr;
+  return pr && pr.merged === null && pr.closedAt === undefined ? pr.number : null;
+}
+
 export function preFailureSegs(f: PreFailure, ctx: RuleCtx = {}): Seg[] {
   if (typeof f === "object" && "dependency-unresolved" in f)
     return ["Waits until ", idSeg(f["dependency-unresolved"].target), " is Done."];
@@ -597,11 +620,21 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
     case "reason-required":
       return "Needs a reason.";
     case "not-merged":
-      return "Not merged yet.";
+    case "pr-linked": {
+      const n = ctx.item ? openPr(ctx.item) : null;
+      return n === null
+        ? "Not merged yet."
+        : `Pull request #${n} is still open. The item closes after its merge.`;
+    }
+    // Done without a pull request (T19) says what to do; T14 and T15 keep the short texts.
     case "cleanup-pending":
-      return "Cleanup is still running.";
+      return ctx.row === "T19"
+        ? "The work folder of an agent is not cleaned up yet. The foreman removes it, or records it as kept, first."
+        : "Cleanup is still running.";
     case "assignment-not-ended":
-      return "The assignment is still open.";
+      return ctx.row === "T19"
+        ? "An agent still works on this item. Move it back to Planned to end that work, or wait."
+        : "The assignment is still open.";
     case "assignment-not-done":
       return "The assignment did not end as done.";
     case "superseded-by-invalid":

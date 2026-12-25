@@ -201,6 +201,7 @@ fn check<B: Board>(
         }
         C::RecordCi { .. }
         | C::RecordConflict { .. }
+        | C::RecordClosed { .. }
         | C::RecordMerged { .. }
         | C::RecordVerdict { .. }
         | C::GrantMerge

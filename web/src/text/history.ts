@@ -153,8 +153,13 @@ export function opText(op: Op, item: ItemView): string {
     return segsText(idLine(op) ?? []);
   if ("status" in op) {
     const { from, to, reason, quote } = op.status;
-    const human = to === "abandoned" && quote ? ` · decided by you · quote: “${quote}”` : "";
-    return `${statusLabel(from)} → ${statusLabel(to)}${why(reason)}${human}`;
+    const human =
+      (to === "abandoned" || to === "done") && quote ? ` · decided by you · quote: “${quote}”` : "";
+    const closed =
+      to === "done" && item.outcome === "closed-without-pr"
+        ? ", closed without a pull request"
+        : "";
+    return `${statusLabel(from)} → ${statusLabel(to)}${closed}${why(reason)}${human}`;
   }
   if ("outcome" in op) {
     const o = op.outcome;
@@ -167,6 +172,8 @@ export function opText(op: Op, item: ItemView): string {
         return "Done: merged";
       case "report":
         return "Done: report only";
+      case "closed-without-pr":
+        return "Done: closed without a pull request";
       default:
         return assertNever(o, "Closed");
     }
@@ -239,6 +246,8 @@ export function opText(op: Op, item: ItemView): string {
   if ("pr-ci" in op) return `CI ${ciLabel(op["pr-ci"].ci)}`;
   if ("pr-conflict" in op)
     return op["pr-conflict"] ? "PR has a merge conflict" : "PR conflict cleared";
+  // The closed fact is internal: HistoryList leaves it out (it_a420aa4cb8).
+  if ("pr-closed" in op) return "Pull request state recorded";
   if ("pr-verdict" in op) return `PR verdict: ${prVerdictLabel(op["pr-verdict"])}`;
   if ("override" in op) {
     const { of, reason } = op.override;

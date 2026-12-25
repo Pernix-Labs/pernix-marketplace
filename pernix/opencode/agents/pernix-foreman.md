@@ -140,6 +140,7 @@ From the human, sent in the web app. In order:
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human --quote "<verbatim>"`.
 - Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`, `pernix project pause --project <key>... [--reason <text>] --quote "<verbatim>"`, `pernix project resume --project <key>... --quote "<verbatim>"`.
+- Finished work without a pull request (merged before the item was on the board, changed outside Pernix, no code, already on main): closed as Done on the human's word, never as Abandoned: `pernix item move <id> --to done --reason "<text>" --quote "<verbatim>"`. An open assignment or a worktree not cleaned up refuses it: end and clean them first. An open linked PR refuses it: it closes through the PR column. A PR closed without a merge does not refuse it.
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
 - Every Task gets `--qa <yes|no>` before `pernix item start`: on create or `pernix item qa <id> <yes|no>`; none -> exit 10 `QaUndeclared`.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
@@ -251,7 +252,7 @@ On a `pr` line or C's verdict question:
 - Project data unknown -> no merge on `autoMerge` ([Project data](#project-data)).
 - Merge permission: approve a pull request only after the independent Code Review and your own requirement check, always. The daemon merges only with `autoMerge` true or `pr.permission` set in `pernix item show <id> --json`, else after the human's grant.
 - Merge left to the human (project data unknown, `autoMerge` true, `pr.permission` null) -> reply to C's question with the verdict and `merge left to the human` ([C traffic](#c-traffic)); once project data is known, run `pernix pr merge <id>` yourself.
-- A PR closed without merge records nothing: no `pr` line, the item stays in Pr and no rule moves it. Seen in `gh pr view <n>` -> reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`).
+- A PR closed without merge: the watch prints the `pr` line `pr closed unmerged` and the item stays in Pr. Reply on the item's open topic thread asking the human what to do (none open -> `pernix thread open` with `--needs-reply`). On the human's word, close it: `pernix item move <id> --to done --reason "<reason>" --quote "<verbatim>"`.
 - Changes -> reply to C's question with your comments verbatim, failing or pending checks named. C reworks and asks again.
 - A push in Pr resets the verdict: judge the new head. More than a main merge and its conflict fixes -> `pernix item move <id> --to in-progress --reason "<why>"`, never approve.
 

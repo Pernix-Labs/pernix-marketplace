@@ -190,6 +190,25 @@ describe("notice precedence", () => {
       title: "Merged",
       body: "PR #41 merged. Cleanup is running.",
     }));
+  test("done without a pull request: closed by whom and when, with the reason", () => {
+    const closed: Op = {
+      status: {
+        from: "in-progress",
+        to: "done",
+        reason: "Merged before it was on the board.",
+        quote: null,
+      },
+    };
+    const n = noticeFor(
+      v({ status: "done", outcome: "closed-without-pr", history: [ev(closed, 7, 0)] }),
+    );
+    expect(n?.tone).toBe("sealed");
+    expect(text(n?.title)).toBe(`Closed without a pull request · ${dayText(7)}`);
+    expect(text(n?.body)).toBe(
+      "Closed by you. Reason: Merged before it was on the board. This item is read-only.",
+    );
+    expect(n?.action).toEqual({ label: "New follow-up", href: `/items/new?from=${ID}` });
+  });
   test("done: sealed with New follow-up", () =>
     expect(noticeFor(v({ status: "done", statusSince: 5 }))).toEqual({
       tone: "sealed",

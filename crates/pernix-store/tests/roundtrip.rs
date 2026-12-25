@@ -863,6 +863,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 cleanup_done,
             )| PrState {
                 number,
+                closed_at: None,
                 head,
                 ci: pick(
                     &[
@@ -1423,6 +1424,9 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
                 Category::Nfr,
                 Category::Chore,
             ][usize::from(p % 4)],
+        },
+        46 => C::RecordClosed {
+            closed: p.is_multiple_of(2),
         },
         _ => C::Move(MoveArgs {
             to: Status::ALL[usize::from(p % 9)],

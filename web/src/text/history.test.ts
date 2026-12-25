@@ -125,6 +125,7 @@ const ops = variants<Op>()(
       once: false,
     },
   },
+  { "pr-closed": true },
   { priority: { from: "medium", to: "high", quote: "customer ask" } },
   { size: { from: "small", to: "large" } },
   { category: { from: "bug", to: "chore" } },
@@ -157,6 +158,13 @@ test("priority, size and category: from, to, quote; a missing from reads Not set
   expect(opText({ category: { from: null, to: "feature" } }, view)).toBe(
     "Category: Not set → Feature",
   );
+});
+
+test("closed without a pull request: the Done row says it, with the reason", () => {
+  const closed: ItemView = { ...view, outcome: "closed-without-pr" };
+  expect(
+    opText({ status: { from: "in-progress", to: "done", reason: "Merged.", quote: null } }, closed),
+  ).toBe("In Progress → Done, closed without a pull request: Merged.");
 });
 
 test("capacity override names the in-progress item limit (D5, F10)", () => {
