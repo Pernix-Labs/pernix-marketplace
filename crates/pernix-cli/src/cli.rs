@@ -324,6 +324,28 @@ pub enum Project {
     /// Set or unset the project's agent for a role (human, or foreman with --quote).
     /// POST /api/project/commands
     RoleAgent(RoleAgentArgs),
+    /// Pause agents of projects: no new start, a line to each agent (human, or foreman with
+    /// --quote). POST /api/pauses
+    Pause {
+        /// Stored project key; repeat for each project.
+        #[arg(long = "project", id = "project", value_name = "key", value_parser = de::<ProjectKey>, required = true)]
+        projects: Vec<ProjectKey>,
+        /// Why, shown to the agents.
+        #[arg(long)]
+        reason: Option<String>,
+        /// The human's words, verbatim: needed from the foreman.
+        #[arg(long)]
+        quote: Option<String>,
+    },
+    /// Resume paused projects (human, or foreman with --quote). POST /api/pauses/resume
+    Resume {
+        /// Stored project key; repeat for each project.
+        #[arg(long = "project", id = "project", value_name = "key", value_parser = de::<ProjectKey>, required = true)]
+        projects: Vec<ProjectKey>,
+        /// The human's words, verbatim: needed from the foreman.
+        #[arg(long)]
+        quote: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

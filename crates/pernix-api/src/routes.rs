@@ -240,6 +240,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/project/history", On::Both),
     r("POST", "/api/project/commands", On::Both),
     r("POST", "/api/project/migrate", On::Cli),
+    r("POST", "/api/pauses", On::Both),
+    r("POST", "/api/pauses/resume", On::Both),
     r("GET", "/api/settings/listen", On::Both),
     r("POST", "/api/settings/listen", On::Both),
     r("DELETE", "/api/settings/listen", On::Both),
@@ -327,6 +329,8 @@ pub fn router() -> Router<Conn> {
         .route("/api/project/history", get(crate::project::history))
         .route("/api/project/commands", post(crate::project::commands))
         .route("/api/project/migrate", post(crate::project::migrate))
+        .route("/api/pauses", post(pause))
+        .route("/api/pauses/resume", post(resume))
         .route(
             "/api/settings/listen",
             get(listen_view).post(listen_add).delete(listen_remove),
@@ -1744,6 +1748,39 @@ async fn set_cards_per_column(
     .await
 }
 
+/// `POST /api/pauses` (pause-agents C7): pauses every named project, all or nothing. The human,
+/// or the foreman with the human's quote. Answers the paused projects.
+async fn pause(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: wire::PauseRequest = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.pause(req, &who.actor)?))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// `POST /api/pauses/resume` (pause-agents C7): resumes every named project, all or nothing.
+async fn resume(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: wire::ResumeRequest = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.resume(req, &who.actor)?))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
 /// `ListenView` (listen-addresses C9): the loopback row, entries, candidates, `desk`.
 fn listen_reply(
     c: &Conn,
@@ -2049,7 +2086,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 62);
+        assert_eq!(ROUTES.len(), 64);
     }
 
     #[test]
