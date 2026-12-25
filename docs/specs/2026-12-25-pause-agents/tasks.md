@@ -303,7 +303,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`item.test.tsx`): item of a paused project with an assignment pause shows the project banner only.
   - Gate: Web gates, vitest `src/item/item.test.tsx src/board/board.test.tsx`.
 
-- [ ] 14 e2e fake server: pause states for the QA cases
+- [x] 14 e2e fake server: pause states for the QA cases
   - Deps: 13
   - Files: web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/pause.spec.ts
   - Agent: claude:claude-opus-5-5:medium
