@@ -113,6 +113,7 @@ const errors = variants<RuleError>()(
   { message: { code: "done" } },
   { message: { code: "question-open" } },
   { message: { code: "no-question" } },
+  { consult: { code: "turn-open" } },
   { "project-paused": { project: "pernix", reason: null } },
   { "project-already-paused": { project: "pernix" } },
   { "project-not-paused": { project: "pernix" } },

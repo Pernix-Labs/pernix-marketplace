@@ -121,3 +121,9 @@
     min-height: 44px;
   }
 }
+
+.px-xc__error {
+  margin: 0;
+  color: var(--negative-600);
+  font: var(--type-caption-12);
+}

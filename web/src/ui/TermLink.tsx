@@ -10,7 +10,7 @@ export const TERM_RE = /^term_[0-9a-f-]{1,43}$/;
 export const label = (h: string) => `Focus terminal ${h}`;
 
 /** R1.3-R1.5: focus the terminal; when that fails, copy the handle with the tooltip. */
-async function focusOrCopy(el: HTMLElement, h: string): Promise<void> {
+export async function focusOrCopy(el: HTMLElement, h: string): Promise<void> {
   if (!(await focusTerminal(h))) await copyWithTip(el, h);
 }
 

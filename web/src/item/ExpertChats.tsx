@@ -1,10 +1,10 @@
 import "./expert-chats.css";
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import type { ActorView, ConsultSessionView, ConsultTurnView } from "../api";
 import { bytes } from "../attach/text";
-import { call } from "../client/http";
-import { focusTerminal } from "../client/terminal";
-import { subscribe } from "../live";
+import { call, refusal } from "../client/http";
+import { useConsultations, useLive } from "../live";
+import { LOST } from "../pause/lazy";
 import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { hhmm, useNow } from "../time";
@@ -13,21 +13,27 @@ import { Button } from "../ui/Button";
 import { copyWithTip } from "../ui/copy";
 import { Icon } from "../ui/Icon";
 import { Overlay } from "../ui/Overlay";
+import { focusOrCopy } from "../ui/TermLink";
 import type { PartProps } from "./panels";
 
 const TITLE = "Expert chats";
 const EMPTY = "No expert chats yet. They show here when an agent asks an expert.";
 
-const OPEN_TEXT = { answering: "Answering…", waiting: "Waiting for you", stopping: "Stopping…" };
-const UNDER_EXPERT = {
+// A read-only viewer is never asked to act (ruling 1): "the owner" as in `flagReasonText`.
+const openText = (own: boolean) => ({
   answering: "Answering…",
-  waiting: "Waiting for you in its terminal.",
+  waiting: own ? "Waiting for you" : "Waiting for the owner",
   stopping: "Stopping…",
-};
+});
+const underExpert = (own: boolean) => ({
+  answering: "Answering…",
+  waiting: own ? "Waiting for you in its terminal." : "Waiting for the owner in its terminal.",
+  stopping: "Stopping…",
+});
 
-function askerName(s: ConsultSessionView): string {
-  if (s.askerRole) return ROLE_NAMES[s.askerRole];
-  return nameOf(s.asker);
+function askerName(t: ConsultTurnView): string {
+  if (t.askerRole) return ROLE_NAMES[t.askerRole];
+  return nameOf(t.asker);
 }
 
 function nameOf(a: ActorView): string {
@@ -44,8 +50,11 @@ const whenText = (ms: number, now: number) =>
 
 function rowLine(s: ConsultSessionView, now: number): string {
   const n = s.turns.length;
-  const parts = [`${askerName(s)} asked ${n === 1 ? "1 question" : `${n} questions`}`];
-  if (s.turns[0]) parts.push(whenText(s.turns[0].at, now));
+  const first = s.turns[0];
+  const parts = [
+    `${first ? askerName(first) : "Pernix"} asked ${n === 1 ? "1 question" : `${n} questions`}`,
+  ];
+  if (first) parts.push(whenText(first.at, now));
   const last = s.turns[n - 1];
   if (!s.live && last?.failed) parts.push("No answer");
   return parts.join(" · ");
@@ -53,25 +62,11 @@ function rowLine(s: ConsultSessionView, now: number): string {
 
 const firstLine = (s: ConsultSessionView) => (s.turns[0]?.q ?? "").replace(/\s+/g, " ").trim();
 
-const sessionsUrl = (id: string) => `/api/items/${id}/consultations`;
-
 export function ExpertChats({ view }: PartProps) {
-  const [list, setList] = useState<ConsultSessionView[] | null>(null);
+  const list = useConsultations(view.id);
   const [open, setOpen] = useState<string | null>(null);
   const now = useNow();
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      call<ConsultSessionView[]>("GET", sessionsUrl(view.id)).then(
-        (r) => alive && r.ok && setList(r.value),
-      );
-    void load();
-    const off = subscribe((e) => e.id.item === view.id && void load(), ["consultation"]);
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [view.id]);
+  const own = view.writable;
   const shown = list?.find((s) => s.id === open);
   return (
     <section class="px-panel px-xc" aria-label={TITLE}>
@@ -90,13 +85,13 @@ export function ExpertChats({ view }: PartProps) {
                 onClick={() => setOpen(s.id)}
               >
                 <span class="px-xc__text">
-                  <span class="px-xc__name">{s.expert}</span>
+                  <span class="px-xc__name">{s.expertName}</span>
                   <span class="px-xc__meta">
                     {rowLine(s, now)}
                     {s.live && (
                       <>
                         {" · "}
-                        <span class="px-xc__on">{OPEN_TEXT[s.live]}</span>
+                        <span class="px-xc__on">{openText(own)[s.live]}</span>
                       </>
                     )}
                   </span>
@@ -108,13 +103,25 @@ export function ExpertChats({ view }: PartProps) {
           ))}
         </ul>
       )}
-      {shown && <Session item={view.id} s={shown} onClose={() => setOpen(null)} />}
+      {shown && <Session item={view.id} s={shown} own={own} onClose={() => setOpen(null)} />}
     </section>
   );
 }
 
-function Session({ item, s, onClose }: { item: string; s: ConsultSessionView; onClose(): void }) {
+function Session({
+  item,
+  s,
+  own,
+  onClose,
+}: {
+  item: string;
+  s: ConsultSessionView;
+  own: boolean;
+  onClose(): void;
+}) {
+  const { writable } = useLive();
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   // The copy button heads the dialog: start on X instead, so Enter does not overwrite the clipboard.
   useLayoutEffect(
     () => document.querySelector<HTMLElement>('[role="dialog"] [aria-label="Close"]')?.focus(),
@@ -122,16 +129,20 @@ function Session({ item, s, onClose }: { item: string; s: ConsultSessionView; on
   );
   const stop = async () => {
     setBusy(true);
-    await call<void>("POST", `${sessionsUrl(item)}/${s.id}/stop`, { mutate: true });
+    setErr(null);
+    const res = await call<void>("POST", `/api/items/${item}/consultations/${s.id}/stop`, {
+      mutate: true,
+    });
     setBusy(false);
+    if (!res.ok) setErr(refusal(res.fail)?.message ?? LOST);
   };
   return (
     <Overlay
       size="lg"
-      title={s.expert}
+      title={s.expertName}
       heading={
         <span class="px-xc__head">
-          {s.expert}
+          {s.expertName}
           <Button
             variant="ghost"
             size="sm"
@@ -147,20 +158,32 @@ function Session({ item, s, onClose }: { item: string; s: ConsultSessionView; on
         s.live && (
           <>
             {s.terminal && (
-              <Button variant="secondary" onClick={() => s.terminal && focusTerminal(s.terminal)}>
+              <Button
+                variant="secondary"
+                onClick={(e) => s.terminal && void focusOrCopy(e.currentTarget, s.terminal)}
+              >
                 Open terminal
               </Button>
             )}
-            <Button variant="secondary" disabled={busy || s.live === "stopping"} onClick={stop}>
+            <Button
+              variant="secondary"
+              disabled={!writable || busy || s.live === "stopping"}
+              onClick={stop}
+            >
               Stop
             </Button>
           </>
         )
       }
     >
+      {err && (
+        <p class="px-xc__error" role="alert">
+          {err}
+        </p>
+      )}
       <ol class="px-xc__talk">
         {s.turns.map((t) => (
-          <Turn key={t.turn} s={s} t={t} />
+          <Turn key={t.turn} s={s} t={t} own={own} />
         ))}
       </ol>
     </Overlay>
@@ -176,16 +199,16 @@ function From({ name, agent, rest }: { name: string; agent?: string; rest: unkno
   );
 }
 
-function Asker({ s, t }: { s: ConsultSessionView; t: ConsultTurnView }) {
-  const a = typeof s.asker === "object" ? s.asker.agent : null;
+function Asker({ t }: { t: ConsultTurnView }) {
+  const a = typeof t.asker === "object" ? t.asker.agent : null;
   const model = a?.model && modelLabel(a.agent, a.model);
-  return <From name={askerName(s)} agent={a?.agent} rest={[model, hhmm(t.at)]} />;
+  return <From name={askerName(t)} agent={a?.agent} rest={[model, hhmm(t.at)]} />;
 }
 
 // Experts run on claude only in this Spec (other agents: it_4dffe2cdb3).
 const ExpertFrom = ({ s, at }: { s: ConsultSessionView; at: number | null }) => (
   <From
-    name={s.expert}
+    name={s.expertName}
     agent="claude"
     rest={["Expert", s.expertModel && modelLabel("claude", s.expertModel), at && hhmm(at)]}
   />
@@ -204,7 +227,7 @@ function pernixText(t: ConsultTurnView): string[] {
   return out;
 }
 
-function Turn({ s, t }: { s: ConsultSessionView; t: ConsultTurnView }) {
+function Turn({ s, t, own }: { s: ConsultSessionView; t: ConsultTurnView; own: boolean }) {
   const openTurn = t.endedAt === null;
   const pernix = pernixText(t);
   const files = t.files?.length
@@ -212,14 +235,14 @@ function Turn({ s, t }: { s: ConsultSessionView; t: ConsultTurnView }) {
     : null;
   return (
     <li class="px-xc__turn">
-      <Asker s={s} t={t} />
+      <Asker t={t} />
       <p class="px-xc__msg">{t.q}</p>
       {files && <p class="px-xc__files">{files}</p>}
       {(openTurn || t.answer !== null) && (
         <>
           <ExpertFrom s={s} at={openTurn ? null : t.endedAt} />
           {openTurn ? (
-            <p class="px-xc__live">{UNDER_EXPERT[s.live ?? "answering"]}</p>
+            <p class="px-xc__live">{underExpert(own)[s.live ?? "answering"]}</p>
           ) : (
             <p class="px-xc__msg">{t.answer}</p>
           )}

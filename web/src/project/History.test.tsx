@@ -10,6 +10,7 @@ const FOREMAN = {
 const PERSONA = "You are a PostgreSQL DBA.\nAnswer with the query plan.";
 const expert = (o: Partial<ExpertView> = {}): ExpertView => ({
   id: "pe_e000000001",
+  rev: "pe_e000000001",
   name: "PostgreSQL DBA",
   description: "Ask it about indexes",
   instructions: PERSONA,

@@ -525,8 +525,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return assertNever(c, fallback);
     }
   }
-  // A listen refusal's daemon message is its text (listen-addresses DD7).
-  if ("dag" in e || "listen" in e) return fallback;
+  // A listen or consult refusal's daemon message is its text (listen-addresses DD7, experts).
+  if ("dag" in e || "listen" in e || "consult" in e) return fallback;
   if ("project-paused" in e || "project-already-paused" in e || "project-not-paused" in e)
     return fallback;
   return assertNever(e, fallback);

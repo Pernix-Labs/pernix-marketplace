@@ -16,9 +16,12 @@ vi.mock("preact/hooks", async (orig) => {
   };
 });
 
+const ARCHITECT = { agent: { handle: "term_a", agent: "claude", model: "opus", foreman: false } };
 const turn = (o: Partial<ConsultTurnView> = {}): ConsultTurnView => ({
   turn: 1,
   at: at(14, 2),
+  asker: ARCHITECT,
+  askerRole: "architect",
   q: "Which index\nmakes it fast?",
   endedAt: at(14, 5),
   answer: "A partial index.",
@@ -28,10 +31,8 @@ const turn = (o: Partial<ConsultTurnView> = {}): ConsultTurnView => ({
 });
 const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
   id: "cs_3f9a12bc04",
-  expert: "PostgreSQL DBA",
+  expertName: "PostgreSQL DBA",
   machine: "this-mac",
-  asker: { agent: { handle: "term_a", agent: "claude", model: "opus", foreman: false } },
-  askerRole: "architect",
   turns: [turn()],
   live: null,
   ...o,
@@ -43,9 +44,15 @@ test("row lines of answered, failed, answering and waiting sessions", () => {
     [
       session({ turns: [turn(), turn({ turn: 2 })] }),
       session({
-        asker: "human",
-        askerRole: undefined,
-        turns: [turn({ at: at(13, 40), answer: null, failed: "closed" })],
+        turns: [
+          turn({
+            at: at(13, 40),
+            asker: "human",
+            askerRole: undefined,
+            answer: null,
+            failed: "closed",
+          }),
+        ],
       }),
       session({ turns: [turn(), turn(), open], live: "answering" }),
       session({ turns: [turn(), turn(), open], live: "waiting" }),
@@ -70,4 +77,17 @@ test("row lines of answered, failed, answering and waiting sessions", () => {
     "Architect asked 3 questions · Today 14:02 · Waiting for you",
     "Which index makes it fast?",
   ]);
+});
+
+test("a read-only viewer sees the owner, not you", () => {
+  H.next = [[session({ turns: [turn(), open], live: "waiting" })], null, NOW];
+  const html = renderToString(
+    <ExpertChats
+      view={{ ...item("it_c4a7000001"), writable: false }}
+      set={() => {}}
+      fresh={async () => null}
+    />,
+  );
+  expect(html).toContain("Waiting for the owner");
+  expect(html).not.toContain("Waiting for you");
 });

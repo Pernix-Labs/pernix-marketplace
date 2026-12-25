@@ -1,20 +1,10 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import type {
-  AttachmentView,
-  Board,
-  ConsultSessionView,
-  EventView,
-  FlagReason,
-  ItemView,
-  Op,
-  Stage,
-} from "../api";
+import { useState } from "preact/hooks";
+import type { AttachmentView, Board, EventView, FlagReason, ItemView, Op, Stage } from "../api";
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { ResumeAction } from "../board/PausedBanner";
-import { call } from "../client/http";
 import { prefetchForm } from "../form/lazy";
-import { subscribe, useBoard, useLive } from "../live";
+import { useBoard, useConsultations, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
@@ -107,23 +97,9 @@ export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
 }
 
 function useExpertName(v: ItemView): string | undefined {
-  const [list, setList] = useState<ConsultSessionView[]>([]);
   const wait = expertWait(v);
-  useEffect(() => {
-    if (wait === undefined) return;
-    let alive = true;
-    const load = () =>
-      call<ConsultSessionView[]>("GET", `/api/items/${v.id}/consultations`).then(
-        (r) => alive && r.ok && setList(r.value),
-      );
-    void load();
-    const off = subscribe((e) => e.id.item === v.id && void load(), ["consultation"]);
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [v.id, wait]);
-  return list.find((s) => s.id === wait)?.expert;
+  const list = useConsultations(v.id, wait !== undefined);
+  return list?.find((s) => s.id === wait)?.expertName;
 }
 
 export function noticeFor(

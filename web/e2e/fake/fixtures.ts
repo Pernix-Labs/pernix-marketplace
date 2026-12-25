@@ -1917,6 +1917,7 @@ export const expertEvents = (): ProjectEventView[] => {
   const expert = (o: Partial<ExpertView>): ExpertView =>
     ({
       id: peId("e", 1),
+      rev: peId("e", 1),
       name: "PostgreSQL DBA",
       description: "Ask it about indexes and query plans",
       instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
@@ -1931,6 +1932,7 @@ export const expertEvents = (): ProjectEventView[] => {
     }) satisfies ExpertView;
   const edited = expert({
     instructions: "You are a PostgreSQL DBA. Answer with the query plan, the index and the risk.",
+    rev: peId("e", 2),
     by: "human",
     at: T0 + 2000,
     reason: undefined,
@@ -1957,6 +1959,8 @@ const coordinator = {
 const turn = (o: Partial<ConsultTurnView>): ConsultTurnView => ({
   turn: 1,
   at: at(14, 2),
+  asker: architect,
+  askerRole: "architect",
   q: "Which index makes the board query fast?",
   endedAt: null,
   answer: null,
@@ -1966,10 +1970,8 @@ const turn = (o: Partial<ConsultTurnView>): ConsultTurnView => ({
 });
 const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
   id: "cs_0000000000",
-  expert: "PostgreSQL DBA",
+  expertName: "PostgreSQL DBA",
   machine: "this-mac",
-  asker: architect,
-  askerRole: "architect",
   expertModel: "opus",
   turns: [],
   live: null,
@@ -1998,10 +2000,10 @@ export const chats = {
   }),
   b: session({
     id: "cs_3f9a12bc05",
-    asker: coordinator,
-    askerRole: "coordinator",
     turns: [
       turn({
+        asker: coordinator,
+        askerRole: "coordinator",
         at: at(13, 40),
         q: "Is the migration safe to run live?",
         endedAt: at(13, 40),
