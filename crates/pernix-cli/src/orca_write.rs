@@ -246,7 +246,11 @@ pub(crate) fn unknown_outcome(e: &CallError) -> bool {
 
 /// Runs `orca <args>` (caller env, stdin null, killed at `timeout`): the JSON envelope of a
 /// zero exit whose `ok` is not `false`.
-fn orca_json(exe: &Path, args: &[&OsStr], timeout: Duration) -> Result<Value, CallError> {
+pub(crate) fn orca_json(
+    exe: &Path,
+    args: &[&OsStr],
+    timeout: Duration,
+) -> Result<Value, CallError> {
     let out = spawn::run_inherit(exe, args, timeout).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => CallError::NotFound,
         io::ErrorKind::TimedOut => CallError::Timeout,
@@ -351,26 +355,29 @@ pub fn worktree_create(
         })
 }
 
-/// Step 3: a terminal in worktree `id` running `command`; returns its handle. `--keep-open`: the
-/// caller may itself be an Orca worker, whose terminals close with it.
+/// Step 3: a terminal in worktree `id` running `command`; returns its handle. `keep_open`: a
+/// role stays when the caller, itself maybe an Orca worker, closes; an expert's terminal closes
+/// with its asker (experts D2). `title`: the tab title, if any.
 pub fn terminal_create(
     exe: &Path,
     worktree: &str,
     command: &str,
+    title: Option<&str>,
+    keep_open: bool,
     timeout: Duration,
 ) -> Result<Handle, CallError> {
     let wt = format!("id:{worktree}");
-    let a = [
-        "terminal",
-        "create",
-        "--worktree",
-        &wt,
-        "--command",
-        command,
-        "--keep-open",
-        "--json",
-    ];
-    let v = orca_json(exe, &a.map(OsStr::new), timeout)?;
+    let mut a = vec!["terminal", "create", "--worktree", &wt];
+    if let Some(t) = title {
+        a.extend(["--title", t]);
+    }
+    a.extend(["--command", command]);
+    if keep_open {
+        a.push("--keep-open");
+    }
+    a.push("--json");
+    let a: Vec<&OsStr> = a.into_iter().map(OsStr::new).collect();
+    let v = orca_json(exe, &a, timeout)?;
     v.pointer("/result/terminal/handle")
         .and_then(Value::as_str)
         .and_then(|s| parse_handle(s).ok())

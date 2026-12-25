@@ -51,6 +51,9 @@ fn flow(
         None => project::default_key(&d, err),
     };
     match &a.verb {
+        Expert::Ask(x) => crate::expert_ask::ask(&d, x, global, env, out, err),
+        Expert::Wait(w) => crate::expert_ask::wait(&d, w, global, env, out, err),
+        Expert::Stop(x) => crate::expert_ask::stop(&d, x, global, env, out, err),
         Expert::Log(l) => log(&d, global, l, out, err),
         Expert::Verify(v) => verify(&d, v, out, err),
         Expert::Show(n) => show(&d, &key(err)?, n, global, out, err),
@@ -92,7 +95,7 @@ fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Vec<&'a ExpertView<'b
 
 /// The one expert named `name`: a usage line naming the list command when none, the clash
 /// refusal (rule exit 10) when two.
-fn named<'a, 'b>(
+pub(crate) fn named<'a, 'b>(
     list: &'a [ExpertView<'b>],
     name: &str,
     err: &mut dyn Write,
@@ -441,7 +444,7 @@ fn persona(w: &ExpertWrite, err: &mut dyn Write) -> Result<Option<String>, u8> {
 
 /// The agent a new or changed expert runs on: claude only, installed here, its model in the
 /// catalog (the reads `pernix agents` uses).
-fn check_agent(
+pub(crate) fn check_agent(
     av: &Value,
     agent: &str,
     model: Option<String>,

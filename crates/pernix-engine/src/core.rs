@@ -3945,6 +3945,8 @@ impl Core {
                 q,
                 ..
             } => {
+                // An expert turn starts an agent: refused in a paused project (pause-agents C3).
+                self.refuse_paused(&item)?;
                 if q.len() > pernix_model::QUESTION_MAX {
                     return Err(CoreError::BadValue {
                         field: "q",
@@ -3987,6 +3989,40 @@ impl Core {
         self.log.consultation(id, line.id(), now);
         self.reflag(id, now);
         Ok(line)
+    }
+
+    /// `POST /api/items/{id}/expert-start`: expert `name` of `id`'s project with its
+    /// instructions, for `pernix expert ask` to build the start command. Refused, nothing
+    /// written, on a sealed item and in a paused project (as an agent start).
+    /// Only a verified agent or the human asks; an expert terminal of the item never does
+    /// (experts Q3, D9).
+    pub fn expert_launch(
+        &mut self,
+        id: ItemId,
+        name: &str,
+        actor: &Actor,
+    ) -> Result<crate::project::ExpertStart, CoreError> {
+        let (_, item, lines) = self.consult_lines(id)?;
+        let expert_terminal = |h: &Handle| {
+            lines.iter().any(
+                |l| matches!(l, pernix_model::ConsultLine::Started { terminal, .. } if terminal == h),
+            )
+        };
+        match actor {
+            Actor::Human => {}
+            Actor::Agent(a) if !expert_terminal(&a.handle) => {}
+            _ => {
+                return Err(CoreError::BadValue {
+                    field: "actor",
+                    reason: "an expert can't ask another expert",
+                });
+            }
+        }
+        if item.status.is_terminal() {
+            return Err(consult_refusal(pernix_rules::consult::Refusal::Sealed));
+        }
+        self.refuse_paused(&item)?;
+        self.project_expert_start(&item.project, name)
     }
 
     /// `POST /api/items/{id}/consultations`: `consult_append` once per `Idempotency-Key`.

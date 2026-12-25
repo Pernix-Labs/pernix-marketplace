@@ -295,6 +295,58 @@ pub enum Expert {
     Log(ExpertLog),
     /// Check that Consulted quotes match the saved answers
     Verify(ExpertVerify),
+    /// Ask an expert a question
+    Ask(ExpertAsk),
+    /// Get the answer to a question still running
+    Wait(ExpertWait),
+    /// Stop a question still running and close the expert's terminal
+    Stop(ExpertStop),
+}
+
+/// `pernix expert ask <name> --item <id> ... (<question> | -)` (experts D2, D6a).
+#[derive(Debug, Args)]
+pub struct ExpertAsk {
+    /// The expert's name.
+    pub name: String,
+    /// Item the question is about.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// Ask a follow-up in this chat
+    #[arg(long, value_parser = de::<pernix_model::ConsultId>)]
+    pub session: Option<pernix_model::ConsultId>,
+    /// A file the expert should read first
+    #[arg(long, value_name = "path")]
+    pub file: Vec<PathBuf>,
+    /// Let the expert change files
+    #[arg(long)]
+    pub allow_changes: bool,
+    /// Seconds to wait for the answer (default 100)
+    #[arg(long, value_name = "s")]
+    pub wait: Option<u64>,
+    /// The question; `-` reads stdin.
+    pub question: String,
+}
+
+/// `pernix expert wait cs_<id> --turn <n> [--wait <s>]`.
+#[derive(Debug, Args)]
+pub struct ExpertWait {
+    /// The chat (`cs_...`).
+    #[arg(value_parser = de::<pernix_model::ConsultId>)]
+    pub session: pernix_model::ConsultId,
+    /// The question's turn number.
+    #[arg(long)]
+    pub turn: u32,
+    /// Seconds to wait for the answer (default 100)
+    #[arg(long, value_name = "s")]
+    pub wait: Option<u64>,
+}
+
+/// `pernix expert stop cs_<id>`.
+#[derive(Debug, Args)]
+pub struct ExpertStop {
+    /// The chat (`cs_...`).
+    #[arg(value_parser = de::<pernix_model::ConsultId>)]
+    pub session: pernix_model::ConsultId,
 }
 
 /// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).

@@ -48,13 +48,6 @@ const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "render"], Some("phase")),
 ];
 
-/// UNTIL TASK 5 (experts it_5d43fb0b0c): consultation routes whose CLI forms task 5 adds
-/// (`ask`, `wait`, `stop`). Task 5 deletes this list and its use in `every_cli_route_has_a_form`.
-const UNTIL_TASK_5: [(&str, &str); 2] = [
-    ("POST", "/api/items/{id}/consultations"),
-    ("POST", "/api/items/{id}/consultations/{cs}/stop"),
-];
-
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
 
@@ -64,7 +57,6 @@ fn every_cli_route_has_a_form() {
         .iter()
         .filter(|r| r.on != On::Ui)
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
-        .filter(|r| !UNTIL_TASK_5.contains(&(r.method, r.path)))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
     assert!(
@@ -110,7 +102,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 67);
+    assert_eq!(ROUTES.len(), 68);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))

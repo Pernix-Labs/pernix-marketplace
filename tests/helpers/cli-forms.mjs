@@ -8,22 +8,6 @@ export const FORM_WORDS = [...cliText('forms.rs')
   .matchAll(/&\[((?:"[^"]*",?\s*)+)\]/g)]
   .map((m) => [...m[1].matchAll(/"([^"]*)"/g)].map((w) => w[1]))
 
-// --- until tasks 4 and 5: expert forms, flags and args, declared here while the CLI does not declare them. ---
-// Task 5 deletes this block (EXPERT_ARGS, the FORM_WORDS push, the EXPERT_FLAGS spread and the formArgs merge).
-const xf = (required, valued = true) => ({ required, valued })
-const EXPERT_ARGS = new Map([
-  ['expert add', { flags: new Map([['about', xf(true)], ['persona', xf(false)], ['persona-file', xf(false)], ['reason', xf(false)], ['agent', xf(false)], ['model', xf(false)], ['effort', xf(false)], ['project', xf(false)], ['global', xf(false, false)]]), groups: [['persona', 'persona-file']], positional: { min: 1, max: 1 } }],
-  ['expert list', { flags: new Map([['item', xf(false)]]), groups: [], positional: { min: 0, max: 0 } }],
-  ['expert show', { flags: new Map(), groups: [], positional: { min: 1, max: 1 } }],
-  ['expert ask', { flags: new Map([['item', xf(true)], ['session', xf(false)], ['file', xf(false)], ['allow-changes', xf(false, false)], ['wait', xf(false)]]), groups: [], positional: { min: 2, max: 2 } }],
-  ['expert wait', { flags: new Map([['turn', xf(true)], ['wait', xf(false)]]), groups: [], positional: { min: 1, max: 1 } }],
-  ['expert stop', { flags: new Map(), groups: [], positional: { min: 1, max: 1 } }],
-  ['expert log', { flags: new Map([['item', xf(true)], ['session', xf(false)]]), groups: [], positional: { min: 0, max: 0 } }],
-  ['expert verify', { flags: new Map([['item', xf(true)]]), groups: [], positional: { min: 1, max: 1 } }],
-])
-const EXPERT_FLAGS = [...EXPERT_ARGS.values()].flatMap((a) => [...a.flags.keys()])
-FORM_WORDS.push(...[...EXPERT_ARGS.keys()].map((k) => k.split(' ')))
-// --- end of the until-tasks-4-and-5 block ---
 
 // Longest form whose words lead `words`, or undefined. A positional (`<id>`, ids) may sit between form words only after a
 // two-word lead that a longer form continues, as in `spec event <id> override`; a group word takes no positional.
@@ -61,7 +45,7 @@ export function pernixCommands(md) {
 
 // Long flags of every `#[arg(long...)]` field in cli.rs (pub or not, incl. enum variant fields), plus `pernix watch` HELP.
 export function declaredFlags() {
-  const flags = new Set(['help', 'version', ...EXPERT_FLAGS])
+  const flags = new Set(['help', 'version'])
   const lines = cliText('cli.rs').split('\n')
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].includes('#[arg(')) continue
@@ -196,7 +180,6 @@ export function formArgs() {
     }
   }
   variants([], 'Cmd', { flags: fields(blocks.get('Global').body).flags, min: 0, max: 0 })
-  for (const [k, a] of EXPERT_ARGS) map.set(k, a) // until tasks 4 and 5
   return map
 }
 

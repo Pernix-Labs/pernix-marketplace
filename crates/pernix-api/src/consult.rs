@@ -85,6 +85,38 @@ fn line(body: &[u8]) -> Result<(ConsultLine, bool), ApiError> {
     Ok((serde_json::from_value(v).map_err(bad)?, new_session))
 }
 
+/// `POST /api/items/{id}/expert-start` (CLI): the expert `name` of the item's project with its
+/// instructions, for the start command `pernix expert ask` builds (experts D2). The one place
+/// the instructions leave pernixd; a POST, so the CLI's expert-run guard refuses it (D9).
+pub async fn expert_start(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    let id = item_id(&id)?;
+    #[derive(serde::Deserialize)]
+    struct Req {
+        name: String,
+    }
+    let req: Req = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+        .map_err(|e| ApiError::Body(e.to_string().into()))?;
+    let x = with_core(&c.app, move |core, _| {
+        Ok(core.expert_launch(id, &req.name, &who.actor)?)
+    })
+    .await?;
+    Ok(to_json(&serde_json::json!({
+        "expert": x.expert,
+        "rev": x.rev,
+        "name": x.name,
+        "agent": x.agent,
+        "persona": x.persona,
+    })))
+}
+
 pub async fn stop(
     _g: Gate,
     State(c): State<Conn>,

@@ -371,6 +371,7 @@ impl Consults {
                     q,
                     agent,
                     files,
+                    rev,
                     ..
                 } => {
                     let t = ConsultTurnView {
@@ -392,6 +393,9 @@ impl Consults {
                                 .collect()
                         }),
                         stopped_by: None,
+                        sent_at: None,
+                        sent_git: None,
+                        rev: *rev,
                     };
                     let ours = Some(*m) == machine;
                     let open = ours && listed(&self.snap, terminal.as_str());
@@ -457,7 +461,21 @@ impl Consults {
                         s.live = None;
                     }
                 }
-                ConsultLine::Sent { .. } => {}
+                ConsultLine::Sent {
+                    id,
+                    turn,
+                    sent_at,
+                    git,
+                } => {
+                    let t = out
+                        .iter_mut()
+                        .find(|s| s.id == *id)
+                        .and_then(|s| s.turns.iter_mut().find(|t| t.turn == *turn));
+                    if let Some(t) = t {
+                        t.sent_at = Some(*sent_at);
+                        t.sent_git = git.as_ref().map(Cow::Borrowed);
+                    }
+                }
             }
         }
         out

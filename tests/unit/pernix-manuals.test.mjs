@@ -1186,7 +1186,6 @@ function transitions() {
 // Non-transition commands: the rule text that grants roles (`who`, Role names or RoleSet consts), optional `grants` when
 // that text names no Role (an independence check), and the stage guard (`stage`, its Status names).
 const GUARDS = {
-  // until tasks 4 and 5: expert add, deleted with the expert block of tests/helpers/cli-forms.mjs
   'expert add': { path: 'src/pernix/agents/pernix-foreman.src.md', who: /pernix expert add/, grants: ['FM'] },
   'doc upload': { file: 'docs.rs', who: /let author = [^\n]*/ },
   'doc submit': { file: 'docs.rs', who: /let author = [^\n]*/ },
@@ -1240,7 +1239,7 @@ const GUARDS = {
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set',
   'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history', 'project pause', 'project resume',
-  'expert show'] // until tasks 4 and 5: read only, deleted with the expert block of tests/helpers/cli-forms.mjs
+  'expert show']
 
 const ROLE_TABLE = [
   // Foreman
@@ -1288,7 +1287,6 @@ const ROLE_TABLE = [
   ['F', 'FM', 'project ruling add --project <x> --quote ""', '-'],
   ['F', 'FM', 'project context add', '-'],
   ['F', 'FM', 'project context rm', '-'],
-  // until tasks 4 and 5: expert add, deleted with the expert block of tests/helpers/cli-forms.mjs
   ['F', 'FM', 'expert add <x> --about "" --persona-file <x> --reason ""', '-'],
   ['F', '!FM', 'project charter edit', '-'],
   ['F', '!FM', 'project ruling retire', '-'],

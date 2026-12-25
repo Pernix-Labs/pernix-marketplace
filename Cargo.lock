@@ -426,6 +426,7 @@ dependencies = [
  "pernix-svc",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "windows-sys",
 ]

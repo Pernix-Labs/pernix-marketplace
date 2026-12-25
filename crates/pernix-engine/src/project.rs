@@ -968,7 +968,44 @@ impl Core {
     }
 }
 
+/// What `pernix expert ask` needs to start an expert (experts D2): the one place its
+/// instructions leave pernixd, into the expert terminal's start command (task 5 ruling).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpertStart {
+    /// Id of the expert's add event.
+    pub expert: ProjectEventId,
+    /// Id of its last add or edit event.
+    pub rev: ProjectEventId,
+    pub name: Box<str>,
+    pub agent: pernix_model::RoleAgent,
+    pub persona: Box<str>,
+}
+
 impl Core {
+    /// The one live expert of `key` named `name` with its instructions, for an expert start.
+    /// Same refusals as [`Core::project_expert`].
+    pub fn project_expert_start(
+        &self,
+        key: &ProjectKey,
+        name: &str,
+    ) -> Result<ExpertStart, CoreError> {
+        let id = self.project_expert(key, name)?;
+        let fold = rules::fold(all(&self.projects), key);
+        let x = fold
+            .experts
+            .iter()
+            .find(|x| x.id() == id)
+            .ok_or(CoreError::NoEntry("expert"))?;
+        let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
+        Ok(ExpertStart {
+            expert: id,
+            rev: x.def_ev.id,
+            name: d.name.as_str().into(),
+            agent: d.agent,
+            persona: d.persona.clone(),
+        })
+    }
+
     /// Id of the one live expert of `key` named `name`, case-insensitive (the CLI's lookup):
     /// `NoEntry("expert")` when none, `BadValue` when two live ones share it (experts D4).
     pub fn project_expert(

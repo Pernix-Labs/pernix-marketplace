@@ -2919,6 +2919,20 @@ pub struct ConsultTurnView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub stopped_by: Option<ActorView<'a>>,
+    /// `sent_at` of the turn's `sent` line: `pernix expert wait` applies the turn rule (D6a 1).
+    /// CLI only, not in the web types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub sent_at: Option<Millis>,
+    /// Git snapshot of the `sent` line: `wait` lists files changed since (D3). CLI only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub sent_git: Option<Cow<'a, crate::consult::GitSnapshot>>,
+    /// Expert rev of the turn's `started` line: a follow-up into the live terminal keeps it.
+    /// CLI only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub rev: Option<ProjectEventId>,
 }
 
 /// A file named in a question: name and size only.

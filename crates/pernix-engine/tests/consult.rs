@@ -350,7 +350,7 @@ fn ended(core: &mut Core, id: ItemId) -> Vec<TurnOutcome> {
 }
 
 /// The four fields task 8 added: `expertModel`, `askerRole` (the asker is the item's
-/// coordinator), `files` and `stoppedBy`.
+/// coordinator), `files` and `stoppedBy`; and task 5's `sentAt`, `sentGit` and `rev`.
 #[test]
 fn sessions_carry_model_role_files_and_who_stopped() {
     let env = Env::new();
@@ -393,6 +393,19 @@ fn sessions_carry_model_role_files_and_who_stopped() {
         });
     }
     let cs = core.consult_append(id, line, true, &asker()).unwrap().id();
+    let git = pernix_model::GitSnapshot {
+        files: vec![pernix_model::GitFile {
+            path: "src/a.rs".into(),
+            sha256: Some(ContentHash([1; 32])),
+        }],
+    };
+    let sent = ConsultLine::Sent {
+        id: cs,
+        turn: 1,
+        sent_at: Millis(SENT),
+        git: Some(git.clone()),
+    };
+    core.consult_append(id, sent, false, &asker()).unwrap();
     let stop = ConsultLine::Stop {
         id: cs,
         turn: 1,
@@ -402,6 +415,13 @@ fn sessions_carry_model_role_files_and_who_stopped() {
     core.consult_append(id, stop, false, &Actor::Human).unwrap();
     let v = sessions(&mut core, id);
     let s = &v[0];
+    // CLI-only fields for `pernix expert wait` (task 5): sent time, sent snapshot, rev.
+    assert_eq!(s["turns"][0]["sentAt"], SENT, "{s}");
+    assert_eq!(
+        s["turns"][0]["sentGit"],
+        serde_json::to_value(&git).unwrap()
+    );
+    assert_eq!(s["turns"][0]["rev"], serde_json::to_value(pe).unwrap());
     assert_eq!(s["expertModel"], "opus", "{s}");
     assert_eq!(s["askerRole"], "coordinator", "{s}");
     assert_eq!(
@@ -723,4 +743,35 @@ fn waiting_row_raises_expert_waiting_and_done_clears_it() {
     for f in &frames {
         assert!(f.contains(&cs.to_string()), "{f}");
     }
+}
+
+/// Pause (#255): an expert turn in a paused project is refused as every agent start, nothing
+/// written.
+#[test]
+fn started_in_a_paused_project_is_refused() {
+    let env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup_as(&mut core, Status::Planned);
+    let req = pernix_model::wire::PauseRequest {
+        projects: vec!["proj".to_owned()],
+        reason: None,
+        quote: None,
+    };
+    core.pause(req, &Actor::Human).unwrap();
+    let r = core.consult_append(
+        id,
+        started(ConsultId::from_raw([0; 5]), 1, pe),
+        true,
+        &asker(),
+    );
+    assert!(
+        matches!(
+            r,
+            Err(pernix_engine::CoreError::Rule(
+                pernix_model::RuleError::ProjectPaused { .. }
+            ))
+        ),
+        "{r:?}"
+    );
+    assert_eq!(sessions(&mut core, id), json!([]));
 }

@@ -954,7 +954,7 @@ fn role_start(
     };
 
     let t = step("terminal create", ORCA_CALL_KILL, None, None)?;
-    let h = orca_write::terminal_create(exe, &wt, r.cmd, t).map_err(|e| {
+    let h = orca_write::terminal_create(exe, &wt, r.cmd, None, true, t).map_err(|e| {
         // A new worktree takes its terminals with it; in the caller's own one it stays.
         let maybe = if orca_write::unknown_outcome(&e) && matches!(r.place, Place::Own { .. }) {
             " (it may exist: orca terminal list)"
