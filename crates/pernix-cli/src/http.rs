@@ -63,6 +63,9 @@ pub struct Head {
     pub json: bool,
 }
 
+/// First `Pernix-Paused` header of this process; `run` writes it to stderr once (pause-agents C6).
+pub static PAUSED: std::sync::OnceLock<Box<str>> = std::sync::OnceLock::new();
+
 /// Largest body `read_body` accepts: the biggest download (`IMAGE_MAX`) is above the 1 MiB JSON cap.
 const BODY_MAX: u64 = pernix_model::IMAGE_MAX;
 
@@ -219,6 +222,8 @@ pub fn parse_head(head: &[u8]) -> Result<Head, Local> {
                 .split(';')
                 .next()
                 .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"));
+        } else if name.eq_ignore_ascii_case("pernix-paused") {
+            let _ = PAUSED.set(value.into());
         }
     }
     let len = match (len, chunked) {
