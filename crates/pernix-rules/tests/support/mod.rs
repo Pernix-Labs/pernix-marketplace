@@ -463,6 +463,7 @@ pub fn fixture(ty: ItemType, status: Status) -> Item {
             verdict_at: Some(Millis(61)),
             permission: Some(Millis(62)),
             merged: Some(sha(2)),
+            closed_at: None,
             cleanup_done: true,
             checks: None,
             run_url: None,
@@ -552,6 +553,11 @@ pub fn prepare(row: RowId, item: &mut Item) {
         RowId::T8 => changes_requested(item),
         RowId::T10 => code_fail(item),
         RowId::T15 => report_only(item),
+        // Done without a PR: the assignment ended and its worktree is gone (it_a420aa4cb8).
+        RowId::T19 => {
+            item.assignee = Assignee::None;
+            item.assignments = vec![record(true)];
+        }
         _ => {}
     }
 }

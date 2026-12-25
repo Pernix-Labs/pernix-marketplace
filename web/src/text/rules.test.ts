@@ -161,6 +161,7 @@ const pres = variants<Pre>()(
   "spike-accepted",
   "follow-up",
   "review-on-head",
+  "pr-not-linked",
 );
 true satisfies Covers<Pre, typeof pres>;
 
@@ -205,6 +206,7 @@ const failures = variants<PreFailure>()(
   "spike-not-accepted",
   "follow-up-missing",
   "review-not-on-head",
+  "pr-linked",
 );
 true satisfies Covers<PreFailure, typeof failures>;
 
@@ -408,6 +410,7 @@ const actions = variants<Action>()(
   "edit-context",
   "record-dispatch",
   "record-pr",
+  "record-closed",
   "request-merge",
   "record-merge-refused",
   "declare-qa",

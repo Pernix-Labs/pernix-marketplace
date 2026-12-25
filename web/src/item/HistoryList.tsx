@@ -30,7 +30,8 @@ export function HistoryList({
   title?: string;
   meta?: ComponentChildren;
 }) {
-  const rows = view.history.slice().reverse().slice(0, limit);
+  const shown = view.history.filter((h) => !(typeof h.op === "object" && "pr-closed" in h.op));
+  const rows = shown.slice().reverse().slice(0, limit);
   return (
     <Panel title={title} meta={meta}>
       <ol class="px-hist">

@@ -142,6 +142,7 @@ From the human, sent in the web app. In order:
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human --quote "<verbatim>"`.
 - Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`, `pernix project pause --project <key>... [--reason <text>] --quote "<verbatim>"`, `pernix project resume --project <key>... --quote "<verbatim>"`.
+- Finished work without a pull request (merged before the item was on the board, changed outside Pernix, no code, already on main): closed as Done on the human's word, never as Abandoned: `pernix item move <id> --to done --reason "<text>" --quote "<verbatim>"`. An open assignment or a worktree not cleaned up refuses it: end and clean them first. An open linked PR refuses it: it closes through the PR column. A PR closed without a merge does not refuse it.
 - Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.
 - Every Task gets `--qa <yes|no>` before `pernix item start`: on create or `pernix item qa <id> <yes|no>`; none -> exit 10 `QaUndeclared`.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.

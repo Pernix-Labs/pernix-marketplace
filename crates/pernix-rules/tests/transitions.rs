@@ -37,6 +37,7 @@ const T15: E = Some(RowId::T15);
 const T16: E = Some(RowId::T16);
 const T17: E = Some(RowId::T17);
 const T18: E = Some(RowId::T18);
+const T19: E = Some(RowId::T19);
 
 /// `EXPECTED[ty][from][to]`, no skips. Columns: Draft, Planned, Specifying, In Progress,
 /// Code Review, QA, PR, Done, Abandoned.
@@ -44,24 +45,24 @@ const T18: E = Some(RowId::T18);
 const EXPECTED: [[[E; 9]; 9]; 3] = [
     // Task
     [
-        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
-        /* Planned     */ [T17, __,  __, T5,  __,  __,  __,  __,  T18],
-        /* Specifying  */ [T17, T16, __, __,  __,  __,  __,  __,  T18],
-        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  __,  T18],
-        /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  __,  T18],
-        /* QA          */ [T17, T16, __, T10, T11, __,  T12, __,  T18],
+        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  T19, T18],
+        /* Planned     */ [T17, __,  __, T5,  __,  __,  __,  T19, T18],
+        /* Specifying  */ [T17, T16, __, __,  __,  __,  __,  T19, T18],
+        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  T19, T18],
+        /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  T19, T18],
+        /* QA          */ [T17, T16, __, T10, T11, __,  T12, T19, T18],
         /* PR          */ [T17, T16, __, T13, __,  __,  __,  T14, T18],
         /* Done        */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
         /* Abandoned   */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
     ],
     // Spec
     [
-        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  __,  T18],
-        /* Planned     */ [T17, __,  T4, __,  __,  __,  __,  __,  T18],
-        /* Specifying  */ [T17, T16, __, T6,  __,  __,  __,  __,  T18],
-        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  __,  T18],
-        /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  __,  T18],
-        /* QA          */ [T17, T16, __, T10, T11, __,  T12, __,  T18],
+        /* Draft       */ [__,  T3,  __, __,  __,  __,  __,  T19, T18],
+        /* Planned     */ [T17, __,  T4, __,  __,  __,  __,  T19, T18],
+        /* Specifying  */ [T17, T16, __, T6,  __,  __,  __,  T19, T18],
+        /* In Progress */ [T17, T16, __, __,  T7,  __,  __,  T19, T18],
+        /* Code Review */ [T17, T16, __, T8,  __,  T9,  __,  T19, T18],
+        /* QA          */ [T17, T16, __, T10, T11, __,  T12, T19, T18],
         /* PR          */ [T17, T16, __, T13, __,  __,  __,  T14, T18],
         /* Done        */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
         /* Abandoned   */ [__,  __,  __, __,  __,  __,  __,  __,  __ ],
@@ -93,7 +94,7 @@ fn row_actors(row: RowId) -> &'static [Role] {
         // R2-11: the coordinator (AS) moves QA -> next stage on the same preconditions.
         RowId::T12 => &[QA, AS, FM, H],
         RowId::T11 => &[AS, FM],
-        RowId::T13 | RowId::T16 | RowId::T17 | RowId::T18 => &[FM, H],
+        RowId::T13 | RowId::T16 | RowId::T17 | RowId::T18 | RowId::T19 => &[FM, H],
         RowId::T14 => &[SYS, FM],
     }
 }

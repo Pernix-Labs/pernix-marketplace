@@ -20,6 +20,11 @@ pub struct PrState {
     /// Time H granted merge permission. None = not granted or revoked.
     pub permission: Option<Millis>,
     pub merged: Option<GitSha>,
+    /// When the PR closed without a merge (Done without a PR, T19). Set by the CI loop, cleared
+    /// when the PR opens again; a new PR entry (re-entering PR) starts without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub closed_at: Option<Millis>,
     pub cleanup_done: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

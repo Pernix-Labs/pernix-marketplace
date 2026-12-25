@@ -1,4 +1,4 @@
-//! The transition table T1-T18 (requirements R3, design D2), precondition evaluation
+//! The transition table T1-T19 (requirements R3, design D2), precondition evaluation
 //! (R5.7) and the move query (R19.4).
 
 use pernix_model::{
@@ -133,8 +133,8 @@ const fn row(
     }
 }
 
-/// Requirements R3, rows T1-T18 in order.
-pub const TRANSITIONS: [Row; 18] = [
+/// Requirements R3, rows T1-T19 in order.
+pub const TRANSITIONS: [Row; 19] = [
     row(
         RowId::T1,
         StatusSet::EMPTY,
@@ -341,6 +341,22 @@ pub const TRANSITIONS: [Row; 18] = [
         &[P::Reason, P::SupersededBy],
         Inputs::REASON.union(Inputs::SUPERSEDED_BY),
     ),
+    // Done without a pull request, with a reason. The foreman needs the human's word (`quote`).
+    // Taken by `move_row` only when the normal Done row refuses (Spec and Task).
+    row(
+        RowId::T19,
+        active().with(Draft).with(Planned),
+        Target::Fixed(Done),
+        SPEC_TASK,
+        &[H, FM],
+        &[
+            P::Reason,
+            P::PrNotLinked,
+            P::AssignmentEnded,
+            P::CleanupDone,
+        ],
+        Inputs::REASON,
+    ),
 ];
 
 /// First stage after `from` in stage order not in `skips` (R6.3). `InProgress` never
@@ -371,6 +387,37 @@ pub fn find_row(ty: ItemType, from: Status, to: Status, skips: Skips) -> Option<
     TRANSITIONS
         .iter()
         .find(|r| r.applies(ty) && r.from.contains(from) && r.target(from, skips) == Some(to))
+}
+
+/// The row a move to `to` takes (R3.3). A move to Done takes T19 when the row the table names
+/// refuses and T19 accepts the same move: T19 is the only way over a Spec or Task without a PR.
+pub fn move_row<B: Board>(
+    item: &Item,
+    to: Status,
+    roles: RoleSet,
+    input: &MoveInput<'_>,
+    board: &B,
+    cap: u16,
+) -> Option<&'static Row> {
+    let t19 = row_by_id(RowId::T19)?;
+    let by_word = to == Status::Done && t19.applies(item.ty) && t19.from.contains(item.status);
+    let Some(row) = find_row(item.ty, item.status, to, item.skips) else {
+        return by_word.then_some(t19);
+    };
+    if !by_word || row.id == RowId::T19 {
+        return Some(row);
+    }
+    let accepts = |r: &Row| {
+        // T19 needs the human's word: the foreman sends its quote.
+        let word = r.id != RowId::T19 || roles.contains(Role::H) || input.quote.is_some();
+        word && actor_allowed(r, item, roles, Action::Move(to), input.quote.is_some()).is_ok()
+            && evaluate(r, item, to, roles, input, board, cap).is_ok()
+    };
+    Some(if !accepts(row) && accepts(t19) {
+        t19
+    } else {
+        row
+    })
 }
 
 /// Row actor rule. H holds FM (R4.3). T18: FM with the human's quote (`quoted`), or without one
@@ -638,6 +685,11 @@ fn check_pre<B: Board>(
             F::SupersededByInvalid,
         ),
         P::PrRef => pass(input.pr.is_some(), F::PrRefMissing),
+        // Only a linked PR that is still open blocks the move (foreman ruling, it_a420aa4cb8).
+        P::PrNotLinked => pass(
+            item.pr.as_ref().is_none_or(|p| p.closed_at.is_some()),
+            F::PrLinked,
+        ),
         P::CiGreen
         | P::NoConflict
         | P::VerdictApproved
@@ -746,7 +798,15 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
     if item.status.is_terminal() {
         return MoveVerdict::Unreachable;
     }
-    let Some(row) = find_row(item.ty, item.status, to, item.skips) else {
+    let probe = MoveInput {
+        reason: Some(""),
+        quote: Some(""),
+        superseded_by: None,
+        pr: Some(0),
+        assignee: None,
+        capacity_override: false,
+    };
+    let Some(row) = move_row(item, to, roles, &probe, board, cap) else {
         return MoveVerdict::Unreachable;
     };
     let mut needs = row.needs;
@@ -754,6 +814,7 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
         RowId::T3 => true,
         RowId::T16 | RowId::T17 => item.assignee == pernix_model::Assignee::Human,
         RowId::T18 => !fm_may_drop(item),
+        RowId::T19 => true,
         _ => false,
     };
     if !roles.contains(H) && human_word {

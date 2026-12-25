@@ -178,6 +178,24 @@ export function noticeFor(
       title: "Merged",
       body: `PR #${pr.number} merged. Cleanup is running.`,
     };
+  if (v.status === "done" && v.outcome === "closed-without-pr") {
+    const h = lastStatusTo(v, "done");
+    const op = h && typeof h.op === "object" && "status" in h.op ? h.op.status : null;
+    const by = h?.actor ?? v.createdBy;
+    const forYou = op?.quote && by !== "human" ? " for you" : "";
+    const said = `${op?.reason ? `“${op.reason}” ` : ""}${op?.quote ? `Quote: “${op.quote}” ` : ""}`;
+    return {
+      tone: "sealed",
+      title: `Closed without a pull request · ${dayText(h?.at ?? v.statusSince)}`,
+      body: (
+        <>
+          Closed by <Who a={by} text={actorText} />
+          {forYou}. {said}This item is read-only.
+        </>
+      ),
+      action: { label: "New follow-up", href: `/items/new?from=${v.id}` },
+    };
+  }
   if (v.status === "done")
     return {
       tone: "sealed",

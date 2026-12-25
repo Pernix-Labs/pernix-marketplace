@@ -125,6 +125,7 @@ const ops = variants<Op>()(
       once: false,
     },
   },
+  { "pr-closed": true },
   { priority: { from: "medium", to: "high", quote: "customer ask" } },
   { size: { from: "small", to: "large" } },
   { category: { from: "bug", to: "chore" } },

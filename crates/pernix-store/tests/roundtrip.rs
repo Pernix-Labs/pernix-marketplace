@@ -863,6 +863,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                 cleanup_done,
             )| PrState {
                 number,
+                closed_at: None,
                 head,
                 ci: pick(
                     &[
