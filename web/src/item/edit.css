@@ -42,25 +42,9 @@
 .px-sheet__body > .px-edit__msg {
   margin: 0;
 }
-/* With its margin the 16 px box of the chevron it replaces, so the value does not move; the border is the icons' 1.5 stroke. */
-.px-edit__spin {
-  flex: none;
-  width: var(--space-3);
-  height: var(--space-3);
-  margin: var(--space-0-5);
-  border: 1.5px solid currentColor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: px-edit-spin 0.8s linear infinite;
-}
 .px-kv__edit .px-edit__spin {
   color: var(--ink-2);
 }
 .px-btn .px-edit__spin {
   margin: 0 var(--space-1) 0 0;
-}
-@keyframes px-edit-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

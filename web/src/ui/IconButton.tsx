@@ -8,7 +8,11 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "chi
   label: string;
   variant?: "ghost" | "secondary";
   size?: "md" | "sm" | "touch";
+  /** Busy: stays focusable and named, ignores activation, and shows the busy ring in place of the icon (R9.7). */
+  busy?: boolean;
 };
+
+const ignore = (e: Event) => e.preventDefault();
 
 export function IconButton({
   icon,
@@ -16,7 +20,9 @@ export function IconButton({
   variant = "ghost",
   size = "md",
   type = "button",
+  busy,
   class: cls,
+  onClick,
   ...rest
 }: IconButtonProps) {
   return (
@@ -24,10 +30,13 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
+      aria-disabled={busy ? "true" : undefined}
+      aria-busy={busy ? "true" : undefined}
       class={`px-iconbtn px-iconbtn--${variant} px-iconbtn--${size}${cls ? ` ${cls}` : ""}`}
+      onClick={busy ? ignore : onClick}
       {...rest}
     >
-      <Icon name={icon} />
+      {busy ? <span class="px-edit__spin" aria-hidden="true" /> : <Icon name={icon} />}
     </button>
   );
 }
