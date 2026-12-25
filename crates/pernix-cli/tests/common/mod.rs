@@ -593,6 +593,21 @@ pub fn planned_as(
     model: &str,
     effort: &str,
 ) -> String {
+    planned_in(d, fakes, ty, title, agent, model, effort, "proj")
+}
+
+/// `planned_as` in project `project`.
+#[allow(clippy::too_many_arguments, dead_code)]
+pub fn planned_in(
+    d: &Daemon,
+    fakes: &Path,
+    ty: &str,
+    title: &str,
+    agent: &str,
+    model: &str,
+    effort: &str,
+    project: &str,
+) -> String {
     let desc = d.scratch.root.join("desc.md");
     std::fs::write(&desc, "Do the work.\n").expect("description");
     let mut args = vec![
@@ -604,7 +619,7 @@ pub fn planned_as(
         "--title",
         title,
         "--project",
-        "proj",
+        project,
         "--repo",
         "r1",
         "--status",

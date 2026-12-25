@@ -9,11 +9,13 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use pernix_model::text::{ContentHash, parse_handle, parse_machine_name};
-use pernix_model::wire::{ActorView, ConsultSessionView, ConsultTurnView, ExpertView};
+use pernix_model::text::{ContentHash, parse_handle};
+use pernix_model::wire::{
+    ActorView, ConsultSessionView, ConsultTurnView, ExpertStartView, ExpertView,
+};
 use pernix_model::{
-    Actor, ConsultFile, ConsultId, ConsultLine, ExpertRef, FailReason, GitFile, GitSnapshot,
-    ItemId, Millis, ProjectEventId, QUESTION_MAX, RoleAgent, TurnOutcome,
+    ConsultFile, ConsultId, ConsultLine, ConsultPost, ExpertRef, FailReason, GitFile, GitSnapshot,
+    ItemId, Millis, QUESTION_MAX, RoleAgent, TurnOutcome,
 };
 use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,9 @@ const POLL: Duration = Duration::from_secs(1);
 /// Orca's own wait for the expert's idle prompt, and our kill after it.
 const IDLE_MS: u128 = 60_000;
 const IDLE_KILL: Duration = Duration::from_secs(70);
+/// Bytes a `sent` line's git snapshot may take: above it `git` is null, so the line always fits
+/// the route's body cap (a path plus its hash and the JSON around them per file).
+const SNAPSHOT_MAX: usize = 1 << 20;
 
 /// What an asker or waiter knows about one open turn.
 struct Turn<'a> {
@@ -65,7 +70,7 @@ pub(crate) fn ask(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let gone = Gone::start();
+    let caller = Caller::start();
     // D18 1: Orca.
     let orca = orca_write::orca_source(cfg!(feature = "fake"), env);
     let (Some(me), Some(wt), Some(exe)) = (
@@ -83,7 +88,7 @@ pub(crate) fn ask(
         return Err(project::usage(err, "Experts can't start on Windows yet."));
     }
     // D18 4: an expert never asks an expert (Q3, D9), before any request.
-    if std::env::var_os("PERNIX_EXPERT_RUN").is_some() {
+    if env.pernix_expert_run.is_some() {
         let _ = writeln!(err, "An expert can't ask another expert.");
         return Err(Local::ExpertRun.code());
     }
@@ -153,14 +158,8 @@ pub(crate) fn ask(
             "The question is over 1 MB. Shorten it, or point to files with --file.",
         ));
     }
-    // D18 11: the session.
-    let raw = d.answer(
-        Method::Get,
-        &format!("/api/items/{}/consultations", a.item),
-        &[],
-        None,
-        err,
-    )?;
+    // D18 11: the session; all of the item's for a new one (D16 5 closes the asker's idle ones).
+    let raw = crate::expert::consultations_body(d, a.item, a.session, err)?;
     let sessions: Vec<ConsultSessionView<'_>> =
         serde_json::from_slice(&raw).map_err(|_| project::internal(err))?;
     let prior = match a.session {
@@ -194,7 +193,7 @@ pub(crate) fn ask(
     // The expert's start; refused in a paused project as every agent start.
     let body = json!({ "name": e.name }).to_string();
     let path = format!("/api/items/{}/expert-start", a.item);
-    let start: Start =
+    let start: ExpertStartView =
         serde_json::from_slice(&d.answer(Method::Post, &path, body.as_bytes(), None, err)?)
             .map_err(|_| project::internal(err))?;
 
@@ -202,7 +201,16 @@ pub(crate) fn ask(
         Some(s) => (s.id, s.turns.last().map_or(1, |t| t.turn + 1)),
         None => (new_cs(err)?, 1),
     };
-    remember(global, env, cs, a.item);
+    let chats = chats_file(global, env);
+    if let (Some(f), None) = (&chats, prior) {
+        // Review DATA-1: a terminal an earlier ask of this asker opened but no line records.
+        close_unrecorded(&exe, f, a.item, me, &sessions);
+    }
+    remember(
+        chats.as_deref(),
+        &[&cs.to_string(), &a.item.to_string()],
+        err,
+    );
     let mut text = q.clone();
     if !files.is_empty() {
         let list: Vec<String> = files
@@ -214,57 +222,77 @@ pub(crate) fn ask(
     if a.allow_changes {
         text.push_str("\n\nYou may change files for this question.");
     }
+    let deadline = Instant::now() + Duration::from_secs(a.wait.unwrap_or(WAIT_DEFAULT));
+    // `--wait` ends with the same ask: no `started` line names the new turn yet.
+    let again = Report {
+        cs,
+        turn,
+        next: ask_again(e.name, a.item, a.session),
+        same_ask: true,
+    };
     let live = prior.and_then(|s| s.terminal);
-    let (handle, rev, agent) = match (live, prior) {
-        // A follow-up into the live terminal keeps the rev and unit it started with.
-        (Some(h), Some(s)) => {
-            let last = s.turns.last();
-            let rev = last.and_then(|t| t.rev).unwrap_or(start.rev);
-            let agent = last.and_then(|t| t.agent).unwrap_or(start.agent);
-            let deadline = Instant::now() + Duration::from_secs(a.wait.unwrap_or(WAIT_DEFAULT));
-            let again = IdleEnd {
-                cs,
-                turn,
-                next: ask_again(e.name, a.item, cs),
-            };
-            idle_row(&exe, h, deadline, &again, &gone, out, err)?;
-            (h.to_owned(), rev, agent)
+    // pernixd keeps the definition a live terminal started with (D16), so the ask sends only
+    // the expert id.
+    let (handle, opened) = match live {
+        Some(h) => {
+            idle_row(&exe, h, deadline, &again, &caller, out, err)?;
+            (h.to_owned(), false)
         }
-        _ => {
+        None => {
             if prior.is_none() {
                 close_idle(&exe, me, &sessions);
             }
             if let Some(s) = prior {
                 text = replay(s, &text);
             }
-            let h = open_terminal(&exe, wt, &start, cs, a.item, &gone, err)?;
-            (h, start.rev, start.agent)
+            let l = Opening {
+                chats: chats.as_deref(),
+                cs,
+                item: a.item,
+                asker: me,
+                report: &again,
+                deadline,
+            };
+            (
+                open_terminal(&exe, wt, &start, &l, &caller, out, err)?,
+                true,
+            )
         }
     };
-    let started = ConsultLine::Started {
+    let started = ConsultPost::Started {
         id: cs,
         turn,
         at: now(),
-        by: Actor::Human,
         expert: ExpertRef::Project(start.expert),
-        rev: Some(rev),
-        name: start.name.as_str().into(),
-        agent,
-        machine: parse_machine_name("unset").map_err(|_| project::internal(err))?,
         terminal: parse_handle(&handle).map_err(|_| project::internal(err))?,
         q: q.as_str().into(),
         files,
     };
-    post_line(d, a.item, &started, err)?;
+    if let Err(c) = post_line(d, a.item, &started, err) {
+        // Review DATA-2 (a): no line records the terminal this ask opened.
+        if opened {
+            close_expert_terminal(&exe, &handle);
+        }
+        return Err(c);
+    }
     let git = snapshot(&top, env);
-    let sent_at = send(&exe, &handle, &text, err)?;
-    let sent = ConsultLine::Sent {
-        id: cs,
-        turn,
-        sent_at,
-        git: git.clone(),
+    let sent = send(&exe, &handle, &text, err).and_then(|sent_at| {
+        let p = ConsultPost::Sent {
+            id: cs,
+            turn,
+            sent_at,
+            git: git.clone(),
+        };
+        post_line(d, a.item, &p, err).map(|_| sent_at)
+    });
+    let sent_at = match sent {
+        Ok(at) => at,
+        Err(c) => {
+            // Review DATA-2 (b): the turn has no `sent` line, so no watch could end it.
+            fail_turn(d, &exe, a.item, cs, turn, &handle, opened);
+            return Err(c);
+        }
     };
-    post_line(d, a.item, &sent, err)?;
     let t = Turn {
         item: a.item,
         cs,
@@ -282,47 +310,80 @@ pub(crate) fn ask(
         &t,
         &top,
         a.wait.unwrap_or(WAIT_DEFAULT),
-        &gone,
+        &caller,
         env,
         out,
         err,
     )
 }
 
-/// The expert's start from `POST /api/items/{id}/expert-start`.
-#[derive(Deserialize)]
-struct Start {
-    expert: ProjectEventId,
-    rev: ProjectEventId,
-    name: String,
-    agent: RoleAgent,
-    persona: String,
+/// Ends a turn whose send failed. A terminal this ask opened is closed, so pernixd records
+/// the turn `closed`; a follow-up into a live terminal records the failed end here and keeps
+/// the terminal for the next question.
+fn fail_turn(
+    d: &Daemon,
+    exe: &Path,
+    item: ItemId,
+    cs: ConsultId,
+    turn: u32,
+    handle: &str,
+    opened: bool,
+) {
+    if opened {
+        close_expert_terminal(exe, handle);
+        return;
+    }
+    let end = ConsultPost::Ended {
+        id: cs,
+        turn,
+        at: now(),
+        outcome: TurnOutcome::Failed {
+            reason: FailReason::Stopped,
+        },
+        ms: 0,
+        changed_while_working: None,
+        whole_wait: false,
+    };
+    let _ = post_line(d, item, &end, &mut io::sink());
 }
 
 fn open(t: &ConsultTurnView<'_>) -> bool {
     t.answer.is_none() && t.failed.is_none()
 }
 
+/// What `open_terminal` needs beside the start: where it notes the new terminal and how it
+/// reports `--wait`.
+struct Opening<'a> {
+    chats: Option<&'a Path>,
+    cs: ConsultId,
+    item: ItemId,
+    asker: &'a str,
+    report: &'a Report,
+    deadline: Instant,
+}
+
 /// D2: the expert's terminal in the asker's worktree, without `--keep-open`, then the idle
-/// wait, repeated while a prompt blocks it (D6a 5). Returns the handle.
+/// wait, repeated while a prompt blocks it (D6a 5) until `--wait`: then the `waiting` report,
+/// exit 51. The new handle is noted in the local chats map first, so on every way out the
+/// asker's next ask can close it while no line records it (review DATA-1). Returns the handle.
 fn open_terminal(
     exe: &Path,
     wt: &str,
-    s: &Start,
-    cs: ConsultId,
-    item: ItemId,
-    gone: &Gone,
+    s: &ExpertStartView,
+    o: &Opening<'_>,
+    caller: &Caller,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<String, u8> {
-    let cs_text = cs.to_string();
-    let item_text = item.to_string();
+    let cs_text = o.cs.to_string();
+    let item_text = o.item.to_string();
     let model = s.agent.model.map(|m| m.as_str().to_owned());
     let effort = s.agent.effort.map(|e| crate::out::name(&e));
     let l = ExpertLaunch {
         consult: &cs_text,
         item: &item_text,
         name: &s.name,
-        persona: &s.persona,
+        instructions: &s.instructions,
         agent: s.agent.agent.as_str(),
         model: model.as_deref(),
         effort: effort.as_deref(),
@@ -340,16 +401,19 @@ fn open_terminal(
     let h = orca_write::terminal_create(exe, wt, &cmd, Some(&title), false, ORCA_CALL_KILL)
         .map_err(|e| orca_failed(err, "terminal create", &e))?;
     let h = h.as_str().to_owned();
+    remember(o.chats, &[&cs_text, &item_text, &h, o.asker], err);
     let mut told = None;
     loop {
-        if gone.now() {
+        if caller.is_gone() {
             return Err(Code::Running.code());
         }
         match orca_write::terminal_wait(exe, &h, IDLE_MS, IDLE_KILL) {
             Ok(None) => return Ok(h),
             Ok(Some(why)) => {
+                if Instant::now() >= o.deadline {
+                    return Err(report(out, err, o.report, Some(("permission", &why))));
+                }
                 if told.as_deref() != Some(&*why) {
-                    // No `started` line yet, so no wait command can find this turn.
                     let _ = writeln!(
                         err,
                         "The expert waits for a person in its terminal: {why}. Answer it there, then run the same pernix expert ask again."
@@ -358,15 +422,51 @@ fn open_terminal(
                 }
             }
             Err(e) => {
-                orca_worker_close(exe, &h);
+                close_expert_terminal(exe, &h);
                 return Err(orca_failed(err, "terminal wait", &e));
             }
         }
     }
 }
 
-fn orca_worker_close(exe: &Path, h: &str) {
+fn close_expert_terminal(exe: &Path, h: &str) {
     let _ = crate::orca_worker::terminal_close(exe, h, ORCA_CALL_KILL);
+}
+
+/// Review DATA-1: closes each terminal the chats map notes for `item` and asker `me` whose chat
+/// has no line on the item (`sessions`: all of them): a start that never got its `started`
+/// line. One `terminal list` read; none when it fails.
+fn close_unrecorded(
+    exe: &Path,
+    chats: &Path,
+    item: ItemId,
+    me: &str,
+    sessions: &[ConsultSessionView<'_>],
+) {
+    let Ok(text) = std::fs::read_to_string(chats) else {
+        return;
+    };
+    let item = item.to_string();
+    let noted: Vec<&str> = text
+        .lines()
+        .filter_map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
+            [cs, i, h, a] if i == item && a == me => Some((cs, h)),
+            _ => None,
+        })
+        .filter(|(cs, _)| !sessions.iter().any(|s| s.id.to_string() == *cs))
+        .map(|(_, h)| h)
+        .collect();
+    if noted.is_empty() {
+        return;
+    }
+    let Some(live) = crate::orca_worker::terminal_read(exe) else {
+        return;
+    };
+    for h in noted {
+        if live.handles.contains(h) {
+            close_expert_terminal(exe, h);
+        }
+    }
 }
 
 fn orca_failed(err: &mut dyn Write, step: &str, e: &CallError) -> u8 {
@@ -381,28 +481,83 @@ fn orca_failed(err: &mut dyn Write, step: &str, e: &CallError) -> u8 {
     Code::Unavailable.code()
 }
 
-/// What `idle_row` prints at `--wait`: no `started` line names the new turn yet, so `next`
-/// is the same ask.
-struct IdleEnd {
+/// What a `--wait` that ends before the answer reports: the chat, its turn and the command
+/// to run next. `same_ask`: no `started` line names the turn yet, so `next` is the same ask.
+struct Report {
     cs: ConsultId,
     turn: u32,
     next: String,
+    same_ask: bool,
+}
+
+/// Prints the `running` or `waiting` JSON and its stderr line (Appendix B), returns exit 50
+/// or 51: the one output contract of `ask` and `wait` (review DRY-8).
+fn report(
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    r: &Report,
+    waiting: Option<(&str, &str)>,
+) -> u8 {
+    let next = &*r.next;
+    match waiting {
+        None => {
+            let v = Running {
+                status: "running",
+                consultation: r.cs,
+                turn: r.turn,
+                next,
+            };
+            line(out, &to_json(&v));
+            let _ = if r.same_ask {
+                writeln!(
+                    err,
+                    "Still answering an earlier message. Run the same pernix expert ask again."
+                )
+            } else {
+                writeln!(err, "Still answering. Run: {next}")
+            };
+            Code::Running.code()
+        }
+        Some((why, detail)) => {
+            let v = Waiting {
+                status: "waiting",
+                why,
+                detail,
+                consultation: r.cs,
+                turn: r.turn,
+                next,
+            };
+            line(out, &to_json(&v));
+            let _ = if r.same_ask {
+                writeln!(
+                    err,
+                    "The expert waits for a person in its terminal: {detail}. Answer it there, then run the same pernix expert ask again."
+                )
+            } else {
+                writeln!(
+                    err,
+                    "The expert waits for a person in its terminal: {detail}. Run: {next}"
+                )
+            };
+            Code::Waiting.code()
+        }
+    }
 }
 
 /// D6a 2: a question goes only to an idle agent: waits while its row is `working` or `waiting`,
-/// until `deadline` (D6a 6), then `running` or `waiting` JSON.
+/// until `deadline` (D6a 6), then the `running` or `waiting` report.
 fn idle_row(
     exe: &Path,
     h: &str,
     deadline: Instant,
-    e: &IdleEnd,
-    gone: &Gone,
+    r: &Report,
+    caller: &Caller,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
     loop {
         let waiting = match ps_row(exe, h) {
-            Some(r) if r.state != "done" => match live(&r.rule()) {
+            Some(row) if row.state != "done" => match live(&row.rule()) {
                 Live::Waiting(kind, msg) => Some((
                     kind.unwrap_or("permission").to_owned(),
                     msg.unwrap_or_default().to_owned(),
@@ -412,60 +567,36 @@ fn idle_row(
             _ => return Ok(()),
         };
         if Instant::now() >= deadline {
-            let o = match &waiting {
-                None => to_json(&Running {
-                    status: "running",
-                    consultation: e.cs,
-                    turn: e.turn,
-                    next: &e.next,
-                }),
-                Some((why, detail)) => to_json(&Waiting {
-                    status: "waiting",
-                    why,
-                    detail,
-                    consultation: e.cs,
-                    turn: e.turn,
-                    next: &e.next,
-                }),
-            };
-            line(out, &o);
-            let _ = match &waiting {
-                None => writeln!(
-                    err,
-                    "Still answering an earlier message. Run the same pernix expert ask again."
-                ),
-                Some((_, detail)) => writeln!(
-                    err,
-                    "The expert waits for a person in its terminal: {detail}. Answer it there, then run the same pernix expert ask again."
-                ),
-            };
-            return Err(if waiting.is_some() {
-                Code::Waiting.code()
-            } else {
-                Code::Running.code()
-            });
+            let w = waiting.as_ref().map(|(k, m)| (k.as_str(), m.as_str()));
+            return Err(report(out, err, r, w));
         }
-        if gone.sleep() {
+        if caller.sleep() {
             return Err(Code::Running.code());
         }
     }
 }
 
-/// The same ask: `pernix expert ask "<name>" --item <id> --session <cs> "<question>"`.
-fn ask_again(name: &str, item: ItemId, cs: ConsultId) -> String {
-    format!("pernix expert ask \"{name}\" --item {item} --session {cs} \"<question>\"")
+/// The same ask: `pernix expert ask "<name>" --item <id> [--session <cs>] "<question>"`.
+fn ask_again(name: &str, item: ItemId, cs: Option<ConsultId>) -> String {
+    match cs {
+        Some(cs) => {
+            format!("pernix expert ask \"{name}\" --item {item} --session {cs} \"<question>\"")
+        }
+        None => format!("pernix expert ask \"{name}\" --item {item} \"<question>\""),
+    }
 }
 
 /// D16 5: before a new consultation's terminal, the asker's other expert terminals with no open
 /// turn close (one idle expert terminal per asker).
 fn close_idle(exe: &Path, me: &str, sessions: &[ConsultSessionView<'_>]) {
     for s in sessions {
-        let mine = matches!(s.asker, ActorView::Agent { handle, .. } if handle == me);
+        let last = s.turns.last();
+        let mine = matches!(last.map(|t| &t.asker), Some(ActorView::Agent { handle, .. }) if *handle == me);
         if let Some(h) = s.terminal
             && mine
-            && s.turns.last().is_none_or(|t| !open(t))
+            && last.is_none_or(|t| !open(t))
         {
-            orca_worker_close(exe, h);
+            close_expert_terminal(exe, h);
         }
     }
 }
@@ -519,27 +650,19 @@ fn send(exe: &Path, h: &str, text: &str, err: &mut dyn Write) -> Result<Millis, 
     })
 }
 
+/// Posts `l`; returns the line pernixd recorded.
 fn post_line(
     d: &Daemon,
     item: ItemId,
-    l: &ConsultLine,
+    l: &ConsultPost,
     err: &mut dyn Write,
 ) -> Result<ConsultLine, u8> {
     // shortcut: consultation lines have no fallible serialize path.
     let body = serde_json::to_vec(l).unwrap_or_default();
-    let key = format!("ex-{}-{}-{}", l.id(), l.turn(), kind(l));
+    let key = format!("ex-{}-{}-{}", l.id(), l.turn(), l.kind());
     let path = format!("/api/items/{item}/consultations");
     let b = d.answer(Method::Post, &path, &body, Some(&key), err)?;
     serde_json::from_slice(&b).map_err(|_| project::internal(err))
-}
-
-fn kind(l: &ConsultLine) -> &'static str {
-    match l {
-        ConsultLine::Started { .. } => "started",
-        ConsultLine::Sent { .. } => "sent",
-        ConsultLine::Stop { .. } => "stop",
-        ConsultLine::Ended { .. } => "ended",
-    }
 }
 
 // ---- wait and stop ----
@@ -552,10 +675,10 @@ pub(crate) fn wait(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let gone = Gone::start();
+    let caller = Caller::start();
     let item = recall(global, env, w.session, err)?;
     let exe = orca_write::orca_source(cfg!(feature = "fake"), env);
-    let raw = fetch(d, item, err)?;
+    let raw = fetch(d, item, Some(w.session), err)?;
     let sessions = parse(&raw, err)?;
     let s = sessions.iter().find(|s| s.id == w.session);
     let Some(t) = s.and_then(|s| s.turns.iter().find(|t| t.turn == w.turn)) else {
@@ -564,7 +687,7 @@ pub(crate) fn wait(
             &format!("No chat {}#{} on {item}.", w.session, w.turn),
         ));
     };
-    let name = s.map_or(String::new(), |s| s.expert.to_string());
+    let name = s.map_or(String::new(), |s| s.expert_name.to_string());
     let turn = Turn {
         item,
         cs: w.session,
@@ -587,7 +710,7 @@ pub(crate) fn wait(
         &turn,
         &top,
         w.wait.unwrap_or(WAIT_DEFAULT),
-        &gone,
+        &caller,
         env,
         out,
         err,
@@ -604,7 +727,7 @@ pub(crate) fn stop(
     err: &mut dyn Write,
 ) -> Result<(), u8> {
     let item = recall(global, env, s.session, err)?;
-    let raw = fetch(d, item, err)?;
+    let raw = fetch(d, item, Some(s.session), err)?;
     let before = parse(&raw, err)?;
     let handle = before
         .iter()
@@ -617,12 +740,12 @@ pub(crate) fn stop(
     if let (Some(h), Some(exe)) = (handle, orca_write::orca_source(cfg!(feature = "fake"), env))
         && listed(&exe, &h) != Some(false)
     {
-        orca_worker_close(&exe, &h);
+        close_expert_terminal(&exe, &h);
     }
     let name = before
         .iter()
         .find(|x| x.id == s.session)
-        .map_or(String::new(), |x| x.expert.to_string());
+        .map_or(String::new(), |x| x.expert_name.to_string());
     print_end(d, item, &name, &end, false, false, out, err)
 }
 
@@ -637,7 +760,7 @@ fn follow(
     t: &Turn<'_>,
     top: &Path,
     wait_s: u64,
-    gone: &Gone,
+    caller: &Caller,
     env: &Env,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -646,7 +769,7 @@ fn follow(
     let mut waiting: Option<(String, String)> = None;
     loop {
         // An end pernixd or a stop already recorded.
-        let raw = fetch(d, t.item, err)?;
+        let raw = fetch(d, t.item, Some(t.cs), err)?;
         let rec = parse(&raw, err)?
             .iter()
             .find(|s| s.id == t.cs)
@@ -691,49 +814,17 @@ fn follow(
             }
         }
         if Instant::now() >= until {
-            return not_yet(t, waiting.as_ref(), out, err);
+            let r = Report {
+                cs: t.cs,
+                turn: t.turn,
+                next: format!("pernix expert wait {} --turn {}", t.cs, t.turn),
+                same_ask: false,
+            };
+            let w = waiting.as_ref().map(|(k, m)| (k.as_str(), m.as_str()));
+            return Err(report(out, err, &r, w));
         }
-        if gone.sleep() {
+        if caller.sleep() {
             return Err(Code::Running.code());
-        }
-    }
-}
-
-/// `running` or `waiting` JSON and its stderr line (Appendix B).
-fn not_yet(
-    t: &Turn<'_>,
-    waiting: Option<&(String, String)>,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<(), u8> {
-    let next = format!("pernix expert wait {} --turn {}", t.cs, t.turn);
-    match waiting {
-        None => {
-            let v = Running {
-                status: "running",
-                consultation: t.cs,
-                turn: t.turn,
-                next: &next,
-            };
-            line(out, &to_json(&v));
-            let _ = writeln!(err, "Still answering. Run: {next}");
-            Err(Code::Running.code())
-        }
-        Some((why, detail)) => {
-            let v = Waiting {
-                status: "waiting",
-                why,
-                detail,
-                consultation: t.cs,
-                turn: t.turn,
-                next: &next,
-            };
-            line(out, &to_json(&v));
-            let _ = writeln!(
-                err,
-                "The expert waits for a person in its terminal: {detail}. Run: {next}"
-            );
-            Err(Code::Waiting.code())
         }
     }
 }
@@ -777,12 +868,16 @@ fn end_turn(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    // Review DATA-5: only the worktree the send's snapshot came from, and only a read end
+    // snapshot, compares; otherwise nothing is known about changed files.
     let changed = t
         .git
         .as_ref()
-        .map(|g| changed(g, &snapshot(top, env).unwrap_or_default()));
+        .filter(|g| Path::new(&*g.root) == top)
+        .zip(snapshot(top, env))
+        .map(|(g, now)| changed(g, &now));
     let at = now();
-    let end = ConsultLine::Ended {
+    let end = ConsultPost::Ended {
         id: t.cs,
         turn: t.turn,
         at,
@@ -907,7 +1002,7 @@ fn print_end(
         TurnOutcome::Failed {
             reason: FailReason::Stopped,
         } => {
-            let raw = fetch(d, item, &mut io::sink()).unwrap_or_default();
+            let raw = fetch(d, item, Some(*id), &mut io::sink()).unwrap_or_default();
             let who = parse(&raw, &mut io::sink())
                 .ok()
                 .and_then(|ss| {
@@ -941,13 +1036,7 @@ impl Row {
     fn rule(&self) -> AgentRow<'_> {
         AgentRow {
             address: &self.address,
-            state: match self.state.as_str() {
-                "working" => RowState::Working,
-                "done" => RowState::Done,
-                "waiting" => RowState::Waiting,
-                "blocked" => RowState::Blocked,
-                _ => RowState::Other,
-            },
+            state: RowState::parse(&self.state),
             state_started_at: Millis(self.started),
             last_assistant_message: &self.last,
             program_kind: self.kind.as_deref(),
@@ -987,18 +1076,15 @@ fn ps_row(exe: &Path, h: &str) -> Option<Row> {
     })
 }
 
-/// D6a 4: whether `h` is in a good `orca terminal list --json` read (exit 0, `ok: true`);
-/// None when the read says nothing.
+/// D6a 4: whether `h` is in a good `orca terminal list` read; None when the read says
+/// nothing: it failed, or it is cut short without `h`.
 fn listed(exe: &Path, h: &str) -> Option<bool> {
-    let v = orca_write::orca_json(
-        exe,
-        &["terminal", "list", "--json"].map(OsStr::new),
-        ORCA_CALL_KILL,
-    )
-    .ok()
-    .filter(|v| v["ok"] == true)?;
-    let rows = v.pointer("/result/terminals")?.as_array()?;
-    Some(rows.iter().any(|t| t["handle"] == h))
+    let live = crate::orca_worker::terminal_read(exe)?;
+    match live.handles.contains(h) {
+        true => Some(true),
+        false if live.truncated => None,
+        false => Some(false),
+    }
 }
 
 // ---- local checks ----
@@ -1038,7 +1124,7 @@ fn snapshot(top: &Path, env: &Env) -> Option<GitSnapshot> {
         &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
         env,
     )?;
-    let mut files = Vec::new();
+    let mut paths = Vec::new();
     let mut parts = s.split('\0');
     while let Some(e) = parts.next() {
         let path = match e.as_bytes().first() {
@@ -1054,17 +1140,27 @@ fn snapshot(top: &Path, env: &Env) -> Option<GitSnapshot> {
             _ => None,
         };
         if let Some(p) = path.filter(|p| !p.is_empty()) {
-            let sha = std::fs::read(top.join(p))
-                .ok()
-                .map(|b| ContentHash(Sha256::digest(&b).into()));
-            files.push(GitFile {
-                path: p.into(),
-                sha256: sha,
-            });
+            paths.push(p);
         }
     }
+    // Review DATA-4: a path, its 64-hex hash and about 30 bytes of JSON per file.
+    if paths.iter().map(|p| p.len() + 100).sum::<usize>() > SNAPSHOT_MAX {
+        return None;
+    }
+    let mut files: Vec<GitFile> = paths
+        .into_iter()
+        .map(|p| GitFile {
+            path: p.into(),
+            sha256: std::fs::read(top.join(p))
+                .ok()
+                .map(|b| ContentHash(Sha256::digest(&b).into())),
+        })
+        .collect();
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    Some(GitSnapshot { files })
+    Some(GitSnapshot {
+        root: top.to_string_lossy().into(),
+        files,
+    })
 }
 
 /// Paths whose state differs between the two snapshots.
@@ -1170,23 +1266,23 @@ fn question(q: &str, err: &mut dyn Write) -> Result<String, u8> {
 
 // ---- the caller (D6a 6) ----
 
-/// Whether `ask` or `wait` lost its caller: SIGHUP (or another stop signal), a closed stdout,
-/// or its parent process gone.
-struct Gone {
+/// The process that called `ask` or `wait`; it is gone after SIGHUP (or another stop signal),
+/// a closed stdout, or when the parent process is gone.
+struct Caller {
     #[cfg(unix)]
     parent: u32,
 }
 
-impl Gone {
-    fn start() -> Gone {
+impl Caller {
+    fn start() -> Caller {
         let _ = sig::install();
-        Gone {
+        Caller {
             #[cfg(unix)]
             parent: std::os::unix::process::parent_id(),
         }
     }
 
-    fn now(&self) -> bool {
+    fn is_gone(&self) -> bool {
         #[cfg(unix)]
         if std::os::unix::process::parent_id() != self.parent || stdout_closed() {
             return true;
@@ -1198,12 +1294,12 @@ impl Gone {
     fn sleep(&self) -> bool {
         let until = Instant::now() + POLL;
         while Instant::now() < until {
-            if self.now() {
+            if self.is_gone() {
                 return true;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        self.now()
+        self.is_gone()
     }
 }
 
@@ -1230,15 +1326,14 @@ fn get(d: &Daemon, path: &str, err: &mut dyn Write) -> Result<Value, u8> {
     serde_json::from_slice(&b).map_err(|_| project::internal(err))
 }
 
-/// `GET /api/items/{id}/consultations` as bytes; parse with [`parse`].
-fn fetch(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<Vec<u8>, u8> {
-    d.answer(
-        Method::Get,
-        &format!("/api/items/{item}/consultations"),
-        &[],
-        None,
-        err,
-    )
+/// `GET /api/items/{id}/consultations?session=<cs>` as bytes; parse with [`parse`].
+fn fetch(
+    d: &Daemon,
+    item: ItemId,
+    cs: Option<ConsultId>,
+    err: &mut dyn Write,
+) -> Result<Vec<u8>, u8> {
+    crate::expert::consultations_body(d, item, cs, err)
 }
 
 fn parse<'a>(raw: &'a [u8], err: &mut dyn Write) -> Result<Vec<ConsultSessionView<'a>>, u8> {
@@ -1255,33 +1350,44 @@ fn new_cs(err: &mut dyn Write) -> Result<ConsultId, u8> {
 }
 
 /// `<data>/expert-chats`: which item a chat is on, for `wait` and `stop` (their forms name the
-/// chat only). Written by `ask`; one `cs_… it_…` line per chat.
+/// chat only), and each expert terminal `ask` opened. Written by `ask`: a `cs_… it_…` line per
+/// chat, a `cs_… it_… <terminal> <asker>` line per opened terminal.
 fn chats_file(global: &Global, env: &Env) -> Option<PathBuf> {
     conn::data_dir(global.data_dir.as_deref(), env).map(|d| d.join("expert-chats"))
 }
 
-fn remember(global: &Global, env: &Env, cs: ConsultId, item: ItemId) {
-    let Some(f) = chats_file(global, env) else {
+/// Appends one line of `words` unless the same line is there; a failed write warns (review
+/// DATA-11): `wait` and `stop` depend on it.
+fn remember(f: Option<&Path>, words: &[&str], err: &mut dyn Write) {
+    let Some(f) = f else {
         return;
     };
-    if recall_in(&f, cs).is_some() {
+    let line = words.join(" ");
+    if std::fs::read_to_string(f).is_ok_and(|t| t.lines().any(|l| l == line)) {
         return;
     }
-    let line = format!("{cs} {item}\n");
-    let _ = std::fs::OpenOptions::new()
+    let r = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(f)
-        .and_then(|mut w| w.write_all(line.as_bytes()));
+        .and_then(|mut w| w.write_all(format!("{line}\n").as_bytes()));
+    if let Err(e) = r {
+        let _ = writeln!(
+            err,
+            "warning: could not note chat {} of {} on this computer: {e}. pernix expert wait and stop may not find it.",
+            words[0],
+            words.get(1).copied().unwrap_or_default()
+        );
+    }
 }
 
 fn recall_in(f: &Path, cs: ConsultId) -> Option<ItemId> {
     let text = std::fs::read_to_string(f).ok()?;
     let want = cs.to_string();
     text.lines()
-        .filter_map(|l| l.split_once(' '))
-        .find(|(c, _)| *c == want)
-        .and_then(|(_, i)| ItemId::parse(i.trim()).ok())
+        .map(|l| l.split(' '))
+        .find_map(|mut w| (w.next() == Some(&*want)).then(|| w.next()).flatten())
+        .and_then(|i| ItemId::parse(i.trim()).ok())
 }
 
 fn recall(global: &Global, env: &Env, cs: ConsultId, err: &mut dyn Write) -> Result<ItemId, u8> {
@@ -1352,8 +1458,8 @@ mod tests {
     #[test]
     fn replay_text() {
         let raw = json!({
-            "id": "cs_3f9a12bc04", "expert": "DBA", "machine": "m", "asker": "human",
-            "turns": [{"turn": 1, "at": 1, "q": "Which index?", "endedAt": 2,
+            "id": "cs_3f9a12bc04", "expertName": "DBA", "machine": "m",
+            "turns": [{"turn": 1, "at": 1, "asker": "human", "q": "Which index?", "endedAt": 2,
                 "answer": "A partial one.", "cut": false, "failed": null}],
             "live": null
         })

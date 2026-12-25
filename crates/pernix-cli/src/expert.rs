@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::cli::{
-    Expert, ExpertArgs, ExpertList, ExpertLog, ExpertName, ExpertRm, ExpertVerify, ExpertWrite,
+    Expert, ExpertArgs, ExpertList, ExpertLog, ExpertRm, ExpertShow, ExpertVerify, ExpertWrite,
     Global,
 };
 use crate::exit::{self, Local};
@@ -89,7 +89,7 @@ fn experts(v: &Value) -> Option<Vec<ExpertView<'_>>> {
 /// name, so several match (experts D4 `Ambiguous`).
 fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Vec<&'a ExpertView<'b>> {
     list.iter()
-        .filter(|e| e.name.eq_ignore_ascii_case(name))
+        .filter(|e| pernix_model::same_name(e.name, name))
         .collect()
 }
 
@@ -126,7 +126,7 @@ fn experts_or_internal<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<Expe
 fn show(
     d: &Daemon,
     key: &str,
-    n: &ExpertName,
+    n: &ExpertShow,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -146,6 +146,7 @@ fn show(
     let _ = writeln!(s, "Ask it about: {}", e.description);
     let _ = writeln!(s, "Agent: {}", agent_line(e));
     let _ = writeln!(s, "Changed by {} at {}", actor(&e.by), utc(e.at));
+    let _ = writeln!(s, "Rev: {}", e.rev);
     if let Some(r) = &e.reason {
         let _ = writeln!(s, "Reason: {r}");
     }
@@ -242,7 +243,7 @@ fn log(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let raw = consultations_body(d, l.item, err)?;
+    let raw = consultations_body(d, l.item, l.session, err)?;
     let v: Value = serde_json::from_slice(&raw).map_err(|_| project::internal(err))?;
     let all = Vec::<ConsultSessionView<'_>>::deserialize(&v).map_err(|_| project::internal(err))?;
     let picked = pick(&all, l.session, l.item, err)?;
@@ -257,7 +258,11 @@ fn log(
         let _ = writeln!(s, "No expert chats on {}.", l.item);
     }
     for c in &picked {
-        let _ = writeln!(s, "{}  {}  asked by {}", c.id, c.expert, actor(&c.asker));
+        let asker = c
+            .turns
+            .first()
+            .map_or_else(String::new, |t| actor(&t.asker));
+        let _ = writeln!(s, "{}  {}  asked by {asker}", c.id, c.expert_name);
         for t in &c.turns {
             let _ = writeln!(s, "  #{} {}", t.turn, t.q);
             match (&t.answer, t.failed) {
@@ -277,8 +282,17 @@ fn log(
 }
 
 /// `GET /api/items/{id}/consultations` as bytes (the `--json` body).
-fn consultations_body(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<Vec<u8>, u8> {
-    let path = format!("/api/items/{item}/consultations");
+/// `GET /api/items/{id}/consultations`, only session `cs` when given (the route's filter).
+pub(crate) fn consultations_body(
+    d: &Daemon,
+    item: ItemId,
+    cs: Option<ConsultId>,
+    err: &mut dyn Write,
+) -> Result<Vec<u8>, u8> {
+    let path = match cs {
+        Some(cs) => format!("/api/items/{item}/consultations?session={cs}"),
+        None => format!("/api/items/{item}/consultations"),
+    };
     d.answer(Method::Get, &path, &[], None, err)
 }
 
@@ -329,7 +343,7 @@ fn add(
     let cmd = ProjectCommand::AddExpert {
         name: w.name.as_str().into(),
         description: about.into(),
-        persona: persona.into(),
+        instructions: persona.into(),
         agent: (w.agent.is_some() || w.model.is_some() || w.effort.is_some()).then_some(
             RoleAgent {
                 agent,
@@ -368,7 +382,7 @@ fn edit(
         expert: cur.id,
         name: None,
         description: w.about.as_deref().map(Into::into),
-        persona: persona.map(Into::into),
+        instructions: persona.map(Into::into),
         agent,
         reason: w.reason.as_deref().map(Into::into),
     };
@@ -434,10 +448,7 @@ fn persona(w: &ExpertWrite, err: &mut dyn Write) -> Result<Option<String>, u8> {
         (None, None) => return Ok(None),
     };
     if text.len() > PERSONA_MAX {
-        return Err(project::usage(
-            err,
-            "The instructions are over 100 KB. Shorten them.",
-        ));
+        return Err(project::usage(err, pernix_rules::project::PERSONA_BIG));
     }
     Ok(Some(text))
 }
@@ -560,10 +571,10 @@ fn judge(q: &Quote<'_>, sessions: &[ConsultSessionView<'_>]) -> (bool, String) {
     let Some((s, answer)) = hit.and_then(|(s, t)| Some((s, t.answer.as_ref()?))) else {
         return (false, format!("unknown: no answer {at} on this item"));
     };
-    if &*s.expert != q.name {
+    if &*s.expert_name != q.name {
         return (
             false,
-            format!("wrong name: {at} was answered by {}", s.expert),
+            format!("wrong name: {at} was answered by {}", s.expert_name),
         );
     }
     let answer = collapse(answer);
@@ -590,7 +601,7 @@ fn verify(
 ) -> Result<(), u8> {
     let text = project::read_text(&v.file, err)?;
     let found = quotes(&text);
-    let raw = consultations_body(d, v.item, err)?;
+    let raw = consultations_body(d, v.item, None, err)?;
     let body: Value = serde_json::from_slice(&raw).map_err(|_| project::internal(err))?;
     let sessions =
         Vec::<ConsultSessionView<'_>>::deserialize(&body).map_err(|_| project::internal(err))?;
@@ -639,6 +650,7 @@ mod tests {
     fn view<'a>(raw: u8, name: &'a str) -> ExpertView<'a> {
         ExpertView {
             id: ProjectEventId::from_raw([0, 0, 0, 0, raw]),
+            rev: ProjectEventId::from_raw([0, 0, 0, 0, raw]),
             name,
             description: Cow::Borrowed("Schema design"),
             instructions: None,

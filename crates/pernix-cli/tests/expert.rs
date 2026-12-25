@@ -477,10 +477,8 @@ fn seed_session(d: &Daemon, item: &str, pe: &str, answer: &str) -> String {
         item,
         "seed-started-1",
         &json!({
-            "line": "started", "turn": 1, "at": 1_767_225_600_100u64,
-            "expert": {"project": pe}, "rev": pe, "name": "PostgreSQL DBA",
-            "agent": {"agent": "claude", "model": "opus", "effort": "medium"},
-            "terminal": handle, "q": "Which index?", "files": [],
+            "line": "started", "id": "cs_3f9a12bc04", "turn": 1, "at": 1_767_225_600_100u64,
+            "expert": {"project": pe}, "terminal": handle, "q": "Which index?", "files": [],
         }),
     );
     let cs = started["id"].as_str().expect("session id").to_owned();
@@ -534,7 +532,17 @@ fn seeded(tag: &str) -> (Daemon, PathBuf, String, String) {
     ))
     .expect("json");
     let pe = shown["id"].as_str().expect("expert id").to_owned();
-    let item = common::planned(&d, &fakes, "Index plan");
+    // The expert's project: pernixd records only an expert of the item's project.
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
     let cs = seed_session(&d, &item, &pe, ANSWER);
     (d, fakes, item, cs)
 }

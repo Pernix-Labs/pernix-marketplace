@@ -288,7 +288,7 @@ pub enum Expert {
     /// Remove an expert. Past chats stay
     Rm(ExpertRm),
     /// Show one expert in full
-    Show(ExpertName),
+    Show(ExpertShow),
     /// List experts and how to ask them
     List(ExpertList),
     /// Show the messages of expert chats
@@ -388,7 +388,7 @@ pub struct ExpertRm {
 
 /// `pernix expert show <name>`.
 #[derive(Debug, Args)]
-pub struct ExpertName {
+pub struct ExpertShow {
     /// The expert's name.
     pub name: String,
 }

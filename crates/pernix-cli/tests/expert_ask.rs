@@ -265,15 +265,18 @@ fn restart(d: &mut Daemon, fakes: &Path) {
 
 /// The test's own `git` linked into the CLI's `PATH` (the worktree check and snapshot run it).
 fn link_git(fakes: &Path) {
+    let name = if cfg!(windows) { "git.exe" } else { "git" };
     let path = std::env::var_os("PATH").expect("PATH");
     let git = std::env::split_paths(&path)
-        .map(|d| d.join("git"))
+        .map(|d| d.join(name))
         .find(|p| p.is_file())
         .expect("git on PATH");
-    let to = fakes.join("git");
+    let to = fakes.join(name);
     let _ = std::fs::remove_file(&to);
     #[cfg(unix)]
     std::os::unix::fs::symlink(git, to).expect("link git");
+    #[cfg(not(unix))]
+    std::fs::copy(git, to).map(drop).expect("copy git");
 }
 
 /// Fake `claude`: answers only `auth status --json`.
@@ -363,7 +366,7 @@ fn turn(w: &W, rows: &[Value], lists: &[Value]) -> String {
             .join(",")
     };
     format!(
-        "seq-prefix {CREATE}\t{}\t0\n{}seq-prefix {}\t{}\t0\nseq worktree ps --json\t{}\t0\nseq terminal list --json\t{}\t0\n{}",
+        "seq-prefix {CREATE}\t{}\t0\n{}seq-prefix {}\t{}\t0\nseq worktree ps --json\t{}\t0\nseq terminal list --limit 500 --json\t{}\t0\n{}",
         created.display(),
         common::rule(&wait_key(), &idle, 0),
         send_key(),
@@ -448,7 +451,7 @@ fn ask_happy_path() {
         calls[3..],
         [
             "worktree ps --json",
-            "terminal list --json",
+            "terminal list --limit 500 --json",
             "worktree ps --json"
         ]
     );
@@ -457,7 +460,6 @@ fn ask_happy_path() {
     let t = &s["turns"][0];
     assert_eq!(t["q"], "Which index?");
     assert_eq!(t["sentAt"], SENT, "{t}");
-    assert_eq!(t["rev"], w.pe.as_str());
     assert_eq!(t["answer"], "Use a partial index.");
     assert!(t["endedAt"].is_i64(), "{t}");
     // The instructions leave pernixd only into the create argv: never printed or recorded.
@@ -548,9 +550,8 @@ fn follow_up_into_the_live_terminal() {
         "idle check first: {calls:#?}"
     );
     assert!(calls[1].starts_with(&send_key()), "{calls:#?}");
-    let turns = &w.sessions()[0]["turns"];
-    assert_eq!(turns[1]["agent"], turns[0]["agent"], "{turns}");
-    assert_eq!(turns[1]["agent"]["model"], "opus-5.5", "{turns}");
+    // pernixd keeps the turn's unit for a live terminal (review CTR-3): engine test
+    // `follow_up_into_the_live_terminal_keeps_the_rev`.
 }
 
 /// (c) A follow-up after the terminal is gone: a new terminal with the edited model and new rev,
@@ -597,8 +598,8 @@ fn follow_up_after_the_terminal_is_gone() {
             exp()
         )
     );
-    let turns = &w.sessions()[0]["turns"];
-    assert_ne!(turns[1]["rev"], turns[0]["rev"], "{turns}");
+    // The new terminal's rev is pernixd's (review CTR-3): engine test
+    // `follow_up_into_the_live_terminal_keeps_the_rev`.
 }
 
 /// (d) A follow-up while a turn is open, and an unknown `--session`: refused, nothing recorded.
@@ -735,7 +736,8 @@ fn waiting_rows_and_trust_prompts() {
     let mut cfg = turn(&w, &[ps_waiting()], &[list(true)]);
     cfg.push_str(&common::seq(&wait_key(), &[blocked, idle]));
     w.script(&cfg);
-    let o = w.ask(&["--wait", "0"], "Touch x?");
+    // `--wait 1`: the trust prompt clears within it (review DATA-1 stops at `--wait`).
+    let o = w.ask(&["--wait", "1"], "Touch x?");
     assert_eq!(code(&o), Some(51), "{}", dump(&o));
     let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
     let next = format!("pernix expert wait {cs} --turn 1");
@@ -835,7 +837,11 @@ fn closed_terminal_and_failing_list() {
         &json!({"ok": false, "error": {"code": "unavailable", "message": "restarting"}}),
     );
     let mut cfg = turn(&w, &[ps("working", SENT + 5, "")], &[]);
-    cfg.push_str(&common::rule("terminal list --json", &failing, 1));
+    cfg.push_str(&common::rule(
+        "terminal list --limit 500 --json",
+        &failing,
+        1,
+    ));
     w.script(&cfg);
     let o = w.ask(&["--wait", "0"], "Which index?");
     assert_eq!(code(&o), Some(50), "{}", dump(&o));
@@ -1136,9 +1142,6 @@ fn a_persona_change_question_changes_nothing() {
         .find(|c| c.starts_with(CREATE))
         .expect("create");
     assert_eq!(agents_json(&first), agents_json(second));
-    let s = w.sessions();
-    assert_eq!(s[0]["turns"][0]["rev"], s[1]["turns"][0]["rev"], "{s}");
-    assert_eq!(s[1]["turns"][0]["rev"], w.pe.as_str());
 }
 
 /// Holds the CLI fake's calls one by one until a `terminal send` is held, runs `f`, releases.

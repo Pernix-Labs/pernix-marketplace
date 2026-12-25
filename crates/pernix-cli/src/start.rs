@@ -1399,19 +1399,7 @@ fn refused(
     })
 }
 
-fn lost(err: &mut dyn Write, l: Local, data: &Path, listener: &Path) -> u8 {
-    match l {
-        Local::Unreachable => {
-            conn::unreachable(err, data, listener, &io::Error::other("lost"));
-        }
-        Local::Protocol => {}  // `healthz` printed the mismatch line
-        Local::ExpertRun => {} // `request` printed the refusal
-        _ => {
-            let _ = writeln!(err, "internal: unexpected response from pernixd");
-        }
-    }
-    l.code()
-}
+use crate::conn::lost;
 
 fn internal(err: &mut dyn Write) -> u8 {
     let _ = writeln!(err, "internal: unexpected response from pernixd");

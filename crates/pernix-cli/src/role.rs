@@ -223,12 +223,9 @@ pub fn launch_command(l: &RoleLaunch<'_>, orca: Option<&Config>) -> Result<Strin
     build(l, orca.and_then(|c| agent_permission(c, id)), cfg!(windows))
 }
 
-fn build(
-    l: &RoleLaunch<'_>,
-    permission: Option<Permission>,
-    windows: bool,
-) -> Result<String, RoleError> {
-    for (field, value) in [("model", l.model), ("effort", l.effort)] {
+/// Refuses a model or effort the agent would misread: empty, a flag, a control character.
+fn check_values(model: Option<&str>, effort: Option<&str>) -> Result<(), RoleError> {
+    for (field, value) in [("model", model), ("effort", effort)] {
         let why = match value {
             Some("") => "empty",
             Some(v) if v.starts_with('-') => "starts with -, the agent would read it as a flag",
@@ -238,6 +235,44 @@ fn build(
         };
         return Err(RoleError::Value { field, why });
     }
+    Ok(())
+}
+
+/// ` --model <m> --effort <e>` and the permission flags Orca gives the human's choice, for a
+/// claude or agy start (roles and experts alike).
+fn flags(
+    h: Harness,
+    model: Option<&str>,
+    effort: Option<&str>,
+    permission: Option<Permission>,
+    windows: bool,
+) -> Result<String, RoleError> {
+    check_values(model, effort)?;
+    let mut cmd = String::new();
+    for (flag, value) in [(" --model ", model), (" --effort ", effort)] {
+        if let Some(v) = value {
+            cmd.push_str(flag);
+            cmd.push_str(&word(v, windows)?);
+        }
+    }
+    // The flags Orca 1.4.313 itself gives each choice. No readable choice: `auto` for claude.
+    cmd.push_str(match (h, permission) {
+        (Harness::Claude, None | Some(Permission::Auto)) => " --permission-mode auto",
+        (Harness::Claude, Some(Permission::Ask)) => " --permission-mode default",
+        (Harness::Claude, Some(Permission::AcceptEdits)) => " --permission-mode acceptEdits",
+        (_, Some(Permission::FullAccess)) => " --dangerously-skip-permissions",
+        (Harness::Agy, Some(Permission::Auto)) => " --mode auto",
+        _ => "",
+    });
+    Ok(cmd)
+}
+
+fn build(
+    l: &RoleLaunch<'_>,
+    permission: Option<Permission>,
+    windows: bool,
+) -> Result<String, RoleError> {
+    check_values(l.model, l.effort)?;
     let h = harness(l.agent)?;
     let role = &*name(l.role);
     if h == Harness::OpenCode {
@@ -274,21 +309,7 @@ fn build(
     } else {
         format!("agy --agent {role}")
     };
-    for (flag, value) in [(" --model ", l.model), (" --effort ", l.effort)] {
-        if let Some(v) = value {
-            cmd.push_str(flag);
-            cmd.push_str(&word(v, windows)?);
-        }
-    }
-    // The flags Orca 1.4.313 itself gives each choice. No readable choice: `auto` for claude.
-    cmd.push_str(match (h, permission) {
-        (Harness::Claude, None | Some(Permission::Auto)) => " --permission-mode auto",
-        (Harness::Claude, Some(Permission::Ask)) => " --permission-mode default",
-        (Harness::Claude, Some(Permission::AcceptEdits)) => " --permission-mode acceptEdits",
-        (_, Some(Permission::FullAccess)) => " --dangerously-skip-permissions",
-        (Harness::Agy, Some(Permission::Auto)) => " --mode auto",
-        _ => "",
-    });
+    cmd.push_str(&flags(h, l.model, l.effort, permission, windows)?);
     Ok(cmd)
 }
 
@@ -300,7 +321,7 @@ pub struct ExpertLaunch<'a> {
     pub consult: &'a str,
     pub item: &'a str,
     pub name: &'a str,
-    pub persona: &'a str,
+    pub instructions: &'a str,
     pub agent: &'a str,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
@@ -334,25 +355,20 @@ pub fn expert_command(
     if windows {
         return Err(RoleError::Shell);
     }
-    let prompt = format!("{}\n{}", expert_frame(l.name, l.item), l.persona);
+    let prompt = format!("{}\n{}", expert_frame(l.name, l.item), l.instructions);
     let agents = json!({ "pernix-expert": { "description": l.name, "prompt": prompt } });
     let mut cmd = format!(
         "PERNIX_EXPERT_RUN={} claude --agents {} --agent pernix-expert",
         word(l.consult, windows)?,
         word(&agents.to_string(), windows)?
     );
-    let role = RoleLaunch {
-        role: Role::Qa,
-        agent: "claude",
-        model: l.model,
-        effort: l.effort,
-    };
-    // `build` checks model and effort and adds the role's permission flags.
-    let role_cmd = build(&role, permission, windows)?;
-    let flags = role_cmd
-        .strip_prefix(&format!("claude --agent pernix:{}", name(Role::Qa)))
-        .unwrap_or_default();
-    cmd.push_str(flags);
+    cmd.push_str(&flags(
+        Harness::Claude,
+        l.model,
+        l.effort,
+        permission,
+        windows,
+    )?);
     cmd.push_str("; exit");
     Ok(cmd)
 }
@@ -486,7 +502,7 @@ mod tests {
             consult: "cs_3f9a12bc04",
             item: "it_5d43fb0b0c",
             name: "PostgreSQL DBA",
-            persona,
+            instructions: persona,
             agent,
             model: Some("opus-5.5"),
             effort: Some("medium"),

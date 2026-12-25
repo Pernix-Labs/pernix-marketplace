@@ -122,19 +122,28 @@ fn head_into(
 }
 
 /// Refusal of a write from an expert terminal (experts D9), printed before any request is sent.
-const EXPERT_RUN_REFUSED: &str = "An expert can't change the board. Read commands still work.";
+pub(crate) const EXPERT_RUN_REFUSED: &str =
+    "An expert can't change the board. Read commands still work.";
 
 /// POST routes an expert may call: they change no board state. Render is pure, read-now asks
 /// pernixd to read Orca, watch acks journal the caller's own watch cursor.
 const EXPERT_RUN_READS: [(&str, &str); 3] = [
-    ("POST", "/api/render"),
-    ("POST", "/api/orca/read-now"),
-    ("POST", "/api/watch/acks"),
+    crate::forms::RENDER,
+    crate::forms::READ_NOW,
+    crate::forms::ACKS,
 ];
+
+/// `Env::pernix_expert_run` of this process, set once by `run`.
+static EXPERT_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called by `run` with `Env::pernix_expert_run`: the transport refuses writes from then on.
+pub(crate) fn set_expert_run(on: bool) {
+    EXPERT_RUN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Every write method is refused while `PERNIX_EXPERT_RUN` is set, except the listed reads.
 fn expert_run_refuses(method: Method, path: &str) -> bool {
-    if method == Method::Get || std::env::var_os("PERNIX_EXPERT_RUN").is_none() {
+    if method == Method::Get || !EXPERT_RUN.load(std::sync::atomic::Ordering::Relaxed) {
         return false;
     }
     let bare = path.split('?').next().unwrap_or(path);
@@ -153,8 +162,8 @@ pub fn request(
     headers: &Headers<'_>,
     body: Body<'_>,
 ) -> Result<Head, Local> {
+    // The refusal text is printed by `conn::lost`.
     if expert_run_refuses(method, path) {
-        eprintln!("{EXPERT_RUN_REFUSED}");
         return Err(Local::ExpertRun);
     }
     // 4 KiB: a `pernix watch` arm path carries up to 64 `item`/`thread` parameters.
