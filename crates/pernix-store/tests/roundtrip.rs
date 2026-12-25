@@ -2455,6 +2455,8 @@ fn repo_consult_append_survives_save_and_commits() {
         .unwrap()
         .to_owned();
     let data = repo.data_dir().to_owned();
-    let committed = s.ok(&data, &["show", &format!("HEAD:{}", rel.display())]);
+    // A git `rev:path` takes `/` on every OS.
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    let committed = s.ok(&data, &["show", &format!("HEAD:{rel}")]);
     assert!(committed.contains("\"line\":\"sent\""), "{committed}");
 }
