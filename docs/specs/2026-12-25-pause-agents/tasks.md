@@ -227,7 +227,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: `crates/pernix-daemon/tests/nospawn.rs` stays green (no new Orca write).
   - Gate: Rust gates, crate `pernix-daemon` (`--test pause --test nospawn`).
 
-- [ ] 9 Manuals: coordinator and foreman on pause and resume
+- [x] 9 Manuals: coordinator and foreman on pause and resume
   - Deps: 6
   - Files: src/pernix/skills/pernix-coordinator/SKILL.src.md, src/pernix/skills/pernix-coordinator/pause.md, src/pernix/agents/pernix-foreman.src.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/skills/pernix-coordinator/pause.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/pause.md, pernix/agy/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/pause.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md
   - Agent: claude:claude-opus-5-5:medium
