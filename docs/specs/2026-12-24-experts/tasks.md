@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T12:11:00Z
+updatedAt: 2026-12-25T12:24:31Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -227,7 +227,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: `ExpertChats.test.tsx`: one vitest for row lines of answered, failed, answering and waiting sessions. `expert-chats.spec.ts`: list rows and empty state; dialog opens from text and blank row space, closes by X, Escape and outside with focus back; Copy id; Open terminal posts `/api/terminal/focus` with S-d's handle; Stop on S-c sends the stop request, shows "Stopping…", then the streamed stopped line and no footer; S-c on another computer shows Stop without Open terminal; axe on list and dialog, desktop and mobile projects.
   - Gate: Web gates (vitest `ExpertChats.test.tsx`; Playwright `expert-chats.spec.ts`, `item.spec.ts`, `axe.spec.ts`).
 
-- [ ] 9 Web: expert waiting on Needs you, card chip and item notice
+- [x] 9 Web: expert waiting on Needs you, card chip and item notice
   - Deps: 8
   - Files: web/src/text/flags.ts, web/src/text/flags.test.ts, web/src/item/Header.tsx, web/src/item/Notice.tsx, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/needs.spec.ts
   - Agent: claude:claude-haiku-5-5:high
