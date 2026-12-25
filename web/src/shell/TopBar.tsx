@@ -1,8 +1,11 @@
 import { openMessage, prefetchForm } from "../form/lazy";
+import { useLive } from "../live";
+import { barControl } from "../pause/lazy";
 import { navigate } from "../router";
 import { type Nav, PREFETCH } from "../routes";
 import { Button } from "../ui/Button";
 import { Connection, type ConnectionState } from "../ui/Connection";
+import { IconButton } from "../ui/IconButton";
 import { LogoMark } from "../ui/LogoMark";
 import { NavItem } from "../ui/NavItem";
 import { AvatarMenu } from "./AvatarMenu";
@@ -35,6 +38,7 @@ export type TopBarProps = {
 
 export function TopBar(props: TopBarProps | { bare: true }) {
   const k = useKeys();
+  const { board, system } = useLive();
   if ("bare" in props) {
     return (
       <div class="px-topbar">
@@ -43,6 +47,7 @@ export function TopBar(props: TopBarProps | { bare: true }) {
     );
   }
   const { connection, active, needsYou, ready, login } = props;
+  const { open, ...bar } = barControl(board, system);
   return (
     <div class="px-topbar">
       <Brand />
@@ -63,6 +68,7 @@ export function TopBar(props: TopBarProps | { bare: true }) {
       </nav>
       <div class="px-topbar__end">
         <Connection state={connection} />
+        <IconButton {...bar} variant="secondary" disabled={!ready} onClick={open} />
         <Button
           disabled={!ready}
           {...k("new-item")}

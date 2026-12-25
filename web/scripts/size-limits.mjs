@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 53974,
+  entry: 55401,
 
   "src/form/FormPage.tsx": 32204,
 
@@ -82,6 +82,8 @@ export const SIZES = {
   "src/item/RoleAgents.tsx": 11782,
 
   "src/system/RoleDefaults.tsx": 15974,
+
+  "src/pause/PauseDialog.tsx": 4049,
 };
 
 /**
@@ -125,6 +127,7 @@ export const ENTRY_MODULES = [
   "src/pages/Open.tsx",
   "src/pages/lazy.tsx",
   "src/pages/pages.css",
+  "src/pause/lazy.ts",
   "src/router.ts",
   "src/routes.ts",
   "src/shell/AvatarMenu.tsx",
@@ -143,6 +146,7 @@ export const ENTRY_MODULES = [
   "src/store.ts",
   "src/text/labels.ts",
   "src/text/never.ts",
+  "src/text/pause.ts",
   "src/text/rules.ts",
   "src/theme.ts",
   "src/time.ts",
@@ -202,6 +206,8 @@ export const ENTRY_PRELOADS = [
   "MoveTo.js",
   "NeedsPage.css",
   "NeedsPage.js",
+  "PauseDialog.css",
+  "PauseDialog.js",
   "PathLink.js",
   "Pickers.css",
   "Pickers.js",
@@ -213,6 +219,8 @@ export const ENTRY_PRELOADS = [
   "SystemPage.js",
   "Tabs.css",
   "Tabs.js",
+  // Split out of the TextField chunk when the pause dialog, which uses TextField but not TermLink, was added.
+  "TermLink.js",
   "TextField.js",
   "Textarea.js",
   "assign.js",
@@ -307,6 +315,8 @@ export const LAZY_IMPORTS = [
   "src/project/ProjectPage.tsx > src/project/CharterEditor.tsx",
 
   "src/project/ProjectPage.tsx > src/project/History.tsx",
+
+  "src/pause/lazy.ts > src/pause/PauseDialog.tsx",
 
   "src/project/ProjectPage.tsx > src/project/dialogs.tsx",
 
