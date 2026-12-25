@@ -4,6 +4,7 @@ pub mod added;
 pub mod alloc_count;
 pub mod auth;
 mod bell;
+mod consult;
 pub mod dag;
 pub mod errors;
 pub mod headers;
@@ -198,6 +199,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     ));
     let core = Core::new(cfg, boot);
     let _ = shared.scans.set(core.scans());
+    let _ = shared.experts.set(core.consults_open());
     let core = Arc::new(Mutex::new(core));
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
@@ -403,6 +405,7 @@ fn orca_thread(
                 orca_changed: Notify::new(),
                 meter: Mutex::new(meter.view()),
                 scans: std::sync::OnceLock::new(),
+                experts: std::sync::OnceLock::new(),
             });
             if tx.send(Arc::clone(&shared)).is_err() {
                 return;
@@ -1098,3 +1101,8 @@ mod tests {
 
 #[cfg(test)]
 mod testutil;
+
+/// Scratch git repos for tests that open a `Core` (`consult.rs`).
+#[cfg(test)]
+#[path = "../../pernix-store/src/testutil.rs"]
+mod store_testutil;

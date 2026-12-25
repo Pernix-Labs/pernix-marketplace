@@ -634,6 +634,7 @@ fn unchanged_orca_steps_and_healthz_allocate_nothing() {
         orca_changed: tokio::sync::Notify::new(),
         meter: Mutex::new(Meter::new(MIN_GAP_MS).view()),
         scans: std::sync::OnceLock::new(),
+        experts: std::sync::OnceLock::new(),
     };
     // R6.8: an open agent assignment for the liveness join.
     let (mut core, _main, _clock, _, id) = world(&s, false, SMALL);

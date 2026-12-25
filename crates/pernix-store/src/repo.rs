@@ -12,8 +12,8 @@ use std::time::SystemTime;
 use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{SealChanges, SealPathView};
 use pernix_model::{
-    AttachmentId, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis, ProjectEvent,
-    ProjectOp, SealCheck, TextError, TextField,
+    AttachmentId, ConsultLine, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis,
+    ProjectEvent, ProjectOp, SealCheck, TextError, TextField,
 };
 
 use crate::attach::{self, io_err};
@@ -633,6 +633,51 @@ impl Repo {
             )
         })?;
         self.persisted.insert(item.id, (login, p));
+        Ok(())
+    }
+
+    /// Lines of `id`'s `consultations.jsonl`, file order (experts D11).
+    pub fn consults(&mut self, id: ItemId) -> Result<Vec<ConsultLine>, StoreError> {
+        let (_, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        item_io::load_consults(&dir, &mut self.buf)
+    }
+
+    /// Appends one consultation line under a save intent, as `save` writes (experts D4): own
+    /// login, not sealed, the cached hash carried over the append so the next save needs no scan.
+    pub fn append_consult(
+        &mut self,
+        id: ItemId,
+        line: &ConsultLine,
+        now: Millis,
+    ) -> Result<(), StoreError> {
+        self.writable()?;
+        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        if !self.own.contains(&login) {
+            return Err(StoreError::NotOwnItem { login });
+        }
+        if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
+            return Err(StoreError::Sealed { item: id });
+        }
+        self.keep_machine()?;
+        let cached = match self.persisted.remove(&id) {
+            Some((l, p)) if l == login => Some(p),
+            _ => None,
+        };
+        let mut p = match cached {
+            Some(p) if item_io::verify(&dir, &p)? => p,
+            _ => {
+                self.scan(now)?;
+                item_io::load_dir(&dir, &mut self.buf)?.1
+            }
+        };
+        let rel = item_dir(&login, id);
+        let crash = self.crash;
+        self.journal(&[&rel], now, Some(id), |buf, touched| {
+            let t = item_io::append_consult(&dir, id, &mut p, line, buf, crash)?;
+            touched.extend(t.paths);
+            Ok(())
+        })?;
+        self.persisted.insert(id, (login, p));
         Ok(())
     }
 

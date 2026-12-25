@@ -280,6 +280,9 @@ const CURSOR: u32 = 1024;
 const AGENT_ID: u32 = 24;
 const MODEL_ID: u32 = 32;
 const EFFORT_LEN: u32 = 16;
+/// `lastAssistantMessage` (Orca cuts it at 8000 characters, A.5 C4) and `programStatus.message`:
+/// raw escaped bytes, room for 8000 `\uXXXX` pairs.
+const AGENT_TEXT: u32 = 8000 * 12;
 
 #[derive(Clone, Copy)]
 enum Ty {
@@ -431,7 +434,17 @@ const AGENT: Table = Table {
         opt("parentPaneKey", Ty::StrN(PATH), 2),
         opt("agentType", Ty::StrN(ID), 3),
         opt("agentWait", Ty::Any, 4),
-        opt("programStatus", Ty::Obj(&[opt("kind", Ty::Str(ID), 5)]), 0),
+        opt(
+            "programStatus",
+            Ty::Obj(&[
+                opt("kind", Ty::Str(ID), 5),
+                opt("message", Ty::StrN(AGENT_TEXT), 9),
+            ]),
+            0,
+        ),
+        opt("address", Ty::StrN(HANDLE), 6),
+        opt("stateStartedAt", Ty::Num, 7),
+        opt("lastAssistantMessage", Ty::StrN(AGENT_TEXT), 8),
     ],
 };
 
@@ -1284,6 +1297,11 @@ impl Walk<'_, '_> {
                     agent_type: o(r[3])?,
                     blocked,
                     blocked_source,
+                    address: o(r[6])?,
+                    state_started_at: num(r[7]),
+                    last_assistant_message: o(r[8])?,
+                    program_kind: o(r[5])?,
+                    program_message: o(r[9])?,
                 });
             }
             Kind::Worker => out.workers.push(Worker {
@@ -1991,13 +2009,15 @@ mod tests {
         let swapped = PS_J.replace("r1::/h/u/a", "r1::/h/u/z");
         let y = chk(Method::WorktreePs, &swapped).1;
         assert_ne!(x.b, y.b);
-        // Ignored: displayName, preview, programStatus.message, agentWait contents.
+        // Ignored: displayName, preview, agentWait contents.
         let noisy = PS_J
             .replace(r#""displayName":"a""#, r#""displayName":"b""#)
             .replace(r#""preview":"p""#, r#""preview":"q""#)
-            .replace(r#""message":"m""#, r#""message":"n""#)
             .replace(r#"{"since":5}"#, r#"{"since":6}"#);
         assert!(same(Method::WorktreePs, PS_J, &noisy));
+        // Kept: the permission text an expert turn shows (experts D6a 5).
+        let asked = PS_J.replace(r#""message":"m""#, r#""message":"n""#);
+        assert!(!same(Method::WorktreePs, PS_J, &asked));
     }
 
     // ---- terminal.show ----

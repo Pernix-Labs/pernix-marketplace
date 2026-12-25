@@ -1,0 +1,365 @@
+//! Consultation routes (experts D6a 7, D11, "Components and interfaces" API):
+//! `GET /api/items/{id}/consultations` (both listeners), `POST /api/items/{id}/consultations`
+//! (CLI, one line per `Idempotency-Key`) and `POST /api/items/{id}/consultations/{cs}/stop`
+//! (both listeners). pernixd records and closes; the CLI starts and types.
+
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use bytes::Bytes;
+use pernix_engine::Core;
+use pernix_model::{Actor, ConsultId, ConsultLine, ItemId};
+
+use crate::errors::ApiError;
+use crate::listen::Listener;
+use crate::routes::{
+    Conn, Gate, JSON_MAX, Who, force_read, idem_key, item_id, json, json_body, only, to_json,
+    with_core,
+};
+
+/// Placeholder id of a `started` that opens a new session; replaced by a fresh `cs_` id.
+const NEW_SESSION: &str = "cs_0000000000";
+
+pub async fn list(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    who?;
+    let id = item_id(&id)?;
+    with_core(&c.app, move |core, _| {
+        let mut out = Vec::new();
+        core.consultations(id, &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
+pub async fn post(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    let key = idem_key(&headers)?;
+    let id = item_id(&id)?;
+    let (line, new_session) = line(&json_body(body, JSON_MAX)?)?;
+    let sent = matches!(line, ConsultLine::Sent { .. });
+    let r = with_core(&c.app, move |core, _| {
+        Ok(core.consult_post(id, key, line, new_session, &who.actor)?)
+    })
+    .await?;
+    // The turn's end is due soon: read Orca now, as other writes do (D6a 3).
+    if sent {
+        force_read(&c.app);
+    }
+    Ok(to_json(&r))
+}
+
+/// One posted line. A `started` may leave out `id` (new session), `by` and `machine`
+/// (pernixd sets both).
+fn line(body: &[u8]) -> Result<(ConsultLine, bool), ApiError> {
+    let bad = |e: serde_json::Error| ApiError::Body(e.to_string().into());
+    let mut v: serde_json::Value = serde_json::from_slice(body).map_err(bad)?;
+    let mut new_session = false;
+    if let Some(o) = v.as_object_mut()
+        && o.get("line").and_then(|l| l.as_str()) == Some("started")
+    {
+        if !o.contains_key("id") {
+            o.insert("id".into(), NEW_SESSION.into());
+            new_session = true;
+        }
+        o.entry("by").or_insert_with(|| "human".into());
+        o.entry("machine").or_insert_with(|| "unset".into());
+    }
+    Ok((serde_json::from_value(v).map_err(bad)?, new_session))
+}
+
+pub async fn stop(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path((id, cs)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let who = who?;
+    let id = item_id(&id)?;
+    let cs = ConsultId::parse(&cs).map_err(|_| ApiError::BadRequest("consultation"))?;
+    let r = with_core(&c.app, move |core, _| stop_in(core, id, cs, &who.actor)).await?;
+    Ok(to_json(&r))
+}
+
+/// D6a 7 under the core lock: the rules refuse anyone but the turn's asker, the foreman and
+/// the human before anything is written or Orca is called.
+fn stop_in(
+    core: &mut Core,
+    id: ItemId,
+    cs: ConsultId,
+    actor: &Actor,
+) -> Result<ConsultLine, ApiError> {
+    Ok(core.consult_stop(id, cs, actor)?)
+}
+
+#[cfg(test)]
+mod tests {
+    //! D6a 7 stop through the route body over a scratch store, with the fake Orca recording
+    //! every `terminal.close`.
+
+    use crate::store_testutil as store;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use pernix_engine::core::RepoState;
+    use pernix_engine::roots::Root;
+    use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
+    use pernix_model::text::{
+        parse_agent_name, parse_handle, parse_idem_key, parse_project_key, parse_repo_key,
+    };
+    use pernix_model::wire::ProjectCommand;
+    use pernix_model::{
+        AgentActor, Channel, CreateItem, ExpertRef, FailReason, ItemType, Millis, RoleAgent,
+        Status, TurnOutcome,
+    };
+    use pernix_orca::fake::FakeRuntime;
+
+    use super::*;
+
+    const E: &str = "term_00000000-0000-4000-8000-0000000000e1";
+    const A: &str = "term_00000000-0000-4000-8000-0000000000a1";
+
+    struct Fixed;
+    impl Clock for Fixed {
+        fn now(&self) -> Millis {
+            Millis(1_766_660_000_000)
+        }
+        fn mono_ms(&self) -> u64 {
+            0
+        }
+    }
+
+    /// No CI here: the item never reaches a PR.
+    struct NoGitHub;
+    impl pernix_engine::ci::port::GitHub for NoGitHub {
+        fn round(
+            &self,
+            _login: &str,
+            _body: &[u8],
+            _cancel: &std::sync::atomic::AtomicBool,
+        ) -> Result<Vec<u8>, pernix_engine::ci::port::Fail> {
+            Err(pernix_engine::ci::port::Fail::Offline)
+        }
+    }
+
+    #[derive(Default)]
+    struct Counter(AtomicU64);
+    impl Entropy for Counter {
+        fn fill(&self, buf: &mut [u8]) {
+            for chunk in buf.chunks_mut(5) {
+                let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+                chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x5a][..chunk.len()]);
+            }
+        }
+    }
+
+    fn agent(handle: &str) -> Actor {
+        Actor::Agent(AgentActor {
+            handle: parse_handle(handle).unwrap(),
+            agent: parse_agent_name("claude").unwrap(),
+            model: None,
+            foreman: false,
+        })
+    }
+
+    struct World {
+        _s: store::Scratch,
+        fake: FakeRuntime,
+        core: Core,
+        id: ItemId,
+        cs: ConsultId,
+    }
+
+    /// A core over one scratch repo, an expert, an item and one open turn asked by `A` in
+    /// expert terminal `E` of this machine.
+    fn world() -> World {
+        let s = store::Scratch::new();
+        let main = s.repo("r");
+        let fx = s.root.join("orca-fx");
+        std::fs::create_dir_all(&fx).unwrap();
+        let list = format!(
+            r#"{{"terminals":[{{"handle":"{E}","tabId":"t","leafId":"l","worktreeId":"w","connected":true,"writable":true,"orphaned":false}}]}}"#
+        );
+        std::fs::write(fx.join("terminal.list.json"), list).unwrap();
+        let fake = FakeRuntime::start(&fx);
+        let data = s.root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let (clear, set) = s.env();
+        let mut cfg = Config {
+            data: DataDir(data),
+            cap: 2,
+            git: Default::default(),
+            orca: pernix_orca::Config {
+                user_data_dir: Some(fake.user_data_dir().to_owned()),
+                ..pernix_orca::Config::default()
+            },
+            orca_install_dir: None,
+            clock: Arc::new(Fixed),
+            entropy: Arc::new(Counter::default()),
+            github: Arc::new(NoGitHub),
+        };
+        cfg.git.clear = clear;
+        cfg.git.set = set;
+        let root = Root {
+            orca_id: "pernix".into(),
+            name: "".into(),
+            path: main,
+            folder: false,
+            remote: None,
+        };
+        let mut core = Core::open(cfg, &[root], 7);
+        if core.slots()[0].state == RepoState::NeedsLogin {
+            core.bind_login("pernix", "alice", None).unwrap();
+        }
+        for (job, key) in core.first_jobs() {
+            core.fold_first(&key, job.run(), Fixed.now());
+        }
+        let mut snap = pernix_orca::Snapshot::empty();
+        snap.projects.rows = vec![pernix_orca::Project {
+            id: "id-proj".into(),
+            name: "proj".into(),
+            repo_ids: vec!["pernix".into()].into(),
+        }]
+        .into();
+        core.observe_projects(&Arc::new(snap));
+        let proj = parse_project_key("proj").unwrap();
+        let add = ProjectCommand::AddExpert {
+            name: "PostgreSQL DBA".into(),
+            description: "Schema design".into(),
+            persona: "You are a DBA.".into(),
+            agent: None,
+            reason: None,
+        };
+        let pe = core
+            .project_command(
+                &proj,
+                &add,
+                parse_idem_key("x1").unwrap(),
+                &Actor::Human,
+                Channel::Ui,
+            )
+            .unwrap()
+            .id;
+        let item = CreateItem {
+            priority: None,
+            size: None,
+            category: None,
+            ty: ItemType::Task,
+            needs_qa: Some(true),
+            status: Status::Draft,
+            title: "Item".into(),
+            description: "Body".into(),
+            project: proj,
+            repo: parse_repo_key("pernix").unwrap(),
+            agent: None,
+            model: None,
+            effort: None,
+            auto_approve: None,
+            auto_merge: None,
+            relates_to: Box::new([]),
+            quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
+        };
+        let id = core
+            .create(
+                item,
+                parse_idem_key("i1").unwrap(),
+                &Actor::Human,
+                Channel::Ui,
+                &mut |s: &str, _| Arc::from(s),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        // As the CLI posts it: no id, no `by`, no `machine`.
+        let body = serde_json::json!({"line": "started", "turn": 1, "at": 1,
+            "expert": ExpertRef::Project(pe), "rev": pe, "name": "PostgreSQL DBA",
+            "agent": RoleAgent::builtin(), "terminal": E, "q": "Which index?", "files": []});
+        let (started, new) = line(body.to_string().as_bytes()).unwrap();
+        assert!(new);
+        let s1 = core.consult_append(id, started, new, &agent(A)).unwrap();
+        let cs = s1.id();
+        let sent = ConsultLine::Sent {
+            id: cs,
+            turn: 1,
+            sent_at: Millis(2),
+            git: None,
+        };
+        core.consult_append(id, sent, false, &agent(A)).unwrap();
+        assert!(
+            matches!(s1, ConsultLine::Started { by, machine, .. }
+                if by == agent(A) && Some(machine) == core.slots()[0].machine()),
+            "pernixd sets by and machine"
+        );
+        World {
+            _s: s,
+            fake,
+            core,
+            id,
+            cs,
+        }
+    }
+
+    fn closes(w: &World) -> Vec<String> {
+        w.fake
+            .calls()
+            .into_iter()
+            .filter(|(m, _)| &**m == pernix_orca::CLOSE)
+            .map(|(_, p)| String::from_utf8(p.into()).unwrap())
+            .collect()
+    }
+
+    fn stopped(end: &ConsultLine) -> bool {
+        matches!(
+            end,
+            ConsultLine::Ended {
+                outcome: TurnOutcome::Failed {
+                    reason: FailReason::Stopped
+                },
+                ..
+            }
+        )
+    }
+
+    #[test]
+    fn stop_by_asker_or_human_closes_the_recorded_terminal() {
+        for who in [agent(A), Actor::Human] {
+            let mut w = world();
+            let end = stop_in(&mut w.core, w.id, w.cs, &who).unwrap();
+            assert!(stopped(&end), "{end:?}");
+            assert_eq!(closes(&w), [format!(r#"{{"terminal":"{E}"}}"#)], "{who:?}");
+        }
+    }
+
+    #[test]
+    fn stop_by_another_agent_is_refused_before_orca() {
+        let mut w = world();
+        let other = agent("term_00000000-0000-4000-8000-0000000000b2");
+        let r = stop_in(&mut w.core, w.id, w.cs, &other);
+        assert!(r.is_err(), "{r:?}");
+        assert!(w.fake.calls().is_empty(), "{:?}", w.fake.calls());
+    }
+
+    #[test]
+    fn stop_of_an_unrecorded_terminal_is_refused_without_orca() {
+        let mut w = world();
+        let unknown = ConsultId::from_raw([9; 5]);
+        let r = stop_in(&mut w.core, w.id, unknown, &Actor::Human);
+        assert!(r.is_err(), "{r:?}");
+        assert!(w.fake.calls().is_empty(), "{:?}", w.fake.calls());
+    }
+}

@@ -395,6 +395,7 @@ dependencies = [
  "libc",
  "pernix-engine",
  "pernix-model",
+ "pernix-orca",
  "pulldown-cmark",
  "qrcodegen",
  "serde",

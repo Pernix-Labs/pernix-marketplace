@@ -111,11 +111,20 @@ pub struct Shared {
     pub meter: Mutex<crate::meter::View>,
     /// `Core::scans`, set once after `Core::open`; unset means start hold only.
     pub scans: OnceLock<Arc<AtomicU32>>,
+    /// `Core::consults_open`, set once after `Core::open`: an open expert turn on this machine
+    /// keeps T1 at 10 s (experts D6a 3).
+    pub experts: OnceLock<Arc<AtomicBool>>,
 }
 
 /// One loop turn: apply `watched` / `read_now`, tick, publish on change; returns the next wake (ms).
 pub fn step(reader: &mut Reader, shared: &Shared, now: u64) -> u64 {
     reader.set_watched(shared.watched.load(Ordering::Acquire));
+    reader.set_experts(
+        shared
+            .experts
+            .get()
+            .is_some_and(|e| e.load(Ordering::Acquire)),
+    );
     if shared.read_now.swap(false, Ordering::AcqRel) {
         reader.read_now(now);
     }
@@ -197,6 +206,7 @@ mod tests {
             orca_changed: Notify::new(),
             meter: Mutex::new(crate::meter::Meter::new(crate::meter::MIN_GAP_MS).view()),
             scans: OnceLock::new(),
+            experts: OnceLock::new(),
         };
         (fake, reader, shared)
     }

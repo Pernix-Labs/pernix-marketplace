@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod channels;
 pub mod ci;
 pub mod clock;
+pub mod consult;
 pub mod core;
 pub mod dag;
 pub mod derived;
