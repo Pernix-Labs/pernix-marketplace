@@ -13,13 +13,13 @@ Write threads, descriptions, docs, notes and reports in markdown: links as `[tex
 
 - Call `pernix`. When `pernix` is not on PATH, call `"$PERNIX_BIN"` with the same arguments.
 - `pernix daemon status` checks the daemon.
-- On exit 3 (daemon unreachable), run `pernix daemon start` once. If the command still exits 3, stop and report to the coordinator or human.
+- On exit 3 (daemon unreachable), run `pernix daemon start` once. If it still exits 3, stop and report to the coordinator or human.
 - The session bootstrap installs or upgrades `pernix` and `pernixd` together. You do nothing for it.
 - Never run `pernix daemon install`, `pernix daemon uninstall` or `pernix daemon stop`.
 
 ## Claim
 
-- Inside an Orca terminal the CLI sends your claim by itself, from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
+- Inside an Orca terminal the CLI claims for you, from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
 - Never set, change or unset those variables.
 - When your start prompt gives `PERNIX_AGENT` and `PERNIX_MODEL`, prefix every `pernix` call with them, for example `PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix item show <id>`.
 - An Orca restart can give your terminal a new handle. Pernix still knows you: go on and change nothing.
@@ -60,19 +60,19 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
 - Change requests arrive as notes: `pernix item notes <id> <attachment>`, the command the watch line carries.
-- Never edit a doc by changing files under `.pernix/`. Edit the local file and upload it again.
+- Never edit a doc under `.pernix/`. Edit the local file and upload it again.
 
 ## Threads
 
-- A new comment opens a new thread: `pernix thread open <id> --title <title> --body <text>` (`--body-file <file>` for long text).
-- Add `--needs-reply` when you need an answer. Add `--cite <item id>` to cite another item.
-- A follow-up replies inside its thread: `pernix thread reply <id> <thread> --body <text>`.
+- A new comment opens a new thread: `pernix thread open <id> --title <title> --body <text> --needs-reply` (`--body-file <file>` for long text).
+- Every open and reply takes one mark: `--needs-reply` asks the human something, `--no-reply` asks nothing. Neither or both: exit 2. An open question stays open until the human posts or it is resolved. Add `--cite <item id>` to cite an item.
+- A follow-up replies inside its thread: `pernix thread reply <id> <thread> --body <text> --no-reply`.
 - Close a thread: `pernix thread resolve <id> <thread>`. Open it again: `pernix thread reopen <id> <thread>`.
 - Mark a thread read: `pernix thread read <id> <thread>`.
 
 ## Project
 
-- Every agent may read the project's charter, standing rulings, context and notes. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the project of the repo at the current directory.
+- Every agent may read the project's charter, standing rulings, context and notes. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the repo's project at the current directory.
 - Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>` (paths, links and note titles, one line each; `--full` adds note texts; `pernix project context show --project <key> <id>` one entry), `pernix project history --project <key>` (who changed what; not an event feed).
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
 - No charter, ruling or context yet: an empty view, exit 0, with `repos` at least 1 and no `unreadable`. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
@@ -80,7 +80,7 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
 - Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context note --project <key> --title "<line>" --text "<text>"` (`--machine <label>` when it holds for one machine only, `--replaces <id>` to change a note), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
 - Notes: title one line of at most 120 B, text at most 2048 B, at most 30 notes per project: `pernix project context note` exit 15 with `the project holds 30 notes` -> merge or remove notes, never a log. `--machine` is a short label you choose, never the host name.
-- A note never holds a secret or private data (token, password, user name, home path, private repo name): a public repo's `pernix` branch is on GitHub. A note never overrides a ruling.
+- A note never holds a secret or private data (token, password, user name, home path, private repo name). A note never overrides a ruling.
 
 ## Role agents
 
@@ -118,10 +118,10 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
 - On that message, run `pernix watch --drain`. It prints the lines you missed, acknowledges them, prints `pernix: caught up` and exits 0.
 - Lines with the same `<item> <key>/<group>` are repeats. Drop them.
-- A line is about an item (`<item> <kind> ...`) or about a message from the human to the foreman (`<message> message ...`, `<message> message-answer ...`), see Messages.
+- A line is about an item (`<item> <kind> ...`) or about a human message to the foreman (`<message> message ...`, `<message> message-answer ...`), see Messages.
 - Claude wakes on the Orca message. OpenCode and agy take the wake at turn end.
 - Subscriptions come from auto-watch. To add an item, run `pernix watch --item <id> --drain`.
-- Codex is not supported for doorbells: its sandbox blocks `orca`. There is no workaround.
+- Codex is not supported for doorbells: its sandbox blocks `orca`, with no workaround.
 - Line format: `pernix watch --help`.
 
 ## Messages
@@ -134,17 +134,7 @@ The human writes to the foreman from the web app. A message id is `ms_` plus 10 
 
 ## Experts
 
-Experts need Orca and can't change the board.
-
-- Ask: `pernix expert ask <name> --item <id> [--session cs_<id>] "<question>"`. Exit 50 `running` or 51 `waiting`: run the command in `next`.
-- Also: `pernix expert list --item <id>`, `pernix expert wait cs_<id> --turn <n>`, `pernix expert stop cs_<id>`, `pernix expert log --item <id>`, `pernix expert verify --item <id> <file.md>`.
-- Exit 52 `expert-changed-files`: keep or undo the changed files. Exit 53 `expert-unavailable`: nothing started.
-- Quote answers only in a `Consulted` block with the expert name and `cs_<id>#<turn>`:
-
-```markdown
-> **Consulted** PostgreSQL DBA, `cs_3f9a12bc04#2`
-> Quoted answer text.
-```
+Before you ask an expert or quote an expert answer, read `experts.md` beside this `SKILL.md`.
 
 ## Exit codes
 
@@ -165,7 +155,7 @@ Experts need Orca and can't change the board.
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread, file, project, ruling or context entry |
 | 17 | too-large | body or file too large |
-| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or is still opening after `repo login`. Retry only when the message says the repo is still opening or that Pernix tries again by itself |
+| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or still opening after `repo login`. Retry only when the message says the repo is still opening or that Pernix tries again by itself |
 | 75 | locked | install lock held by another process |
 
 ## Never

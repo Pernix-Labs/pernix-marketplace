@@ -1,15 +1,15 @@
 //! Derived flags (R13, design "Flags"). Pure, no heap allocation (design D7).
 
 use pernix_model::{
-    ActorRef, CaseOutcome, Ci, DispatchHealth, DocGate, DocKind, FailClass, Flag, FlagKind,
-    FlagReason, FlagSet, Item, ItemType, Liveness, Millis, Observations, Op, PrVerdict, SealCheck,
-    Stage, Status, ThreadState, Until,
+    CaseOutcome, Ci, DispatchHealth, DocGate, DocKind, FailClass, Flag, FlagKind, FlagReason,
+    FlagSet, Item, ItemType, Liveness, Millis, Observations, Op, PrVerdict, SealCheck, Stage,
+    Status, ThreadState, Until,
 };
 
 use crate::board::Board;
 use crate::deps::{EdgeState, edge_state};
-use crate::table::{ever_go, linked_pr, live_pr, open_assignment};
-use crate::threads::{Turn, turn};
+use crate::table::{linked_pr, live_pr, open_assignment};
+use crate::threads::{Turn, turn_at};
 
 /// R7-1: time of the first conflict record since the last clear or PR link; entering PR if none.
 fn conflict_since(item: &Item) -> Millis {
@@ -100,10 +100,8 @@ pub fn flags<B: Board>(
     }
 
     for t in item.threads.iter().filter(|t| t.state == ThreadState::Open) {
-        if turn(t) == Turn::Human
-            && let Some(last) = t.posts.last()
-        {
-            raise(K::WaitingHuman, R::ThreadTurn(t.id), last.at);
+        if let (Turn::Human, Some(asked)) = turn_at(t) {
+            raise(K::WaitingHuman, R::ThreadTurn(t.id), asked.at);
         }
     }
 
@@ -152,12 +150,6 @@ pub fn flags<B: Board>(
             }
             _ => {}
         }
-    }
-
-    // The human's own new Draft needs no go; one approved before was moved back (T17), so it does.
-    // `status_since` = creation or the last T17.
-    if item.status == Status::Draft && (item.created_by != ActorRef::Human || ever_go(item)) {
-        raise(K::WaitingHuman, R::Proposal, item.status_since);
     }
 
     match obs.liveness {

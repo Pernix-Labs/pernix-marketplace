@@ -222,19 +222,33 @@ pub enum Turn {
     Agents,
 }
 
-/// The last non-system post decides: H with `needs_reply` -> agents, an agent with
-/// `needs_reply` -> the human, `needs_reply` false -> nobody.
-pub fn turn(thread: &Thread) -> Turn {
-    match thread
+/// Turn of a thread and the agent post that opened its open question, if the turn is the
+/// human's. A human post decides: `needs_reply` -> agents, else nobody. An agent post with
+/// `needs_reply` asks the human. A later agent post without it keeps that question open, but
+/// an agent post without it right after a human post answers the human: nobody.
+pub fn turn_at(thread: &Thread) -> (Turn, Option<&Post>) {
+    thread
         .posts
         .iter()
-        .rev()
-        .find(|p| p.author != ActorRef::System)
-    {
-        Some(p) if p.needs_reply && p.author == ActorRef::Human => Turn::Agents,
-        Some(p) if p.needs_reply => Turn::Human,
-        _ => Turn::Nobody,
-    }
+        .filter(|p| p.author != ActorRef::System)
+        .fold((Turn::Nobody, None), |(turn, asked), p| match p.author {
+            ActorRef::Human => (
+                if p.needs_reply {
+                    Turn::Agents
+                } else {
+                    Turn::Nobody
+                },
+                None,
+            ),
+            _ if p.needs_reply => (Turn::Human, Some(p)),
+            _ if turn == Turn::Agents => (Turn::Nobody, None),
+            _ => (turn, asked),
+        })
+}
+
+/// Turn of `thread` (R14.4).
+pub fn turn(thread: &Thread) -> Turn {
+    turn_at(thread).0
 }
 
 #[cfg(test)]
@@ -273,5 +287,20 @@ mod tests {
         assert_eq!(t(vec![post(a, false)]), Turn::Nobody);
         assert_eq!(t(vec![post(h, true), post(s, false)]), Turn::Agents);
         assert_eq!(t(vec![post(a, true), post(s, true)]), Turn::Human);
+        // An agent's no-reply post keeps its open question; only a human post clears it.
+        assert_eq!(t(vec![post(a, true), post(a, false)]), Turn::Human);
+        assert_eq!(
+            t(vec![post(a, true), post(a, false), post(s, false)]),
+            Turn::Human
+        );
+        assert_eq!(t(vec![post(a, true), post(h, false)]), Turn::Nobody);
+        assert_eq!(t(vec![post(a, true), post(h, true)]), Turn::Agents);
+        // An agent's answer to the human ends the turn.
+        assert_eq!(t(vec![post(h, true), post(a, false)]), Turn::Nobody);
+        assert_eq!(t(vec![post(h, true), post(a, true)]), Turn::Human);
+        assert_eq!(
+            t(vec![post(a, true), post(h, true), post(a, false)]),
+            Turn::Nobody
+        );
     }
 }

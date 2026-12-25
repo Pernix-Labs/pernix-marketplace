@@ -46,7 +46,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '85a3f2e672cefa9af3fcc1baf8a4f9f34e9dc52edfc7968ef796330072c1434c',
+  'src/pernix/skills/pernix/SKILL.src.md': '3d6912bb8f19fc580540fce7bbd52a8495edcda4cd4d5f67a35ceb1614e645e5',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -432,11 +432,11 @@ test('one topic per thread', () => {
 })
 
 test('background opener and needs-reply rule', () => {
-  for (const md of [F, C]) has(section(md, 'Reaching the human'), 'Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths.', 'Every post is plain full sentences.', 'Set `--needs-reply` only on a post that asks the human something.')
+  for (const md of [F, C]) has(section(md, 'Reaching the human'), 'Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths.', 'Every post is plain full sentences.', '`--needs-reply` asks the human something, `--no-reply` asks nothing.')
 })
 
 test('outcomes not progress', () => {
-  has(section(F, 'Reaching the human'), "reply in the item's open topic thread", '`pernix thread open` and `pernix thread resolve` in the same turn', 'Never post progress: item history records it.')
+  has(section(F, 'Reaching the human'), "reply in the item's open topic thread", '`pernix thread open` (`--no-reply`) and `pernix thread resolve` in one turn', 'Never post progress: item history records it.')
 })
 
 test('coordinator opens threads only on directive', () => {
@@ -1065,7 +1065,7 @@ test('mid-run instruction only when waiting costs real work', () => {
 })
 
 test('gates survive compaction, repo changes go through items', () => {
-  has(section(F, 'Reaching the human'), 'a compaction before the retry loses them. Gates are board state and are not lost.')
+  has(section(F, 'Reaching the human'), 'a compaction before the retry loses them. Gates are board state, not lost.')
   has(section(F, 'Discipline'), '- You write only `.pernix-foreman/foreman.md`. Repo changes go through started items.')
 })
 
@@ -1121,7 +1121,8 @@ test('formArgs reads clap requirements', () => {
 test('required args per form', () => {
   const S = read('pernix/skills/pernix/SKILL.md')
   let n = 0
-  for (const [k, md] of Object.entries({ ...MANUALS, S })) {
+  const SX = read('pernix/skills/pernix/experts.md')
+  for (const [k, md] of Object.entries({ ...MANUALS, S, SX })) {
     for (const cmd of pernixCommands(md)) { assert.deepEqual(checkArgs(cmd), [], `${k}: pernix ${cmd}`); n++ }
   }
   assert.ok(n > 150)
@@ -1268,7 +1269,7 @@ const ROLE_TABLE = [
   // Human-owned Task (G3): Draft plus a --needs-reply thread; `item start --human` waits for the quoted move to Planned.
   ['F', 'FM', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'draft'],
   ['F', '!FM', 'item start <x> --human', 'draft', 'in-progress'],
-  ['F', 'FM', 'thread reply <x> <x> --body-file <x> --key <x>', 'planned'],
+  ['F', 'FM', 'thread reply <x> <x> --body-file <x> --no-reply --key <x>', 'planned'],
   ['F', 'FM', 'thread resolve <x> <x>', 'planned'],
   // Named under Never: the rules refuse the foreman.
   ['F', '!FM', 'item auto-approve', 'planned'],
@@ -1313,8 +1314,8 @@ const ROLE_TABLE = [
   ['C', 'AS', 'pr merge <x>', 'pr'],
   // R2-11: the assignee moves QA to PR when the QA runner is gone (table.rs T12).
   ['C', 'AS', 'item move <x> --to pr --pr <x>', 'qa'],
-  ['C', 'AS', 'thread open <x> --title <x> --body-file <x> --key <x>', 'in-progress'],
-  ['C', 'AS', 'thread reply <x> <x> --body-file <x> --key <x>', 'in-progress'],
+  ['C', 'AS', 'thread open <x> --title <x> --body-file <x> --needs-reply --key <x>', 'in-progress'],
+  ['C', 'AS', 'thread reply <x> <x> --body-file <x> --no-reply --key <x>', 'in-progress'],
   // Code Review agent brief
   ['C', 'RV', 'review record <x> <x> --verdict <x> --head <x> --findings <x>', 'code-review'],
   // R4-9: after a passed round on the head the assignee moves Code Review on (table.rs T9).
@@ -1545,7 +1546,7 @@ test('create and retype refusals stated', () => {
   has(board, "- Never pass `--auto-approve` or `--auto-merge` to `pernix item create`: exit 10, the `pernix` skill, Items; name the asked value on the new item's thread.",
     '- `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.')
   const items = read('pernix/skills/pernix/SKILL.md').match(/^## Items\n([\s\S]*?)^## /m)[1]
-  has(items, 'Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item\'s thread.')
+  has(items, "Never pass `--auto-approve` or `--auto-merge` to an item create: exit 10, only the human sets them. Asked for one, create without it and ask the human on the new item's thread.")
   // DD6, R9.5, from fields.rs EditType: any own Auto Approve value; Auto Merge is carried; Task or Spike -> Spec never refused that way.
   has(items, '- On a Spec with any own Auto Approve value, `pernix item edit <id> --type <task|spike>` exits 10 naming `SetAutoApprove`: the human set it.',
     "Keep the type, tell the human on the item's thread, wait. Task or Spike to Spec is never refused that way.")
@@ -1625,7 +1626,7 @@ test('coordinator states its version and checks pernix --version first', () => {
 // R5-4, R5-5: questions only through orchestration ask; the reviewer records, C never does.
 test('questions through ask; reviewer records, C disposes after the verdict', () => {
   const hard = section(C, 'Hard rules')
-  has(hard, '6. Every question you ask goes through `orca orchestration ask`', 'Never a question as terminal text only')
+  has(hard, '6. Every question you ask goes through `orca orchestration ask`', 'never terminal text only')
   has(hard, '7. The reviewer records its own verdict before its `worker_done`. You never run `pernix review record`.', 'dispose only once its round shows the verdict')
   has(section(C, 'Closeout'), 'a legacy round: you, never the reviewer, run `pernix item pushed <id> <sha>`')
 })

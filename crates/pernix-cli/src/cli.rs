@@ -1289,6 +1289,20 @@ pub struct MessageFinish {
     pub items: Vec<ItemId>,
 }
 
+/// Exactly one reply mark on a thread post (the group holds no other argument).
+#[derive(Debug, Args)]
+#[group(id = "reply", required = true, multiple = false)]
+pub struct ReplyMark {
+    /// The post asks the human something: a question, an approval, a choice. The thread
+    /// waits for their reply until they post in it or it is resolved.
+    #[arg(long)]
+    pub needs_reply: bool,
+    /// The post asks the human nothing: a status, a result, or an answer to their question.
+    /// No reply is due.
+    #[arg(long)]
+    pub no_reply: bool,
+}
+
 #[derive(Debug, Args)]
 pub struct PostArgs {
     #[arg(
@@ -1300,8 +1314,8 @@ pub struct PostArgs {
     /// Body file, `-` = stdin.
     #[arg(long)]
     pub body_file: Option<PathBuf>,
-    #[arg(long)]
-    pub needs_reply: bool,
+    #[command(flatten)]
+    pub reply: ReplyMark,
     #[arg(long, value_parser = de::<ItemId>)]
     pub cite: Vec<ItemId>,
     /// PNG, JPEG, GIF or WebP (repeatable).
@@ -1804,6 +1818,28 @@ mod tests {
             parse(args(&["--timeout", "0", "system"])),
             Err(Stop::Usage(_))
         ));
+    }
+
+    /// A thread post names its reply mark: exactly one of `--needs-reply` and `--no-reply`.
+    #[test]
+    fn thread_post_takes_exactly_one_reply_mark() {
+        let forms: [&[&str]; 2] = [
+            &["thread", "open", "it_0123456789"],
+            &["thread", "reply", "it_0123456789", "th_0123456789"],
+        ];
+        for form in forms {
+            for marks in [&[][..], &["--needs-reply", "--no-reply"][..]] {
+                let argv: Vec<&str> = [form, &["--body", "x"], marks].concat();
+                assert!(
+                    matches!(parse(args(&argv)), Err(Stop::Usage(_))),
+                    "{argv:?}"
+                );
+            }
+            for mark in ["--needs-reply", "--no-reply"] {
+                let argv: Vec<&str> = [form, &["--body", "x", mark]].concat();
+                assert!(parse(args(&argv)).is_ok(), "{argv:?}");
+            }
+        }
     }
 
     #[test]

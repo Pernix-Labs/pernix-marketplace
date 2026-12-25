@@ -460,7 +460,11 @@ mod run {
             bad.note("item edit", r);
             if n % 2 == 1 {
                 let body = format!("soak post {n}");
-                let r = pernix(env, data, &["thread", "open", id, "--body", &body]);
+                let r = pernix(
+                    env,
+                    data,
+                    &["thread", "open", id, "--body", &body, "--no-reply"],
+                );
                 bad.note("thread open", r);
             }
             n += 1;
