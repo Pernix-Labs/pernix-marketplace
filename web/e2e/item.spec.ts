@@ -1,5 +1,6 @@
 import type { Page, Request } from "@playwright/test";
 import type { ItemView } from "../src/api";
+import { settled } from "./clock";
 import {
   applied,
   boardOf,
@@ -489,9 +490,7 @@ test("prefetch: card pointerenter starts the chunk fetch, once", async ({ fake, 
   await expect.poll(() => chunks.length).toBe(1);
   await page.locator(".px-card").nth(1).hover();
   await page.locator(".px-card").nth(0).hover();
-  const later = page.waitForRequest("**/healthz");
-  await page.evaluate(() => fetch("/healthz").then(() => {}));
-  await later; // a chunk fetch started by the hovers would be seen before it
+  await settled(page, fake); // a chunk fetch started by the hovers would be seen before it
   expect(chunks).toHaveLength(1);
 });
 
@@ -603,7 +602,7 @@ test("item -> item: a move on A answering after leaving for B leaves B alone", a
   const answered = page.waitForResponse((r) => r.url().endsWith("/it_0000000001/commands"));
   release();
   await answered;
-  await page.waitForTimeout(100);
+  await settled(page, fake);
   await expect(h1(page)).toHaveText(`Fixture ${B}`);
   await expect(page).toHaveURL(new RegExp(`/items/${B}$`));
 });
@@ -751,7 +750,7 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
   expect(chunk).toEqual([]);
   await show.hover();
   await expect.poll(() => chunk.length).toBeGreaterThan(0);
-  await page.waitForTimeout(200);
+  await settled(page, fake);
   expect(reads(fake, seal)).toBe(0);
   await show.click();
   const changes = page.getByRole("dialog", { name: "Changes since sealing" });
@@ -827,7 +826,7 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
   await dialog.getByRole("button", { name: RESTORE }).click();
   await expect(dialog.getByRole("button", { name: "Restoring…" })).toBeDisabled();
   await expect.poll(() => restores(fake)).toBe(dropped + 1);
-  await page.waitForTimeout(200);
+  await settled(page, fake);
   await tampered();
   release();
   await expect(dialog).toHaveCount(0);

@@ -671,6 +671,16 @@ export async function startFake(opts: {
       }
       case "edit-effort":
         return inMatrix(v, v.agent, v.model, b.effort) ?? save({ ...v, effort: b.effort });
+      case "edit-type":
+        return save({ ...v, type: b.type, size: b.size ?? (b.type === "task" ? "tiny" : v.size) });
+      case "edit-priority":
+        return save({ ...v, priority: b.priority });
+      case "edit-size":
+        return save({ ...v, size: b.size });
+      case "edit-category":
+        return save({ ...v, category: b.category });
+      case "set-skips":
+        return save({ ...v, skips: b.skips });
       default:
         return { status: 200, body: applied(id) };
     }
@@ -1199,7 +1209,7 @@ export async function startFake(opts: {
       sessions.add(id);
       if (isAdded(req)) remote.add(id);
       return send(res, 204, undefined, {
-        "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/`,
+        "Set-Cookie": `${cookieName(req)}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
       });
     }
     const session = cookie(req);

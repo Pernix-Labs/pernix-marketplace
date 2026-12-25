@@ -5,6 +5,7 @@ import { attachment, item } from "../../e2e/fake/fixtures";
 import type { Applied, ItemView } from "../api";
 import { Button } from "../ui/Button";
 import { Menu } from "../ui/Menu";
+import { Radio } from "../ui/Radio";
 import { toastStore } from "../ui/toasts";
 
 type Busy = { approve: boolean; merge: boolean };
@@ -60,6 +61,8 @@ const v = (o: Partial<ItemView> = {}): ItemView => ({
   ...o,
 });
 const html = (n: VNode) => renderToString(n);
+/** The Approvals panel only: Details values are buttons too. */
+const approvalsOf = (s: string) => s.slice(s.indexOf("Approvals</h2>"));
 const ok = (view: ItemView | null): unknown => ({
   ok: true,
   status: 200,
@@ -101,7 +104,7 @@ beforeEach(() => {
 
 describe("rows per type and state", () => {
   test("Spec, writable: Auto Approve and Auto Merge menu buttons", () => {
-    const s = html(<Details view={v()} system={null} />);
+    const s = approvalsOf(html(<Details view={v()} system={null} />));
     expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Requirements, Design</span></button>");
     expect(s).toContain(">Off</span></button>");
@@ -131,7 +134,9 @@ describe("rows per type and state", () => {
     expect(yes).not.toContain("Not declared yet");
     // Read-only viewers (a lock, a sealed or another login's item) see plain text.
     const locked = v({ type: "task", needsQa: false, locks: ["needs-qa"] });
-    expect(qa(html(<Details view={locked} system={null} />))).toBe("No QA");
+    expect(qa(html(<Details view={locked} system={null} />))).toBe(
+      'No QA<span class="px-sr-only"> Locked in Specifying.</span>',
+    );
     const other = v({ type: "task", writable: false });
     expect(qa(html(<Details view={other} system={null} />))).toBe(
       "Not declared yet (required before start)",
@@ -143,11 +148,11 @@ describe("rows per type and state", () => {
       html(<Details view={v(o)} system={null} />).match(
         /<dt class="px-kv__key">Skips<\/dt><dd[^>]*>(.*?)<\/dd>/,
       )?.[1];
-    expect(skips({ type: "task", needsQa: false, skips: ["qa"] })).toBe("None");
-    expect(skips({ type: "task", needsQa: false, skips: ["code-review", "qa"] })).toBe(
-      "Code Review",
+    expect(skips({ type: "task", needsQa: false, skips: ["qa"] })).toContain('label="Skips: None"');
+    expect(skips({ type: "task", needsQa: false, skips: ["code-review", "qa"] })).toContain(
+      'label="Skips: Code Review"',
     );
-    expect(skips({ type: "spec", skips: ["qa"] })).toBe("QA");
+    expect(skips({ type: "spec", skips: ["qa"] })).toContain('label="Skips: QA"');
   });
   const spike = (o: Partial<ItemView> = {}) =>
     v({ type: "spike", status: "in-progress", autoMerge: false, ...o });
@@ -198,7 +203,7 @@ describe("rows per type and state", () => {
     const s = html(<Details view={v({ type: "task" })} system={null} />);
     expect(s).toContain("Approvals");
     expect(s).toContain("Auto Approve");
-    expect(s.match(/aria-haspopup="menu"/g)?.length).toBe(2);
+    expect(approvalsOf(s).match(/aria-haspopup="menu"/g)?.length).toBe(2);
     expect(s).toContain(">Off</span></button>");
   });
   for (const [name, o] of [
@@ -231,7 +236,7 @@ describe("rows per type and state", () => {
   test("shell offline: disabled with Reconnect hint", () => {
     H.writable = false;
     const s = html(<Details view={v()} system={null} />);
-    expect(s.match(/disabled/g)?.length).toBe(2);
+    expect(approvalsOf(s).match(/disabled/g)?.length).toBe(2);
     expect(s).toContain('title="Reconnect to send."');
   });
 });
@@ -594,20 +599,56 @@ function byName(n: unknown, name: string): VNode<Record<string, unknown>> | null
 }
 /** Renders the element `name` found in the Details panel one level down. */
 function expand(view: ItemView, name: string) {
-  const el = byName(Details({ view, system: null }), name);
+  const top = Details({ view, system: null });
+  const rows = byName(top, "Rows");
+  const el =
+    byName(top, name) ?? (rows && byName((rows.type as (p: unknown) => VNode)(rows.props), name));
   if (!el) throw new Error(`${name} not rendered`);
   return (el.type as (p: unknown) => VNode)(el.props);
 }
 
 describe("Task QA and Spike acceptance (P119 R4.6, DQ2)", () => {
-  test("Task QA radio: No QA sends declare-qa needs false", async () => {
-    H.reply = ok(null);
-    const radio = expand(v({ type: "task", status: "planned" }), "Qa") as VNode<{
+  const qaRadio = (view: ItemView) => {
+    const top = Details({ view, system: null, set: () => {}, fresh: async () => view });
+    const rows = byName(top, "Rows");
+    const qa = rows && byName((rows.type as (p: unknown) => VNode)(rows.props), "Qa");
+    if (!qa) throw new Error("Qa not rendered");
+    return find((qa.type as (p: unknown) => VNode)(qa.props), Radio) as unknown as VNode<{
       onChange(k: string): void;
     }>;
-    radio.props.onChange("no");
+  };
+  test("Task QA radio: No QA sends declare-qa needs false through the Details save", async () => {
+    const view = v({ type: "task", status: "planned", needsQa: true });
+    H.reply = ok({ ...view, needsQa: false });
+    qaRadio(view).props.onChange("no");
     await vi.waitFor(() => expect(H.sent).toHaveLength(1));
     expect(H.sent[0].body).toEqual({ kind: "declare-qa", needs: false });
+  });
+  test("Task QA refusal: no toast; its text shows in the Radio helper, marked invalid (R5.1)", async () => {
+    const view = v({ type: "task", status: "planned", needsQa: true });
+    H.reply = {
+      ok: false,
+      fail: {
+        type: "api",
+        status: 409,
+        error: { kind: "rule", detail: { rule: "item-terminal" }, message: "x" },
+      },
+    };
+    qaRadio(view).props.onChange("no");
+    await vi.waitFor(() => expect(H.sent).toHaveLength(1));
+    expect(toastStore.get()).toBeNull();
+    // Rows' state in call order: mod, open, busy, msgs.
+    H.next = [
+      null,
+      null,
+      new Set(),
+      { needsQa: { tone: "error", text: "This item is read-only." } },
+    ];
+    const h = html(<Details view={view} system={null} />);
+    expect(h).toMatch(/role="radiogroup" aria-invalid="true"/);
+    expect(h).toContain('id="id-help"');
+    expect(h).toContain("This item is read-only.");
+    expect(h).toContain('role="alert"');
   });
   test("Spike Accept button sends accept-spike with the no-follow-up reason", async () => {
     H.reply = ok(null);

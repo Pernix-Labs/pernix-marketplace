@@ -20,11 +20,12 @@ export function useMobile(): boolean {
 
 // Text area code lives here, in the entry: as its own chunk it costs every field page about 680 B gzip.
 
+export const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
+
 /** Cmd+Enter on macOS, Ctrl+Enter elsewhere clicks `submit`: its disabled rule, focus handling and send guard apply. */
 export function submitKey(e: KeyboardEvent, submit?: RefObject<HTMLButtonElement | null>): void {
   if (!submit || e.key !== "Enter" || e.altKey || e.shiftKey) return;
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  if (!(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+  if (!(isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
   // Safari reports an IME commit as keyCode 229 with isComposing false.
   if (e.isComposing || e.keyCode === 229) return;
   e.preventDefault();

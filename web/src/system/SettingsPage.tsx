@@ -22,6 +22,7 @@ import { Network } from "./Network";
 import { inName } from "./NumberSetting";
 import { type Got, usePoll } from "./poll";
 import { Group, Line } from "./Row";
+import { Shortcuts } from "./Shortcuts";
 
 const defaults = loader(() => import("./RoleDefaults"));
 
@@ -212,6 +213,7 @@ export function SettingsPage() {
           <CardsPerColumn mobile={mobile} />
         </ul>
       </Group>
+      <Shortcuts />
       <Agents mobile={mobile} />
       <Network mobile={mobile} tick={got} onRead={() => setNetRead(true)} />
       <ForemanCard cardRef={cardRef} host={got?.s.daemon.host || null} />

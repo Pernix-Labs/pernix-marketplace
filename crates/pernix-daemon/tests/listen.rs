@@ -154,7 +154,7 @@ async fn redeem(c: &Client, d: &Daemon, token: &str) -> String {
     let cookie = r.headers["set-cookie"].to_str().expect("cookie").to_owned();
     assert_eq!(
         cookie.split_once(';').map(|(_, rest)| rest),
-        Some(" HttpOnly; SameSite=Strict; Path=/"),
+        Some(" HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000"),
         "{cookie} (no Secure, R4.5)"
     );
     let name = format!("pernix_session_{}=", port(d));

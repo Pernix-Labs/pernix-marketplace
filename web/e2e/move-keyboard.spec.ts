@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BoardEntry, ItemView } from "../src/api";
+import { advance, settled } from "./clock";
 import { boardOf, itemOf, movesFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -129,6 +130,40 @@ test("going offline closes an open Move to menu", async ({ fake, page }) => {
   expect(fake.requests).not.toContain(`POST /api/items/${e.id}/commands`);
 });
 
+test("a short window, moves on the board entry: Move to scrolls its first allowed row into view", async ({
+  fake,
+  page,
+}) => {
+  const b = boardOf(24);
+  const e = b.entries.find((x) => x.status === "in-progress") as BoardEntry;
+  const base = movesFor("in-progress", "assignee-required");
+  const no = base.find((m) => typeof m.verdict === "object" && "rejected" in m.verdict)?.verdict;
+  const last = base.at(-1)?.to;
+  // Only the last row is allowed, so it lies below the menu's height cap.
+  e.moves = base.map((m) =>
+    m.to === last
+      ? { to: m.to, verdict: { allowed: { needs: NO_NEEDS } } }
+      : m.to === e.status
+        ? m
+        : { to: m.to, verdict: no },
+  ) as ItemView["moves"];
+  fake.setBoard(b);
+  await page.setViewportSize({ width: 1280, height: 240 });
+  await ready(page, fake);
+  const menu = await openMoveTo(page, e.id);
+  const box = menu.locator("xpath=..");
+  await expect.poll(() => box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expect
+    .poll(() =>
+      menu.locator('[data-state="allowed"]').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const m = (el.closest(".px-mv-menu") as HTMLElement).getBoundingClientRect();
+        return r.top >= m.top && r.bottom <= m.bottom;
+      }),
+    )
+    .toBe(true);
+});
+
 async function itemPage(page: Page, fake: Fake, e: BoardEntry) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(`/items/${e.id}`);
@@ -157,6 +192,7 @@ test("item header move is announced and its own event causes no second read", as
   page,
 }) => {
   const e = setup(fake);
+  await page.clock.install();
   await itemPage(page, fake, e);
   const get = `GET /api/items/${e.id}`;
   const n = fake.requests.filter((r) => r === get).length;
@@ -169,7 +205,8 @@ test("item header move is announced and its own event causes no second read", as
     `Moved ${e.id} to QA.`,
   );
   await expect(page.locator(".px-ihead__meta")).toContainText("QA");
-  await page.waitForTimeout(800); // past the 300 ms re-read debounce after the fake's event
+  await advance(page, fake, 301); // past the 300 ms re-read debounce after the fake's event
+  await settled(page, fake);
   await expect(page.locator(".px-ihead__meta")).toContainText("QA");
   expect(fake.requests.filter((r) => r === get).length).toBe(n);
 });

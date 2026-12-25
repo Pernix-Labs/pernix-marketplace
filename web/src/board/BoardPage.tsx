@@ -17,6 +17,7 @@ import {
 import { dialogFor, type MoveInput } from "../move/needs";
 import * as optimistic from "../move/optimistic";
 import { Link, navigate, replaceQuery, useRemembered, useRoute } from "../router";
+import { useKeys } from "../shell/keys";
 import { useStore } from "../store";
 import { projectLabel, statusLabel } from "../text/labels";
 import { useNow } from "../time";
@@ -40,7 +41,7 @@ import {
   searchText,
   TYPES,
 } from "./filters";
-import { columns, STATUSES } from "./order";
+import { columns, newest, STATUSES } from "./order";
 import { decode, encode, lastQuery, remember, splitDialog } from "./query";
 import { StatusSwitcher } from "./StatusSwitcher";
 
@@ -161,7 +162,7 @@ export function BoardPage() {
   const from = useRef<string | null>(null);
   // In render: the dialog's useModal moves focus in a child layout effect, before ours.
   if (item && item !== last.current && typeof document !== "undefined")
-    from.current = document.activeElement?.closest(".px-card__link") ? item : null;
+    from.current = document.activeElement?.closest(".px-card") ? item : null;
   useLayoutEffect(() => {
     const was = last.current;
     last.current = item;
@@ -364,7 +365,8 @@ function ItemDialog({
   return (
     <InDialog.Provider value={true}>
       <Overlay
-        size="lg"
+        size="xl"
+        animate
         closeOnOutside
         title={`${item} ${title}`.trim()}
         heading={
@@ -411,6 +413,7 @@ function Loaded({
 }) {
   const now = useNow();
   const { writable } = useLive();
+  const key = useKeys();
   // Every render: cards also leave or appear without new board data (search hits, "more").
   useEffect(() => {
     tips.current?.refresh();
@@ -422,12 +425,13 @@ function Loaded({
   const names = projectNames(filters.projects, system);
   const shown = optimistic.apply(applyFilters(entries, filters, h, names));
 
-  const fkey = JSON.stringify(filters);
+  const newestFirst = useStore(newest);
+  const fkey = JSON.stringify(filters) + newestFirst; // an order switch re-sorts like a filter change
   const slots = useRef<{ fkey: string; cols?: Map<Status, string[]>; shown?: BoardEntry[] }>({
     fkey,
   });
   if (slots.current.fkey !== fkey) slots.current = { fkey };
-  const cols = columns(shown, slots.current.cols, slots.current.shown);
+  const cols = columns(shown, slots.current.cols, slots.current.shown, newestFirst);
   slots.current.cols = cols;
   slots.current.shown = shown;
 
@@ -509,6 +513,7 @@ function Loaded({
                   variant="primary"
                   size={mobile ? "touch" : "md"}
                   disabled={!writable}
+                  {...key("new-item")}
                   onClick={() => openMessage("new-item")}
                   onPointerEnter={prefetchForm}
                   onFocus={prefetchForm}

@@ -45,7 +45,7 @@ import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
-import { FlagChip } from "../ui/FlagChip";
+import { FlagChip, waitHref } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
 import { StatusChip } from "../ui/StatusChip";
 import { Segs } from "../ui/TermLink";
@@ -580,6 +580,7 @@ export function Header({
                 kind={f.kind}
                 label={flagLabel(f.kind)}
                 age={age(f.raisedAt, now)}
+                href={f.kind === "waiting-human" ? waitHref(v.id, v.flags) : null}
               />
             ))}
             {dialog && more}

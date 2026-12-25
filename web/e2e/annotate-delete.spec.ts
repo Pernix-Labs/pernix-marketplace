@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { NoteView } from "../src/api";
-import { advance } from "./clock";
+import { advance, settled } from "./clock";
 import { AT, SPEC } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -142,7 +142,7 @@ test("Request changes inside the window: delete completes before request-changes
   const release = fake.hold(COMMANDS);
   await page.locator(".px-reqbar").getByRole("button", { name: "Request changes" }).click();
   await expect.poll(posts).toBe(1);
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   expect(posts()).toBe(1);
   release();
   await expect(page.locator(".px-reqsent")).toBeVisible();

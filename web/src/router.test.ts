@@ -248,6 +248,12 @@ describe("navigate", () => {
 
   test("replace keeps the entry's from (C11)", () => {
     const { h } = stub();
+    // On the item page: on the board the same path opens the item dialog instead.
+    vi.stubGlobal("location", {
+      href: "http://127.0.0.1:7878/items/it_0123456789",
+      pathname: "/items/it_0123456789",
+      search: "",
+    });
     Object.assign(h, { state: { px: true, from: "/items/it_0123456789" } });
     navigate("/items/it_0123456789/docs?doc=design", { replace: true });
     expect(h.replaceState).toHaveBeenCalledWith(

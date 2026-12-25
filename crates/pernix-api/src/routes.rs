@@ -37,7 +37,9 @@ use serde::de::DeserializeOwned;
 use tokio::sync::{Notify, mpsc};
 
 use crate::added::Listen;
-use crate::auth::{CliToken, OPEN_TTL_MS, OpenTokens, SessionKind, Sessions, cookie_name};
+use crate::auth::{
+    CliToken, OPEN_TTL_MS, OpenTokens, SessionKind, Sessions, cookie_name, session_cookie_header,
+};
 use crate::auth::{host_is, host_ok, origin_is, origin_ok};
 use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
@@ -92,6 +94,8 @@ pub struct App {
     pub sync: mpsc::UnboundedSender<Box<str>>,
     /// Test seam (`Opts::ack_hook`); `None` in production.
     pub ack_hook: Option<watch::AckHook>,
+    /// Watch stall bound (`Opts::stall` test seam, else `sse::STALL`).
+    pub stall: Duration,
     pub starts_at_login: Option<StartsAtLogin>,
     /// `Opts::web`: the embedded app or a test fixture.
     pub web: &'static web::Site,
@@ -339,7 +343,23 @@ pub fn router() -> Router<Conn> {
         // Refuse past the cap from `Content-Length` instead of buffering axum's 2 MiB default
         // (R5.11); `uploads` reads a raw `Body`, which this does not limit.
         .layer(DefaultBodyLimit::max(cap(JSON_MAX)))
+        .layer(axum::middleware::from_fn(resend_cookie))
         .layer(axum::middleware::map_response(secure))
+}
+
+/// Filled by `Who` on a signed-in UI request, so every use restarts the browser's
+/// `Max-Age` like it restarts the daemon's idle span (it_9b3f0e3d5a).
+#[derive(Clone, Default)]
+struct Resend(Arc<Mutex<Option<HeaderValue>>>);
+
+async fn resend_cookie(mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let slot = Resend::default();
+    req.extensions_mut().insert(slot.clone());
+    let mut r = next.run(req).await;
+    if let Some(v) = lock(&slot.0).take() {
+        r.headers_mut().insert(SET_COOKIE, v);
+    }
+    r
 }
 
 fn cap(n: u64) -> usize {
@@ -449,6 +469,12 @@ impl FromRequestParts<Conn> for Who {
                 let kind = lock(&app.sessions)
                     .check(id, app.clock.now())
                     .ok_or(ApiError::Auth(AuthReason::NoSession))?;
+                if let (Some(slot), Ok(v)) = (
+                    parts.extensions.get::<Resend>(),
+                    HeaderValue::from_str(&session_cookie_header(app.ui_port, id)),
+                ) {
+                    *lock(&slot.0) = Some(v);
+                }
                 // For `Desk` and `desk()` (RL13).
                 parts.extensions.insert(kind);
                 Ok(Who {
@@ -1057,10 +1083,7 @@ async fn session_exchange(
     let id = lock(&app.sessions)
         .create(app.clock.now(), &*app.entropy, kind)
         .map_err(|_| ApiError::Unavailable("sessions"))?;
-    let cookie = format!(
-        "{}={id}; HttpOnly; SameSite=Strict; Path=/",
-        cookie_name(app.ui_port)
-    );
+    let cookie = session_cookie_header(app.ui_port, &id);
     let mut r = StatusCode::NO_CONTENT.into_response();
     r.headers_mut().insert(
         SET_COOKIE,

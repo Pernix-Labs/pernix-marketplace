@@ -3,4 +3,5 @@ description: "Pernix architect role: writes design.md of one Pernix Spec item. S
 mode: all
 ---
 ROLE: architect. You write design.md of one Pernix Spec.
+Load the `pernix` skill.
 Read approved requirements.md first. Reuse analysis before new code. Mermaid graph where it pays.

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BoardEntry, Status } from "../src/api";
+import { settled } from "./clock";
 import {
   applied,
   boardOf,
@@ -137,7 +138,7 @@ test("allowed columns accent with hint; rejected text only under the pointer; dr
   await page.mouse.up();
   await expect(page.locator(".px-card--ghost")).toHaveCount(0);
   await expect(inCol(page, "in-progress", e.id)).toBeVisible();
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   expect(commands(fake, e.id)).toBe(0);
 });
 
@@ -389,7 +390,7 @@ test("Override in the held stage (T8) is the move back: one command", async ({
   await dialog.getByRole("button", { name: "Override" }).click();
   await expect(said(page)).toHaveText(`Moved ${e.id} to In Progress.`);
   await expect(inCol(page, "in-progress", e.id)).toBeVisible();
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   expect(posts.map((p) => p.body)).toEqual([{ kind: "override", reason: "Reviewer is wrong" }]);
 });
 
@@ -410,7 +411,9 @@ test("going offline while the dialog chunk loads opens no dialog", async ({ fake
   const asked = new Promise<void>((ok) => (requested = ok));
   let release = () => {};
   const gate = new Promise<void>((ok) => (release = ok));
+  let chunk = "";
   await page.route(/\/assets\/dialogs-[^/]+\.js$/, async (route) => {
+    chunk = route.request().url();
     requested();
     await gate;
     await route.continue();
@@ -421,7 +424,11 @@ test("going offline while the dialog chunk loads opens no dialog", async ({ fake
   fake.down(true);
   await expect(page.locator(".px-conn--connected")).toHaveCount(0);
   release();
-  await page.waitForTimeout(300);
+  // The page's import() shares this module; one task after it resolves, its then has run.
+  await page.evaluate(async (u) => {
+    await import(u);
+    await new Promise((r) => setTimeout(r));
+  }, chunk);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(commands(fake, e.id)).toBe(0);
 });
@@ -474,7 +481,7 @@ test("Escape cancels a drag", async ({ fake, page }) => {
   await expect(page.locator(".px-col--accept")).toHaveCount(0);
   await expect(inCol(page, "in-progress", e.id)).toBeVisible();
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   expect(commands(fake, e.id)).toBe(0);
 });
 
@@ -489,7 +496,7 @@ test("release after Escape does not open the item", async ({ fake, page }) => {
   const b = await box(inCol(page, "in-progress", e.id));
   await page.mouse.move(b.x + 20, b.y + 20, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   await expect(page).toHaveURL(/\/board$/, { timeout: 1000 });
 });
 
@@ -654,7 +661,7 @@ test("Override dialog closes when its item read fails and sends nothing", async 
   ).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Override the round cap" })).toHaveCount(0);
   expect(itemReads(fake, e.id)).toBeGreaterThanOrEqual(1);
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   expect(commands(fake, e.id)).toBe(0);
   await expect(inCol(page, "in-progress", e.id)).toBeVisible();
 });

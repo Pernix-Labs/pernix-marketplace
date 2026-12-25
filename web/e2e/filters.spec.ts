@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { BoardEntry } from "../src/api";
+import { settled } from "./clock";
 import { boardOf, item, SEARCH_MAX, system, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -547,7 +548,7 @@ test("a held answer for older text is dropped when newer text answers", async ({
   const late = answered(page, "zebra");
   held.release();
   await late;
-  await page.waitForTimeout(100);
+  await settled(page, fake);
   await expectShown(page, 1);
   await expect(card(page, yak.id)).toHaveCount(1);
   await expect(card(page, zebra.id)).toHaveCount(0);
@@ -564,7 +565,7 @@ test("a held answer is dropped after the text is cleared", async ({ fake, page }
   const late = answered(page, "zebra");
   held.release();
   await late;
-  await page.waitForTimeout(100);
+  await settled(page, fake);
   await expectShown(page, TOTAL);
 });
 
@@ -587,7 +588,6 @@ for (const [name, reply] of [
     const asked = page.waitForRequest((r) => r.url().includes("/api/board/search?"));
     await search(page).fill("zebra");
     await asked;
-    await page.waitForTimeout(300);
     await expectShown(page, 0);
     await search(page).fill("item 1");
     await expectShown(

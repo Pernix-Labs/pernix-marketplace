@@ -155,6 +155,11 @@ cargo deny --locked --manifest-path crates/pernix-rules/Cargo.toml --config deny
 cd web && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run lint && pnpm test && pnpm run build && pnpm run e2e:install && pnpm run e2e
 ```
 
+On macOS and Windows CI skips five allocation test binaries (see `build.yml`). Pull requests run
+one seed (`PERNIX_TEST_ONE_SEED=1`) of the clone-conflict test `s01_disjoint_items_never_lww`
+(`crates/pernix-store/tests/d1.rs`), pushes all three. The `mobile` Playwright project runs only
+the specs that branch on the phone, plus a smoke set (`web/playwright.config.ts`).
+
 ## Release
 
 Timing, memory and soak budgets do not gate pull requests. Before tagging, run the release gate

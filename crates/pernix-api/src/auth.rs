@@ -25,6 +25,15 @@ pub fn cookie_name(port: u16) -> String {
     format!("{COOKIE}_{port}")
 }
 
+/// `Set-Cookie` value; `Max-Age` keeps it across browser restarts for the idle span (R5.7).
+pub fn session_cookie_header(port: u16, id: &str) -> String {
+    let age = u64::from(SESSION_IDLE_DAYS) * 86_400;
+    format!(
+        "{}={id}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}",
+        cookie_name(port)
+    )
+}
+
 const DAY_MS: i64 = 86_400_000;
 
 /// `<data>/cli.token` (0600).

@@ -6,6 +6,7 @@ import { Connection, type ConnectionState } from "../ui/Connection";
 import { LogoMark } from "../ui/LogoMark";
 import { NavItem } from "../ui/NavItem";
 import { AvatarMenu } from "./AvatarMenu";
+import { useKeys } from "./keys";
 import { DESTS } from "./TabBar";
 
 export function Brand({ sub = true }: { sub?: boolean }) {
@@ -33,6 +34,7 @@ export type TopBarProps = {
 };
 
 export function TopBar(props: TopBarProps | { bare: true }) {
+  const k = useKeys();
   if ("bare" in props) {
     return (
       <div class="px-topbar">
@@ -51,6 +53,7 @@ export function TopBar(props: TopBarProps | { bare: true }) {
             href={d.href}
             onClick={follow}
             onIntent={PREFETCH[d.nav]}
+            keys={k(d.nav)}
             icon={d.icon}
             label={d.label}
             active={d.nav === active}
@@ -62,6 +65,7 @@ export function TopBar(props: TopBarProps | { bare: true }) {
         <Connection state={connection} />
         <Button
           disabled={!ready}
+          {...k("new-item")}
           onClick={() => openMessage("new-item")}
           onPointerEnter={prefetchForm}
           onFocus={prefetchForm}

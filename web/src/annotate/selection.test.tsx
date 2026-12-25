@@ -12,7 +12,7 @@ vi.mock("preact/hooks", async (orig) => ({
 vi.mock("../docs/rendered", () => ({
   useRendered: () => ({ state: "ok", html: docBody("plan.md"), lines: 12 }),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
 vi.stubGlobal(
   "DOMParser",
   class {

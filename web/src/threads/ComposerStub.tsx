@@ -83,6 +83,15 @@ export function dirty(item: string): boolean {
   );
 }
 
+/** The leave guard's Discard: drops the item's drafts and unsent posts, so a later visit starts clean. */
+export function discard(item: string): void {
+  drafts.set(
+    Object.fromEntries(Object.entries(drafts.get()).filter(([k]) => !k.startsWith(`${item}/`))),
+  );
+  for (const p of queue(item).get()) sentRows.delete(p.key);
+  queue(item).set([]);
+}
+
 export const composer = part("Composer", () => import("./Composer"));
 
 export function ComposerStub(props: StubProps) {

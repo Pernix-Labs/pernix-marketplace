@@ -200,6 +200,13 @@
   margin: 0;
   text-align: center;
 }
+.px-pair {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--ink-2);
+  font: var(--type-body-14);
+  text-align: left;
+}
 .px-ended .px-code {
   align-self: stretch;
 }
@@ -212,4 +219,45 @@
 /* Copy toast must show over the Session ended scrim. */
 .px-toasts {
   z-index: 50;
+}
+
+/* Held Mod: a label on the lower edge of each shortcut control, clear of its name, outside the flow and the a11y tree (R4.5). */
+:root[data-keys] [data-key]:not(:disabled) {
+  position: relative;
+}
+:root[data-keys] [data-key]:not(:disabled)::after {
+  content: attr(data-key);
+  /* biome-ignore lint/suspicious/noDuplicateProperties: the line above is the fallback where alt text is not supported */
+  content: attr(data-key) / "";
+  position: absolute;
+  top: calc(100% - 6px);
+  left: 50%;
+  z-index: 50;
+  padding: 0 3px;
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font: var(--type-micro-11);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+/* Phone header: 2 px lower, clear of the avatar next to New item. */
+:root[data-keys] .px-mhead [data-key]::after {
+  top: calc(100% - 4px);
+}
+/* Ctrl+Shift+<n> is wider than a tab: even tabs use the top edge (the lower edge is the screen edge), odd tabs sit over their icon. */
+:root[data-keys] .px-tab[data-key]:nth-child(even)::after {
+  top: auto;
+  bottom: calc(100% - 6px);
+}
+:root[data-keys] .px-tab[data-key]:nth-child(odd)::after {
+  top: 11px;
+}
+/* Icon-only nav: Ctrl+Shift+<n> is wider than an entry, so every other hint uses the top edge. */
+@media (max-width: 959.98px) {
+  :root[data-keys] .px-topbar__nav > [data-key]:nth-child(even)::after {
+    top: auto;
+    bottom: calc(100% - 6px);
+  }
 }

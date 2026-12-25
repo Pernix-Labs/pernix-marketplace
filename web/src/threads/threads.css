@@ -10,6 +10,12 @@
   gap: var(--space-4);
   align-items: start;
 }
+/* In the item dialog: list 440 + gap 16 + an open thread of at least 400 px, else the list stacks above it. */
+@container (max-width: 855.98px) {
+  .px-item-dlg .px-threads__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .px-threads__open {
   display: flex;
   flex-direction: column;

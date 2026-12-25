@@ -6,6 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 #[cfg(test)]
@@ -36,6 +37,12 @@ thread_local! {
     static THREAD_SPAWNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(feature = "seams")]
+thread_local! {
+    /// The busy ladder `exec` sleeps through on the calling thread; tests shorten it.
+    static LADDER: std::cell::Cell<&'static [u64]> = const { std::cell::Cell::new(&BUSY_LADDER_MS) };
+}
+
 pub(crate) const MIN_VERSION: (u32, u32, u32) = (2, 31, 0);
 const NEED: &str = "2.31.0";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -61,8 +68,14 @@ pub(crate) struct Git {
 }
 
 impl Git {
-    /// Finds git (`--exec-path` first, D1), checks the version and fixes the env.
+    /// Finds git (`--exec-path` first, D1), checks the version and fixes the env. Each result is
+    /// kept for the life of the process, per child env (and common dir for `core.sshCommand`):
+    /// a git upgraded or a `core.sshCommand` changed while pernixd runs is seen after a restart.
     pub(crate) fn resolve(env: &GitEnv, common_dir: Option<&Path>) -> Result<Self, StoreError> {
+        type Env = BTreeMap<OsString, OsString>;
+        static FOUND: Mutex<BTreeMap<Env, (PathBuf, Box<str>)>> = Mutex::new(BTreeMap::new());
+        static SSH_DEFAULT: Mutex<BTreeMap<(Env, Option<PathBuf>), bool>> =
+            Mutex::new(BTreeMap::new());
         let mut git = Self {
             bin: PathBuf::from("git"),
             version: "".into(),
@@ -71,6 +84,54 @@ impl Git {
             common: common_dir.map(Path::to_path_buf),
             data_wt: None,
         };
+        let key = git.env.clone();
+        let found = FOUND
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .cloned();
+        let (bin, version) = match found {
+            Some(f) => f,
+            None => {
+                let f = git.find()?;
+                let mut cache = FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+                cache.insert(key.clone(), f.clone());
+                f
+            }
+        };
+        git.bin = bin;
+        git.version = version;
+        let has_ssh = |k: &str| git.env.contains_key(OsStr::new(k));
+        if has_ssh("GIT_SSH_COMMAND") || has_ssh("GIT_SSH") {
+            return Ok(git);
+        }
+        let key = (key, git.common.clone());
+        let known = SSH_DEFAULT
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .copied();
+        let ssh_default = match known {
+            Some(d) => d,
+            None => {
+                let d = git.needs_ssh_default()?;
+                let mut cache = SSH_DEFAULT.lock().unwrap_or_else(PoisonError::into_inner);
+                cache.insert(key, d);
+                d
+            }
+        };
+        if ssh_default {
+            git.env.insert(
+                "GIT_SSH_COMMAND".into(),
+                "ssh -o BatchMode=yes -o ConnectTimeout=15".into(),
+            );
+        }
+        Ok(git)
+    }
+
+    /// The git binary and its checked version: `--exec-path`, then `version`.
+    fn find(&self) -> Result<(PathBuf, Box<str>), StoreError> {
+        let mut git = self.clone();
         let exec = git.raw(&["--exec-path"])?;
         if exec.code == Some(0) {
             let dir = String::from_utf8_lossy(&exec.stdout).trim().to_owned();
@@ -91,24 +152,19 @@ impl Git {
                 });
             }
         }
-        git.version = found.into();
-        let has_ssh = |k: &str| git.env.contains_key(OsStr::new(k));
-        if !has_ssh("GIT_SSH_COMMAND") && !has_ssh("GIT_SSH") {
-            // shortcut: with no common dir only global/system config is read; fine while open passes it.
-            let mut args: Vec<OsString> = Vec::new();
-            if let Some(c) = &git.common {
-                args.push("--git-dir".into());
-                args.push(c.into());
-            }
-            args.extend(["config", "--get", "core.sshCommand"].map(OsString::from));
-            if git.raw(&args)?.code != Some(0) {
-                git.env.insert(
-                    "GIT_SSH_COMMAND".into(),
-                    "ssh -o BatchMode=yes -o ConnectTimeout=15".into(),
-                );
-            }
+        Ok((git.bin, found.into()))
+    }
+
+    /// True when no `core.sshCommand` is set, so the batch-mode default applies.
+    fn needs_ssh_default(&self) -> Result<bool, StoreError> {
+        // shortcut: with no common dir only global/system config is read; fine while open passes it.
+        let mut args: Vec<OsString> = Vec::new();
+        if let Some(c) = &self.common {
+            args.push("--git-dir".into());
+            args.push(c.into());
         }
-        Ok(git)
+        args.extend(["config", "--get", "core.sshCommand"].map(OsString::from));
+        Ok(self.raw(&args)?.code != Some(0))
     }
 
     /// Spawns with the bare env, no prefix, no retry; `GitMissing` when git is absent.
@@ -169,7 +225,7 @@ impl Git {
         index_file: Option<&Path>,
         limit: Duration,
     ) -> Result<Vec<u8>, StoreError> {
-        let mut ladder = BUSY_LADDER_MS.iter();
+        let mut ladder = ladder().iter();
         let mut cleared = false;
         loop {
             let cmd = self.command(dir, args, index_file);
@@ -277,6 +333,20 @@ pub(crate) fn spawns() -> u64 {
 #[cfg(test)]
 pub(crate) fn thread_spawns() -> u64 {
     THREAD_SPAWNS.with(std::cell::Cell::get)
+}
+
+fn ladder() -> &'static [u64] {
+    #[cfg(feature = "seams")]
+    return LADDER.with(std::cell::Cell::get);
+    #[cfg(not(feature = "seams"))]
+    &BUSY_LADDER_MS
+}
+
+/// Test seam: busy retries on the calling thread sleep 1 ms each, same count as the real ladder.
+#[cfg(feature = "seams")]
+#[doc(hidden)]
+pub fn seam_short_busy_ladder() {
+    LADDER.with(|l| l.set(&[1; 6]));
 }
 
 fn timeout(op: GitOp) -> Duration {
@@ -528,6 +598,33 @@ mod tests {
         .expect("config");
         let git = scratch_git(&s, None);
         assert!(!git.env.contains_key(OsStr::new("GIT_SSH_COMMAND")));
+    }
+
+    #[test]
+    fn resolve_runs_git_once_per_env_and_common_dir() {
+        let s = Scratch::new();
+        let repo = s.repo("r");
+        let common = repo.join(".git");
+        let first = scratch_git(&s, None);
+        let before = thread_spawns();
+        let again = scratch_git(&s, None);
+        assert_eq!(
+            thread_spawns() - before,
+            0,
+            "same env resolves no git again"
+        );
+        assert_eq!((&again.bin, &again.env), (&first.bin, &first.env));
+        let before = thread_spawns();
+        let with_dir = scratch_git(&s, Some(&common));
+        assert_eq!(
+            thread_spawns() - before,
+            1,
+            "a new common dir reads core.sshCommand only"
+        );
+        let before = thread_spawns();
+        let again = scratch_git(&s, Some(&common));
+        assert_eq!(thread_spawns() - before, 0);
+        assert_eq!(again.env, with_dir.env);
     }
 
     #[test]

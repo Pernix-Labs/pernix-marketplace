@@ -23,7 +23,7 @@ fn cookie_of(r: &Reply, port: u16) -> String {
     let parts: Vec<&str> = set.split("; ").collect();
     assert_eq!(
         &parts[1..],
-        ["HttpOnly", "SameSite=Strict", "Path=/"],
+        ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=2592000"],
         "{set}"
     );
     assert!(!set.contains("Domain") && !set.contains("Secure"), "{set}");
@@ -31,6 +31,10 @@ fn cookie_of(r: &Reply, port: u16) -> String {
         .strip_prefix(&format!("pernix_session_{port}="))
         .expect("cookie name")
         .to_owned()
+}
+
+fn port_of(d: &Daemon) -> u16 {
+    d.running.as_ref().expect("up").ui_addr.port()
 }
 
 fn without(c: &Client, header: &str) -> Client {
@@ -140,9 +144,12 @@ async fn open_token_exchange_one_use_and_expiry() {
 
     let r = exchange(&d, &token).await;
     assert_eq!(r.status, 204, "{}", text(&r));
-    let session = cookie_of(&r, d.running.as_ref().expect("up").ui_addr.port());
+    let session = cookie_of(&r, port_of(&d));
     assert!(!session.contains(&*token));
-    assert_eq!(human(&d, &session).get("/api/board").await.status, 200);
+    // Each signed-in request sends the cookie again, so use restarts its 30 days.
+    let again = human(&d, &session).get("/api/board").await;
+    assert_eq!(again.status, 200);
+    assert_eq!(cookie_of(&again, port_of(&d)), session);
 
     // Used, wrong, garbage and expired: one identical error (R5.7, design 13).
     let used = exchange(&d, &token).await;

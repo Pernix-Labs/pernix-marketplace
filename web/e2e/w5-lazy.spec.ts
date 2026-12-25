@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { settled } from "./clock";
 import { boardOf, dagCapped, PROJECT_KEY, prGranted, SYS_NOW, systemSample } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -138,7 +139,7 @@ test("/projects/:key fetches no editor, dialogs, confirm or history chunk until 
   ) as Record<Chunk, string[]>;
   const none = { editor: [], dialogs: [], confirm: [], history: [], item: [] };
   await project(page, fake);
-  await page.waitForTimeout(300);
+  await settled(page, fake);
   expect(seen).toEqual(none);
   for (const g of GESTURES.filter((x) => x.chunk !== "item")) {
     const button = await g.open(page, fake, isMobile);
@@ -156,7 +157,7 @@ for (const g of GESTURES.filter((x) => x.chunk === "item"))
     const seen = loads(page, CHUNKS.item);
     const button = await g.open(page, fake, isMobile);
     await expect(button).toBeVisible();
-    await page.waitForTimeout(300);
+    await settled(page, fake);
     expect(seen).toEqual([]);
     await button.click();
     await expect(g.shown(page)).toBeVisible();

@@ -10,6 +10,12 @@
   gap: var(--space-4);
   align-items: start;
 }
+/* In the item dialog: list 480 + gap 16 + an open report of at least 400 px, else the list stacks above it. */
+@container (max-width: 895.98px) {
+  .px-item-dlg .px-reports__split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .px-reports__list {
   display: flex;
   flex-direction: column;

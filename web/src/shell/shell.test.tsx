@@ -8,10 +8,22 @@ import { type LiveState, live } from "../live";
 import { match } from "../router";
 import { PREFETCH } from "../routes";
 import { hhmm } from "../time";
+import { arm, Discard } from "../ui/guard";
 import { NavItem } from "../ui/NavItem";
 import { toast, toastStore } from "../ui/toasts";
+import { read, shortcuts, useShortcuts } from "./keys";
 import { ShellView } from "./Shell";
 
+// Collects effects while on, so one hook's listener can run without a DOM renderer.
+const E = vi.hoisted(() => ({ on: false, run: [] as (() => unknown)[] }));
+vi.mock("preact/hooks", async (orig) => {
+  const real = await orig<typeof import("preact/hooks")>();
+  return {
+    ...real,
+    useEffect: (fn: () => unknown, deps?: unknown[]) =>
+      E.on ? E.run.push(fn) : real.useEffect(fn as () => undefined, deps),
+  };
+});
 vi.mock("../form/lazy", async (orig) => ({
   ...(await orig<typeof import("../form/lazy")>()),
   prefetchForm: vi.fn(),
@@ -97,7 +109,7 @@ describe("desktop", () => {
     expect(html).toContain('aria-label="Needs you, 7 waiting"');
     expect(html).toContain('aria-current="page"');
     expect(html).toMatch(
-      /<button type="button" class="px-btn px-btn--secondary px-btn--md">New item/,
+      /<button type="button" class="px-btn px-btn--secondary px-btn--md"[^>]*>New item/,
     );
     expect(html).toContain(">pernixd<");
     expect(html).toContain('aria-label="A"');
@@ -396,5 +408,66 @@ describe("active nav (R5.2-R5.4)", () => {
       backTo({ board: { entries } as unknown as Board, system: system as LiveState["system"] }),
     ).toBe("/board?project=orca%201");
     expect(backTo({})).toBe("/board");
+  });
+});
+
+describe("keyboard shortcuts", () => {
+  test.each([false, true])(
+    "mobile=%s: aria-keyshortcuts on the 5 nav entries and New item (R3.5)",
+    (mobile) => {
+      vi.stubGlobal("navigator", { platform: "MacIntel" });
+      shortcuts.set(read());
+      const html = render({}, "/board", mobile);
+      expect(html.match(/aria-keyshortcuts="[^"]+"/g)).toEqual([
+        ...(mobile ? ['aria-keyshortcuts="Meta+Shift+Enter"'] : []),
+        ...[1, 2, 3, 4, 5].map((n) => `aria-keyshortcuts="Meta+Alt+${n}"`),
+        ...(mobile ? [] : ['aria-keyshortcuts="Meta+Shift+Enter"']),
+      ]);
+    },
+  );
+
+  test("a nav shortcut with an armed leave guard opens Discard changes? and keeps the route (R2.7)", () => {
+    const doc = Object.assign(new EventTarget(), {
+      documentElement: { dataset: {} },
+      querySelector: () => null,
+    });
+    const history = { state: null, pushState: vi.fn(), replaceState: vi.fn() };
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("location", new URL("http://localhost/board"));
+    vi.stubGlobal("history", history);
+    vi.stubGlobal("addEventListener", () => {});
+    vi.stubGlobal("removeEventListener", () => {});
+    vi.spyOn(PREFETCH, "needs-you").mockImplementation(() => {});
+    shortcuts.set(read());
+    function Keys() {
+      useShortcuts(true, true);
+      return null;
+    }
+    E.on = true;
+    renderToString(<Keys />);
+    E.on = false;
+    const off = E.run.splice(0).map((f) => f() as () => void);
+    let dialog = "";
+    const disarm = arm(() => {
+      dialog = renderToString(<Discard onKeep={() => {}} onDiscard={() => {}} />);
+    });
+    try {
+      const e = Object.assign(new Event("keydown", { cancelable: true }), {
+        key: "2",
+        code: "Digit2",
+        metaKey: true,
+        altKey: true,
+        getModifierState: () => false,
+      });
+      doc.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(true);
+      expect(dialog).toContain("Discard changes?");
+      expect(history.pushState).not.toHaveBeenCalled();
+      expect(history.replaceState).not.toHaveBeenCalled();
+    } finally {
+      disarm();
+      for (const f of off) f();
+    }
   });
 });

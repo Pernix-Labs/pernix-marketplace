@@ -27,11 +27,12 @@ export function arm(
   };
 }
 
-/** R10: while `dirty`, leaving opens the Discard dialog; while `busy` it is refused. `clear()` disarms before a success navigation. `stay(to)` lets in-page moves pass. */
+/** R10: while `dirty`, leaving opens the Discard dialog; while `busy` it is refused. `clear()` disarms before a success navigation. `stay(to)` lets in-page moves pass. `drop()` runs on Discard for state that outlives the page. */
 export function useLeaveGuard(
   dirty: boolean,
   busy = false,
   stay?: (to: string) => boolean,
+  drop?: () => void,
 ): { clear(): void; dialog: JSX.Element | null } {
   const [target, setTarget] = useState<{ to: string; opts?: NavOpts } | null>(null);
   const off = useRef<(() => void) | null>(null);
@@ -59,6 +60,7 @@ export function useLeaveGuard(
           setTarget(null);
           // Disarmed first: a Back finished in history comes through popstate, which asks the guard.
           clear();
+          drop?.();
           if (target.opts) leave(target.to, target.opts);
           else leave(target.to);
         }}

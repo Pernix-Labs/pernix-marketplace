@@ -29,13 +29,17 @@ pub use crash::CrashPoint;
 pub use error::{Corruption, GitOp, StoreError};
 pub use frontmatter::FmError;
 pub use git::GitEnv;
+#[cfg(feature = "seams")]
+pub use git::seam_short_busy_ladder;
 pub use index::{Entry, Index, SealState, Who};
 pub use layout::validate_login;
 pub use remote::{
     DefaultPolicy, FetchJob, FetchResult, HelperCmd, PROMPTING, Prompting, PushJob, PushPolicy,
     PushResult, RemoteInfo,
 };
-pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged};
+#[cfg(feature = "seams")]
+pub use repo::seam_on_lock_wait;
+pub use repo::{Begin, Due, Opening, Outcome, Repo, RepoOpts, Staged, StoreLock};
 pub use text::{legacy_one_off, parse_utc_seconds};
 
 /// Thin convenience for P5: the open repos and one index over them (design "Public API").
@@ -175,6 +179,35 @@ mod tests {
         let root = s.root.clone();
         drop(s);
         assert!(!root.exists());
+    }
+
+    #[test]
+    fn copy_of_rewrites_a_root_that_prefixes_the_copy_root() {
+        let n = |s: &Scratch| -> u32 {
+            let name = s.root.file_name().unwrap().to_string_lossy().into_owned();
+            name.rsplit('-').next().unwrap().parse().unwrap()
+        };
+        let paths = |s: &Scratch| {
+            let canon = s.root.canonicalize().unwrap();
+            format!("{}\n{}\n", canon.display(), s.root.display())
+        };
+        let mut template = Scratch::new();
+        while n(&template) == 0 {
+            template = Scratch::new();
+        }
+        let t = n(&template).to_string();
+        std::fs::write(template.root.join("paths"), paths(&template)).unwrap();
+        // On macOS the canonical root `/private/var/...-<t>` holds the native one `/var/...-<t>`, so
+        // the copy `...-<t>N` must not be rewritten twice.
+        loop {
+            let copy = Scratch::copy_of(&template);
+            let c = n(&copy).to_string();
+            if c.len() > t.len() && c.starts_with(&t) {
+                let got = std::fs::read_to_string(copy.root.join("paths")).unwrap();
+                assert_eq!(got, paths(&copy));
+                break;
+            }
+        }
     }
 
     #[test]

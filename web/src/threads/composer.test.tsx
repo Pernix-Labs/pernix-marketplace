@@ -66,7 +66,7 @@ vi.mock("../router", async (orig) => ({
   ...(await orig<typeof import("../router")>()),
   useRoute: () => ({ url: "/items/it_0123456789/threads?thread=th_1" }),
 }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
 
 const S = await import("./ComposerStub");
 const { Composer, files, submit } = await import("./Composer");
@@ -685,6 +685,16 @@ describe("dirty and the leave guard", () => {
     expect(S.dirty(ID)).toBe(true);
     S.setDraft(K, { ...S.EMPTY, body: "x" });
     expect(S.dirty(ID)).toBe(true);
+  });
+
+  test("discard clears the item's drafts and posts, not another item's", () => {
+    const other = S.draftKey("it_other00000", "th_1");
+    S.edit(other, { body: "x" });
+    S.edit(K, { body: "x" });
+    enqueue(ID, pending("failed"));
+    S.discard(ID);
+    expect(S.dirty(ID)).toBe(false);
+    expect(S.draftOf(other).body).toBe("x");
   });
 
   test("ThreadsTab arms the guard while dirty and disarms when clean", () => {

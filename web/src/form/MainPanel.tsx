@@ -3,13 +3,14 @@ import { useRef, useState } from "preact/hooks";
 import type { Category, ItemType, Priority } from "../api";
 import { type EditorApi, MarkdownEditor } from "../editor/MarkdownEditor";
 import { Link } from "../router";
-import { categoryLabel, NOT_SET, priorityLabel, sizeLabel, typeLabel } from "../text/labels";
+import { NOT_SET, typeLabel } from "../text/labels";
 import { Copyable } from "../ui/Copyable";
 import { Radio } from "../ui/Radio";
 import { Select } from "../ui/Select";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import { type FieldKey, type FormValues, retype, SIZES } from "./state";
+import { CATEGORY_OPTIONS, PRIORITY_OPTIONS, sizeOptions, TYPES } from "./options";
+import { type FieldKey, type FormValues, retype } from "./state";
 import {
   DESCRIPTION_HELPER,
   DESCRIPTION_PLACEHOLDER,
@@ -30,16 +31,6 @@ export type PanelProps = {
   field: (k: FieldKey, helper?: string) => FieldState;
   mobile: boolean;
 };
-
-const TYPES: ItemType[] = ["task", "spec", "spike"];
-const PRIORITY_OPTIONS = (["low", "medium", "high", "urgent"] as Priority[]).map((p) => ({
-  value: p,
-  label: priorityLabel(p),
-}));
-const CATEGORY_OPTIONS = (["feature", "bug", "nfr", "chore"] as Category[]).map((c) => ({
-  value: c,
-  label: categoryLabel(c),
-}));
 
 type Mod = typeof import("../attach/upload");
 
@@ -102,7 +93,7 @@ export function MainPanel({
         <div data-field="size">
           <Select
             label={fieldKeyLabel("size")}
-            options={SIZES[v.type].map((s) => ({ value: s, label: sizeLabel(s) }))}
+            options={sizeOptions(v.type)}
             value={v.type === "task" ? "tiny" : v.size || null}
             placeholder={NOT_SET}
             size={mobile ? "touch" : "md"}

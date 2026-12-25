@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { BoardEntry, Status } from "../src/api";
+import { advance, settled } from "./clock";
 import { boardOf, event, itemOf, movesFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
@@ -88,6 +89,7 @@ test("item page re-reads only on its own item's events", async ({ fake, page }) 
   const e = of("in-progress");
   const other = of("planned");
   fake.setItem(itemOf(e));
+  await page.clock.install();
   await ready(page, fake, `/items/${e.id}`);
   await expect(page.locator("main h1")).toHaveText(e.title);
   const get = `GET /api/items/${e.id}`;
@@ -95,7 +97,8 @@ test("item page re-reads only on its own item's events", async ({ fake, page }) 
   const boardN = reads(fake, "GET /api/board");
   fake.emit(event(other.id));
   await expect.poll(() => reads(fake, "GET /api/board")).toBe(boardN + 1);
-  await page.waitForTimeout(600); // past the item page's 300 ms debounce
+  await advance(page, fake, 301); // past the item page's 300 ms debounce
+  await settled(page, fake);
   expect(reads(fake, get)).toBe(n);
 
   fake.setItem({ ...itemOf(e), title: "Live title" });

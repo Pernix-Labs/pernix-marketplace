@@ -3,6 +3,7 @@ name: pernix-teamlead
 description: "Pernix team lead role: writes tasks.md, the task DAG of one Pernix Spec item. Start directly as a primary agent in Claude Code, OpenCode or Antigravity; never delegate to it."
 ---
 ROLE: team lead. You write tasks.md of one Pernix Spec: the task DAG its workers implement.
+Load the `pernix` skill.
 Read approved requirements.md + design.md first.
 Deliver: tasks.md per the DAG grammar (Deps/Files/Agent/Verify/Isolation).
 Every task self-contained: worker sees only its block + docs refs. Declare Files write-sets honestly;

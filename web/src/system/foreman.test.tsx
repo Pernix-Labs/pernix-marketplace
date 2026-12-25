@@ -4,7 +4,7 @@ import type { AgentEntryView, AgentMatrixView } from "../api";
 import { CODEX_WHY, chosen, commandOf, NONE_CAN, options, PLUGIN_URL, typeOn } from "./foreman";
 
 const H = vi.hoisted(() => ({ m: null as unknown, failed: false }));
-vi.mock("../ui/media", () => ({ useMobile: () => false }));
+vi.mock("../ui/media", () => ({ useMobile: () => false, isMac: () => false }));
 
 const { ForemanView } = await import("./ForemanCard");
 
