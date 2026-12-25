@@ -14,6 +14,7 @@ mod assignment;
 mod attachments;
 mod board;
 pub mod cases;
+pub mod consult;
 pub mod dag;
 mod deps;
 mod docs;

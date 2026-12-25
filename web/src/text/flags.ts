@@ -105,6 +105,8 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
         : `${docLabel(d)} waits for approval.`;
     }
     if ("thread-turn" in r) return `A thread waits for ${your} reply.`;
+    if ("expert-waiting" in r)
+      return `An expert waits for ${own ? "you" : "the owner"} in its terminal.`;
     if ("round-cap" in r) {
       const s = r["round-cap"];
       return `${stageLabel(s)} reached its round cap.${capHolds(s, ctx) ? "" : ` ${OVER}`}`;

@@ -37,6 +37,7 @@ const reasons = variants<FlagReason>()(
   "ci-auth",
   "ci-stalled",
   "agent-unreachable",
+  { "expert-waiting": "cs_3f9a12bc04" },
 );
 true satisfies Covers<FlagReason, typeof reasons>;
 
@@ -47,6 +48,9 @@ test("every reason maps to non-empty text", () => {
 test("design strings", () => {
   expect(flagReasonText("seal-mismatch")).toBe("This item's files no longer match its seal.");
   expect(flagReasonText("proposal")).toBe("This Draft waits for your go.");
+  expect(flagReasonText({ "expert-waiting": "cs_3f9a12bc04" })).toBe(
+    "An expert waits for you in its terminal.",
+  );
   expect(flagReasonText(reasons[0])).toBe("In Progress waits until it_e2d94a0c6b is Done.");
 });
 

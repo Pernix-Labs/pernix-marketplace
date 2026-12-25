@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::docs::DocKind;
-use crate::id::{ItemId, ThreadId};
+use crate::id::{ConsultId, ItemId, ThreadId};
 use crate::item::Until;
 use crate::status::Stage;
 use crate::time::Millis;
@@ -62,6 +62,8 @@ pub enum FlagReason {
     CiStalled,
     /// `attention` while no doorbell to the item's agent is accepted.
     AgentUnreachable,
+    /// `waiting: human` while an expert's open turn waits in its terminal (experts D6a 5a).
+    ExpertWaiting(ConsultId),
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -114,6 +116,8 @@ pub struct Observations {
     pub ci_auth: Option<Millis>,
     /// First of the stalled CI token reads in a row, once they repeat.
     pub ci_stalled: Option<Millis>,
+    /// The oldest open consultation turn whose expert waits for a person, since when (D6a 5a).
+    pub expert_waiting: Option<(ConsultId, Millis)>,
 }
 
 /// Assignee terminal state.
