@@ -2652,3 +2652,61 @@ fn pause_owed_after_restart() {
     pz_orca(&mut core);
     assert_eq!(owed(&core, PZ_A), [pz(0)]);
 }
+
+/// Foreman PR finding: `PZ_A` drains pause 1, then `pairs` resume/pause pairs and a last resume
+/// come while it does not drain (resume 1 too, unless `heard_resume`). The frames its drain gets.
+fn pz_undrained(pairs: usize, heard_resume: bool) -> (Vec<Value>, Vec<EventIdent>) {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    pz_orca(&mut core);
+    pz_change(&mut core, true);
+    assert_eq!(pz_drain(&mut core, PZ_A, WatchArgs::default()).len(), 1);
+    env.tick();
+    pz_change(&mut core, false);
+    if heard_resume {
+        assert_eq!(pz_drain(&mut core, PZ_A, WatchArgs::default()).len(), 1);
+    }
+    for _ in 0..pairs {
+        env.tick();
+        pz_change(&mut core, true);
+        env.tick();
+        pz_change(&mut core, false);
+    }
+    let owed = owed(&core, PZ_A);
+    (pz_drain(&mut core, PZ_A, WatchArgs::default()), owed)
+}
+
+/// Pause 1 delivered, resume 1, pause 2, resume 2 undrained: resume 2 is owed and drained.
+#[test]
+fn resume_owed_after_undrained_pause_pair() {
+    let (got, owed) = pz_undrained(1, false);
+    assert!(owed.contains(&pz(3)), "{owed:?}");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (&got[0]["n"], &got[0]["paused"]),
+        (&Value::from(3), &Value::from(false))
+    );
+}
+
+/// The same with one more pause/resume pair: the last resume is owed.
+#[test]
+fn resume_owed_after_two_undrained_pause_pairs() {
+    let (got, owed) = pz_undrained(2, false);
+    assert!(owed.contains(&pz(5)), "{owed:?}");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (&got[0]["n"], &got[0]["paused"]),
+        (&Value::from(5), &Value::from(false))
+    );
+}
+
+/// Pause 1 and resume 1 delivered, pause 2 and resume 2 undrained: the key last heard a resume,
+/// so no line is owed.
+#[test]
+fn no_resume_owed_after_heard_resume() {
+    let (got, owed) = pz_undrained(1, true);
+    assert!(!owed.contains(&pz(3)), "{owed:?}");
+    assert!(got.is_empty(), "{got:?}");
+}
