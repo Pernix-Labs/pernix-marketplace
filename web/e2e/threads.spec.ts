@@ -532,7 +532,11 @@ test("a file dragged onto the reply box drops into the upload flow, stub and edi
   await page.getByRole("button", { name: "Next image" }).click();
   const two = page.getByRole("dialog", { name: "two.png" });
   await expect
-    .poll(() => two.getByRole("img").evaluate((i) => (i as HTMLImageElement).naturalWidth))
+    .poll(() =>
+      two
+        .getByRole("button", { name: "Zoom image" })
+        .evaluate((i) => (i as HTMLImageElement).naturalWidth),
+    )
     .toBe(1);
   await page.keyboard.press("Escape");
   await expect(two).toHaveCount(0);
