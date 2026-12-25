@@ -655,6 +655,17 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // pause-agents: the six new files of the project pause types.
+    for name in [
+        "AgentSeen.ts",
+        "PauseEvent.ts",
+        "PauseRequest.ts",
+        "PauseView.ts",
+        "Pauses.ts",
+        "ResumeRequest.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     for name in [
         "DagView.ts",
         "DagCoordView.ts",
