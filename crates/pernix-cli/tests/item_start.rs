@@ -1632,7 +1632,7 @@ fn coordinator_starts_with_its_role() {
     );
     put(
         "idle-blocked.json",
-        r#"{"ok":true,"result":{"blockedReason":"agent-trust-workspace"}}"#,
+        r#"{"ok":true,"result":{"wait":{"handle":"term_1","condition":"tui-idle","satisfied":false,"status":"running","exitCode":null,"blockedReason":"agent-trust-workspace"}}}"#,
     );
     put(
         "idle-timeout.json",
@@ -1667,7 +1667,7 @@ fn coordinator_starts_with_its_role() {
             (
                 format!("terminal wait --terminal {h} --for tui-idle --timeout-ms 60000 --json"),
                 wait.into(),
-                u8::from(wait == "idle-timeout.json"),
+                1,
             ),
             (
                 format!("terminal read --terminal {h} --screen --json"),
@@ -1784,7 +1784,9 @@ fn coordinator_starts_with_its_role() {
     let (code, out, err) = start(&id);
     assert_eq!(code, 0, "{err}");
     assert!(
-        err.contains("agent waits on a prompt (agent-trust-workspace)"),
+        err.contains(&format!(
+            "agent waits on a prompt in terminal {h} (agent-trust-workspace): a person answers it there"
+        )),
         "{err}"
     );
     let v: Value = serde_json::from_str(&out).unwrap();

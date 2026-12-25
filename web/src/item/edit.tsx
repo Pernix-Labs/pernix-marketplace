@@ -139,7 +139,7 @@ export function Editor({
     );
     // The sheet grows upward, so a message above its menu leaves the items in place; on desktop it is the panel's line away from the value.
     return mobile ? (
-      <BottomSheet title={fieldKeyLabel(field)} onClose={() => onClose(null)}>
+      <BottomSheet title={fieldKeyLabel(field)} onClose={() => onClose(null)} closeOnOutside>
         {msg}
         {menu()}
       </BottomSheet>

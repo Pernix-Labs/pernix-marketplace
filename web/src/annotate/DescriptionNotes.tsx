@@ -371,7 +371,7 @@ export function DescriptionNotes({
         )}
       </div>
       {mobile && card && !ed && (
-        <BottomSheet title={DESCRIPTION} onClose={() => setOpen(null)}>
+        <BottomSheet title={DESCRIPTION} onClose={() => setOpen(null)} closeOnOutside>
           {card}
         </BottomSheet>
       )}
