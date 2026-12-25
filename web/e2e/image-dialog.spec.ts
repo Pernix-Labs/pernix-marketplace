@@ -772,13 +772,89 @@ test("the image is a zoom control: Enter and Space zoom in and out, focus stays,
   await page.keyboard.press("Enter");
   await expect(zoom).toHaveAttribute("aria-pressed", "true");
   await expect(zoom).toBeFocused();
-  await expect(zoom).toHaveCSS("outline-style", "solid");
+  await expect(modal.locator(".px-imgview")).toHaveCSS("outline-style", "solid");
   await page.keyboard.press(" ");
   await expect(zoom).toHaveAttribute("aria-pressed", "false");
   await expect(zoom).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(zoom).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press(" ");
+  await expect(zoom).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("ArrowRight");
+  await expect(modal.getByRole("status")).toHaveText("b.png, 2 of 2");
+  await expect(zoomCtl(modal)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(zoomCtl(modal)).toHaveAttribute("aria-pressed", "true");
 });
+
+/** Per edge, the pixels within 4 px of it that differ between two PNG screenshots. */
+async function edgeDiff(page: Page, a: Buffer, b: Buffer) {
+  return page.evaluate(
+    async ([x, y]: [number[], number[]]) => {
+      // A bitmap from a blob, not an img: the page's img-src policy blocks data: URLs.
+      const load = (bytes: number[]) =>
+        createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+      const [ia, ib] = [await load(x), await load(y)];
+      const c = document.createElement("canvas");
+      c.width = ia.width;
+      c.height = ia.height;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) throw new Error("no 2d context");
+      const pixels = (i: ImageBitmap) => {
+        g.clearRect(0, 0, c.width, c.height);
+        g.drawImage(i, 0, 0);
+        return g.getImageData(0, 0, c.width, c.height).data;
+      };
+      const [da, db] = [pixels(ia), pixels(ib)];
+      const out = { top: 0, bottom: 0, left: 0, right: 0 };
+      for (let py = 0; py < c.height; py++) {
+        for (let px = 0; px < c.width; px++) {
+          const k = (py * c.width + px) * 4;
+          if (da[k] === db[k] && da[k + 1] === db[k + 1] && da[k + 2] === db[k + 2]) continue;
+          if (py < 4) out.top++;
+          if (py >= c.height - 4) out.bottom++;
+          if (px < 4) out.left++;
+          if (px >= c.width - 4) out.right++;
+        }
+      }
+      return out;
+    },
+    [Array.from(a), Array.from(b)] as [number[], number[]],
+  );
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const [label, zoomIn, first] of [
+    ["wide image", false, shot("wide.png", 2400, 400)],
+    ["zoomed image larger than its area", true, shot("tall.png", 600, 1800)],
+  ] as const) {
+    test(`focus mark: ${label}, ${scheme}, is drawn on all four edges of the area (R5)`, async ({
+      page,
+      fake,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const thumb = await postOf(page, fake, [first, shot("b.png")]);
+      await thumb.click();
+      const modal = page.getByRole("dialog");
+      const zoom = zoomCtl(modal);
+      const area = modal.locator(".px-imgview");
+      // A keypress first: focus-visible follows keyboard use, not a script's focus after a click.
+      await zoom.focus();
+      await expect(zoom).toBeFocused();
+      await page.keyboard.press("Shift");
+      if (zoomIn) await page.keyboard.press("Enter");
+      await expect(zoom).toHaveAttribute("aria-pressed", String(zoomIn));
+      const on = await area.screenshot();
+      await zoom.evaluate((el) => (el as HTMLElement).blur());
+      await expect(zoom).not.toBeFocused();
+      const off = await area.screenshot();
+      const diff = await edgeDiff(page, on, off);
+      for (const edge of ["top", "bottom", "left", "right"] as const) {
+        expect(diff[edge], `focus mark on the ${edge} edge`).toBeGreaterThan(0);
+      }
+    });
+  }
+}
 
 test("a failed image shows its message; arrows move on from it (R7)", async ({ page, fake }) => {
   const thumb = await postOf(page, fake, [
