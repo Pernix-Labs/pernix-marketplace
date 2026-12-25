@@ -674,12 +674,13 @@ fn foreman(k: &Key, terms: &TermIndex) -> bool {
 /// A replay frame with its time and identity.
 type Got3 = (Millis, EventIdent, Bytes);
 
-/// A live pause or resume line (pause-agents C5). `after`: for a resume, the pause it ends.
+/// A live pause or resume line (pause-agents C5). `after`: for a resume, the earlier changes of
+/// its project, newest first, each with its `paused`.
 #[derive(Clone)]
 struct PauseLine {
     got: Got3,
     project: Option<ProjectKey>,
-    after: Option<EventIdent>,
+    after: Option<Box<[(bool, EventIdent)]>>,
 }
 
 /// Identity `pz<i>` of change `i` of `projectPauses`.
@@ -697,10 +698,12 @@ fn pause_line(list: &[ProjectPauseChange], i: usize) -> Option<PauseLine> {
     let after = if c.paused {
         None
     } else {
-        let p = list[..i]
-            .iter()
-            .rposition(|p| p.project == c.project && p.paused)?;
-        Some(pause_ident(p)?)
+        let prev: Box<[(bool, EventIdent)]> = (0..i)
+            .rev()
+            .filter(|&j| list[j].project == c.project)
+            .map(|j| Some((list[j].paused, pause_ident(j)?)))
+            .collect::<Option<_>>()?;
+        prev.iter().any(|p| p.0).then_some(prev)?.into()
     };
     let ev = PauseEvent {
         n: u32::try_from(i).ok()?,
@@ -724,11 +727,15 @@ fn pause_line(list: &[ProjectPauseChange], i: usize) -> Option<PauseLine> {
 }
 
 /// Whether key `k` (`fm`: a foreman) is owed line `p`: a pause goes to foremen and the project's
-/// assignees, a resume only to keys that have its pause delivered (pause-agents C5).
+/// assignees, a resume only to keys whose last delivered change of the project is a pause
+/// (pause-agents C5).
 fn hears(k: &Key, fm: bool, audience: &HashMap<ProjectKey, Vec<Handle>>, p: &PauseLine) -> bool {
     !k.human
-        && match p.after {
-            Some(a) => k.is_delivered(a.item, &a.key, a.group),
+        && match &p.after {
+            Some(prev) => prev
+                .iter()
+                .find(|(_, a)| k.is_delivered(a.item, &a.key, a.group))
+                .is_some_and(|(paused, _)| *paused),
             None => {
                 fm || p
                     .project
