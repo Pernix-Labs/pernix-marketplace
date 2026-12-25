@@ -859,6 +859,46 @@ fn seal_ends_open_turns_as_stopped_and_closes() {
     assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
 }
 
+/// Review DATA-6 with T19 (it_a420aa4cb8): Done without a pull request seals the item, so its
+/// open expert turn ends as stopped and the expert's terminal closes.
+#[test]
+fn done_without_a_pr_ends_open_turns() {
+    let mut env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    ask(&mut core, id, pe);
+    env.terminals(&[E, A]);
+    env.read(&mut core);
+    let done = CommandKind::Move(pernix_model::MoveArgs {
+        to: Status::Done,
+        reason: Some("done by hand".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    let cmd = Command {
+        key: parse_idem_key("t19").unwrap(),
+        kind: done,
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        ended(&mut core, id),
+        [TurnOutcome::Failed {
+            reason: FailReason::Stopped
+        }]
+    );
+    assert!(sessions(&mut core, id)[0]["live"].is_null());
+    assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
+}
+
 /// Review CTR-2: a global expert is refused until global experts exist; nothing is written.
 #[test]
 fn global_expert_is_refused() {
