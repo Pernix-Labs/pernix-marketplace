@@ -11,3 +11,27 @@
   flex: none;
   margin-left: auto;
 }
+/* Busy icon button (R9.5): disabled look, but the indicator stays readable. */
+.px-iconbtn--busy {
+  border-color: transparent;
+  cursor: default;
+}
+.px-iconbtn--secondary.px-iconbtn--busy {
+  background: var(--sunken);
+}
+.px-iconbtn--busy:hover {
+  background: var(--sunken);
+}
+.px-iconbtn--busy .px-icon {
+  color: var(--ink-2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .px-busy {
+    animation: px-busy-turn 900ms linear infinite;
+  }
+}
+@keyframes px-busy-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

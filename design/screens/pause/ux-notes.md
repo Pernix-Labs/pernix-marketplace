@@ -37,3 +37,30 @@ When every project is paused, Pause has nothing left to do. The top bar button t
 - `07 All paused · Desktop.png`, `07 All paused · Phone.png`
 
 Left open for the requirements: what an agent does on pause, and how resume reaches it.
+
+## Safe to restart
+
+Rendered like the rest, from the `restart:` tests in `render/pause.spec.ts` (add `--grep restart` to the render command to redo only these).
+
+The banner keeps its title and its first line. A second line says whether a restart is safe. It shows one sentence, the most important that applies, in this order:
+
+1. "2 agents are still finishing their step." (one agent: "1 agent is still finishing its step.")
+2. "The agent on <item title> waits for an answer. A restart loses it." (or "A worker on <item title>", "The foreman")
+3. "Pernix can't see what <who> is doing."
+4. "All agents in <projects> are waiting. <n> agents still work in other projects."
+5. "All agents are waiting. You can restart now."
+
+Sentences 2 to 5 count every agent on this computer, not only those of the paused projects. The Resume button counts only the paused projects.
+
+Resume while stopping: when no paused project has fully stopped, every Resume icon button (board banner, item banner, top bar) is busy. It keeps its size and place, gets the disabled background, and its `play` icon turns into the busy indicator. Its accessible name and tooltip are "Resume agents, 2 agents are still stopping" (one agent: "1 agent is still stopping"), and it carries `aria-busy="true"`. The build uses `aria-disabled="true"` and ignores clicks, instead of native `disabled`, so keyboard users still reach the button and hear why. When the last agent stops, the play icon and the plain name come back without a reload.
+
+Busy indicator (new, F11): a ring drawn on the 16 grid with a 1.5 stroke, a faint full circle with a solid quarter arc, in the icon's own ink colour. Its shape differs from every icon, so it does not rely on colour. It turns once per 900 ms only under `prefers-reduced-motion: no-preference`. With reduced motion it stays still and still reads as busy, together with the disabled look and the name. The pictures are shot with reduced motion, so they show the still form. The build adds it once to the UI kit, for example as a `busy` prop on IconButton, with the CSS in `render/pause.css`.
+
+Resume dialog: a paused project that is still stopping is listed, disabled and not chosen, with helper "Paused · Orca Restart · 2 agents are still stopping". A project that has fully stopped can be resumed at once, so the banner button is enabled as soon as one paused project has stopped.
+
+- `09 Board stopping · Desktop.png`, `09 Board stopping · Phone.png`, `09 Board stopping · Dark · Desktop.png`, `09 Board stopping · Dark · Phone.png`
+- `10 Board all waiting · Desktop.png`, `10 Board all waiting · Phone.png`
+- `11 Top bar stopping · Desktop.png` (with the tooltip), `11 Top bar stopping · Phone.png`: every project paused, so the top bar shows the busy Resume. Each project has one agent left, so these read 3 agents.
+- `12 Agent waits for an answer · Desktop.png`, `12 Agent waits for an answer · Phone.png`
+- `13 Resume dialog, one project stopping · Desktop.png`
+- `14 Board, other projects work · Desktop.png`, `15 Board, agent not visible · Desktop.png`: the two sentences from the foreman's change to R9.

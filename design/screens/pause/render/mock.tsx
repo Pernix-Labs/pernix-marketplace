@@ -14,6 +14,18 @@ import "./pause.css";
 // The two icons the build adds to web/src/ui/icons.ts, drawn like the design system's (16 grid, 1.5 stroke).
 const PATH = { pause: "M5.5 3.5 L5.5 12.5 M10.5 3.5 L10.5 12.5", play: "M5 3.5 L12 8 L5 12.5 Z" };
 
+// Busy indicator for icon buttons (F11): a faint ring with a quarter arc, same grid and stroke. Its shape differs
+// from play, so it does not rely on colour; it turns only without prefers-reduced-motion (pause.css).
+function PxBusy() {
+  return (
+    <svg class="px-icon px-busy" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.3" />
+      <path class="px-busy__arc" d="M8 2.75 A5.25 5.25 0 0 1 13.25 8" fill="none" stroke="currentColor"
+        stroke-width="1.5" stroke-linecap="round" />
+    </svg>
+  );
+}
+
 function PxIcon({ name }: { name: keyof typeof PATH }) {
   return (
     <svg class="px-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -23,20 +35,34 @@ function PxIcon({ name }: { name: keyof typeof PATH }) {
   );
 }
 
-function IconBtn({ icon, label, variant, size, onClick }: {
+// busy: aria-disabled, not native disabled, so the button stays focusable and its name and tooltip say why.
+function IconBtn({ icon, label, variant, size, onClick, busy }: {
   icon: keyof typeof PATH; label: string; variant: "ghost" | "secondary"; size: "md" | "sm" | "touch";
-  onClick?: () => void;
+  onClick?: () => void; busy?: boolean;
 }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick}
-      class={`px-iconbtn px-iconbtn--${variant} px-iconbtn--${size}`}>
-      <PxIcon name={icon} />
+    <button type="button" aria-label={label} title={label} onClick={busy ? undefined : onClick}
+      aria-disabled={busy || undefined} aria-busy={busy || undefined}
+      class={`px-iconbtn px-iconbtn--${variant} px-iconbtn--${size}${busy ? " px-iconbtn--busy" : ""}`}>
+      {busy ? <PxBusy /> : <PxIcon name={icon} />}
     </button>
   );
 }
 
-type Project = { name: string; agents: number; paused?: string };
-type State = { projects: Project[]; reason?: string; chosen?: string[]; dialog?: "pause" | "resume" };
+// stopping: agents of a paused project still in their turn (R9.1). status: the banner's second line (R9.3, R9.4).
+type Project = { name: string; agents: number; paused?: string; stopping?: number };
+type State = {
+  projects: Project[]; reason?: string; chosen?: string[]; dialog?: "pause" | "resume"; status?: string;
+};
+
+const agents = (n: number) => `${n} agent${n === 1 ? " is" : "s are"} still stopping`;
+// R9.5: Resume is busy while no paused project has fully stopped; its name says how many still stop.
+function resumeBtn(s: State) {
+  const p = s.projects.filter((x) => x.paused);
+  const n = p.reduce((a, x) => a + (x.stopping ?? 0), 0);
+  const busy = p.length > 0 && p.every((x) => (x.stopping ?? 0) > 0);
+  return { icon: "play" as const, label: busy ? `Resume agents, ${agents(n)}` : "Resume agents", busy };
+}
 
 const Q = (s: string) => document.querySelector<HTMLElement>(s);
 const host = (before: Element | null, parent: Element, cls = "") => {
@@ -93,7 +119,7 @@ function ResumeDialog({ s }: { s: State }) {
   const mobile = useMobile();
   const size = mobile ? "touch" : "md";
   const paused = s.projects.filter((p) => p.paused);
-  const [chosen, setChosen] = useState(paused.map((p) => p.name));
+  const [chosen, setChosen] = useState(paused.filter((p) => !p.stopping).map((p) => p.name));
   const n = chosen.length;
   return (
     <Overlay size="sm" title="Resume agents" onClose={() => {}}
@@ -106,7 +132,12 @@ function ResumeDialog({ s }: { s: State }) {
       ]}>
       <Select multiple label="Projects" size={size} value={chosen} onChange={setChosen}
         helper="Paused projects you leave out stay paused."
-        options={paused.map((p) => ({ value: p.name, label: p.name, helper: `Paused · ${p.paused}` }))} />
+        options={paused.map((p) => ({
+          value: p.name,
+          label: p.name,
+          disabled: !!p.stopping,
+          helper: p.stopping ? `Paused · ${p.paused} · ${agents(p.stopping)}` : `Paused · ${p.paused}`,
+        }))} />
     </Overlay>
   );
 }
@@ -120,9 +151,7 @@ function pausedText(s: State) {
 const api = {
   bar(s: State) {
     const all = s.projects.every((p) => p.paused);
-    const props = all
-      ? { icon: "play" as const, label: "Resume agents" }
-      : { icon: "pause" as const, label: "Pause agents" };
+    const props = all ? resumeBtn(s) : { icon: "pause" as const, label: "Pause agents" };
     const desk = Q(".px-topbar__end");
     if (desk) render(<IconBtn {...props} variant="secondary" size="md" />,
       host(desk.querySelector(".px-btn"), desk));
@@ -142,12 +171,14 @@ const api = {
     render(
       <Banner tone="warning" title={t.title} size={mobile ? "mobile" : "desktop"}>
         {t.body + extra}
+        {s.status && <br />}
+        {s.status}
       </Banner>,
       wrap,
     );
     // The Banner puts a mobile action under the text; an icon-only action goes at the right at every size.
     const b = wrap.querySelector(".px-banner");
-    if (b) render(<IconBtn icon="play" label="Resume agents" variant="secondary" size={mobile ? "touch" : "sm"} />,
+    if (b) render(<IconBtn {...resumeBtn(s)} variant="secondary" size={mobile ? "touch" : "sm"} />,
       host(null, b));
   },
   dialog(s: State) {
