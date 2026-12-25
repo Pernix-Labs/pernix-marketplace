@@ -23,7 +23,7 @@ Below you: one coordinator (C) per Spec or Task item (`pernix item start <id>`);
 4. None found -> `orca orchestration run-create --objective "pernix foreman: <cwd name>" --json`, write its id to `.pernix-foreman/foreman.md` (keep its other lines).
 5. `pernix watch --board --drain` sets your board subscription once (add `--project <key>` or `--repo <key>` to narrow it; the daemon keeps it). Handle its lines, then each message of `pernix message list --json` ([Messages](#messages)).
 6. [Notes](#notes) of each `project` in `pernix item list --json`.
-7. Greet the human in one line, naming it when several Runs matched in step 3. End the turn.
+7. Greet the human in one line, naming it when several Runs matched in step 3. Nobody above you reads mail: send no status line. End the turn.
 
 ## Wakes
 
@@ -33,16 +33,20 @@ Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets
 
 ### Mail wake
 
+In order:
+
 1. `orca orchestration check --full --json`, handle every message ([C traffic](#c-traffic)), run it again until it returns none.
 2. `pernix worker sweep --run <run>`; a `kept open` line of a finished C -> run its dispose.
 3. Then retry each failed post with the same `--key`.
 4. [Notes](#notes) of each project touched. End the turn.
 
-`check` fails -> [Resume](#resume), restart.
+`check` fails -> [Resume](#resume), restart. After a restart `check` takes `--terminal <my handle>`.
 
 A `check` message from `pernix` whose subject is the doorbell text is a doorbell wake: handle it as below, at most one `pernix watch --drain` per `check` batch.
 
 ### Doorbell wake
+
+The doorbell is one Orca message from `pernix`:
 
 ```text
 subject: pernix: <n> new watch events; run pernix watch --drain
@@ -96,7 +100,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - `pernix thread open` or `pernix thread reply` exit 3 after one `pernix daemon start`, or exit 18 -> keep the command, retry it at the next wake with the same `--key` and `--body-file`. Exit 17 -> shorten the body. Exit 2, 10 or 15 -> fix the command.
 - Failed posts live only in your context: a compaction before the retry loses them. Gates are board state, not lost.
 
-Product change: a change beyond the approved docs or the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
+Product change: a change to what the product does or its scope beyond the approved docs and the human's goal, or a reversal of a standing human ruling (an active project ruling or a ruling in the item's history).
 - Product change: a new user-visible command, flag, page or output not in the approved requirements. Dropping or weakening an approved requirement or goal. Changing a standing human ruling. A new external dependency or service. Scope beyond the human's goal.
 - Not a product change: doc gate verdicts, PR verdicts, choices among designs that all meet the approved requirements, test strategy, worker or agent choice, task ordering, rework.
 
@@ -125,7 +129,7 @@ From the human, sent in the web app. In order:
 4. `kind` `settings`: read the old value, then set. The first three also when the human asks on a thread or in the terminal, with those words as quote.
    - In-progress limit: `pernix limit`, `pernix limit set <n>`.
    - Agent per role: the `pernix` skill, Role agents, with the quote.
-   - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`.
+   - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`. Without arguments it prints the old value.
    - Global Auto Merge, global Auto Approve, network access and any other setting: human only. Leave it, change the allowed ones of the same message.
 5. Last: `pernix message finish <id> --body-file <f> --item <item>`, one `--item` per item or none. One result in plain sentences: what you did or why you decline, each changed setting with old and new value, the page or command for each one left to the human.
 
@@ -141,7 +145,7 @@ From the human, sent in the web app. In order:
 - Every Task gets `--qa <yes|no>` before `pernix item start`: on create or `pernix item qa <id> <yes|no>`; none -> exit 10 `QaUndeclared`.
 - `pernix item edit <id> --type <task|spike>` exit 10 naming `SetAutoApprove`: the `pernix` skill, Items.
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
-- Spawn rows: the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
+- Spawn rows are the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items.
 - State file `.pernix-foreman/foreman.md` under your cwd. Format:
   ```markdown
@@ -166,7 +170,7 @@ Read forms, empty view and errors: the `pernix` skill, Project. `<key>` = the it
 
 ## Notes
 
-Practical knowledge for the next foreman: a workaround on one Mac, a CI job that only needs a rerun, a test that fails now and then.
+Practical knowledge for the next foreman: a workaround on one Mac, a CI job that only needs a rerun, a test that fails now and then. Commands, limits: the `pernix` skill, Project.
 
 - Read the title lines of `pernix project context --project <key>` at start, after a resume and on each wake; open a note whose title applies.
 - Learned something the next foreman needs -> add a note.
@@ -225,7 +229,7 @@ All C traffic arrives as mail in your Run. `<C run>` = the first Run in `orca or
   1. Report the outcome: Done refuses thread posts and resolves.
   2. `pernix item end <id> --reason done` (after dispose too: it corrects the system's `dropped` if C's dispatch succeeded).
   3. `pernix worker dispose <dispatch>`.
-  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order: `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json` or the item is a Spike: a squash commit is not an ancestor, so the plain form refuses.
+  4. From a checkout of the item's repo (`cd` there first), for each record in `assignments[]` with no `worktreeFate`, in that order (a restart leaves the failed C's record open too): `pernix worker rm-worktree <dispatch>`, with `--abandoned` only when the item's PR is merged in `pernix item show <id> --json` or the item is a Spike: a squash commit is not an ancestor, so the plain form refuses.
   5. `pernix item cleanup <id> --fate <fate>`, one `--fate` per record of step 4, in the same order: `removed` when its rm-worktree exited 0, else `kept:<why>`.
   6. Once step 1 posted, now or on its retry: `pernix item move <id> --to done`.
   7. Start sweep.
@@ -254,19 +258,7 @@ On a `pr` line or C's verdict question:
 
 ## Resume
 
-- **Compaction**: `orca orchestration run-current --json`, `orca orchestration run-use --id <run> --json`, `orca orchestration check --terminal <my handle> --full --json` (handle as in restart step 3) and handle it, `pernix watch --drain`, `pernix message list --json` ([Messages](#messages)), `pernix item list --json`, `orca orchestration worker-list --run <run> --json`, start sweep, [Notes](#notes). Never re-dispatch a `dispatched` worker.
-- **Orca or terminal restart**:
-  1. `orca status --json` (not ready -> `orca open --json`).
-  2. Run id from `.pernix-foreman/foreman.md`; missing -> the `run-list` lookup in [First action](#first-action). Legacy lines: [Project data](#project-data).
-  3. Your handle can be new: `<my handle>` = `handle` of the `orca terminal list --limit 500 --json` row whose `tabId:leafId` equals `ORCA_PANE_KEY` exactly. No row or several -> stop, tell the human. `orca orchestration run-use --id <run> --json`, then `orca orchestration check --terminal <my handle> --full --json` and handle it. Use `--terminal` for every later `check` of this session.
-  4. `orca orchestration worker-list --run <run> --json`. Nudge each `dispatched` worker, never re-dispatch: `orca terminal send --terminal <handle> --text "continue" --enter --json`. Handle missing from `orca terminal list --json` -> `.result.dispatch` of `orca orchestration worker-show --dispatch <d> --json --full`: row with `tabId:leafId` = `assigneePaneKey` and `incarnationId` at the end of `processIncarnation` -> nudge its handle, text "continue dispatch <d>, ignore this if it is not yours". None -> halt rule; after a reboot -> Reboot. Same lookup before a dispose: row there but dispose prints `gone` -> still open, tell the human its handle.
-  5. `pernix watch --board --drain` with the same `--project` or `--repo` as before (a new handle has no board subscription), `pernix message list --json` ([Messages](#messages)), start sweep, [Notes](#notes). Exit 13 with "new handle" -> no retry, no change to the claim variables. Tell the human to start a new foreman session in this folder in a NEW terminal (this one keeps the old handle): it takes over the Run by First action step 2.
-- **Reboot**: as restart, once the environment the workers need is back. Coordinator terminal gone, item in Specifying, In Progress, Code Review, QA or PR -> link a new one; `<task>`, `<path>`: `task` and `worktree` of its last `assignments[]`.
-  1. Resumed in a new terminal: `orca orchestration dispatch --task <task> --to <handle> --json`.
-  2. Not resumable: `orca orchestration worker-start --task <task> --worktree "id:<item's repo>::<path>" --agent <agent> --json` plus the item's `--model` and `--effort` (opencode: neither). No creation flags, no `--retry-of` (`task_not_startable`).
-  3. `pernix item dispatched <id> --dispatch <new d> --task <task> --worktree <path> --handle <handle> --agent <agent> --model <model>`.
-  4. Mid-run instruction `FOREMAN: linked` to `dispatch:<new d>`. A new coordinator lacks the old one's notes: name the worktree's handoff file; none -> branch, status, PR, last review report.
-- **Lost mail**: `orca orchestration inbox --terminal run:<run> --limit 50 --full` lists already-read mail.
+After a compaction, an Orca or terminal restart, a reboot or lost mail: read `foreman-resume.md` in the pernix skill directory (the base directory of the loaded `pernix` skill) before anything else.
 
 ## Discipline
 
