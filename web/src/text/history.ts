@@ -155,7 +155,11 @@ export function opText(op: Op, item: ItemView): string {
     const { from, to, reason, quote } = op.status;
     const human =
       (to === "abandoned" || to === "done") && quote ? ` · decided by you · quote: “${quote}”` : "";
-    return `${statusLabel(from)} → ${statusLabel(to)}${why(reason)}${human}`;
+    const closed =
+      to === "done" && item.outcome === "closed-without-pr"
+        ? ", closed without a pull request"
+        : "";
+    return `${statusLabel(from)} → ${statusLabel(to)}${closed}${why(reason)}${human}`;
   }
   if ("outcome" in op) {
     const o = op.outcome;

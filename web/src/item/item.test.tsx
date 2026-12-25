@@ -205,7 +205,7 @@ describe("notice precedence", () => {
     expect(n?.tone).toBe("sealed");
     expect(text(n?.title)).toBe(`Closed without a pull request · ${dayText(7)}`);
     expect(text(n?.body)).toBe(
-      "Closed by you. “Merged before it was on the board.” This item is read-only.",
+      "Closed by you. Reason: Merged before it was on the board. This item is read-only.",
     );
     expect(n?.action).toEqual({ label: "New follow-up", href: `/items/new?from=${ID}` });
   });

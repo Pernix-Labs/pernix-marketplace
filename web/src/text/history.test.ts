@@ -160,6 +160,13 @@ test("priority, size and category: from, to, quote; a missing from reads Not set
   );
 });
 
+test("closed without a pull request: the Done row says it, with the reason", () => {
+  const closed: ItemView = { ...view, outcome: "closed-without-pr" };
+  expect(
+    opText({ status: { from: "in-progress", to: "done", reason: "Merged.", quote: null } }, closed),
+  ).toBe("In Progress → Done, closed without a pull request: Merged.");
+});
+
 test("capacity override names the in-progress item limit (D5, F10)", () => {
   expect(opText({ override: { of: "capacity", reason: "urgent fix" } }, view)).toBe(
     "Override in-progress item limit: urgent fix",
