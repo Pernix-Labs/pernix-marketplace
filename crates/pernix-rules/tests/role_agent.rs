@@ -71,6 +71,90 @@ fn who_sets_a_role_below_the_coordinator() {
 }
 
 #[test]
+fn merged_history_keeps_the_humans_newer_entry_on_top() {
+    // Two clones: the human's Architect line is newer by time, the merge appends the foreman's
+    // older line after it. The foreman's change without a quote is refused.
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Task, Status::InProgress);
+    let set_by = |to: &str| {
+        Op::RoleAgent(Box::new(RoleAgentChange {
+            role: AgentRole::Architect,
+            from: None,
+            to: Some(entry(to, None)),
+            quote: None,
+            once: false,
+        }))
+    };
+    i.history.append(
+        Millis(20),
+        ActorRef::Human,
+        Channel::Unknown,
+        key("h2"),
+        0,
+        set_by("opencode"),
+    );
+    i.history.append(
+        Millis(10),
+        ActorRef::Agent(0),
+        Channel::Unknown,
+        key("a2"),
+        0,
+        set_by("claude"),
+    );
+    assert!(role_agent::human_set(&i, AgentRole::Architect));
+    assert_eq!(
+        run(
+            &mut i,
+            set(AgentRole::Architect, Some(entry("claude", None)), None),
+            &fm(),
+            &b
+        ),
+        Err(RuleError::HumanWordRequired)
+    );
+}
+
+#[test]
+fn merged_coordinator_line_that_lost_the_merge_does_not_hide_the_humans_entry() {
+    // Clone A: the human sets the Coordinator's agent at t=20, then edits the title. Clone B: the
+    // foreman sets another agent at t=25. The merge keeps A's item.md, so the human's entry is
+    // the current one. The foreman's newer line by time is not, and must not hide the human's.
+    let b = VecBoard::default();
+    let mut i = fixture(ItemType::Spec, Status::Planned);
+    let model_change = |agent: &str, model: Option<&str>| {
+        Op::AgentModel(Box::new(AgentModelChange {
+            from: (None, None),
+            to: (AgentName::new(agent), model.and_then(ModelName::new)),
+        }))
+    };
+    i.history.append(
+        Millis(20),
+        ActorRef::Human,
+        Channel::Unknown,
+        key("h2"),
+        0,
+        model_change("claude", Some("opus-5.5")),
+    );
+    i.history.append(
+        Millis(25),
+        ActorRef::Agent(0),
+        Channel::Unknown,
+        key("a2"),
+        0,
+        model_change("opencode", None),
+    );
+    assert!(role_agent::human_set(&i, AgentRole::Coordinator));
+    assert_eq!(
+        run(
+            &mut i,
+            set(AgentRole::Coordinator, Some(entry("opencode", None)), None),
+            &fm(),
+            &b
+        ),
+        Err(RuleError::HumanWordRequired)
+    );
+}
+
+#[test]
 fn coordinator_never_sets_itself_and_its_entry_locks_after_planning() {
     let b = VecBoard::default();
     let mut i = fixture(ItemType::Task, Status::InProgress);
