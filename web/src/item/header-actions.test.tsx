@@ -907,6 +907,11 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       kind: "attention",
       text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
     },
+    "expert-waiting": {
+      kind: "waiting-human",
+      reason: { "expert-waiting": "cs_0123456789" },
+      text: "An expert waits for you in its terminal.",
+    },
     "ci-stalled": {
       kind: "attention",
       text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",

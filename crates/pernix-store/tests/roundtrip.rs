@@ -2339,3 +2339,48 @@ fn qa_run_case_names_round_trip() {
     );
     assert_eq!(load(&dir).0, item);
 }
+
+/// experts D4: `consultations.jsonl` appends line by line and reloads in order; a sealed item
+/// writes nothing.
+#[test]
+fn consultations_append_and_reload() {
+    use pernix_store::testing::{append_consult, load_consults};
+    let s = Scratch::new();
+    let item = rules::fixture(ItemType::Task, Status::InProgress);
+    let (dir, _) = saved(&s, "cs", &item);
+    let (_, mut p) = load(&dir);
+    let id = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+    let lines = [
+        ConsultLine::Sent {
+            id,
+            turn: 1,
+            sent_at: Millis(20),
+            git: None,
+        },
+        ConsultLine::Ended {
+            id,
+            turn: 1,
+            at: Millis(40),
+            outcome: TurnOutcome::Answered {
+                a: "Use a partial index.\nOn (project, status).".into(),
+                cut: false,
+            },
+            ms: 20,
+            changed_while_working: Some(Vec::new()),
+            whole_wait: true,
+        },
+    ];
+    let mut buf = Vec::new();
+    assert_eq!(load_consults(&dir, &mut buf).unwrap(), []);
+    for l in &lines {
+        append_consult(&dir, item.id, &mut p, l, &mut buf, None).unwrap();
+    }
+    assert_eq!(load_consults(&dir, &mut buf).unwrap(), lines);
+    assert_eq!(load(&dir).0, item);
+
+    fs::write(dir.join("seal"), b"").unwrap();
+    let before = fs::read(dir.join("consultations.jsonl")).unwrap();
+    let got = append_consult(&dir, item.id, &mut p, &lines[0], &mut buf, None);
+    assert!(matches!(got, Err(StoreError::Sealed { .. })), "{got:?}");
+    assert_eq!(fs::read(dir.join("consultations.jsonl")).unwrap(), before);
+}

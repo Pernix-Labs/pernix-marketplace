@@ -39,6 +39,7 @@ pub mod actor;
 pub mod assignment;
 pub mod attachment;
 pub mod command;
+pub mod consult;
 pub mod dag;
 pub mod docs;
 pub mod error;
@@ -67,6 +68,10 @@ pub use command::{
     AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewDependency,
     NewPost, RestartArgs, StartArgs, StartAssignee,
 };
+pub use consult::{
+    ConsultFile, ConsultLine, ExpertRef, FailReason, GitFile, GitSnapshot, ORCA_ANSWER_CAP,
+    QUESTION_MAX, TurnOutcome,
+};
 pub use dag::{
     Coord, Dag, DagChange, DagCommand, DagCoord, DagRefusal, DagVerdict, IssueLevel,
     MaterializeResult, Pick, Round, TaskIssue, VerifyMode, parse_coord,
@@ -84,8 +89,8 @@ pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
 };
 pub use id::{
-    AttachmentId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId, SubmissionId,
-    ThreadId,
+    AttachmentId, ConsultId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId,
+    SubmissionId, ThreadId,
 };
 pub use item::{
     Assignee, Dependency, Effort, Item, OtherEffort, Outcome, SpikeAccept, SpikeState,

@@ -2796,3 +2796,94 @@ fn listen_addresses_wire() {
     assert!(json.ends_with(r#""state":"addr-in-use"}]}"#), "{json}");
     roundtrip!(DaemonInfo, d);
 }
+
+/// experts D11: one line per `ConsultLine` variant.
+#[test]
+fn consult_lines_wire() {
+    let id = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+    let by = Actor::Agent(AgentActor {
+        handle: parse_handle("term_ab").unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: Some(parse_model_name("opus").unwrap()),
+        foreman: false,
+    });
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Started {
+            id,
+            turn: 1,
+            at: Millis(10),
+            by,
+            expert: ExpertRef::Project(ProjectEventId::from_raw([1; 5])),
+            rev: Some(ProjectEventId::from_raw([2; 5])),
+            name: "PostgreSQL DBA".into(),
+            agent: RoleAgent::builtin(),
+            machine: text::parse_machine_name("mac-7f3a").unwrap(),
+            terminal: parse_handle("term_e1").unwrap(),
+            q: TRICKY.into(),
+            files: vec![ConsultFile {
+                name: "docs/design.md".into(),
+                bytes: 1234,
+                sha256: hash(),
+            }],
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Sent {
+            id,
+            turn: 1,
+            sent_at: Millis(20),
+            git: Some(GitSnapshot {
+                files: vec![
+                    GitFile {
+                        path: "a.rs".into(),
+                        sha256: Some(hash()),
+                    },
+                    GitFile {
+                        path: "gone.rs".into(),
+                        sha256: None,
+                    },
+                ],
+            }),
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Stop {
+            id,
+            turn: 1,
+            at: Millis(30),
+            by: Actor::Human,
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Ended {
+            id,
+            turn: 1,
+            at: Millis(40),
+            outcome: TurnOutcome::Answered {
+                a: TRICKY.into(),
+                cut: true,
+            },
+            ms: 30,
+            changed_while_working: Some(vec!["a.rs".into()]),
+            whole_wait: true,
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Ended {
+            id,
+            turn: 2,
+            at: Millis(50),
+            outcome: TurnOutcome::Failed {
+                reason: FailReason::Stopped,
+            },
+            ms: 0,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    );
+}

@@ -97,6 +97,7 @@ impl Track {
             seal: None,
             ci_auth: None,
             ci_stalled: None,
+            expert_waiting: None,
         }
     }
 

@@ -165,6 +165,9 @@ pub fn flags<B: Board>(
         Some((Liveness::TerminalGone, at)) => raise(K::Attention, R::TerminalGone, at),
         _ => {}
     }
+    if let Some((id, at)) = obs.expert_waiting {
+        raise(K::WaitingHuman, R::ExpertWaiting(id), at);
+    }
 
     if let Some(at) = item.review.held_since {
         raise(K::WaitingForeman, R::RoundCap(Stage::CodeReview), at);

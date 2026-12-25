@@ -244,6 +244,29 @@ fn agent_blocked_from_liveness() {
 }
 
 #[test]
+fn expert_waiting_while_observed() {
+    let item = fixture(ItemType::Task, Status::InProgress);
+    let cs = ConsultId::from_raw([7; 5]);
+    let obs = Observations {
+        expert_waiting: Some((cs, Millis(700))),
+        ..quiet()
+    };
+    let board = VecBoard::of(&[&item]);
+    let f = run(&item, &board, &obs)
+        .get(FlagKind::WaitingHuman)
+        .unwrap();
+    assert_eq!(
+        (f.reason, f.raised_at),
+        (FlagReason::ExpertWaiting(cs), Millis(700))
+    );
+    // Cleared once the row works again or the turn ended.
+    assert_eq!(
+        run(&item, &board, &quiet()).get(FlagKind::WaitingHuman),
+        None
+    );
+}
+
+#[test]
 fn pr_verdict_pending_waits_on_foreman() {
     let mut item = fixture(ItemType::Task, Status::Pr);
     let pr = item.pr.as_mut().unwrap();
@@ -388,6 +411,7 @@ fn terminal_item_yields_only_tampered() {
         seal: Some((SealCheck::Mismatch, Millis(900))),
         ci_auth: Some(Millis(850)),
         ci_stalled: Some(Millis(840)),
+        expert_waiting: Some((ConsultId::from_raw([1; 5]), Millis(860))),
     };
     let board = VecBoard::of(&[&item]);
     let got: Vec<_> = run(&item, &board, &obs).iter().collect();

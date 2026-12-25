@@ -2068,6 +2068,8 @@ pub enum EventKind {
     /// Dead-worker watch line (assignee-start Q7 a2), not history.
     Attention,
     Dag,
+    /// A consultation line (experts D11), not history.
+    Consultation,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2713,6 +2715,57 @@ pub struct ProjectView<'a> {
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub experts: Option<Vec<ExpertView<'a>>>,
+}
+
+/// One consultation of an item: its turns, oldest first (experts D11).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ConsultSessionView<'a> {
+    pub id: crate::id::ConsultId,
+    /// Expert name as its first turn recorded it.
+    pub expert: Cow<'a, str>,
+    /// Machine whose terminal runs the expert.
+    pub machine: &'a str,
+    pub asker: ActorView<'a>,
+    pub turns: Vec<ConsultTurnView<'a>>,
+    /// State of the open turn, from the last Orca row read; None when no turn is open.
+    pub live: Option<ConsultLive>,
+    /// The expert's terminal handle, only on its own machine while it is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub terminal: Option<&'a str>,
+}
+
+/// One question and its end.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ConsultTurnView<'a> {
+    pub turn: u32,
+    pub at: Millis,
+    pub q: Cow<'a, str>,
+    /// Set once the turn ended.
+    pub ended_at: Option<Millis>,
+    pub answer: Option<Cow<'a, str>>,
+    pub cut: bool,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub failed: Option<crate::consult::FailReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub changed_while_working: Option<Vec<Cow<'a, str>>>,
+}
+
+/// An open turn: never stored, read from Orca (D11).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConsultLive {
+    Answering,
+    Waiting,
+    Stopping,
 }
 
 /// One project expert. `instructions` is null, and `instructionsHidden` true, for every reader
