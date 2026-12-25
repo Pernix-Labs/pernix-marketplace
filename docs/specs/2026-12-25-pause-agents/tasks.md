@@ -123,7 +123,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: everything compiles, no behaviour change, protocol 11.
   - Gate: Rust gates, crates `pernix-model`, `pernix-engine`, `pernix-api`, `pernix-cli` (`--test transport`). Web: `pnpm run typecheck`, `pnpm run lint`.
 
-- [ ] 2 Engine: pause, resume, start refusal, board pauses
+- [x] 2 Engine: pause, resume, start refusal, board pauses
   - Deps: 1
   - Files: crates/pernix-engine/src/pause.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/tests/pause.rs
   - Agent: claude:claude-opus-5-5:medium
