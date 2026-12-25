@@ -692,6 +692,55 @@ fn project_bad_key_exits_2_sends_nothing() {
 
 /// it_3402bde059: the foreman adds, changes, reads and removes a note; the list shows titles
 /// only, `show` and `--full` the text. Prints each command for the PR evidence (`--nocapture`).
+/// it_2bee73ab1e point 4: a note refused for its size names the field and its limit.
+#[test]
+fn note_size_refusal_names_field_and_limit() {
+    let (d, fakes, _) = world("cli-proj-note-limit");
+    let fm = fm_env(&d, None);
+    let fm = env_ref(&fm);
+    let (long_title, long_text, long_machine) = ("t".repeat(121), "x".repeat(2049), "m".repeat(65));
+    let cases = [
+        (
+            vec![
+                "project",
+                "context",
+                "note",
+                "--title",
+                &long_title,
+                "--text",
+                "x",
+            ],
+            "bad-request: title: one line of at most 120 bytes",
+        ),
+        (
+            vec![
+                "project", "context", "note", "--title", "t", "--text", &long_text,
+            ],
+            "bad-request: text: 1 to 2048 bytes, not blank",
+        ),
+        (
+            vec![
+                "project",
+                "context",
+                "note",
+                "--title",
+                "t",
+                "--text",
+                "x",
+                "--machine",
+                &long_machine,
+            ],
+            "bad-request: machine: one line of at most 64 bytes",
+        ),
+    ];
+    for (args, want) in cases {
+        let o = pernix(&d, &fakes, &p(&args), &fm);
+        let err = String::from_utf8(o.stderr).expect("utf-8");
+        assert_eq!(o.status.code(), Some(15), "{args:?}: {err}");
+        assert_eq!(err.trim_end(), want, "{args:?}");
+    }
+}
+
 #[test]
 fn notes_add_change_show_remove() {
     let (d, fakes, _) = world("cli-proj-notes");

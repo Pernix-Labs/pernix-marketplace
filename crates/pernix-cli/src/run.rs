@@ -23,6 +23,7 @@ use crate::login;
 use crate::media::{self, Refused};
 use crate::out::{self, Shape};
 use crate::spawn;
+use crate::start;
 use crate::svc;
 
 /// The daemon's pause line for this agent, once, before exit (pause-agents C6, R3.7).
@@ -156,6 +157,7 @@ fn execute_once(
         staged: Vec::new(),
         at: None,
         item: None,
+        fix: None,
         system: None,
         hits: None,
         wd,
@@ -187,6 +189,15 @@ enum End {
     Mismatch,
 }
 
+/// A refused item entry (`role-agent`, `edit`) for a `ModelMissing` fix: its command prefix, the
+/// agents Orca lists and the entry's agent and model.
+struct EntryFix {
+    prefix: String,
+    agents: Value,
+    agent: Value,
+    model: Value,
+}
+
 struct Runner<'a> {
     plan: &'a Plan,
     env: &'a Env,
@@ -203,6 +214,8 @@ struct Runner<'a> {
     staged: Vec<Value>,
     at: Option<String>,
     item: Option<Value>,
+    /// The refused entry of a `ModelMissing` answer, for its fix lines.
+    fix: Option<EntryFix>,
     system: Option<Value>,
     /// `item list --text`: the search response that filters the final board body (R2.7).
     hits: Option<Value>,
@@ -330,6 +343,12 @@ impl Runner<'_> {
                     .filter(|(h, _, _)| h.status == 200)
                     .and_then(|(_, b, _)| serde_json::from_slice(&b).ok());
             }
+            if head.status >= 300
+                && let Step::Mutate { route, body: sent } = step
+                && start::model_missing(&body)
+            {
+                self.fix = self.entry_fix(route, sent);
+            }
             if i == last || head.status >= 300 {
                 if let Some(h) = self.hits.as_ref().filter(|_| head.status < 300) {
                     return match out::keep(&body, h) {
@@ -344,6 +363,53 @@ impl Runner<'_> {
             }
         }
         local(Local::Internal.code(), "internal: empty plan")
+    }
+
+    /// The refused item entry of a `ModelMissing` mutation, with the agents Orca lists (`GET
+    /// /api/agents`). An agent the daemon fills from the item (a hole) is not named here.
+    fn entry_fix(&mut self, route: &Route, sent: &BodyT) -> Option<EntryFix> {
+        if !sent.holes.is_empty() {
+            return None;
+        }
+        let v: Value = serde_json::from_slice(&sent.json).ok()?;
+        let id = match &route.id {
+            Some(crate::build::Ref::Id(id)) => id.to_string(),
+            _ => return None,
+        };
+        let (prefix, agent, model) = match v["kind"].as_str()? {
+            "set-role-agent" => (
+                format!(
+                    "pernix item role-agent {id} {} --agent {}",
+                    v["role"].as_str()?,
+                    v["entry"]["agent"].as_str()?
+                ),
+                v["entry"]["agent"].clone(),
+                v["entry"]["model"].clone(),
+            ),
+            "edit-agent-model" => (
+                format!("pernix item edit {id}"),
+                v["agent"].clone(),
+                v["model"].clone(),
+            ),
+            _ => return None,
+        };
+        let agents = Route {
+            method: forms::AGENTS.0,
+            path: forms::AGENTS.1,
+            id: None,
+            query: None,
+            thread: None,
+        };
+        let (h, b, _) = self.read(&agents).ok()?;
+        if h.status != 200 {
+            return None;
+        }
+        Some(EntryFix {
+            prefix,
+            agents: serde_json::from_slice(&b).ok()?,
+            agent,
+            model,
+        })
     }
 
     /// Records what later steps need from a non-final response.
@@ -918,6 +984,11 @@ fn answer(
                     && out::unlinked(body, r.plan.shape)
                 {
                     out::link_step(err, item);
+                }
+                if let Some(f) = &r.fix
+                    && !global.json
+                {
+                    start::entry_fix(&f.agents, &f.agent, &f.model, &f.prefix, err);
                 }
                 c
             }

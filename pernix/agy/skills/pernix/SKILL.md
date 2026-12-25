@@ -7,7 +7,7 @@ description: Use the Pernix board through the pernix CLI. Use when an Orca messa
 
 Pernix is the board. You read and change it only through the `pernix` CLI. Add `--json` to parse any output.
 
-Write threads, descriptions, docs, notes and reports in markdown: links as `[text](url)`, never bare URLs. Paths and commands in backticks, lists and headings where they help.
+Write threads, descriptions, docs, notes and reports in markdown: links as `[text](url)`, never bare URLs. Paths and commands in backticks.
 
 ## Reach
 
@@ -22,8 +22,8 @@ Write threads, descriptions, docs, notes and reports in markdown: links as `[tex
 - Inside an Orca terminal the CLI claims for you, from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
 - Never set, change or unset those variables.
 - When your start prompt gives `PERNIX_AGENT` and `PERNIX_MODEL`, prefix every `pernix` call with them, for example `PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix item show <id>`.
-- An Orca restart can give your terminal a new handle while your environment keeps the old one. Pernix still knows you: go on and change nothing.
-- Exit 13 (not verified) means stop and report. Never retry as another identity. Worker or coordinator: tell whoever started you with `orca orchestration send`. Foreman: tell the human. A new session needs a new terminal, the old one keeps the old handle.
+- An Orca restart can give your terminal a new handle while your environment keeps the old one. Pernix still knows you: change nothing.
+- Exit 13 (not verified) means stop and report, except `agent state unknown` and `Orca unavailable`: retry once, then stop and report. Never retry as another identity. Worker or coordinator: tell whoever started you (`orca orchestration send`). Foreman: tell the human. A new session needs a new terminal, the old one keeps the old handle.
 
 ## Items
 
@@ -43,23 +43,23 @@ An item id is `it_` plus 10 hex characters.
 - Human's item: `pernix item start <id> --human`. The foreman: `pernix item start <id> --human --quote "<verbatim>"`. No time: `pernix item move <id> --to planned --quote "<verbatim>"`, or `--to draft --reason <text> --quote "<verbatim>"`. Without the quote: exit 10 `HumanWordRequired`.
 - Dependencies: `pernix item dep add <id> <target>` and `pernix item dep rm <id> <target>`. Add `--until <start|implement|merge>` to `dep add` when needed.
 - Attach a local file: `pernix item attach <id> <path>`.
-- Read the notes on an attachment: `pernix item notes <id> <attachment>`, where `<attachment>` is an id or a stored file name. Read the notes on the item description: `pernix item notes <id> --description`.
+- Read the notes on an attachment: `pernix item notes <id> <attachment>`, `<attachment>` is an id or stored file name. Read the notes on the item description: `pernix item notes <id> --description`.
 
 ## Spike
 
 A Spike is research ending in a report: Planned -> In Progress -> Done, with no branch, PR, Code Review or QA.
 
 - Assignee: write the report as a local file, then `pernix spike report <id> <file>`. A new report replaces the current one and voids its acceptance.
-- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (created as in Items, with `--relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when there is nothing to follow up.
+- Foreman or human: `pernix spike accept <id>` once a follow-up item links back (created as in Items, with `--relates-to <spike id>`), or `pernix spike accept <id> --no-follow-up "<reason>"` when nothing follows up.
 - Done needs the report, its acceptance, the follow-up or its reason, the cleanup and the ended assignment.
 
 ## Docs
 
-- The Spec docs are `requirements`, `design`, `test-cases` and `tasks`. Write `requirements.md`, `design.md`, `test-cases.md` and `tasks.md` as local files. A Task with QA declared yes has `test-cases` only. A Spec with QA skipped, a Task with QA declared no and a Spike take no `test-cases` (exit 10).
-- `test-cases.md`: each case a `### TC<n> <title>` heading with a `Covers: R<n>.<n>` line. An upload that breaks this exits 10 `CasesInvalid` naming the line.
+- The Spec docs are `requirements`, `design`, `test-cases` and `tasks`. Write them as local files: `requirements.md`, `design.md`, `test-cases.md` and `tasks.md`. A Task with QA declared yes has `test-cases` only. A Spec with QA skipped, a Task with QA declared no and a Spike take no `test-cases` (exit 10).
+- `test-cases.md`: each case a `### TC<n> <title>` heading with a `Covers: R<n>.<n>` line. A broken upload exits 10 `CasesInvalid` naming the line.
 - Upload a doc: `pernix doc upload <id> <doc> <path>`.
 - Submit it for approval: `pernix doc submit <id> <doc>`.
-- Change requests arrive as notes: read with `pernix item notes <id> <attachment>`, the command the watch line carries.
+- Change requests arrive as notes: read them with `pernix item notes <id> <attachment>`.
 - Never edit a doc under `.pernix/`. Edit the local file and upload it again.
 
 ## Threads
@@ -72,24 +72,24 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
 
 ## Project
 
-- A project's charter, standing rulings, context and notes are on the board. Every agent may read them. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the repo's project at the current directory.
+- Charter, standing rulings, context and notes are on the board. Every agent may read them. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the repo's project at the current directory.
 - Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>` (paths, links and note titles, one line each; `--full` adds note texts; `pernix project context show --project <key> <id>` one entry), `pernix project history --project <key>` (who changed what; not an event feed).
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
 - No charter, ruling or context yet: an empty view, exit 0, with `repos` at least 1 and no `unreadable`. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
 - A read of a known project exits 0. `repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty. `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item.
 - Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context note --project <key> --title "<line>" --text "<text>"` (`--machine <label>` when it holds for one machine only, `--replaces <id>` to change a note), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
-- Notes: practical knowledge every agent may read. Title one line of at most 120 B, text at most 2048 B, at most 30 notes per project: `pernix project context note` exit 15 with `the project holds 30 notes` -> merge or remove notes, never a log. `--machine` is a short label you choose, never the host name.
+- Notes: practical knowledge every agent may read. Title one line of at most 120 B, text at most 2048 B, at most 30 notes per project: `pernix project context note` exit 15 with `the project holds 30 notes` -> merge or remove notes, never a log. `--machine` is a short label you choose, at most 64 B, never the host name.
 - A note never holds a secret or private data (token, password, user name, home path, private repo name). A note never overrides a ruling.
 
 ## Role agents
 
 - The five built-in roles are `coordinator`, `product`, `architect`, `teamlead` and `qa`. Each start takes agent, model and effort as one unit from the first level with an entry: one start, item, project, global, built-in (`claude`, `opus`, `medium`).
 - Read: `pernix item show <id> --json` lists `roleAgents`, each entry and its `level`. `pernix project show --project <key> --json` lists the project entries. The `settings role-agents` form of `pernix` lists the global ones and every earlier global change.
-- Set with `--agent <agent>`, and `--model <model>` and `--effort <effort>` when wanted; `--unset` removes the level's entry:
+- Set with `--agent <agent>`, `--model` and `--effort` when wanted; `--unset` removes the level's entry:
   - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only. Where `pernix agents` lists models for the agent, a missing or unlisted model exits 10 `ModelMissing`; so does an effort the model does not list, only while the list is fresh (printed without a `source:` line). `--unset` falls to the project, then global, then built-in entry: it runs the alias `opus` only when that entry names it.
   - Project: `pernix project role-agent <role> --project <key> --agent <agent> --quote "<verbatim>" --key <k>`. Global: the `settings role-agent <role> --agent <agent> --quote "<verbatim>"` form of `pernix`. The human, or the foreman on the human's word.
-  - One start: `pernix item start <id> --use-agent <agent>`, or the Coordinator's `pernix role start <id> <role> --spec-file <file> --use-agent <agent>` for the four roles below it, with `--use-model` and `--use-effort` when wanted. The item keeps its own entry.
+  - One start: `pernix item start <id> --use-agent <agent>`, or the Coordinator's `pernix role start <id> <role> --spec-file <file> --use-agent <agent>` for the four roles below it, with `--use-model` (required where Orca lists models, such as `claude`) and `--use-effort` when wanted. The item keeps its own entry.
 - An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
 - A change applies to the next start: a running worker keeps its agent. History keeps actor, time and quote.
 
@@ -116,11 +116,11 @@ subject: pernix: <n> new watch events; run pernix watch --drain
 body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 ```
 
-- On that message, run `pernix watch --drain`. It prints the lines you missed, acknowledges them, prints `pernix: caught up` and exits 0.
+- On that message, run `pernix watch --drain`. It prints the missed lines, acknowledges them, prints `pernix: caught up` and exits 0.
 - Lines with the same `<item> <key>/<group>` are repeats. Drop them.
 - A line is about an item (`<item> <kind> ...`) or about a human message to the foreman (`<message> message ...`, `<message> message-answer ...`), see Messages.
 - Claude wakes on the Orca message. OpenCode and agy take the wake at turn end.
-- Subscriptions come from auto-watch. To add an item, run `pernix watch --item <id> --drain`.
+- Subscribed by auto-watch. To add an item, run `pernix watch --item <id> --drain`.
 - Codex is not supported for doorbells: its sandbox blocks `orca`, with no workaround.
 - Line format: `pernix watch --help`.
 
@@ -128,7 +128,7 @@ body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 
 The human writes to the foreman from the web app. A message id is `ms_` plus 10 hex characters. Only the foreman gets its watch lines.
 
-- Unfinished ones: `pernix message list --json`. One with text, image paths, questions and answers: `pernix message show <id> --json`.
+- Unfinished: `pernix message list --json`. One with text, image paths, questions and answers: `pernix message show <id> --json`.
 - Foreman only: `pernix message ask <id> --body <text>` (one open question at a time) and `pernix message finish <id> --body <text> --item <item id>` (`--item` repeats, or none). `--body-file <file>` for long text. Finish deletes the message, then `show` says not-found.
 - Cards per column: the `settings cards-per-column <n> --quote "<verbatim>"` form of `pernix`. The human (no quote needed), or the foreman on the human's word; without the quote exit 10 `HumanWordRequired`. Without a number it prints the value and the kept words.
 
@@ -151,7 +151,7 @@ The human writes to the foreman from the web app. A message id is `ms_` plus 10 
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread, file, project, ruling or context entry |
 | 17 | too-large | body or file too large |
-| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or still opening after `repo login`. The message names the next step; retry only when it says the repo is still opening or that Pernix tries again by itself |
+| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or still opening after `repo login`. The message names the next step; retry only when it says the repo is still opening or Pernix retries by itself |
 | 75 | locked | install lock held by another process |
 
 ## Never

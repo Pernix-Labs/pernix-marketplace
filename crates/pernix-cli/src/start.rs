@@ -199,7 +199,15 @@ fn request(
     serde_json::to_vec(&r).unwrap_or_default()
 }
 
-/// The one-start flags of a printed retry line, the quote shell-quoted (`line::quote`).
+/// ` --flag=value` with the value shell-quoted (`line::quote`). `=`: a value may start with `-`,
+/// which clap takes for a flag as its own word.
+fn flag_value(flag: &str, value: &str) -> String {
+    let mut b = Vec::new();
+    crate::line::quote(&mut b, value);
+    format!(" {flag}={}", String::from_utf8_lossy(&b))
+}
+
+/// The one-start flags of a printed retry line.
 fn choice_flags(once: Option<&OnceAgent>) -> String {
     use std::fmt::Write as _;
     let Some(o) = once else {
@@ -214,12 +222,25 @@ fn choice_flags(once: Option<&OnceAgent>) -> String {
         let _ = write!(f, " --use-effort {}", out::name(&e));
     }
     if let Some(q) = &o.quote {
-        let mut b = Vec::new();
-        crate::line::quote(&mut b, q);
-        // `=`: a quote may start with `-`, which clap takes for a flag as its own word.
-        let _ = write!(f, " --quote={}", String::from_utf8_lossy(&b));
+        f.push_str(&flag_value("--quote", q));
     }
     f
+}
+
+/// The capacity flags as given: a printed retry line keeps them (`--force` and `--reason`
+/// together, or `--capacity-override`).
+fn capacity_flags(s: &cli::Start) -> String {
+    if let Some(r) = &s.capacity_override {
+        return flag_value("--capacity-override", r);
+    }
+    if !s.force {
+        return String::new();
+    }
+    let reason = s
+        .reason
+        .as_deref()
+        .map_or_else(String::new, |r| flag_value("--reason", r));
+    format!(" --force{reason}")
 }
 
 /// The daemon of `global`'s data dir, and that dir; an error is printed and is the exit code.
@@ -383,6 +404,14 @@ pub fn run(
     {
         let _ = writeln!(err, "effort {} not passed: {note}", e.as_str());
     }
+    // An agent Orca lists no models for gets no `--model`: the start says so (it_2bee73ab1e).
+    if launch.is_none() && plan.worker_model.is_none() && !plan.model.is_empty() {
+        let _ = writeln!(
+            err,
+            "model {} not passed: {} offers no model choice",
+            plan.model, plan.agent
+        );
+    }
     let from = plan
         .from
         .as_ref()
@@ -513,17 +542,24 @@ pub fn run(
                     (false, false)
                 }
             };
-            // shortcut: Rust string quoting of the cause, not shell quoting; fine for one-line causes.
-            let restart = cause.map_or_else(String::new, |c| format!(" --restart --cause {c:?}"));
-            // The limit was lowered after the check (D17): the retry needs `--force`.
-            let force = if full { " --force" } else { "" };
+            let restart = cause.map_or_else(String::new, |c| {
+                format!(" --restart{}", flag_value("--cause", c))
+            });
+            // The limit was lowered after the check (D17): the retry needs `--force`, unless
+            // the start already carries a capacity flag.
+            let capacity = capacity_flags(s);
+            let force = if full && capacity.is_empty() {
+                " --force"
+            } else {
+                ""
+            };
             let base = format!(
                 "pernix item start {} --dispatch {} --task {} --handle {}",
                 s.id, rec.dispatch, rec.task, rec.terminal
             );
             // The one-start choice rebuilds the same `OnceAgent`, so the record replays (D8).
             let choice = choice_flags(once);
-            let retry = format!("{base}{choice}{restart}{force}");
+            let retry = format!("{base}{choice}{restart}{capacity}{force}");
             let _ = writeln!(
                 err,
                 "worker started, not recorded: dispatch {} task {} terminal {}\nrecord it with: {retry}",
@@ -1202,12 +1238,56 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn
             (item["agent"].clone(), item["model"].clone())
         }
     };
-    let Some(a) = m["agents"]
-        .as_array()
-        .and_then(|v| v.iter().find(|a| a["name"] == agent))
-    else {
+    let Some(l) = list_fix(&m, &agent, &model, err) else {
         return;
     };
+    let (flag, first) = (l.flag, l.first.as_str());
+    let fix = match once {
+        None => format!("pernix item edit {id} --{flag} {first}"),
+        Some(_) if l.empty => format!("drop --use-{flag}"),
+        Some(_) if model.is_null() => format!("add --use-{flag} {first}"),
+        Some(_) => format!("change to --use-{flag} {first}"),
+    };
+    let _ = writeln!(err, "fix: {fix}");
+}
+
+/// A `ModelMissing` refusal of an item's entry (role-agent, edit): the models Orca lists for its
+/// agent and the fix line with the first listed value.
+pub(crate) fn entry_fix(
+    agents: &Value,
+    agent: &Value,
+    model: &Value,
+    prefix: &str,
+    err: &mut dyn Write,
+) {
+    if let Some(l) = list_fix(agents, agent, model, err)
+        && !l.empty
+    {
+        let _ = writeln!(err, "fix: {prefix} --{} {}", l.flag, l.first);
+    }
+}
+
+/// The refusal is a `ModelMissing` one.
+pub(crate) fn model_missing(body: &[u8]) -> bool {
+    rule_is(
+        body,
+        |r| matches!(r, RuleError::Preconditions(p) if p.primary == PreFailure::ModelMissing),
+    )
+}
+
+/// What `list_fix` prints: the flag the fix changes (`model` or `effort`), the first listed
+/// value, and whether Orca lists none.
+pub(crate) struct ListFix {
+    flag: &'static str,
+    first: String,
+    empty: bool,
+}
+
+/// Prints the models Orca lists for `agent` (or the efforts for `model` when it is listed).
+fn list_fix(agents: &Value, agent: &Value, model: &Value, err: &mut dyn Write) -> Option<ListFix> {
+    let a = agents["agents"]
+        .as_array()
+        .and_then(|v| v.iter().find(|a| a["name"] == *agent))?;
     let models = a["models"].as_array().map_or(&[][..], Vec::as_slice);
     let strs = |v: &Value| -> Vec<String> {
         v.as_array()
@@ -1218,7 +1298,7 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn
             })
             .unwrap_or_default()
     };
-    let (line, effort, listed) = match models.iter().find(|x| x["id"] == model) {
+    let (line, effort, listed) = match models.iter().find(|x| x["id"] == *model) {
         None => (
             format!(
                 "models Orca lists for {}",
@@ -1246,14 +1326,11 @@ fn model_fix(d: &Daemon<'_>, id: ItemId, once: Option<&OnceAgent>, err: &mut dyn
         listed.join(" ")
     };
     let _ = writeln!(err, "{line}: {all}");
-    let flag = if effort { "effort" } else { "model" };
-    let fix = match once {
-        None => format!("pernix item edit {id} --{flag} {first}"),
-        Some(_) if listed.is_empty() => format!("drop --use-{flag}"),
-        Some(_) if model.is_null() => format!("add --use-{flag} {first}"),
-        Some(_) => format!("change to --use-{flag} {first}"),
-    };
-    let _ = writeln!(err, "fix: {fix}");
+    Some(ListFix {
+        flag: if effort { "effort" } else { "model" },
+        first: first.to_owned(),
+        empty: listed.is_empty(),
+    })
 }
 
 /// An error answer printed like other commands; returns its exit code.
