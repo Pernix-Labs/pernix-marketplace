@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::text::{parse_idem_key, parse_project_key};
 use pernix_model::{
-    Actor, AgentName, AgentRole, ContextTarget, Effort, ItemId, Millis, ModelName, ProjectEvent,
-    ProjectEventId, ProjectOp, RoleAgent, RulingSource,
+    Actor, AgentName, AgentRole, ContextTarget, Effort, ExpertDef, ExpertName, ItemId, Millis,
+    ModelName, ProjectEvent, ProjectEventId, ProjectOp, RoleAgent, RulingSource,
 };
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
 use support::testutil::Scratch;
@@ -402,4 +402,83 @@ fn role_agent_lines_round_trip_and_shape() {
             other => panic!("{tail}: {other:?}"),
         }
     }
+}
+
+const EXPERTS: &str = "alice/project/experts.jsonl";
+
+fn expert(n: u8, of: Option<u8>, name: Option<&str>) -> ProjectEvent {
+    ev(
+        n,
+        "pernix-marketplace",
+        ProjectOp::Expert {
+            expert: of.map(pe),
+            def: name.map(|name| ExpertDef {
+                name: ExpertName::parse(name).unwrap(),
+                description: "Schema design \"and\" indexes".into(),
+                persona: "You are a DBA.\nAnswer short.".into(),
+                agent: RoleAgent::builtin(),
+                reason: n
+                    .is_multiple_of(2)
+                    .then(|| "design runs on PostgreSQL".into()),
+            }),
+        },
+    )
+}
+
+/// experts D4, D10: expert events go to `experts.jsonl`, never `events.jsonl`, and read back
+/// equal from their exact bytes.
+#[test]
+fn experts_file_round_trip() {
+    let s = Scratch::new();
+    let mut r = open(&s, &s.repo("r"), 0);
+    let evs = [
+        context(1, "docs/a.md"),
+        expert(2, None, Some("PostgreSQL DBA")),
+        expert(3, Some(2), Some("Postgres DBA")),
+        expert(4, Some(2), None),
+    ];
+    r.append_project(&evs, Millis(1)).unwrap();
+    assert_eq!(r.project_events().unwrap(), evs);
+    let events = fs::read_to_string(file(&r)).unwrap();
+    assert_eq!(events.lines().count(), 1);
+    let experts = fs::read_to_string(r.data_dir().join(EXPERTS)).unwrap();
+    let want = concat!(
+        r#"{"id":"pe_000000a002","k":"k-2","at":"2025-11-28T18:00:02.000Z","by":"human","project":"pernix-marketplace","op":"expert","agent":"claude","model":"opus","effort":"medium","name":"PostgreSQL DBA","description":"Schema design \"and\" indexes","persona":"You are a DBA.\nAnswer short.","reason":"design runs on PostgreSQL"}"#,
+        "\n",
+        r#"{"id":"pe_000000a003","k":"k-3","at":"2025-11-28T18:00:03.000Z","by":"human","project":"pernix-marketplace","op":"expert","agent":"claude","model":"opus","effort":"medium","expert":"pe_000000a002","name":"Postgres DBA","description":"Schema design \"and\" indexes","persona":"You are a DBA.\nAnswer short."}"#,
+        "\n",
+        r#"{"id":"pe_000000a004","k":"k-4","at":"2025-11-28T18:00:04.000Z","by":"human","project":"pernix-marketplace","op":"expert","expert":"pe_000000a002"}"#,
+        "\n",
+    );
+    assert_eq!(experts, want);
+    // An add without a definition is no line this store wrote.
+    let bad = r#"{"id":"pe_000000a005","k":"k-5","at":"2025-11-28T18:00:05.000Z","by":"human","project":"p","op":"expert"}"#;
+    fs::write(r.data_dir().join(EXPERTS), format!("{bad}\n")).unwrap();
+    match r.project_events() {
+        Err(StoreError::Corrupt { path, .. }) => assert!(path.ends_with(EXPERTS), "{path:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// experts D4: experts added on two clones between syncs: both kept by line union.
+#[test]
+fn two_clones_experts_union() {
+    let s = Scratch::new();
+    let (mut a, mut b) = two_clones(&s);
+    a.append_project(&[expert(2, None, Some("A"))], Millis(10))
+        .unwrap();
+    b.append_project(&[expert(3, None, Some("B"))], Millis(11))
+        .unwrap();
+    b.append_project(&[expert(4, Some(3), None)], Millis(12))
+        .unwrap();
+    sync_both(&s, &mut a, &mut b);
+    let all = BTreeSet::from([pe(1), pe(2), pe(3), pe(4)]);
+    assert_eq!(ids(&a), all);
+    assert_eq!(ids(&b), all);
+    let lines = |r: &Repo| fs::read_to_string(r.data_dir().join(EXPERTS)).unwrap();
+    assert_eq!(lines(&a).lines().count(), 3);
+    assert_eq!(
+        lines(&a).lines().collect::<BTreeSet<_>>(),
+        lines(&b).lines().collect::<BTreeSet<_>>()
+    );
 }

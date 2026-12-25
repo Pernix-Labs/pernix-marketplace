@@ -1,17 +1,20 @@
-//! `<login>/project/events.jsonl` lines (project-store D2): one event per line, fixed field
-//! order, unknown keys refused. Merge is the generic `*.jsonl` line union, so a re-serialised
+//! `<login>/project/events.jsonl` and `experts.jsonl` lines (project-store D2, experts D4): one
+//! event per line, fixed field order, unknown keys refused. Merge is the generic `*.jsonl` line union, so a re-serialised
 //! event must give the same bytes.
 
 use std::path::Path;
 
+use pernix_model::expert::{check_description, check_persona};
 use pernix_model::id::Kind;
+use pernix_model::text::check_reason;
 use pernix_model::text::{
     TextError, check_body, check_context_link, check_context_path, check_context_why,
     check_note_machine, check_note_text, check_note_title, check_quote_stored, parse_agent_name,
     parse_idem_key, parse_model_name, parse_project_key,
 };
 use pernix_model::{
-    AgentRole, ContextTarget, Effort, Id, ProjectEvent, ProjectOp, RoleAgent, RulingSource,
+    AgentRole, ContextTarget, Effort, ExpertDef, ExpertName, Id, ProjectEvent, ProjectOp,
+    RoleAgent, RulingSource,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -75,6 +78,17 @@ struct Line {
     model: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     effort: Option<Box<str>>,
+    /// Expert keys, `experts.jsonl` only (experts D4, D10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expert: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    persona: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     origin: Option<Box<str>>,
 }
@@ -167,6 +181,19 @@ pub(crate) fn write_event(ev: &ProjectEvent, out: &mut Vec<u8>) -> R<()> {
             }
             x.quote.clone_from(quote);
             "role-agent"
+        }
+        ProjectOp::Expert { expert, def } => {
+            x.expert = expert.map(|e| s(&e));
+            if let Some(d) = def {
+                x.name = Some(d.name.as_str().into());
+                x.description = Some(d.description.clone());
+                x.persona = Some(d.persona.clone());
+                x.agent = Some(d.agent.agent.as_str().into());
+                x.model = d.agent.model.map(|m| m.as_str().into());
+                x.effort = d.agent.effort.map(|f| f.as_str().into());
+                x.reason.clone_from(&d.reason);
+            }
+            "expert"
         }
     }
     .into();
@@ -282,6 +309,44 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
                     .transpose()?,
             }
         }
+        "expert" => {
+            let expert = x.expert.take().as_deref().map(id).transpose()?;
+            let def = match x.name.take() {
+                Some(n) => Some(ExpertDef {
+                    name: ExpertName::parse(&n).map_err(Corruption::Value)?,
+                    description: checked(need(x.description.take())?, check_description)?,
+                    persona: checked(need(x.persona.take())?, check_persona)?,
+                    agent: RoleAgent {
+                        agent: parse_agent_name(&need(x.agent.take())?)
+                            .map_err(Corruption::Value)?,
+                        model: x
+                            .model
+                            .take()
+                            .as_deref()
+                            .map(parse_model_name)
+                            .transpose()
+                            .map_err(Corruption::Value)?,
+                        effort: x
+                            .effort
+                            .take()
+                            .as_deref()
+                            .map(|e| Effort::parse(e).ok_or(Corruption::Name))
+                            .transpose()?,
+                    },
+                    reason: x
+                        .reason
+                        .take()
+                        .map(|r| checked(r, check_reason))
+                        .transpose()?,
+                }),
+                None => None,
+            };
+            // An add carries a definition; a removal names its expert.
+            if expert.is_none() && def.is_none() {
+                return Err(Corruption::Name);
+            }
+            ProjectOp::Expert { expert, def }
+        }
         _ => return Err(Corruption::Name),
     };
     // A key that belongs to another op.
@@ -305,6 +370,11 @@ pub(crate) fn read_event(l: &[u8]) -> R<ProjectEvent> {
         agent: None,
         model: None,
         effort: None,
+        expert: None,
+        name: None,
+        description: None,
+        persona: None,
+        reason: None,
         ..
     } = x
     else {

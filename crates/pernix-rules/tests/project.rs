@@ -5,7 +5,7 @@ mod support;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::ProjectCommand;
 use pernix_model::*;
-use pernix_rules::project::{Fold, Refusal, check, fold};
+use pernix_rules::project::{ExpertMiss, Fold, NAME_TAKEN, Refusal, check, fold};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use support::*;
@@ -682,4 +682,150 @@ fn notes_add_change_remove_and_cap() {
     evs.push(ev(31, 31, ProjectOp::Remove { context: pe(30) }));
     let f = folded(&evs);
     assert!(run(&f, &add_note("t", "x", None), &H).is_ok());
+}
+
+fn def(name: &str) -> ExpertDef {
+    ExpertDef {
+        name: ExpertName::parse(name).unwrap(),
+        description: "Indexes".into(),
+        persona: "You are a DBA.".into(),
+        agent: RoleAgent::builtin(),
+        reason: None,
+    }
+}
+
+fn expert(n: u8, at: i64, of: Option<u8>, d: Option<&str>) -> ProjectEvent {
+    ev(
+        n,
+        at,
+        ProjectOp::Expert {
+            expert: of.map(pe),
+            def: d.map(def),
+        },
+    )
+}
+
+fn add_expert(name: &str) -> ProjectCommand {
+    ProjectCommand::AddExpert {
+        name: name.into(),
+        description: "Indexes".into(),
+        persona: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    }
+}
+
+/// experts D4: last event per expert by `(at, id)`, in any input order.
+#[test]
+fn experts_fold_add_edit_remove() {
+    let mut evs = vec![
+        expert(1, 10, None, Some("DBA")),
+        expert(2, 20, Some(1), Some("DBA two")),
+        expert(3, 15, None, Some("GCP")),
+        expert(4, 30, Some(3), None),
+        // A change of an expert never added is ignored.
+        expert(5, 40, Some(9), Some("Ghost")),
+    ];
+    for _ in 0..2 {
+        let f = folded(&evs);
+        let names: Vec<_> = f
+            .experts
+            .iter()
+            .map(|x| (x.id(), x.def().unwrap().name.as_str(), x.live()))
+            .collect();
+        assert_eq!(
+            names,
+            [(pe(1), "DBA two", true), (pe(3), "GCP", false)],
+            "removed keeps its last definition"
+        );
+        assert_eq!(f.expert("dba TWO").map(|x| x.id()), Ok(pe(1)));
+        assert_eq!(f.expert("GCP").err(), Some(ExpertMiss::Missing));
+        evs.reverse();
+    }
+}
+
+/// Two machines add one name: both live, a lookup is ambiguous; the add check refuses a third.
+#[test]
+fn experts_same_name_ambiguous_and_unique() {
+    let evs = [
+        expert(1, 10, None, Some("PostgreSQL DBA")),
+        expert(2, 10, None, Some("postgresql dba")),
+    ];
+    let f = folded(&evs);
+    assert_eq!(f.live_experts().count(), 2);
+    assert_eq!(
+        f.expert("PostgreSQL DBA").err(),
+        Some(ExpertMiss::Ambiguous)
+    );
+    let taken = Err(Refusal::BadValue {
+        field: "name",
+        reason: NAME_TAKEN,
+    });
+    assert_eq!(run(&f, &add_expert("POSTGRESQL dba"), &H), taken);
+    // Rename onto another live name is refused; onto its own name in other case is not.
+    let one = [
+        expert(1, 10, None, Some("A")),
+        expert(2, 11, None, Some("B")),
+    ];
+    let f = folded(&one);
+    let rename = |to: &str| ProjectCommand::EditExpert {
+        expert: pe(1),
+        name: Some(to.into()),
+        description: None,
+        persona: None,
+        agent: None,
+        reason: None,
+    };
+    assert_eq!(run(&f, &rename("b"), &H), taken);
+    assert!(run(&f, &rename("a"), &H).is_ok());
+    // A removed name is free again; edit and remove need a live expert.
+    let gone = [expert(1, 10, None, Some("A")), expert(2, 11, Some(1), None)];
+    let f = folded(&gone);
+    assert!(run(&f, &add_expert("a"), &H).is_ok());
+    let rm = ProjectCommand::RmExpert { expert: pe(1) };
+    assert_eq!(run(&f, &rm, &H), Err(Refusal::NoEntry("expert")));
+}
+
+/// experts D7: human or foreman only, role before shape; only `claude` has a start command.
+#[test]
+fn experts_who_may_write() {
+    let evs = [expert(1, 10, None, Some("A"))];
+    let f = folded(&evs);
+    let rm = ProjectCommand::RmExpert { expert: pe(1) };
+    for (role, who) in role_pool() {
+        let add = run(&f, &add_expert("B"), &who);
+        let del = run(&f, &rm, &who);
+        if matches!(role, Role::H | Role::FM) {
+            let want = ProjectOp::Expert {
+                expert: None,
+                def: Some(def("B")),
+            };
+            assert_eq!(add, Ok(want), "{role:?}");
+            let gone = ProjectOp::Expert {
+                expert: Some(pe(1)),
+                def: None,
+            };
+            assert_eq!(del, Ok(gone), "{role:?}");
+        } else {
+            let want = Err(not_allowed(role_at_project(role), Action::EditContext));
+            assert_eq!(add, want, "{role:?}");
+            assert_eq!(del, want, "{role:?}");
+        }
+    }
+    assert_eq!(
+        run(&f, &add_expert("bad/name"), &ag()),
+        Err(not_allowed(Role::AG, Action::EditContext))
+    );
+    let codex = ProjectCommand::AddExpert {
+        name: "C".into(),
+        description: "d".into(),
+        persona: "p".into(),
+        agent: Some(RoleAgent {
+            agent: text::parse_agent_name("codex").unwrap(),
+            model: None,
+            effort: None,
+        }),
+        reason: None,
+    };
+    assert_eq!(run(&f, &codex, &H), Err(Refusal::BadRequest("agent")));
 }

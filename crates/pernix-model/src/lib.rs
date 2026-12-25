@@ -42,6 +42,7 @@ pub mod command;
 pub mod dag;
 pub mod docs;
 pub mod error;
+pub mod expert;
 pub mod flag;
 pub mod history;
 pub mod id;
@@ -75,6 +76,7 @@ pub use error::{
     Action, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure, PreSet,
     PreconditionReport, RowId, RuleError,
 };
+pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX};
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };

@@ -2296,6 +2296,19 @@ fn project_wire_round_trip() {
             repos: 2,
             unreadable: vec!["r"],
             role_agents: None,
+            experts: Some(vec![ExpertView {
+                id: rev,
+                name: "PostgreSQL DBA",
+                description: Cow::Borrowed("Indexes"),
+                instructions: Some(Cow::Borrowed(TRICKY)),
+                instructions_hidden: false,
+                agent: "claude",
+                model: Some("opus"),
+                effort: None,
+                by: ActorView::Human,
+                at: Millis(6),
+                reason: None,
+            }]),
         }
     );
     let empty = ProjectView {
@@ -2307,6 +2320,7 @@ fn project_wire_round_trip() {
         repos: 0,
         unreadable: vec![],
         role_agents: None,
+        experts: None,
     };
     absent(&empty, &["charter"]);
     roundtrip!(ProjectView, empty);
@@ -2322,6 +2336,7 @@ fn project_wire_round_trip() {
             ruling: Some(ruling),
             context: Some(context),
             role_agent: None,
+            expert: None,
         }
     );
     // An older pernixd sends no `kind`.
@@ -2389,6 +2404,32 @@ fn project_wire_round_trip() {
                 machine: Some("m".into()),
                 replaces: Some(rev),
             },
+        ),
+        // ProjectOp::Expert add, edit, remove (experts task 1).
+        (
+            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","persona":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r"}"#,
+            ProjectCommand::AddExpert {
+                name: "PostgreSQL DBA".into(),
+                description: "d".into(),
+                persona: "p".into(),
+                agent: Some(pernix_model::RoleAgent::builtin()),
+                reason: Some("r".into()),
+            },
+        ),
+        (
+            r#"{"kind":"edit-expert","expert":"pe_0102030405","persona":"p2"}"#,
+            ProjectCommand::EditExpert {
+                expert: rev,
+                name: None,
+                description: None,
+                persona: Some("p2".into()),
+                agent: None,
+                reason: None,
+            },
+        ),
+        (
+            r#"{"kind":"rm-expert","expert":"pe_0102030405"}"#,
+            ProjectCommand::RmExpert { expert: rev },
         ),
     ] {
         assert_eq!(serde_json::from_str::<ProjectCommand>(body).unwrap(), cmd);
