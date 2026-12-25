@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T11:32:32Z
+updatedAt: 2026-12-25T12:11:00Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -210,7 +210,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: `History.test.tsx`: one vitest for the three lines, reason and details. `project-history.spec.ts`: one case that opens the card with the expert lines and runs axe as `axe.spec.ts` does.
   - Gate: Web gates (vitest `History.test.tsx`; Playwright `project-history.spec.ts`).
 
-- [ ] 8 Web: item Expert chats list and session dialog
+- [x] 8 Web: item Expert chats list and session dialog
   - Deps: 2, 7
   - Files: web/src/item/ExpertChats.tsx, web/src/item/ExpertChats.test.tsx, web/src/item/expert-chats.css, web/src/item/panels.tsx, web/src/item/ItemPage.tsx, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/expert-chats.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
