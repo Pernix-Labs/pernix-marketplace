@@ -523,12 +523,16 @@ mod tests {
     #[test]
     fn expert_frame_comes_first() {
         let cmd = expert_command(&expert("You are a DBA.", "claude"), None, false).unwrap();
-        let json = cmd
-            .split_once("--agents '")
-            .and_then(|(_, r)| r.split_once("' --agent pernix-expert"))
+        let quoted = cmd
+            .split_once(" --agents ")
+            .and_then(|(_, r)| r.split_once(" --agent pernix-expert"))
             .unwrap()
             .0;
-        let v: Value = serde_json::from_str(json).unwrap();
+        // Undo `word`: the outer quotes, then its escapes of `\` and `'`.
+        let json = quoted[1..quoted.len() - 1]
+            .replace(r"'\\'", r"\")
+            .replace(r"'\''", "'");
+        let v: Value = serde_json::from_str(&json).unwrap();
         let prompt = v["pernix-expert"]["prompt"].as_str().unwrap();
         assert_eq!(
             prompt,
