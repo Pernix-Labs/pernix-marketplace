@@ -2032,6 +2032,23 @@ export const chatsItem = (): ItemView => ({
   title: "Board query speed",
   flags: [{ kind: "waiting-human", reason: { "expert-waiting": chats.d.id }, raisedAt: at(14, 9) }],
 });
+export const chatEnded = (): ConsultSessionView => ({
+  ...chats.d,
+  live: null,
+  terminal: undefined,
+  turns: [
+    {
+      ...chats.d.turns[0],
+      endedAt: CHATS_NOW,
+      answer: "Run the slow-query report on the replica.",
+    },
+  ],
+});
+export const chatsItemEnded = (): ItemView => ({ ...chatsItem(), flags: [] });
+export const chatsBoard = (flags: Flag[] = chatsItem().flags): Board => ({
+  at: CHATS_NOW,
+  entries: [{ ...entry(0, flags), id: CHATS, title: "Board query speed" }],
+});
 
 /** W5 system with only the key-shaped sample project and one member repo. */
 export const systemSample = {

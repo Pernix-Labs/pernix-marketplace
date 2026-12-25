@@ -22,6 +22,7 @@ export const CLOSING = `${MERGED} The foreman cleans up and moves the item to Do
 type Ctx = Partial<Pick<ItemView, "dag" | "pr" | "skips" | "status" | "writable">> & {
   inProgress?: InProgressView;
   kind?: FlagKind;
+  expert?: string;
 };
 
 /** In PR with the merge recorded. An earlier merged pull request also stays on a reworked item. */
@@ -105,7 +106,10 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
         : `${docLabel(d)} waits for approval.`;
     }
     if ("thread-turn" in r) return `A thread waits for ${your} reply.`;
-    if ("expert-waiting" in r) return "An expert waits for you in its terminal.";
+    if ("expert-waiting" in r)
+      return ctx.expert
+        ? `${ctx.expert} waits for you in its terminal.`
+        : "An expert waits for you in its terminal.";
     if ("round-cap" in r) {
       const s = r["round-cap"];
       return `${stageLabel(s)} reached its round cap.${capHolds(s, ctx) ? "" : ` ${OVER}`}`;

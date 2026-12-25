@@ -51,6 +51,9 @@ test("design strings", () => {
   expect(flagReasonText({ "expert-waiting": "cs_3f9a12bc04" })).toBe(
     "An expert waits for you in its terminal.",
   );
+  expect(flagReasonText({ "expert-waiting": "cs_3f9a12bc04" }, { expert: "PostgreSQL DBA" })).toBe(
+    "PostgreSQL DBA waits for you in its terminal.",
+  );
   expect(flagReasonText(reasons[0])).toBe("In Progress waits until it_e2d94a0c6b is Done.");
 });
 
