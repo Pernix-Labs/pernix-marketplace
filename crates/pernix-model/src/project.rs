@@ -52,6 +52,12 @@ pub enum ProjectOp {
         entry: Option<crate::role_agent::RoleAgent>,
         quote: Option<Box<str>>,
     },
+    /// Expert change (experts D4): `expert` None adds; Some with `def` edits; Some without removes.
+    /// Stored in `experts.jsonl`, never in `events.jsonl` (D10).
+    Expert {
+        expert: Option<ProjectEventId>,
+        def: Option<crate::expert::ExpertDef>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

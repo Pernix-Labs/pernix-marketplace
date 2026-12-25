@@ -799,6 +799,10 @@ export async function startFake(opts: {
         ev = { id, kind: "role-agent-set", by, at, roleAgent };
         break;
       }
+      case "add-expert":
+      case "edit-expert":
+      case "rm-expert":
+        throw new Error("not in the fake");
     }
     s.view = next;
     s.events.unshift(ev);

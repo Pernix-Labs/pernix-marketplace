@@ -178,7 +178,7 @@ fn h(core: &mut Core, k: &str, c: ProjectCommand) -> ProjectWriteResult {
 
 fn view(core: &Core, key: &str, retired: bool) -> Result<Value, CoreError> {
     let mut out = Vec::new();
-    core.project_view(&pk(key), retired, &mut render(), &mut out)?;
+    core.project_view(&pk(key), retired, true, &mut render(), &mut out)?;
     Ok(serde_json::from_slice(&out).unwrap())
 }
 
@@ -197,7 +197,7 @@ fn page(
     limit: usize,
 ) -> Result<Value, CoreError> {
     let mut out = Vec::new();
-    core.project_history(&pk(key), before, limit, &mut render(), &mut out)?;
+    core.project_history(&pk(key), before, limit, true, &mut render(), &mut out)?;
     Ok(serde_json::from_slice(&out).unwrap())
 }
 
@@ -798,7 +798,7 @@ fn unknown_key_not_found_stored_key_readable() {
     }
     let mut out = Vec::new();
     let e = core
-        .project_history(&pk("nope"), None, 50, &mut render(), &mut out)
+        .project_history(&pk("nope"), None, 50, true, &mut render(), &mut out)
         .unwrap_err();
     assert!(matches!(e, CoreError::NoEntry("project")), "{e:?}");
     h(&mut core, "r1", ruling("kept"));
@@ -1399,6 +1399,7 @@ fn view_renders_current_and_conflicts_only() {
     core.project_view(
         &pk("proj"),
         false,
+        true,
         &mut |s: &str| {
             calls.push(s.to_owned());
             Arc::from(s)
@@ -1477,7 +1478,7 @@ fn history_page_bounded_by_bytes() {
     let mut total = 0;
     loop {
         let mut out = Vec::new();
-        core.project_history(&pk("proj"), before, 200, &mut render(), &mut out)
+        core.project_history(&pk("proj"), before, 200, true, &mut render(), &mut out)
             .unwrap();
         assert!(out.len() <= HISTORY_PAGE_BYTES, "{}", out.len());
         let rows: Value = serde_json::from_slice(&out).unwrap();
@@ -1515,4 +1516,92 @@ fn refused_actor_before_member_check() {
         matches!(e, CoreError::Rule(RuleError::HumanOnly { .. })),
         "{e:?}"
     );
+}
+
+// ---- experts ----
+
+/// experts R1.1, R2.1-R2.4, R10.1: add, edit and remove in the view and history, with who and
+/// when, read again after a core reopen; expert lines live in `experts.jsonl` only.
+#[test]
+fn experts_add_edit_remove_survive_reopen() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let repos = [("pernix", main.as_path())];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let add = |name: &str| ProjectCommand::AddExpert {
+        name: name.into(),
+        description: "Schema design".into(),
+        persona: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    let dba = h(&mut core, "x1", add("PostgreSQL DBA"));
+    env.tick();
+    let gcp = write(
+        &mut core,
+        "proj",
+        "x2",
+        add("GCP"),
+        &fm(),
+        Channel::CliTerminal,
+    )
+    .unwrap();
+    env.tick();
+    let edit = ProjectCommand::EditExpert {
+        expert: dba.id,
+        name: None,
+        description: Some("Indexes".into()),
+        persona: None,
+        agent: None,
+        reason: Some("query plans too".into()),
+    };
+    h(&mut core, "x3", edit);
+    env.tick();
+    h(&mut core, "x4", ProjectCommand::RmExpert { expert: gcp.id });
+    assert_eq!(lines(&core, 0).len(), 0, "events.jsonl untouched");
+    assert_eq!(
+        core.project_expert(&pk("proj"), "postgresql dba").ok(),
+        Some(dba.id)
+    );
+    drop(core);
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let e = v(&core);
+    let x = &e["experts"];
+    assert_eq!(x.as_array().unwrap().len(), 1, "{e}");
+    assert_eq!(rev(&x[0]["id"]), dba.id);
+    assert_eq!(x[0]["name"], "PostgreSQL DBA");
+    assert_eq!(x[0]["description"], "Indexes");
+    assert_eq!(x[0]["instructions"], "You are a DBA.");
+    assert_eq!(x[0]["instructionsHidden"], false);
+    assert_eq!(
+        (&x[0]["agent"], &x[0]["model"], &x[0]["effort"]),
+        (
+            &Value::from("claude"),
+            &Value::from("opus"),
+            &Value::from("medium")
+        )
+    );
+    assert_eq!(x[0]["reason"], "query plans too");
+    assert_eq!(x[0]["by"], "human");
+    let hist = history(&core, "proj");
+    assert_eq!(
+        kinds(&hist),
+        [
+            "expert-removed",
+            "expert-edited",
+            "expert-added",
+            "expert-added"
+        ]
+    );
+    assert_eq!(hist[0]["expert"]["name"], "GCP");
+    assert_eq!(hist[0]["by"], "human");
+    assert_eq!(hist[1]["expert"]["description"], "Indexes");
+    assert_eq!(hist[2]["by"]["agent"]["foreman"], true);
+    assert_eq!(hist[3]["at"], 1_000_000);
+    assert!(matches!(
+        core.project_expert(&pk("proj"), "GCP"),
+        Err(CoreError::NoEntry("expert"))
+    ));
 }

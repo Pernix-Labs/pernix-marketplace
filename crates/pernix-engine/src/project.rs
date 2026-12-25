@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextKind, ContextView, HISTORY_PAGE_BYTES, MigrateStatus,
-    ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
-    ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
+    ActorView, CharterView, ContextKind, ContextView, ExpertView, HISTORY_PAGE_BYTES,
+    MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart,
+    ProjectMigrateRequest, ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
     Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
@@ -18,7 +18,7 @@ use pernix_model::{
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
-use pernix_rules::project::{self as rules, Refusal, RulingState};
+use pernix_rules::project::{self as rules, ExpertMiss, Refusal, RulingState};
 use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
@@ -165,6 +165,24 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     })
 }
 
+/// An expert as event `e` defines it; `reveal` = the reader gets the instructions (experts D7a).
+pub fn expert_view(id: ProjectEventId, e: &ProjectEvent, reveal: bool) -> Option<ExpertView<'_>> {
+    let d = rules::expert_def(e)?;
+    Some(ExpertView {
+        id,
+        name: d.name.as_str(),
+        description: Cow::Borrowed(&d.description),
+        instructions: reveal.then_some(Cow::Borrowed(&*d.persona)),
+        instructions_hidden: !reveal,
+        agent: d.agent.agent.as_str(),
+        model: d.agent.model.as_ref().map(|m| m.as_str()),
+        effort: d.agent.effort,
+        by: actor_view(&e.by),
+        at: e.at,
+        reason: d.reason.as_deref().map(Cow::Borrowed),
+    })
+}
+
 /// Plain-words fan-out result (D5 step 6).
 fn summary(held: u32, repos: u32) -> Box<str> {
     match (held, repos) {
@@ -247,6 +265,53 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 quote: q,
             },
         ) => role == r && entry == e && quote == q,
+        (
+            C::AddExpert {
+                name,
+                description,
+                persona,
+                agent,
+                reason,
+            },
+            O::Expert {
+                expert: None,
+                def: Some(d),
+            },
+        ) => {
+            **name == *d.name.as_str()
+                && *description == d.description
+                && *persona == d.persona
+                && agent.unwrap_or_else(pernix_model::RoleAgent::builtin) == d.agent
+                && *reason == d.reason
+        }
+        (
+            C::EditExpert {
+                expert,
+                name,
+                description,
+                persona,
+                agent,
+                reason,
+            },
+            O::Expert {
+                expert: Some(x),
+                def: Some(d),
+            },
+        ) => {
+            expert == x
+                && name.as_deref().is_none_or(|n| n == d.name.as_str())
+                && description.as_ref().is_none_or(|v| *v == d.description)
+                && persona.as_ref().is_none_or(|v| *v == d.persona)
+                && agent.is_none_or(|a| a == d.agent)
+                && *reason == d.reason
+        }
+        (
+            C::RmExpert { expert },
+            O::Expert {
+                expert: Some(x),
+                def: None,
+            },
+        ) => expert == x,
         _ => false,
     }
 }
@@ -264,6 +329,7 @@ fn refused(r: Refusal) -> CoreError {
             field: "replaces",
             reason: NOTES_FULL,
         },
+        Refusal::BadValue { field, reason } => CoreError::BadValue { field, reason },
     }
 }
 
@@ -583,9 +649,25 @@ impl Core {
         }
         let op = rules::check(&fold, cmd, actor, channel, now).map_err(refused)?;
         // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
-        if let ProjectCommand::SetRoleAgent { entry: Some(e), .. } = cmd {
+        // An expert's agent must be installed here too (experts R1.3).
+        let agent = match (cmd, &op) {
+            (ProjectCommand::SetRoleAgent { entry: Some(e), .. }, _) => Some(e.agent),
+            (
+                _,
+                ProjectOp::Expert {
+                    def: Some(d),
+                    expert,
+                },
+            ) if expert.is_none()
+                || matches!(cmd, ProjectCommand::EditExpert { agent: Some(_), .. }) =>
+            {
+                Some(d.agent.agent)
+            }
+            _ => None,
+        };
+        if let Some(a) = agent {
             self.matrix
-                .check(Some(e.agent.as_str()), None, None, false)
+                .check(Some(a.as_str()), None, None, false)
                 .map_err(|_| CoreError::BadRequest("agent"))?;
         }
         let ev = ProjectEvent {
@@ -695,10 +777,12 @@ impl Core {
     }
 
     /// `GET /api/project` JSON into `out` (cleared first). `retired` lists retired rulings too (R2.9).
+    /// `reveal`: the reader gets expert instructions (experts D7a, decided by the API).
     pub fn project_view(
         &self,
         key: &ProjectKey,
         retired: bool,
+        reveal: bool,
         render: &mut dyn FnMut(&str) -> Arc<str>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
@@ -747,6 +831,11 @@ impl Core {
                         .map_or(&*s.orca_id, |r| &*r.name)
                 })
                 .collect(),
+            experts: Some(
+                fold.live_experts()
+                    .filter_map(|x| expert_view(x.id(), x.def_ev, reveal))
+                    .collect(),
+            ),
         };
         out.clear();
         // Wire views hold only serializable data and a `Vec` writer cannot fail.
@@ -762,6 +851,7 @@ impl Core {
         key: &ProjectKey,
         before: Option<ProjectEventId>,
         limit: usize,
+        reveal: bool,
         render: &mut dyn FnMut(&str) -> Arc<str>,
         out: &mut Vec<u8>,
     ) -> Result<(), CoreError> {
@@ -801,6 +891,7 @@ impl Core {
                 ruling: None,
                 context: None,
                 role_agent: None,
+                expert: None,
             };
             let kind = match &e.op {
                 ProjectOp::Charter { base, .. } => {
@@ -830,6 +921,20 @@ impl Core {
                     v.role_agent = role_agent_set(e);
                     ProjectEventKind::RoleAgentSet
                 }
+                ProjectOp::Expert { expert, def } => {
+                    let id = expert.unwrap_or(e.id);
+                    // A removal shows the last definition before it.
+                    let shown = match def {
+                        Some(_) => Some(*e),
+                        None => fold.experts.iter().find(|x| x.id() == id).map(|x| x.def_ev),
+                    };
+                    v.expert = shown.and_then(|d| expert_view(id, d, reveal));
+                    match (expert, def) {
+                        (None, _) => ProjectEventKind::ExpertAdded,
+                        (Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
+                        (Some(_), None) => ProjectEventKind::ExpertRemoved,
+                    }
+                }
             };
             if e.origin.is_none() {
                 v.kind = kind;
@@ -848,6 +953,26 @@ impl Core {
         }
         out.push(b']');
         Ok(())
+    }
+}
+
+impl Core {
+    /// Id of the one live expert of `key` named `name`, case-insensitive (the CLI's lookup):
+    /// `NoEntry("expert")` when none, `BadValue` when two live ones share it (experts D4).
+    pub fn project_expert(
+        &self,
+        key: &ProjectKey,
+        name: &str,
+    ) -> Result<ProjectEventId, CoreError> {
+        let fold = rules::fold(all(&self.projects), key);
+        match fold.expert(name) {
+            Ok(x) => Ok(x.id()),
+            Err(ExpertMiss::Missing) => Err(CoreError::NoEntry("expert")),
+            Err(ExpertMiss::Ambiguous) => Err(CoreError::BadValue {
+                field: "expert",
+                reason: "two experts have this name",
+            }),
+        }
     }
 }
 

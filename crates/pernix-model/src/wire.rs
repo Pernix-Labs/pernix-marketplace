@@ -2708,6 +2708,36 @@ pub struct ProjectView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub role_agents: Option<Vec<crate::role_agent::RoleAgentSet>>,
+    /// Live project experts, add order (experts D4). Instructions per D7a. Always set by
+    /// pernixd; optional as `roleAgents` is.
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub experts: Option<Vec<ExpertView<'a>>>,
+}
+
+/// One project expert. `instructions` is null, and `instructionsHidden` true, for every reader
+/// but the human and the foreman (experts D7a).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ExpertView<'a> {
+    /// Id of its add event.
+    pub id: ProjectEventId,
+    pub name: &'a str,
+    /// "Ask it about".
+    pub description: Cow<'a, str>,
+    pub instructions: Option<Cow<'a, str>>,
+    pub instructions_hidden: bool,
+    pub agent: &'a str,
+    pub model: Option<&'a str>,
+    pub effort: Option<crate::item::Effort>,
+    /// Author and time of its last add or edit.
+    pub by: ActorView<'a>,
+    pub at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reason: Option<Cow<'a, str>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2835,6 +2865,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for ContextView<'a> {
 }
 
 /// History row kind; any event with `origin` is `migrated`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProjectEventKind {
@@ -2845,6 +2876,9 @@ pub enum ProjectEventKind {
     ContextRemoved,
     Migrated,
     RoleAgentSet,
+    ExpertAdded,
+    ExpertEdited,
+    ExpertRemoved,
 }
 
 /// `GET /api/project/history`, newest first (R4.3).
@@ -2854,12 +2888,6 @@ pub enum ProjectEventKind {
 #[serde(bound(deserialize = "'de: 'a"))]
 pub struct ProjectEventView<'a> {
     pub id: ProjectEventId,
-    #[cfg_attr(
-        feature = "ts",
-        ts(
-            type = r#""charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated" | "role-agent-set""#
-        )
-    )]
     pub kind: ProjectEventKind,
     pub by: ActorView<'a>,
     pub at: Millis,
@@ -2879,6 +2907,10 @@ pub struct ProjectEventView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub role_agent: Option<crate::role_agent::RoleAgentSet>,
+    /// The expert as this event left it; a removal shows its last definition (experts D7a).
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub expert: Option<ExpertView<'a>>,
 }
 
 /// `POST /api/project/commands` body.
@@ -2946,6 +2978,40 @@ pub enum ProjectCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         quote: Option<Box<str>>,
+    },
+    /// Human or foreman (experts D7). `agent` null = the built-in unit (D12).
+    AddExpert {
+        name: Box<str>,
+        description: Box<str>,
+        persona: Box<str>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        agent: Option<crate::role_agent::RoleAgent>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reason: Option<Box<str>>,
+    },
+    /// Changes the fields given; the others keep their value.
+    EditExpert {
+        expert: ProjectEventId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        name: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        description: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        persona: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        agent: Option<crate::role_agent::RoleAgent>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        reason: Option<Box<str>>,
+    },
+    RmExpert {
+        expert: ProjectEventId,
     },
 }
 
