@@ -46,7 +46,7 @@ Scope: design "Delivery split", this Spec only. CLI `add`, `edit`, `rm`, `list`,
 - Build only what the task says. Task unclear, or code contradicts task or design -> `orca orchestration ask`, never guess. Find code by symbol: line numbers in docs move.
 - Write only files on your Files line. Compiler or a failing test names another file -> ask first.
 - No limits, no cost or token numbers anywhere (NG8). No UI text that exposes internal switch state. Texts exactly design Appendix B "After" column.
-- Tests: only those the task names (ruling: no more tests than needed). test-cases.md holds only TC1-TC5: every behaviour below is proven by the tests the tasks name, nowhere else.
+- Tests: only those the task names (ruling: no more tests than needed). test-cases.md holds only TC1-TC4 plus a post-release check: every behaviour below is proven by the tests the tasks name, nowhere else.
 - Never run the real `orca`, `claude`, `codex`, `opencode` or `agy`. Fakes: `fake-orca` (`crates/pernix-orca`, feature `fake`: CLI bin with `fake-orca.cfg`, `fake-orca.hold`, `fake-orca.log`, and the pernixd-side fake server) and a fake `claude` script first on a temp `PATH` that answers only `auth status --json`. Scratch HOME and scratch data dirs only. pernixd's Orca read triggered by the test (`read_now` or a direct step call), never its tick.
 - No sleeps, no wall-clock waits, no fixed timeouts in tests: block on `fake-orca.hold` release, process exits, recorded lines.
 - Load: at most 4 jobs (`CARGO_BUILD_JOBS=4`, `--test-threads=4`), heavy commands under `nice -n 15`, one heavy command at a time, vitest `--maxWorkers=2`, Playwright `--workers=2`. No full workspace suite locally: targeted per-crate tests, CI runs the rest.
