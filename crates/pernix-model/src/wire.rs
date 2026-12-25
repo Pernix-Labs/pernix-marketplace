@@ -2729,6 +2729,14 @@ pub struct ConsultSessionView<'a> {
     /// Machine whose terminal runs the expert.
     pub machine: &'a str,
     pub asker: ActorView<'a>,
+    /// Model of the expert's agent unit, as its first turn recorded it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub expert_model: Option<Cow<'a, str>>,
+    /// Role the asker claimed, when it claimed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub asker_role: Option<crate::role_agent::AgentRole>,
     pub turns: Vec<ConsultTurnView<'a>>,
     /// State of the open turn, from the last Orca row read; None when no turn is open.
     pub live: Option<ConsultLive>,
@@ -2756,6 +2764,24 @@ pub struct ConsultTurnView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub changed_while_working: Option<Vec<Cow<'a, str>>>,
+    /// Files the asker named with `--file` (D8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub files: Option<Vec<ConsultFileView<'a>>>,
+    /// Who stopped the turn, from its `stop` line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub stopped_by: Option<ActorView<'a>>,
+}
+
+/// A file named in a question: name and size only.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ConsultFileView<'a> {
+    pub name: Cow<'a, str>,
+    pub bytes: u64,
 }
 
 /// An open turn: never stored, read from Orca (D11).

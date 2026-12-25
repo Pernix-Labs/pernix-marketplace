@@ -16,6 +16,8 @@ import type {
   CharterView,
   CiRecState,
   CiStatusView,
+  ConsultSessionView,
+  ConsultTurnView,
   ContextView,
   DagView,
   DocGate,
@@ -1937,6 +1939,99 @@ export const expertEvents = (): ProjectEventView[] => {
     { id: peId("e", 1), kind: "expert-added", by: foreman, at: T0 + 1000, expert: expert({}) },
   ];
 };
+
+/** test-cases.md Preconditions "Screens": clock 2026-12-25 14:10 local, item `it_x` and `it_y`. */
+export const CHATS_NOW = new Date(2026, 11, 25, 14, 10).getTime();
+export const CHATS = "it_c4a7000001";
+export const NO_CHATS = "it_c4a7000002";
+export const CHAT_TERMINAL = "term_5d0c0000-0000-4000-8000-000000000004";
+const at = (h: number, m: number) => new Date(2026, 11, 25, h, m).getTime();
+const architect = {
+  agent: { handle: "term_arch", agent: "claude", model: "opus", foreman: false },
+};
+const coordinator = {
+  agent: { handle: "term_coord", agent: "claude", model: "opus", foreman: false },
+};
+const turn = (o: Partial<ConsultTurnView>): ConsultTurnView => ({
+  turn: 1,
+  at: at(14, 2),
+  q: "Which index makes the board query fast?",
+  endedAt: null,
+  answer: null,
+  cut: false,
+  failed: null,
+  ...o,
+});
+const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
+  id: "cs_0000000000",
+  expert: "PostgreSQL DBA",
+  machine: "this-mac",
+  asker: architect,
+  askerRole: "architect",
+  expertModel: "opus",
+  turns: [],
+  live: null,
+  ...o,
+});
+export const chats = {
+  a: session({
+    id: "cs_3f9a12bc04",
+    turns: [
+      turn({
+        q: "Which index makes the board query fast? It filters on project and status, sorts by update time and reads two million rows on every board load, so the page takes four seconds on the largest project. The plan shows a sequential scan.",
+        files: [{ name: "design.md", bytes: 62_464 }],
+        endedAt: at(14, 5),
+        answer: "Use a partial index on (project, status) WHERE status <> 'done'.",
+      }),
+      turn({
+        turn: 2,
+        at: at(14, 6),
+        q: "Does it help the sort too?",
+        endedAt: at(14, 7),
+        answer: "Yes. Add updated_at as the last column of the index.",
+        cut: true,
+        changedWhileWorking: ["a.txt"],
+      }),
+    ],
+  }),
+  b: session({
+    id: "cs_3f9a12bc05",
+    asker: coordinator,
+    askerRole: "coordinator",
+    turns: [
+      turn({
+        at: at(13, 40),
+        q: "Is the migration safe to run live?",
+        endedAt: at(13, 40),
+        failed: "closed",
+      }),
+    ],
+  }),
+  c: session({
+    id: "cs_3f9a12bc06",
+    turns: [turn({ at: at(14, 8), q: "Should the cache key include the login?" })],
+    live: "answering",
+    terminal: "term_5d0c0000-0000-4000-8000-000000000003",
+  }),
+  d: session({
+    id: "cs_3f9a12bc07",
+    turns: [turn({ at: at(14, 9), q: "Can you run the slow-query report?" })],
+    live: "waiting",
+    terminal: CHAT_TERMINAL,
+  }),
+};
+/** S-c after the streamed `ended failed: stopped` by the human. */
+export const chatStopped = (): ConsultSessionView => ({
+  ...chats.c,
+  live: null,
+  terminal: undefined,
+  turns: [{ ...chats.c.turns[0], endedAt: CHATS_NOW, failed: "stopped", stoppedBy: "human" }],
+});
+export const chatsItem = (): ItemView => ({
+  ...item(CHATS),
+  title: "Board query speed",
+  flags: [{ kind: "waiting-human", reason: { "expert-waiting": chats.d.id }, raisedAt: at(14, 9) }],
+});
 
 /** W5 system with only the key-shaped sample project and one member repo. */
 export const systemSample = {

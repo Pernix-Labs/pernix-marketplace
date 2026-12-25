@@ -24,6 +24,7 @@ import {
   assign,
   attachments,
   docs,
+  expertChats,
   Panel,
   type Part,
   reports,
@@ -171,6 +172,9 @@ export function ItemPage({ params }: { params: Params }) {
   const attachmentsPanel = (
     <Panel of={attachments} props={props} failed="Can't load attachments" key="attachments" />
   );
+  const chatsPanel = (
+    <Panel of={expertChats} props={props} failed="Can't load expert chats" key="chats" />
+  );
   const agentsPanel = view.roleAgents && (
     <Panel of={roleAgents} props={props} failed="Can't load the agents" key="agents" />
   );
@@ -203,6 +207,7 @@ export function ItemPage({ params }: { params: Params }) {
                 <Overview view={view} now={now} mobile set={set} fresh={fresh} />
                 <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
                 {attachmentsPanel}
+                {chatsPanel}
                 <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
                 {agentsPanel}
                 {view.history.length > 0 && <HistoryList view={view} now={now} />}
@@ -219,6 +224,7 @@ export function ItemPage({ params }: { params: Params }) {
                 <>
                   <Overview view={view} now={now} mobile={false} set={set} fresh={fresh} />
                   {attachmentsPanel}
+                  {chatsPanel}
                 </>
               ))}
           </div>

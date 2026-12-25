@@ -1,0 +1,70 @@
+import { renderToString } from "preact-render-to-string";
+import { expect, test, vi } from "vitest";
+import { item } from "../../e2e/fake/fixtures";
+import type { ConsultSessionView, ConsultTurnView } from "../api";
+import { ExpertChats } from "./ExpertChats";
+
+const NOW = new Date(2026, 11, 25, 14, 10).getTime();
+const at = (h: number, m: number) => new Date(2026, 11, 25, h, m).getTime();
+// The component's useState calls in order: sessions, open session, the clock of useNow.
+const H = vi.hoisted(() => ({ next: [] as unknown[] }));
+vi.mock("preact/hooks", async (orig) => {
+  const real = await orig<typeof import("preact/hooks")>();
+  return {
+    ...real,
+    useState: (init: unknown) => [H.next.length ? H.next.shift() : init, () => {}],
+  };
+});
+
+const turn = (o: Partial<ConsultTurnView> = {}): ConsultTurnView => ({
+  turn: 1,
+  at: at(14, 2),
+  q: "Which index\nmakes it fast?",
+  endedAt: at(14, 5),
+  answer: "A partial index.",
+  cut: false,
+  failed: null,
+  ...o,
+});
+const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
+  id: "cs_3f9a12bc04",
+  expert: "PostgreSQL DBA",
+  machine: "this-mac",
+  asker: { agent: { handle: "term_a", agent: "claude", model: "opus", foreman: false } },
+  askerRole: "architect",
+  turns: [turn()],
+  live: null,
+  ...o,
+});
+const open = turn({ turn: 2, endedAt: null, answer: null });
+
+test("row lines of answered, failed, answering and waiting sessions", () => {
+  H.next = [
+    [
+      session({ turns: [turn(), turn({ turn: 2 })] }),
+      session({
+        asker: "human",
+        askerRole: undefined,
+        turns: [turn({ at: at(13, 40), answer: null, failed: "closed" })],
+      }),
+      session({ turns: [turn(), turn(), open], live: "answering" }),
+      session({ turns: [turn(), turn(), open], live: "waiting" }),
+    ],
+    null,
+    NOW,
+  ];
+  const html = renderToString(
+    <ExpertChats view={item("it_c4a7000001")} set={() => {}} fresh={async () => null} />,
+  );
+  const lines = [...html.matchAll(/class="px-xc__(?:meta|q)">([^<]*)</g)].map((m) => m[1]);
+  expect(lines).toEqual([
+    "Architect asked 2 questions · Today 14:02",
+    "Which index makes it fast?",
+    "You asked 1 question · Today 13:40 · No answer",
+    "Which index makes it fast?",
+    "Architect asked 3 questions · Today 14:02 · Answering…",
+    "Which index makes it fast?",
+    "Architect asked 3 questions · Today 14:02 · Waiting for you",
+    "Which index makes it fast?",
+  ]);
+});

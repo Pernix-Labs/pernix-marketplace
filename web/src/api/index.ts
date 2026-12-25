@@ -47,6 +47,7 @@ export type * from "./CiWait";
 export type * from "./CliRouted";
 export type * from "./CmdTag";
 export type * from "./CommandKind";
+export type * from "./ConsultFileView";
 export type * from "./ConsultLive";
 export type * from "./ConsultSessionView";
 export type * from "./ConsultTurnView";
