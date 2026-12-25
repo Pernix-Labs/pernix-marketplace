@@ -346,6 +346,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const e of errors) console.error(e);
   if (errors.length) {
     console.error(HELP);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
