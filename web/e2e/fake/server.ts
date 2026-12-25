@@ -20,6 +20,7 @@ import type {
   DocState,
   Effort,
   EventView,
+  Flag,
   FlagReason,
   ItemView,
   ListenEntry,
@@ -877,6 +878,19 @@ export async function startFake(opts: {
   };
   const setPauses = (pauses: PauseView[]) => {
     const { pauses: _p, restart, ...rest } = board;
+    // Paused flag as the daemon derives it: open agent assignment in a paused project, the older pause wins.
+    const flagged = <T extends { id: string; project: string; flags: Flag[] }>(x: T): T => {
+      const v = items.get(x.id);
+      if (!v) return x; // shortcut: entries without a stored item keep their fixture flags.
+      const open = v.assignments.find((a) => a.end === null && typeof a.actor === "object");
+      const ats = [open?.pause?.at, open && pauses.find((p) => p.project === x.project)?.at];
+      const raisedAt = Math.min(...ats.filter((t): t is number => t != null));
+      const flags = x.flags.filter((f) => f.kind !== "paused");
+      if (Number.isFinite(raisedAt)) flags.push({ kind: "paused", reason: "paused", raisedAt });
+      return { ...x, flags };
+    };
+    for (const v of items.values()) items.set(v.id, flagged(v));
+    rest.entries = rest.entries.map(flagged);
     board = pauses.length ? { ...rest, pauses, restart: restart ?? [] } : rest;
     resyncOpen();
   };

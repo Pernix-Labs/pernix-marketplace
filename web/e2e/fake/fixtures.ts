@@ -2030,4 +2030,10 @@ export const restartStates = {
   SU: [{ who: "other", state: "unseen" }],
   SO: [{ who: "agent", title: pauseEntries.G1.title, state: "working" }],
   SS: [],
+  // Every paused project still has a working agent (TC2 steps 3-6, alpha, beta and gamma paused).
+  SA: [
+    { project: "alpha", who: "agent", title: A1, state: "working" },
+    { project: "beta", who: "agent", title: pauseEntries.B1.title, state: "working" },
+    { project: "gamma", who: "agent", title: pauseEntries.G1.title, state: "working" },
+  ],
 } satisfies Record<string, AgentSeen[]>;
