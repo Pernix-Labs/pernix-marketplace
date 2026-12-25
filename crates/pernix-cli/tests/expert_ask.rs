@@ -1260,3 +1260,106 @@ fn windows_is_refused() {
     assert_eq!(code(&o), Some(2), "{}", dump(&o));
     assert_eq!(text(&o.stderr), "Experts can't start on Windows yet.\n");
 }
+
+/// Review DATA-1: a trust prompt that never clears ends at `--wait` with the `waiting` JSON and
+/// exit 51, nothing recorded; the asker's next ask closes that unrecorded terminal.
+#[test]
+fn stuck_trust_prompt_ends_at_wait_and_the_next_ask_closes_it() {
+    let w = world("ask-trust-stuck");
+    let blocked = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/orca/terminal-wait-blocked.json");
+    let mut cfg = turn(&w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]);
+    cfg.push_str(&common::seq(&wait_key(), &[blocked]));
+    w.script(&cfg);
+    let o = w.ask(&["--wait", "0"], "Which index?");
+    assert_eq!(code(&o), Some(51), "{}", dump(&o));
+    let v = advice(&o);
+    assert_eq!(v["status"], "waiting", "{v}");
+    let same = format!(
+        "pernix expert ask \"{NAME}\" --item {} \"<question>\"",
+        w.item
+    );
+    assert_eq!(v["next"], same.as_str(), "{v}");
+    assert_eq!(w.sessions(), json!([]), "nothing recorded");
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "Yes.")],
+        &[list(true), list(true)],
+    ));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let calls = w.calls();
+    assert_eq!(calls[0], "terminal list --limit 500 --json", "{calls:#?}");
+    assert_eq!(calls[1], close_key(), "{calls:#?}");
+}
+
+/// Review DATA-2 (a): the `started` line is refused (the expert was removed meanwhile): the
+/// terminal this ask opened closes, nothing is recorded.
+#[test]
+fn refused_started_closes_the_new_terminal() {
+    let w = world("ask-started-refused");
+    w.script(&turn(&w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]));
+    let hold = w.dir().join("fake-orca.hold");
+    let held = w.dir().join("fake-orca.held");
+    std::fs::write(&hold, "").expect("hold");
+    let o = std::thread::scope(|s| {
+        let h = s.spawn(|| w.ask(&[], "Which index?"));
+        until("the held create", || held.exists());
+        let calls = w.calls();
+        assert!(calls[0].starts_with(CREATE), "{calls:#?}");
+        let rm = w.run(&w.foreman(), &["expert", "rm", NAME, "--project", KEY]);
+        assert_eq!(code(&rm), Some(0), "{}", dump(&rm));
+        std::fs::remove_file(&held).expect("release");
+        h.join().expect("ask")
+    });
+    assert_ne!(code(&o), Some(0), "{}", dump(&o));
+    assert!(w.calls().contains(&close_key()), "{:#?}", w.calls());
+    assert_eq!(w.sessions(), json!([]));
+}
+
+/// Review DATA-2 (b): the send fails after `started`. A new terminal closes, so pernixd
+/// records the turn closed; a follow-up into the live terminal records the failed end and
+/// keeps the terminal.
+#[test]
+fn failed_send_ends_the_turn() {
+    let w = world("ask-send-fails");
+    let failing = |w: &W| {
+        let bad = w.fx(
+            "send-bad.json",
+            &json!({"ok": false, "error": {"code": "internal"}}),
+        );
+        let mut cfg = turn(w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]);
+        // The last matching rule wins.
+        cfg.push_str(&format!(
+            "seq-prefix {}\t{}\t1\n",
+            send_key(),
+            bad.display()
+        ));
+        cfg
+    };
+    w.script(&failing(&w));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(53), "{}", dump(&o));
+    assert!(w.calls().contains(&close_key()), "{:#?}", w.calls());
+
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "First.")],
+        &[list(true)],
+    ));
+    let o = w.ask(&[], "Another?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    w.script(&failing(&w));
+    let o = w.ask(&["--session", &cs], "And the order?");
+    assert_eq!(code(&o), Some(53), "{}", dump(&o));
+    assert!(!w.calls().contains(&close_key()), "{:#?}", w.calls());
+    let s = w.sessions();
+    let chat = s
+        .as_array()
+        .expect("sessions")
+        .iter()
+        .find(|x| x["id"] == cs.as_str())
+        .expect("chat");
+    assert_eq!(chat["turns"][1]["failed"], "stopped", "{chat}");
+}
