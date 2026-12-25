@@ -64,11 +64,11 @@ test("a finished chat opens from text and blank space, closes three ways", async
   const d = dialog(page);
   await expect(d).toBeVisible();
   await expect(d.locator(".px-xc__from")).toHaveText([
-    "Architect · Opus · 14:02",
-    "PostgreSQL DBA · Expert · Opus · 14:05",
-    "Architect · Opus · 14:06",
-    "PostgreSQL DBA · Expert · Opus · 14:07",
-    "Pernix · 14:07",
+    "Architect Opus · 14:02",
+    "PostgreSQL DBA Expert · Opus · 14:05",
+    "Architect Opus · 14:06",
+    "PostgreSQL DBA Expert · Opus · 14:07",
+    "Pernix 14:07",
   ]);
   await expect(d.locator(".px-xc__files")).toHaveText("Files to read: design.md (61 KB)");
   await expect(d.locator(".px-xc__muted")).toHaveText([
@@ -131,6 +131,8 @@ test("Stop: stopping, then the streamed stopped line and no footer", async ({
     .poll(() => fake.mutations().map((m) => m.path))
     .toContain(`/api/items/${CHATS}/consultations/${chats.c.id}/stop`);
   await expect(d.locator(".px-xc__live")).toHaveText("Stopping…");
+  await expect(d.locator(isMobile ? ".px-sheet__foot" : ".px-dialog__foot")).toBeVisible();
+  await expect(d.getByRole("button", { name: "Stop" })).toBeDisabled();
   fake.setConsults(CHATS, [chats.a, chats.b, chatStopped(), chats.d]);
   await expect(d.locator(".px-xc__muted")).toHaveText("No answer: stopped by You at 14:10.");
   await expect(d.locator(isMobile ? ".px-sheet__foot" : ".px-dialog__foot")).toHaveCount(0);

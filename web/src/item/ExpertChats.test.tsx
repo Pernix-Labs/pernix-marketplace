@@ -56,7 +56,10 @@ test("row lines of answered, failed, answering and waiting sessions", () => {
   const html = renderToString(
     <ExpertChats view={item("it_c4a7000001")} set={() => {}} fresh={async () => null} />,
   );
-  const lines = [...html.matchAll(/class="px-xc__(?:meta|q)">([^<]*)</g)].map((m) => m[1]);
+  // The open state sits in its own accent span inside the meta line.
+  const lines = [
+    ...html.matchAll(/class="px-xc__(?:meta|q)">((?:[^<]|<span[^>]*>[^<]*<\/span>)*)</g),
+  ].map((m) => m[1].replace(/<[^>]+>/g, ""));
   expect(lines).toEqual([
     "Architect asked 2 questions · Today 14:02",
     "Which index makes it fast?",

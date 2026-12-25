@@ -6,6 +6,7 @@
 .px-xc__list {
   display: flex;
   flex-direction: column;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -15,8 +16,8 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: none;
   color: var(--ink);
@@ -49,6 +50,10 @@
   color: var(--ink-2);
   font: var(--type-label-13);
 }
+.px-xc__on,
+.px-xc__live {
+  color: var(--accent-ink);
+}
 .px-xc__q {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -65,14 +70,27 @@
 .px-xc__turn {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-3);
 }
 .px-xc__turn p {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.px-xc__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
 .px-xc__from {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--ink-2);
+  font: var(--type-label-13);
+}
+.px-xc__from strong {
+  color: var(--ink);
   font: var(--type-label-13-strong);
 }
 .px-xc__turn > .px-xc__from:not(:first-child) {
@@ -82,14 +100,20 @@
   white-space: pre-wrap;
 }
 .px-xc__files,
-.px-xc__live,
 .px-xc__muted {
   color: var(--ink-2);
   font: var(--type-label-13);
 }
-.px-xc__copy {
-  margin-top: var(--space-4);
-  align-self: flex-start;
+
+/* Wide dialog at content height, full sheet with a strip of scrim to tap outside, as in the approved pictures. */
+.px-dialog--lg:has(.px-xc__talk) {
+  height: auto;
+}
+.px-sheet--full:has(.px-xc__talk) {
+  height: calc(100% - 64px);
+}
+.px-sheet--full:has(.px-xc__talk) .px-sheet__body {
+  flex: 1;
 }
 
 @media (max-width: 639.98px) {
