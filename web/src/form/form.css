@@ -150,8 +150,8 @@
     grid-template-columns: minmax(0, 280px);
   }
 }
-/* 360 + 24 + 620 px fit the 1004 px row at a 1068 px window (32 px padding each side): then the side keeps 620 px. */
-@media (min-width: 1068px) {
+/* 360 + 24 + 620 px = 1004 px row. The media width counts a classic scrollbar (up to 17 px) that the row does not, and the padding takes 64 px: 1088 px leaves 1007 px. */
+@media (min-width: 1088px) {
   .px-form__side {
     flex: 0 1 620px;
   }
