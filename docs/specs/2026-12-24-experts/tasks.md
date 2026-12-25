@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T12:24:31Z
+updatedAt: 2026-12-25T13:54:13Z
 approvedAt: 2026-12-25T09:49:09Z
 ---
 
@@ -134,7 +134,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
   - Tests: `wire_roundtrip.rs`: one per `ConsultLine` variant. `tests/consult.rs`: line order, sealed, removed expert (new `Started` refused, `Ended` accepted), stop actor, one open turn, first `Ended` wins; `turn_end` on the A.5 C2, C3 (old `done` right after a send), C6 (merged turn) and C9 (boot `done`) row sequences; `live` for `waiting` with `programStatus.kind: permission`. `tests/flags.rs`: `WaitingHuman` `ExpertWaiting` raised while set, gone once cleared. `pernix-store/tests/roundtrip.rs`: `consultations.jsonl` appends and reloads.
   - Gate: Rust gates, crates `pernix-model`, `pernix-rules`, `pernix-store`. Web: `pnpm run typecheck`, `pnpm run lint`, vitest `src/text/flags.test.ts src/needs/model.test.ts`.
 
-- [ ] 3 pernixd: consultation routes, Orca rows, save, close, stop, waiting flag
+- [x] 3 pernixd: consultation routes, Orca rows, save, close, stop, waiting flag
   - Deps: 2
   - Files: crates/pernix-orca/src/snapshot.rs, crates/pernix-orca/src/schema.rs, crates/pernix-orca/src/schedule.rs, crates/pernix-orca/src/reader.rs, crates/pernix-orca/src/method.rs, crates/pernix-orca/src/focus.rs, crates/pernix-orca/src/lib.rs, crates/pernix-orca/src/fake/server.rs, crates/pernix-orca/src/fake/script.rs, crates/pernix-orca/tests/reader.rs, crates/pernix-orca/tests/allowlist.rs, crates/pernix-orca/tests/fixtures/worktree-ps-expert.json, crates/pernix-engine/src/consult.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/orca.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-api/src/consult.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/lib.rs
   - Agent: claude:claude-opus-5-5:medium
