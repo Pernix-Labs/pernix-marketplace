@@ -11,3 +11,21 @@
   flex: none;
   margin-left: auto;
 }
+/* Busy icon button (R9.5): disabled look, but the indicator stays readable. */
+.px-iconbtn--busy {
+  border-color: transparent;
+  cursor: default;
+}
+.px-iconbtn--secondary.px-iconbtn--busy {
+  background: var(--sunken);
+}
+.px-iconbtn--busy:hover {
+  background: var(--sunken);
+}
+/* The ring takes the button's text colour and the size of a circle icon on the 16 grid (info: r 6, 1.5 stroke). */
+.px-iconbtn--busy .px-edit__spin {
+  width: 13.5px;
+  height: 13.5px;
+  margin: 1.25px;
+  color: inherit;
+}

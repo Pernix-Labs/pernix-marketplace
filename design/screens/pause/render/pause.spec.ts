@@ -32,7 +32,9 @@ function boardWith(paused: string[]): Board {
   return b;
 }
 
-async function open(page: Page, fake: Fake, path: string, paused: string[], dark: boolean) {
+type State = ReturnType<typeof projects>;
+async function open(page: Page, fake: Fake, path: string, paused: string[], dark: boolean,
+  tweak: (p: State) => State = (p) => p) {
   await page.emulateMedia({ colorScheme: dark ? "dark" : "light", reducedMotion: "reduce" });
   fake.setBoard(boardWith(paused));
   fake.setItem(
@@ -56,7 +58,7 @@ async function open(page: Page, fake: Fake, path: string, paused: string[], dark
   await expect(page.locator(".px-conn--connected, .px-ihead").first()).toBeVisible();
   await page.addStyleTag({ url: "/__pause/mock.css" });
   await page.addScriptTag({ url: "/__pause/mock.js" });
-  const state = { projects: projects(paused) };
+  const state = { projects: tweak(projects(paused)) };
   await page.evaluate((s) => (window as never as { pxPause: { bar(s: unknown): void } }).pxPause.bar(s), state);
   return state;
 }
@@ -145,3 +147,95 @@ test("top bar widths", async ({ fake, page }, info) => {
     });
   }
 });
+
+// Safe to restart (R9): the banner's second line and the busy Resume button.
+const stop = (n: Record<string, number>) => (ps: State) => ps.map((p) => ({ ...p, stopping: n[p.name] ?? 0 }));
+const STOPPING = "2 agents are still finishing their step.";
+
+// Contrast of each busy ring against the nearest opaque background behind it; canvas turns any CSS colour into sRGB.
+async function ringContrast(page: Page, label: string) {
+  const ratios = await page.locator(".px-iconbtn--busy .px-edit__spin").evaluateAll((els) => {
+    const ctx = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
+    const rgba = (c: string) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    return els.map((el) => {
+      let bg = el.parentElement;
+      while (bg && rgba(getComputedStyle(bg).backgroundColor)[3] < 255) bg = bg.parentElement;
+      const a = lum(rgba(getComputedStyle(el).borderLeftColor));
+      const b = lum(rgba(getComputedStyle(bg ?? document.body).backgroundColor));
+      return Math.round(((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) * 100) / 100;
+    });
+  });
+  console.log(`ring contrast ${label}: ${ratios.join(", ")}`);
+  for (const r of ratios) expect(r).toBeGreaterThanOrEqual(3);
+}
+
+for (const dark of [false, true]) {
+  const D = dark ? " · Dark" : "";
+  test(`restart: board stopping${D}`, async ({ fake, page }, info) => {
+    const m = info.project.name === "mobile";
+    const s = await open(page, fake, "/board", ["alpha", "beta"], dark, stop({ alpha: 1, beta: 1 }));
+    await call(page, "banner", { ...s, status: STOPPING }, BOARD_ANCHOR);
+    await ringContrast(page, `09${D} ${info.project.name}`);
+    await shot(page, `09 Board stopping${D}`, m);
+  });
+}
+
+test("restart: board all waiting", async ({ fake, page }, info) => {
+  const m = info.project.name === "mobile";
+  const s = await open(page, fake, "/board", ["alpha", "beta"], false, stop({}));
+  await call(page, "banner", { ...s, status: "All agents are waiting. You can restart now." }, BOARD_ANCHOR);
+  await shot(page, "10 Board all waiting", m);
+});
+
+test("restart: top bar stopping", async ({ fake, page }, info) => {
+  const m = info.project.name === "mobile";
+  // Every project paused and each still has an agent in its turn, so the top bar Resume is busy too.
+  const s = await open(page, fake, "/board", ["alpha", "beta", "gamma"], false,
+    (ps) => stop({ alpha: 1, beta: 1, gamma: 1 })(ps).map((p) => ({ ...p, agents: p.agents || 1 })));
+  await call(page, "banner", { ...s, status: "3 agents are still finishing their step." }, BOARD_ANCHOR);
+  const name = "Resume agents, 3 agents are still stopping";
+  await expect(page.getByRole("button", { name }).first()).toHaveAttribute("aria-busy", "true");
+  if (!m) await call(page, "tip", `.px-topbar__end [aria-label="${name}"]`, name);
+  await ringContrast(page, `11 ${info.project.name}`);
+  await shot(page, "11 Top bar stopping", m);
+});
+
+test("restart: agent waits for an answer", async ({ fake, page }, info) => {
+  const m = info.project.name === "mobile";
+  const s = await open(page, fake, "/board", ["alpha", "beta"], false, stop({}));
+  const status = "The agent on Watch command with cursor replay waits for an answer. A restart loses it.";
+  await call(page, "banner", { ...s, status }, BOARD_ANCHOR);
+  await shot(page, "12 Agent waits for an answer", m);
+});
+
+test("restart: resume dialog, one project stopping", async ({ fake, page }, info) => {
+  test.skip(info.project.name === "mobile", "desktop only");
+  const s = await open(page, fake, "/board", ["alpha", "beta"], false, stop({ beta: 2 }));
+  await call(page, "banner", { ...s, status: STOPPING }, BOARD_ANCHOR);
+  await call(page, "dialog", { ...s, dialog: "resume" });
+  await page.getByRole("dialog", { name: "Resume agents" }).locator(".px-select").click();
+  await shot(page, "13 Resume dialog, one project stopping", false);
+});
+
+// Foreman's correction to R9: agents of projects that are not paused, and agents Pernix cannot see.
+for (const [file, status] of [
+  ["14 Board, other projects work", "All agents in alpha and beta are waiting. 3 agents still work in other projects."],
+  ["15 Board, agent not visible", "Pernix can't see what an agent in Orca is doing."],
+]) {
+  test(`restart: ${file}`, async ({ fake, page }, info) => {
+    test.skip(info.project.name === "mobile", "desktop only");
+    const s = await open(page, fake, "/board", ["alpha", "beta"], false,
+      (ps) => stop({})(ps).map((p) => (p.name === "gamma" ? { ...p, agents: 3 } : p)));
+    await call(page, "banner", { ...s, status }, BOARD_ANCHOR);
+    await shot(page, file, false);
+  });
+}
