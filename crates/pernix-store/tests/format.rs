@@ -229,6 +229,7 @@ fn first() -> Item {
             verdict_at: Some(T1),
             permission: Some(T1),
             merged: None,
+            closed_at: None,
             cleanup_done: false,
             checks: None,
             run_url: None,

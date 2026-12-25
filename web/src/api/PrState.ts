@@ -10,7 +10,12 @@ export type PrState = { number: number, head: string, ci: Ci, ciAt: Millis, conf
 /**
  * Time H granted merge permission. None = not granted or revoked.
  */
-permission: Millis | null, merged: string | null, cleanupDone: boolean, checks?: Array<Check>, runUrl?: string, 
+permission: Millis | null, merged: string | null, 
+/**
+ * When the PR closed without a merge (Done without a PR, T19). Set by the CI loop, cleared
+ * when the PR opens again; a new PR entry (re-entering PR) starts without it.
+ */
+closedAt?: Millis, cleanupDone: boolean, checks?: Array<Check>, runUrl?: string, 
 /**
  * `item.head` when the verdict was recorded (R8.3).
  */

@@ -256,6 +256,9 @@ pub enum Op {
         from: Option<Category>,
         to: Category,
     },
+    /// The linked PR closed without a merge (`true`) or open again (`false`). Written by the
+    /// CI loop only; no command or view names it (it_a420aa4cb8).
+    PrClosed(bool),
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

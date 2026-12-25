@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// `VARIANTS` `CommandKind` variants (indices 0..=54) plus 2 extra `Move` slots.
-const KINDS: u8 = 57;
+/// `VARIANTS` `CommandKind` variants (indices 0..=55) plus 2 extra `Move` slots.
+const KINDS: u8 = 58;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -326,6 +326,9 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         33 => C::RecordConflict {
             conflict: p.is_multiple_of(2),
         },
+        55 => C::RecordClosed {
+            closed: p.is_multiple_of(2),
+        },
         34 => C::RecordMerged { sha: pr_head(p) },
         35 => C::RecordVerdict {
             verdict: [PrVerdict::Pending, PrVerdict::Changes, PrVerdict::Approved]
@@ -475,7 +478,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 55..)
+    matches!(ix % KINDS, 0 | 56..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -802,7 +805,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 55;
+const VARIANTS: usize = 56;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -864,6 +867,7 @@ fn variant(k: &CommandKind) -> usize {
         C::EditPriority { .. } => 52,
         C::EditSize { .. } => 53,
         C::EditCategory { .. } => 54,
+        C::RecordClosed { .. } => 55,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }

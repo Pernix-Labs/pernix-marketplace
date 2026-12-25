@@ -254,4 +254,6 @@ pub enum Outcome {
     Report,
     Dropped,
     Superseded(ItemId),
+    /// Done without a pull request, by the human or the foreman on the human's word (T19).
+    ClosedWithoutPr,
 }

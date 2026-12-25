@@ -505,6 +505,7 @@ pub enum Action {
     HandleMessage,
     /// Pause or resume agents of a project (pause-agents C2).
     PauseAgents,
+    RecordClosed,
 }
 
 /// Field named by the lock table (R2.3).
@@ -597,6 +598,7 @@ pub enum RowId {
     T16,
     T17,
     T18,
+    T19,
 }
 
 /// One precondition of a row (R3 table, R5).
@@ -656,10 +658,12 @@ pub enum Pre {
     FollowUp,
     /// Code Review: the last round passed on the current head (T9, R4-7).
     ReviewOnHead,
+    /// Done without a pull request (T19): no pull request is linked to the item.
+    PrNotLinked,
 }
 
 impl Pre {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::TitleValid,
         Self::DescriptionSet,
         Self::AgentSet,
@@ -702,6 +706,7 @@ impl Pre {
         Self::SpikeAccepted,
         Self::FollowUp,
         Self::ReviewOnHead,
+        Self::PrNotLinked,
     ];
 }
 
@@ -798,6 +803,7 @@ pub enum PreFailure {
     SpikeNotAccepted,
     FollowUpMissing,
     ReviewNotOnHead,
+    PrLinked,
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

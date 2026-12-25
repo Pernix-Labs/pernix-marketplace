@@ -214,6 +214,19 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
     }))
 }
 
+/// A PR GitHub reports `CLOSED` sets `closed_at`; an open PR clears it (it_a420aa4cb8).
+pub fn closed_change(pr: &PrState, obs: &Obs) -> Option<CommandKind> {
+    match obs {
+        Obs::Pr(o) if o.state == PrGh::Closed && pr.closed_at.is_none() => {
+            Some(CommandKind::RecordClosed { closed: true })
+        }
+        Obs::Pr(o) if o.state == PrGh::Open && pr.closed_at.is_some() => {
+            Some(CommandKind::RecordClosed { closed: false })
+        }
+        _ => None,
+    }
+}
+
 /// R2-4: an open PR whose GitHub `mergeable` differs from the stored `conflict` is recorded.
 /// GitHub runs no `pull_request` CI on a conflicting PR, so CI alone would stay pending.
 pub fn conflict_change(pr: &PrState, obs: &Obs) -> Option<CommandKind> {
@@ -508,6 +521,7 @@ pub(crate) mod tests {
             verdict_at: None,
             permission: None,
             merged: None,
+            closed_at: None,
             cleanup_done: false,
             checks: None,
             run_url: None,
@@ -849,6 +863,33 @@ pub(crate) mod tests {
         );
         assert_eq!(conflict_change(&conflicting, &obs("UNKNOWN")), None);
         assert!(ALIAS.contains("headRefOid mergeable "));
+    }
+
+    /// it_a420aa4cb8: a PR that closes unmerged is recorded once; a reopened PR clears it.
+    #[test]
+    fn closed_recorded_once_and_cleared_on_open() {
+        let a = "a".repeat(40);
+        let body = |state: &str| {
+            format!(
+                r#"{{"data":{{"i0":{{"pullRequest":{{"state":"{state}","headRefOid":"{a}","mergeable":"MERGEABLE"}}}}}}}}"#
+            )
+        };
+        let obs = |state: &str| parse(body(state).as_bytes(), 1).unwrap().obs.remove(0);
+        let open = pr(Ci::Pending);
+        assert_eq!(
+            closed_change(&open, &obs("CLOSED")),
+            Some(CommandKind::RecordClosed { closed: true })
+        );
+        assert_eq!(closed_change(&open, &obs("OPEN")), None);
+        let closed = PrState {
+            closed_at: Some(Millis(1)),
+            ..pr(Ci::Pending)
+        };
+        assert_eq!(closed_change(&closed, &obs("CLOSED")), None);
+        assert_eq!(
+            closed_change(&closed, &obs("OPEN")),
+            Some(CommandKind::RecordClosed { closed: false })
+        );
     }
 
     #[test]

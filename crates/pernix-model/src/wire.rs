@@ -774,10 +774,11 @@ pub enum CmdTag {
     EditPriority,
     EditSize,
     EditCategory,
+    RecordClosed,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::EditCategory as usize + 1;
+    pub const COUNT: usize = Self::RecordClosed as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -838,6 +839,7 @@ impl CmdTag {
         Self::EditPriority,
         Self::EditSize,
         Self::EditCategory,
+        Self::RecordClosed,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -900,6 +902,7 @@ impl CmdTag {
             K::EditPriority { .. } => Self::EditPriority,
             K::EditSize { .. } => Self::EditSize,
             K::EditCategory { .. } => Self::EditCategory,
+            K::RecordClosed { .. } => Self::RecordClosed,
         }
     }
 }
@@ -3363,7 +3366,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 57);
+        assert_eq!(CmdTag::COUNT, 58);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

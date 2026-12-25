@@ -15,8 +15,8 @@ use crate::body_error;
 use crate::idem::fingerprint;
 use crate::roles::{By, creation_roles, intern_agent, primary};
 use crate::table::{
-    AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, open_assignment, pass, report,
-    row_by_id,
+    AssigneeKind, MoveInput, actor_allowed, evaluate, find_row, move_row, open_assignment, pass,
+    report, row_by_id,
 };
 use crate::{deps, fields, matrix, role_agent};
 
@@ -337,18 +337,31 @@ pub fn check_move<B: Board>(
     by: &By<'_>,
     ctx: &Ctx<'_, B>,
 ) -> Result<MovePlan, RuleError> {
-    let row =
-        find_row(item.ty, item.status, a.to, item.skips).ok_or(RuleError::InvalidTransition {
+    let input = MoveInput {
+        reason: a.reason.as_deref(),
+        quote: a.quote.as_deref(),
+        superseded_by: a.superseded_by,
+        pr: a.pr.or_else(|| recorded_pr(item)),
+        assignee: None,
+        capacity_override: false,
+    };
+    let row = move_row(item, a.to, by.roles, &input, ctx.board, ctx.cap).ok_or(
+        RuleError::InvalidTransition {
             ty: item.ty,
             from: item.status,
             to: a.to,
-        })?;
+        },
+    )?;
     actor_allowed(row, item, by.roles, Action::Move(a.to), a.quote.is_some())?;
     if let Some(r) = &a.reason {
         check_reason(r)?;
     }
     if let Some(q) = &a.quote {
         check_quote(q)?;
+    }
+    // T19 is the human's word: the foreman sends its quote (it_a420aa4cb8).
+    if row.id == RowId::T19 && !by.roles.contains(Role::H) && a.quote.is_none() {
+        return Err(RuleError::HumanWordRequired);
     }
     // The foreman takes a human-held item back to Planned or Draft only on the human's word.
     if matches!(row.id, RowId::T16 | RowId::T17)
@@ -358,14 +371,6 @@ pub fn check_move<B: Board>(
     {
         return Err(RuleError::HumanWordRequired);
     }
-    let input = MoveInput {
-        reason: a.reason.as_deref(),
-        quote: a.quote.as_deref(),
-        superseded_by: a.superseded_by,
-        pr: a.pr.or_else(|| recorded_pr(item)),
-        assignee: None,
-        capacity_override: false,
-    };
     evaluate(row, item, a.to, by.roles, &input, ctx.board, ctx.cap)
         .map_err(RuleError::Preconditions)?;
     Ok(MovePlan { row: row.id })
@@ -384,6 +389,7 @@ pub fn commit_move(item: &mut Item, plan: MovePlan, a: MoveArgs, st: &Stamp) {
         RowId::T15 => Some(Outcome::Report),
         RowId::T9 | RowId::T12 if to == Status::Done => Some(Outcome::Report),
         RowId::T18 => Some(superseded_by.map_or(Outcome::Dropped, Outcome::Superseded)),
+        RowId::T19 => Some(Outcome::ClosedWithoutPr),
         _ => None,
     };
     let pr = pr.or_else(|| recorded_pr(item));
@@ -414,6 +420,7 @@ pub(crate) fn open_pr(
         verdict_at: None,
         permission: None,
         merged: None,
+        closed_at: None,
         cleanup_done: false,
         checks: None,
         run_url: None,

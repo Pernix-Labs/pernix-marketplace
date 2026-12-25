@@ -369,6 +369,7 @@ impl fmt::Display for OutcomeText {
             Outcome::Report => f.write_str("report"),
             Outcome::Dropped => f.write_str("dropped"),
             Outcome::Superseded(id) => write!(f, "superseded {id}"),
+            Outcome::ClosedWithoutPr => f.write_str("closed-without-pr"),
         }
     }
 }
@@ -378,6 +379,7 @@ pub(crate) fn parse_outcome(s: &str) -> Option<Outcome> {
         "merged" => Some(Outcome::Merged),
         "report" => Some(Outcome::Report),
         "dropped" => Some(Outcome::Dropped),
+        "closed-without-pr" => Some(Outcome::ClosedWithoutPr),
         _ => ItemId::parse(s.strip_prefix("superseded ")?)
             .ok()
             .map(Outcome::Superseded),
@@ -450,7 +452,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 62] = [
+pub(crate) const OP_NAMES: [&str; 63] = [
     "created",
     "status",
     "outcome",
@@ -513,6 +515,7 @@ pub(crate) const OP_NAMES: [&str; 62] = [
     "priority",
     "size",
     "category",
+    "pr-closed",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -581,6 +584,7 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Priority { .. } => 59,
         Op::Size { .. } => 60,
         Op::Category { .. } => 61,
+        Op::PrClosed(_) => 62,
     };
     OP_NAMES[i]
 }
@@ -868,6 +872,7 @@ mod tests {
             Outcome::Report,
             Outcome::Dropped,
             Outcome::Superseded(id),
+            Outcome::ClosedWithoutPr,
         ] {
             assert_eq!(parse_outcome(&OutcomeText(o).to_string()), Some(o));
         }
@@ -931,6 +936,7 @@ mod tests {
         assert_eq!(op_name(&Op::Cleanup), "cleanup");
         assert_eq!(op_name(&Op::MergeGranted), "merge-granted");
         assert_eq!(op_name(&Op::PrConflict(true)), "pr-conflict");
+        assert_eq!(op_name(&Op::PrClosed(true)), "pr-closed");
         assert_eq!(
             op_name(&Op::Lww(Box::new(pernix_model::LwwLoss {
                 won_at: Millis(2),

@@ -683,26 +683,14 @@ fn generated_types_additive() {
     // P3 (daemon merge) appends its members after them.
     for (name, member) in [
         // p119 P1 appends the QA declaration and Spike members after them.
-        (
-            "Op.ts",
-            r#" | { "dag": DagChange } | "merge-requested" | { "merge-refused": MergeRefusal } | { "qa-declared": { from: boolean | null, to: boolean, } } | { "spike-report": string } | { "spike-accepted": SpikeAccept } | { "role-agent": RoleAgentChange } | { "priority": { from: Priority | null, to: Priority, quote: string | null, } } | { "size": { from: Size | null, to: Size, } } | { "category": { from: Category | null, to: Category, } };"#,
-        ),
+        ("Op.ts", r#" | { "pr-closed": boolean };"#),
         (
             "RuleError.ts",
             r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } };"#,
         ),
-        (
-            "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents";"#,
-        ),
-        (
-            "Pre.ts",
-            r#" | "dag-complete" | "verdict-on-head" | "merge-requested" | "qa-declared" | "spike-report" | "spike-accepted" | "follow-up" | "review-on-head";"#,
-        ),
-        (
-            "PreFailure.ts",
-            r#" | { "dag-incomplete": { open: number, total: number, } } | "verdict-stale" | "merge-not-requested" | "qa-undeclared" | "spike-report-missing" | "spike-not-accepted" | "follow-up-missing" | "review-not-on-head";"#,
-        ),
+        ("Action.ts", r#" | "record-closed";"#),
+        ("Pre.ts", r#" | "pr-not-linked";"#),
+        ("PreFailure.ts", r#" | "pr-linked";"#),
         (
             "FlagReason.ts",
             r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled" | "agent-unreachable" | { "expert-waiting": string };"#,
@@ -710,7 +698,7 @@ fn generated_types_additive() {
         ("EventKind.ts", r#" | "dag" | "consultation";"#),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "record-closed";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -749,7 +737,7 @@ fn refusal_unions_unchanged() {
         ("ErrorKind.ts", "", &[]),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed""#,
             &[],
         ),
     ] {
@@ -813,7 +801,7 @@ fn dag_command_override_only() {
 /**
  * The human's words; needed to change a human-set priority (R2.3).
  */
-quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, };"#
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, };"#
         ),
         "{kind}"
     );

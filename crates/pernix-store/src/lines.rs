@@ -704,6 +704,9 @@ enum OpDto<'a> {
     PrConflict {
         conflict: bool,
     },
+    PrClosed {
+        closed: bool,
+    },
     PrVerdict {
         verdict: S<'a>,
     },
@@ -996,6 +999,7 @@ fn op_dto<'e>(
             run_url: run_url.as_deref().map(|u| b(u)),
         },
         Op::PrConflict(x) => D::PrConflict { conflict: *x },
+        Op::PrClosed(x) => D::PrClosed { closed: *x },
         Op::PrVerdict(x) => D::PrVerdict {
             verdict: b(pr_verdict_name(*x)),
         },
@@ -1303,6 +1307,7 @@ fn op_model(
             run_url: otext(run_url, check_url)?.map(|u| Box::new(u.into())),
         },
         D::PrConflict { conflict } => Op::PrConflict(conflict),
+        D::PrClosed { closed } => Op::PrClosed(closed),
         D::PrVerdict { verdict } => Op::PrVerdict(verdict.name(parse_pr_verdict)?),
         D::Merged { sha } => Op::Merged(sha.sha()?),
         D::Cleanup => Op::Cleanup,
@@ -2099,6 +2104,9 @@ struct PrDto<'a> {
     permission: O<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     merged: O<'a>,
+    /// Absent until the PR closed unmerged (it_a420aa4cb8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    closed_at: O<'a>,
     cleanup_done: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     verdict_head: O<'a>,
@@ -2479,6 +2487,7 @@ pub(crate) fn write_state(item: &Item, out: &mut Vec<u8>) -> R<()> {
             verdict_at: p.verdict_at.map(t),
             permission: p.permission.map(t),
             merged: p.merged.as_ref().map(|x| o(x)),
+            closed_at: p.closed_at.map(t),
             cleanup_done: p.cleanup_done,
             verdict_head: p.verdict_head.as_ref().map(|x| o(x)),
             merge_request: opt(p.merge_request, |r| {
@@ -2590,6 +2599,7 @@ pub(crate) fn read_state(bytes: &[u8], item: &mut Item, actors: &mut ActorTable)
             verdict_at: opt(p.verdict_at, |s| s.time())?,
             permission: opt(p.permission, |s| s.time())?,
             merged: opt(p.merged, |s| s.sha())?,
+            closed_at: opt(p.closed_at, |s| s.time())?,
             cleanup_done: p.cleanup_done,
             checks: opt(p.checks, checks_model)?,
             run_url: otext(p.run_url, check_url)?,
@@ -2932,6 +2942,7 @@ mod tests {
                 verdict_at: None,
                 permission: Some(Millis(i64::MAX)),
                 merged: None,
+                closed_at: None,
                 cleanup_done: false,
                 checks: None,
                 run_url: None,

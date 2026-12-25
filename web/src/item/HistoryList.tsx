@@ -30,7 +30,15 @@ export function HistoryList({
   title?: string;
   meta?: ComponentChildren;
 }) {
-  const rows = view.history.slice().reverse().slice(0, limit);
+  // The closed fact and the outcome row are internal: the status row says it (it_a420aa4cb8).
+  const shown = view.history.filter(
+    (h) =>
+      !(
+        typeof h.op === "object" &&
+        ("pr-closed" in h.op || ("outcome" in h.op && h.op.outcome === "closed-without-pr"))
+      ),
+  );
+  const rows = shown.slice().reverse().slice(0, limit);
   return (
     <Panel title={title} meta={meta}>
       <ol class="px-hist">

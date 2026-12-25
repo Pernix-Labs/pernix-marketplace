@@ -27,6 +27,7 @@ pub fn check<B: Board>(
     let (action, needs, human_only) = match kind {
         C::RecordCi { .. } => (Action::RecordCi, Role::SYS, false),
         C::RecordConflict { .. } => (Action::RecordConflict, Role::SYS, false),
+        C::RecordClosed { .. } => (Action::RecordClosed, Role::SYS, false),
         C::RecordMerged { .. } => (Action::RecordMerged, Role::SYS, false),
         C::RecordVerdict { .. } => (Action::RecordVerdict, Role::FM, false),
         C::GrantMerge => (Action::GrantMerge, Role::H, true),
@@ -77,7 +78,7 @@ pub fn check<B: Board>(
         return Ok(Plan);
     }
     let pr = match kind {
-        C::RecordCi { .. } | C::RecordConflict { .. } => linked_pr(item),
+        C::RecordCi { .. } | C::RecordConflict { .. } | C::RecordClosed { .. } => linked_pr(item),
         _ => live_pr(item),
     }
     .ok_or_else(|| wrong(action, item))?;
@@ -191,7 +192,9 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
     }
     let pr = if matches!(
         kind,
-        CommandKind::RecordCi { .. } | CommandKind::RecordConflict { .. }
+        CommandKind::RecordCi { .. }
+            | CommandKind::RecordConflict { .. }
+            | CommandKind::RecordClosed { .. }
     ) && linked_pr(item).is_some()
     {
         item.pr.as_mut()
@@ -228,6 +231,10 @@ pub fn commit(item: &mut Item, _plan: Plan, kind: CommandKind, st: &Stamp) {
         CommandKind::RecordConflict { conflict } => {
             pr.conflict = conflict;
             Op::PrConflict(conflict)
+        }
+        CommandKind::RecordClosed { closed } => {
+            pr.closed_at = closed.then_some(st.at);
+            Op::PrClosed(closed)
         }
         CommandKind::RecordMerged { sha } => {
             pr.merged = Some(sha);

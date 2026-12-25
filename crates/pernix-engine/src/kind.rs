@@ -53,6 +53,7 @@ pub const fn kind(op: &Op) -> EventKind {
         Op::PrOpened { .. }
         | Op::PrCi { .. }
         | Op::PrConflict(_)
+        | Op::PrClosed(_)
         | Op::PrVerdict(_)
         | Op::MergeGranted
         | Op::MergeRevoked
@@ -112,6 +113,8 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
         Op::PrCi { head, ci, .. } => write!(out, "ci {ci:?} at {:.7}", head.to_string()),
         Op::PrConflict(true) => write!(out, "pr conflict"),
         Op::PrConflict(false) => write!(out, "pr conflict cleared"),
+        Op::PrClosed(true) => write!(out, "pr closed unmerged"),
+        Op::PrClosed(false) => write!(out, "pr open again"),
         // R8-2: a recorded Pending is the reset by a push (or the foreman's own reset).
         Op::PrVerdict(PrVerdict::Pending) => write!(out, "pr verdict reset to pending"),
         Op::PrVerdict(v) => write!(out, "pr verdict {v:?}"),
