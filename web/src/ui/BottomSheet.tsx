@@ -18,9 +18,11 @@ export function BottomSheet({
   const id = useId();
   useModal(ref, onClose, opener);
   return (
+    // A press on the scrim stops there: a popup inside would close the sheet before the click, and the tap would land on the page below.
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
     <div
       class="px-scrim px-scrim--bottom"
+      onPointerDown={(e) => e.target === e.currentTarget && e.stopPropagation()}
       onClick={(e) => closeOnOutside && e.target === e.currentTarget && onClose()}
     >
       <div
