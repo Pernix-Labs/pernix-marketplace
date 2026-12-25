@@ -191,6 +191,135 @@ pub struct CardsPerColumnSet {
     pub quote: Box<str>,
 }
 
+/// A stored pause or resume of one project (pause-agents C1). The last change of a project counts.
+/// Stored in `settings.json` under `projectPauses`, not on the wire.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectPauseChange {
+    pub project: String,
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub at: Millis,
+    pub by: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+}
+
+/// Who paused a project (pause-agents C1, R7.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PauseBy {
+    Human,
+    Foreman,
+}
+
+/// A paused project as the board, the CLI and the watch show it (pause-agents C7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseView {
+    pub project: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reason: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = r#""human" | "foreman""#))]
+    pub by: PauseBy,
+    pub at: Millis,
+}
+
+/// `POST /api/pauses` body (pause-agents C7). `quote`: the human's words, needed from the foreman.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PauseRequest {
+    pub projects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<String>,
+}
+
+/// `POST /api/pauses/resume` body (pause-agents C7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResumeRequest {
+    pub projects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<String>,
+}
+
+/// Answer of both pause routes: the paused projects after the change (pause-agents C7).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pauses {
+    pub pauses: Vec<PauseView>,
+}
+
+/// Who an agent of the restart view is (pause-agents C9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentWho {
+    Agent,
+    Worker,
+    Foreman,
+    Other,
+}
+
+/// Orca's view of an agent in the restart view (pause-agents C9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentState {
+    Working,
+    Waiting,
+    Unseen,
+}
+
+/// One agent that is not idle, for the restart view (pause-agents C9, R9). `project` is the
+/// paused project it counts for; absent for any other agent on this computer.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSeen {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub project: Option<String>,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = r#""agent" | "worker" | "foreman" | "other""#)
+    )]
+    pub who: AgentWho,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub title: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = r#""working" | "waiting" | "unseen""#))]
+    pub state: AgentState,
+}
+
+/// One pause or resume watch line (pause-agents C5): the frame data of `pause` lines. `n` is the
+/// change's index in `projectPauses`, its watch identity `pz<n>`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseEvent {
+    pub n: u32,
+    pub project: String,
+    pub name: String,
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reason: Option<String>,
+    #[cfg_attr(feature = "ts", ts(type = r#""human" | "foreman""#))]
+    pub by: PauseBy,
+    pub at: Millis,
+}
+
 /// `PUT /api/settings/cards-per-column` body (foreman-messages C10). `quote`: the human's words,
 /// needed from the foreman.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -807,6 +936,15 @@ pub struct Board<'a> {
     )]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub message_questions: Option<u32>,
+    /// Paused projects, absent when none is paused (pause-agents C7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub pauses: Option<Vec<PauseView>>,
+    /// Agents on this computer that are not idle while a project is paused, absent otherwise
+    /// (pause-agents C9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub restart: Option<Vec<AgentSeen>>,
 }
 
 /// One board card (R2.5).
@@ -1971,6 +2109,7 @@ pub enum WatchLine<'a> {
     Event { event: EventView<'a> },
     State { state: WatchState<'a> },
     Message { message: MessageEvent },
+    Pause { pause: PauseEvent },
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2708,6 +2847,10 @@ pub struct ProjectView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub role_agents: Option<Vec<crate::role_agent::RoleAgentSet>>,
+    /// The pause of this project, absent when it is not paused (pause-agents C7, R7.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub pause: Option<PauseView>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pernix_model::note;
-use pernix_model::text::{parse_machine_name, parse_repo_key};
+use pernix_model::text::{parse_machine_name, parse_project_key, parse_repo_key};
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -21,8 +21,8 @@ use pernix_model::wire::{
 use pernix_model::{
     Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
     IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, Millis, ModelName,
-    Observations, Op, PostId, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError, TextField,
-    ThreadId, ThreadState,
+    Observations, Op, PostId, ProjectKey, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError,
+    TextField, ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -45,6 +45,7 @@ use crate::liveness::{self, LiveTracker, Open};
 use crate::logins::{Logins, valid_login};
 use crate::messages::{self, Messages};
 use crate::orca::Published;
+use crate::pause;
 use crate::reads::Reads;
 use crate::roots::{self, Root};
 use crate::sched::{Flight, STAGING_TTL_MS, SlotIx};
@@ -356,6 +357,33 @@ fn open_repo_mut(s: &mut Slot) -> Result<&mut Repo, CoreError> {
 /// A slot's repo (`orca_id`, path): net folds find their slot by it, not by position.
 pub type SlotKey = (Box<str>, PathBuf);
 
+/// First handle -> stderr line of a paused project's agent (pause-agents C6).
+pub type PausedLines = Arc<std::sync::Mutex<Arc<HashMap<Handle, Box<str>>>>>;
+
+/// Reason chars in the `Pernix-Paused` header: the CLI refuses a response head over 4 KiB.
+/// The full reason stays in the watch line and `pernix project show` (foreman ruling).
+const HEADER_REASON_CHARS: usize = 200;
+
+/// R3.7 text: `Agents are paused in <project>: <reason>. Wait for resume.`
+fn paused_line(project: &str, reason: Option<&str>) -> Box<str> {
+    // One header line: a reason's line breaks become spaces; a long reason is cut at a char.
+    let reason = reason.map(|r| {
+        let mut out: String = r
+            .chars()
+            .take(HEADER_REASON_CHARS)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        if r.chars().nth(HEADER_REASON_CHARS).is_some() {
+            out.push_str("...");
+        }
+        out
+    });
+    match reason {
+        Some(r) => format!("Agents are paused in {project}: {r}. Wait for resume.").into(),
+        None => format!("Agents are paused in {project}. Wait for resume.").into(),
+    }
+}
+
 /// Errors of the command and read paths; `pernix-api` maps them to `wire::Error`.
 #[derive(Debug)]
 pub enum CoreError {
@@ -433,13 +461,21 @@ pub struct Core {
     pub(crate) matrix: Arc<Matrix>,
     /// Stored settings (`settings.json`): in-progress limit and Auto Merge default. Every
     /// derive and view reads it when it builds, never a captured copy (D10).
-    settings: Settings,
+    pub(crate) settings: Settings,
     agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
     /// Last `Index::scan` duration, monotonic ms (R1.6).
     scan_ms: Option<u64>,
     /// Bumped per `Index::scan`; the meter holds after each change (R3.2).
     scans: Arc<AtomicU32>,
+    /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
+    paused_lines: PausedLines,
+    /// The last Orca publish, for the restart view (pause-agents C9).
+    orca_pub: Option<Published>,
+    /// Restart view of the last run; empty while no project is paused (C9).
+    restart: Vec<wire::AgentSeen>,
+    foreman_clear: pause::ForemanClear,
+    woke: pause::Woke,
     /// Test seam (auto-merge-default R3.5): runs in `command` after `repo.save`, before `after_write`.
     #[cfg(feature = "seams")]
     after_save_hook: Option<Box<dyn FnMut() + Send>>,
@@ -775,6 +811,11 @@ impl Core {
             settings,
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
+            paused_lines: PausedLines::default(),
+            orca_pub: None,
+            restart: Vec::new(),
+            foreman_clear: pause::ForemanClear::default(),
+            woke: pause::Woke::default(),
             #[cfg(feature = "seams")]
             after_save_hook: None,
             #[cfg(feature = "seams")]
@@ -797,6 +838,90 @@ impl Core {
         });
         self.watch
             .set_messages(self.messages.unfinished().flat_map(messages::events));
+        self.watch.set_pauses(&self.settings.pauses);
+        self.note_pause_audience();
+        // A stored pause shows Orca unseen until the first publish (C9).
+        self.restart_seen(false);
+    }
+
+    /// Changes `from..` of `projectPauses` are stored: the watch owes their lines (pause-agents
+    /// C2, C5), after the write.
+    pub(crate) fn pauses_changed(&mut self, from: usize, now: Millis) {
+        self.note_pause_audience();
+        self.watch.pause(&self.settings.pauses, from, now);
+        self.restart_seen(false);
+    }
+
+    /// Reruns the restart view (C9); `publish` = on an Orca publish, which also moves the
+    /// foreman and woke facts. A changed view resyncs the board (R9.9). No project paused: none.
+    pub(crate) fn restart_seen(&mut self, publish: bool) {
+        let paused: Vec<ProjectKey> = self
+            .settings
+            .paused()
+            .filter_map(|(p, _)| parse_project_key(p).ok())
+            .collect();
+        if paused.is_empty() {
+            self.restart.clear();
+            self.foreman_clear = pause::ForemanClear::default();
+            self.woke = pause::Woke::default();
+            return;
+        }
+        // No publish yet: Orca not read, so `seen` shows it as unavailable.
+        let p = self.orca_pub.as_ref();
+        let bells = self.watch.pause_bells();
+        if let Some(p) = p.filter(|p| publish && crate::orca::up(&p.state)) {
+            self.woke.observe(p, &bells);
+            let (foremen, heard) = self.watch.pause_foremen();
+            self.foreman_clear.update(p, foremen, &heard, &paused);
+        }
+        let bells = self.woke.filter(bells);
+        let index = &self.index;
+        let entry = |id| index.index(id).map(|ix| index.get(ix));
+        let v = pause::seen(
+            p,
+            &self.open,
+            &|id| entry(id).map(|e| e.title.to_string()),
+            &|id| entry(id).map(|e| *index.project(e)),
+            &paused,
+            &self.foreman_clear,
+            &bells,
+        );
+        if v != self.restart {
+            self.restart = v;
+            self.log.resync();
+        }
+    }
+
+    /// Open assignment handles of each paused project, for the pause lines (pause-agents C5).
+    /// Called whenever `open` or the pauses change.
+    pub(crate) fn note_pause_audience(&mut self) {
+        let mut a: HashMap<ProjectKey, Vec<Handle>> = self
+            .settings
+            .paused()
+            .filter_map(|(p, _)| parse_project_key(p).ok())
+            .map(|k| (k, Vec::new()))
+            .collect();
+        let mut lines = HashMap::new();
+        if !a.is_empty() {
+            for o in &self.open {
+                let Some(ix) = self.index.index(o.item) else {
+                    continue;
+                };
+                let k = self.index.project(self.index.get(ix));
+                if let Some(hs) = a.get_mut(k) {
+                    hs.push(o.handle);
+                    let reason = self
+                        .project_pause(k.as_str())
+                        .and_then(|c| c.reason.as_deref());
+                    lines.insert(o.handle, paused_line(k.as_str(), reason));
+                }
+            }
+        }
+        *self
+            .paused_lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(lines);
+        self.watch.set_pause_audience(a);
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.
@@ -948,6 +1073,7 @@ impl Core {
             self.verify_seals();
         }
         self.load_projects();
+        self.note_pause_audience();
     }
 
     /// Loads each id and recomputes its derived data (DE4); `creates` learns `Created` keys.
@@ -1046,6 +1172,11 @@ impl Core {
     /// Cold scan counter, shared with the Orca thread's meter (R3.2 hold).
     pub fn scans(&self) -> Arc<AtomicU32> {
         Arc::clone(&self.scans)
+    }
+
+    /// The map `note_pause_audience` rebuilds, shared with the CLI listener (pause-agents C6).
+    pub fn paused_lines(&self) -> PausedLines {
+        Arc::clone(&self.paused_lines)
     }
 
     /// Last cold scan duration in ms (R1.6).
@@ -1237,6 +1368,7 @@ impl Core {
         once: Option<&pernix_model::OnceAgent>,
     ) -> Result<StartReady, CoreError> {
         let (slot, item) = self.load(id)?;
+        self.refuse_paused(&item)?;
         may_spawn(&item, actor)?;
         let Actor::Agent(caller) = actor else {
             return Err(CoreError::BadRequest("actor"));
@@ -1287,6 +1419,7 @@ impl Core {
     /// First start check (C8): `actor` may spawn on `id`, before any terminal check.
     pub fn start_may_spawn(&mut self, id: ItemId, actor: &Actor) -> Result<(), CoreError> {
         let (_, item) = self.load(id)?;
+        self.refuse_paused(&item)?;
         may_spawn(&item, actor)
     }
 
@@ -1299,6 +1432,7 @@ impl Core {
         actor: &Actor,
     ) -> Result<pernix_model::RoleAgent, CoreError> {
         let (_, item) = self.load(id)?;
+        self.refuse_paused(&item)?;
         let board = self.role_board();
         let once = req.once.as_ref();
         pernix_rules::role_agent::check_role_start(&item, req.role, once, actor, &self.matrix)
@@ -1545,6 +1679,7 @@ impl Core {
         now: Millis,
     ) {
         note_open(&mut self.open, item);
+        self.note_pause_audience();
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
@@ -1909,6 +2044,8 @@ impl Core {
                 message_questions: human
                     .then(|| u32::try_from(self.messages.questions()).unwrap_or(u32::MAX))
                     .filter(|n| *n > 0),
+                pauses: Some(self.pause_views()).filter(|p| !p.is_empty()),
+                restart: self.settings.paused().next().map(|_| self.restart.clone()),
             },
             out,
         );
@@ -2488,7 +2625,7 @@ impl Core {
     }
 
     /// Writes `next` to `settings.json`, then swaps it in; a failed write changes nothing.
-    fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
+    pub(crate) fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
         settings::save(&self.cfg.data, &next).map_err(|e| {
             CoreError::Store(StoreError::Io {
                 path: self.cfg.data.0.join("settings.json"),
@@ -3643,7 +3780,9 @@ impl Core {
         let w = self.watch.ack_key(k).ok_or(CoreError::NoWatch)?;
         let (index, open) = (&self.index, self.all_open());
         self.watch
-            .ack(w, a, now, |id| !open || index.index(id).is_some())
+            .ack(w, a, now, |id| !open || index.index(id).is_some())?;
+        self.restart_seen(false);
+        Ok(())
     }
 
     /// Read marks damage found at start (system status): when, bytes moved aside.
@@ -3720,6 +3859,7 @@ impl Core {
         self.note_foreman();
         // Every Orca publish passes here: project members follow its repo -> project map.
         self.observe_projects(snap);
+        self.restart_seen(true);
     }
 
     /// Earliest doorbell due time; `None` = no cycle can send now. O(keys), no allocation.
@@ -3752,6 +3892,7 @@ impl Core {
         );
         let BellDone { w, since, to, out } = d;
         self.watch.fold_bell(w, since, &to, &out, now);
+        self.restart_seen(false);
     }
 
     /// Notified when a doorbell may be due earlier (DB9).
@@ -3865,7 +4006,8 @@ impl Core {
         }
     }
 
-    /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5) and agent-unreachable.
+    /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5), agent-unreachable and
+    /// paused (R6.1, its project paused while an agent is open).
     /// The crossing shows on read even when no Orca change arrives.
     fn flags(&self, id: ItemId, d: Option<&Derived>) -> FlagSet {
         let Some(d) = d else {
@@ -3884,6 +4026,17 @@ impl Core {
                     raised_at,
                 });
             }
+            let pause = self
+                .index
+                .index(id)
+                .and_then(|ix| self.project_pause(self.index.project(self.index.get(ix)).as_str()));
+            if let Some(c) = pause {
+                f.insert(pernix_model::Flag {
+                    kind: pernix_model::FlagKind::Paused,
+                    reason: pernix_model::FlagReason::Paused,
+                    raised_at: c.at,
+                });
+            }
         }
         f
     }
@@ -3899,6 +4052,8 @@ impl Core {
 
     /// Rebuilds the matrix on a catalog or Orca up/down change (C14, R12.4); else no allocation.
     pub fn sync_matrix(&mut self, p: &Published) {
+        // Every publish passes here first, before `watch_orca` runs the restart view (C9).
+        self.orca_pub = Some(p.clone());
         let up = crate::orca::up(&p.state);
         let cat = &p.snap.catalog;
         if let Some((rows, was_up)) = &self.matrix_in
@@ -4728,6 +4883,26 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
 
 #[cfg(test)]
 mod tests {
+    /// API-1 (review round 1): the header reason is cut to 200 chars at a char boundary, then
+    /// "...", control chars become spaces; a short reason and none stay whole.
+    #[test]
+    fn paused_line_cuts_long_reason() {
+        let long = format!("Grün\nstop {}", "x".repeat(4096));
+        let want = format!("Grün stop {}", "x".repeat(190));
+        assert_eq!(
+            &*super::paused_line("proj", Some(&long)),
+            format!("Agents are paused in proj: {want}.... Wait for resume.")
+        );
+        assert_eq!(
+            &*super::paused_line("proj", Some("Orca Restart")),
+            "Agents are paused in proj: Orca Restart. Wait for resume."
+        );
+        assert_eq!(
+            &*super::paused_line("proj", None),
+            "Agents are paused in proj. Wait for resume."
+        );
+    }
+
     #[test]
     fn owner_login_needs_exactly_one_match() {
         let own = |l: &[&str]| l.iter().map(|&s| s.into()).collect::<Vec<Box<str>>>();

@@ -64,6 +64,7 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
     info.project.name === "mobile"
       ? [
           "Skip to content",
+          "Pause agents",
           "New item",
           "Account menu",
           "Board",
@@ -79,6 +80,7 @@ test("Tab order through the header and navigation", async ({ fake, page }, info)
           "Projects",
           "System",
           "Settings",
+          "Pause agents",
           "New item",
           "Account menu",
         ];

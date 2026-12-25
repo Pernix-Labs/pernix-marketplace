@@ -17,6 +17,7 @@ export function Banner({
   title,
   children,
   action,
+  iconAction,
   size = "desktop",
   role,
 }: {
@@ -24,6 +25,8 @@ export function Banner({
   title: ComponentChildren;
   children?: ComponentChildren;
   action?: ComponentChildren;
+  /** Icon-only action at the right at every size; the text wraps beside it. */
+  iconAction?: ComponentChildren;
   size?: "desktop" | "mobile";
   role?: "alert" | "status";
 }) {
@@ -38,6 +41,7 @@ export function Banner({
         {size === "mobile" && action && <div class="px-banner__action">{action}</div>}
       </div>
       {size === "desktop" && action}
+      {iconAction && <div class="px-banner__icon-action">{iconAction}</div>}
     </div>
   );
 }

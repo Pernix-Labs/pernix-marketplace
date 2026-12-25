@@ -42,7 +42,7 @@ sequenceDiagram
 ```
 
 1. **Request.** H (UI or CLI) or FM records `request-start` on a Planned item. The item shows `waiting: foreman` / `start-requested`, and each watcher gets a line ending `| run: pernix item start <id>`. Requests are never blocked by the limit.
-2. **Check.** Only the foreman spawns. The daemon evaluates the T4/T5 row and the matrix, counts the limit including other items' leases, and takes the lease. A second check while the lease is live is refused `AssignmentOpen` ("Start already in progress"), so two concurrent starts give one `worker-start`.
+2. **Check.** Only the foreman spawns. The daemon evaluates the T4/T5 row and the matrix, counts the limit including other items' leases, and takes the lease. A second check while the lease is live is refused `AssignmentOpen` ("Start already in progress"), so two concurrent starts give one `worker-start`. A paused project refuses first, `ProjectPaused` (exit 10), before any other check, for item and role starts ([pause events](watch-doorbell.md#pause-events)). `request-start` is still recorded.
 3. **Spawn.** The CLI runs `worker-start` with the caller's env and `--from` = the caller's current Orca handle, sent by the daemon in the plan. `--model` only when the agent offers models; `--effort` only with `--model` and only when Orca lists it for that model.
 4. **Record.** The daemon resolves the worktree from the Orca reads (3 s read-now wait) and commits `Start` (Planned -> Specifying or In Progress) with one assignment record. `starting` and `outcome_unknown` receipts are recorded with a warning; `outcome_unknown` raises `attention` at once.
 

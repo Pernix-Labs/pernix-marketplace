@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use pernix_engine::board::IndexBoard;
 use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::roots::Root;
+use pernix_engine::settings;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::text::{
     parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
@@ -1731,4 +1732,37 @@ fn cards_per_column_who_may_set() {
     };
     check(core);
     check(env.core());
+}
+
+/// pause-agents C1: `projectPauses` reads back, the last change of a project decides, an
+/// unreadable entry is dropped, a save keeps the other keys.
+#[test]
+fn project_pauses_round_trip_drops_bad_entry_keeps_other_keys() {
+    let env = Env::new();
+    env.write_settings(
+        r#"{"inProgressLimit":5,"later":[1],"projectPauses":[
+            {"project":"pernix","paused":true,"reason":"Orca Restart","at":10,"by":"human","quote":"stop it"},
+            {"bogus":true},
+            {"project":"api","paused":true,"at":11,"by":"human"},
+            {"project":"api","paused":false,"at":12,"by":"human"}
+        ]}"#,
+    );
+    let data = DataDir(env.data());
+    let s = settings::load(&data, Millis(0));
+    assert_eq!(s.pauses.len(), 3);
+    let paused: Vec<_> = s.paused().map(|(k, c)| (k.to_owned(), c.at)).collect();
+    assert_eq!(paused, [("pernix".to_owned(), Millis(10))]);
+    settings::save(&data, &s).unwrap();
+    assert_eq!(
+        file(&env),
+        serde_json::json!({
+            "inProgressLimit": 5,
+            "later": [1],
+            "projectPauses": [
+                {"project": "pernix", "paused": true, "reason": "Orca Restart", "at": 10, "by": "human", "quote": "stop it"},
+                {"project": "api", "paused": true, "at": 11, "by": "human"},
+                {"project": "api", "paused": false, "at": 12, "by": "human"}
+            ]
+        })
+    );
 }

@@ -14,7 +14,7 @@ Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirement
 | Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
 | Ring | `crates/pernix-orca/src/bell.rs` | `Mailbox` (`run:run_…` or `term_…`, validated constructors only), `Ring { to, events }`, pinned 13-element argv, `ring(cli, &Ring, roots) -> Outcome` (`Accepted`, `Held`, `NotFound`, `Failed(Code)`). Subject and body built from fixed text and the count. |
 | Spawner | `crates/pernix-orca/src/cli.rs` | `Cli::run_argv`, shared with the reader's CLI fallback: env cleared to `Config.cli_env` (`PATH`, `HOME`, `TMPDIR`), cwd `/`, 15 s kill, stdout cap, envelope parse. |
-| Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines, notes and a foreman's messages in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
+| Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines, notes, a foreman's messages and pause lines in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
 | Tripwires | `crates/pernix-daemon/tests/nospawn.rs` | `only_bell_writes_to_orca`, `ring_only_from_lane`, `bell_crate_links_no_model`, amended `daemon_sources_never_name_orca_writes`. |
 
 ## Flow
@@ -61,13 +61,23 @@ A message from the web app to the foreman, and each answer to the foreman's ques
 - **What is owed.** Worked out, not stored: the events of unfinished messages minus what the key acknowledged. `Watch.messages` is rebuilt from `<data>/messages/` at start. Each Orca change owes the missing ones to every foreman key with no live stream. An Orca change skips a key whose cycle is `blind`: that cycle ends only on a drain, which brings all messages. A newly stored message or answer is owed to such a key too. So a late foreman, a restart, and a crash between store and ring all end in a delivery, and a message waits without limit while no foreman runs.
 - **Finished before its drain.** The message leaves `Watch.messages`. The next drain drops its owed identity, else the cycle could never end.
 
+## Pause events
+
+Pausing a project's agents rides the same cycle ([pause-agents design](../specs/2026-12-25-pause-agents/design.md), C5).
+
+- **Record.** `<data>/settings.json` key `projectPauses`: append-only list of changes (project, paused, reason, actor, time, quote), like `roleAgents`. The last change of a project is its state. `Core::pause` / `Core::resume` (`crates/pernix-engine/src/pause.rs`): human, or foreman with the human's words as `quote`; all or nothing over the named projects. Routes `POST /api/pauses`, `POST /api/pauses/resume` (both listeners), CLI `pernix project pause|resume --project <key>...`.
+- **Identity.** `EventIdent` with `item` = `NO_ITEM`, `key` = `pz<i>` (`i` = index in `projectPauses`), `group` 0. Frame `event: pause`, `WatchLine::Pause`. No new journal op.
+- **Who.** Foreman keys, plus keys holding an open agent assignment handle of the project (`Watch.pause_audience`, rebuilt by `Core::note_pause_audience`). A resume line goes only to keys that have the pause line delivered. Workers hear it from their coordinator, never from a bell.
+- **What is owed.** `Watch.pauses` holds the last change per project, rebuilt from settings at start. `Watch::pause` sends it to live streams and owes it to the rest; `owe_pauses` runs on every Orca change like messages. A replaced line drops from the owed set at the next drain.
+- **Other readers of the state.** `start_may_spawn` and `role_start_check` refuse first with `ProjectPaused` (exit 10). `Core::flags` adds `paused` to items with an open agent assignment. Callers in a paused project get a `Pernix-Paused` response header on the CLI listener, printed once to stderr by `pernix`. `Board.pauses` and `Board.restart` (per-agent Orca state while any project is paused, `pause::seen`, with `Watch::pause_bells` so a just-rung agent counts as still stopping) drive the web banner, top-bar button and dialogs.
+
 ## Orca-write placement
 
 `pernixd` writes two things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` (`crates/pernix-orca/src/focus.rs`) is its only socket write, from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus sends its name through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
 
 ## Protocol
 
-`PROTOCOL` 10 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 11 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 
@@ -76,6 +86,8 @@ A message from the web app to the foreman, and each answer to the foreman's ques
 8 -> 9 by docs/specs/2026-12-18-priority-size: an older daemon ignores unknown keys of a command and would drop a given priority, size or category silently.
 
 9 -> 10 by docs/specs/2026-12-20-foreman-messages: the watch stream has a new frame and line for messages, which an older CLI does not know. The optional `quote` on `PUT /api/settings/cards-per-column` and the optional `history` in its answer are part of the same step.
+
+10 -> 11 by docs/specs/2026-12-25-pause-agents: the watch stream has a new `pause` frame and line, which an older CLI does not know.
 
 ## Limits
 

@@ -523,7 +523,7 @@ export function Header({
     human.restore && askButton("restore", "danger", "Restore sealed version", !!off),
   ].filter(Boolean);
   const flags = sortedFlags(v);
-  const inNotice = noticed(v);
+  const inNotice = noticed(v, board);
   const say = (reason: FlagReason, kind?: FlagKind) =>
     flagReasonSegs(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
   const said = new Map(

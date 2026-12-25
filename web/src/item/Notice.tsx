@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import type { AttachmentView, EventView, FlagReason, ItemView, Op, Stage } from "../api";
+import type { AttachmentView, Board, EventView, FlagReason, ItemView, Op, Stage } from "../api";
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
+import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
@@ -9,7 +10,8 @@ import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
-import { hhmm } from "../time";
+import { itemPauseBanner, restartSentence } from "../text/pause";
+import { hhmm, useNow } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
@@ -34,6 +36,7 @@ export type NoticeData = {
   title: ComponentChildren;
   body: ComponentChildren;
   action?: NoticeAction;
+  resume?: true;
 };
 
 function lastStatusTo(v: ItemView, to: string) {
@@ -76,15 +79,21 @@ function goneNotice(v: ItemView): NoticeData {
 }
 
 /** The one reason the notice explains; the header says the others. */
-export function noticed(v: ItemView): FlagReason | null {
+export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (sealView(v)) return "seal-mismatch";
   if (isGone(v)) return "terminal-gone";
+  if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
   const flag =
     v.flags.find((f) => f.kind === "attention") ?? v.flags.find((f) => f.kind === "paused");
   return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
 }
 
-export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | null {
+export function noticeFor(
+  v: ItemView,
+  replacedTitle?: string,
+  board?: Board | null,
+  now = 0,
+): NoticeData | null {
   const seal = sealView(v);
   if (seal)
     return {
@@ -95,6 +104,22 @@ export function noticeFor(v: ItemView, replacedTitle?: string): NoticeData | nul
     };
   const r = noticed(v);
   if (r === "terminal-gone") return goneNotice(v);
+  const pause = board?.pauses?.find((p) => p.project === v.project);
+  if (pause) {
+    const banner = itemPauseBanner(pause, now);
+    return {
+      tone: "warning",
+      title: banner.title,
+      body: (
+        <>
+          {banner.lines[0]}
+          <br />
+          {restartSentence(board?.restart ?? [], [pause])}
+        </>
+      ),
+      resume: true,
+    };
+  }
   if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
     const body =
@@ -233,7 +258,8 @@ export function Notice({
   const { writable, system } = useLive();
   const board = useBoard();
   const sup = typeof view.outcome === "object" && view.outcome ? view.outcome.superseded : null;
-  const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title);
+  const now = useNow();
+  const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now);
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
   const a = n.action;
@@ -280,6 +306,7 @@ export function Notice({
         title={n.title}
         size={size}
         role={n.tone === "error" ? "alert" : "status"}
+        iconAction={n.resume && <ResumeAction board={board} mobile={mobile} />}
         action={
           (own || withdraw) && (
             <>

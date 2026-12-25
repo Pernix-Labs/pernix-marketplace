@@ -57,7 +57,7 @@ test('skill emitted for claude, opencode and agy', () => {
   for (const rel of SKILLS) assert.equal(read(rel), SKILL, rel)
   assert.ok(existsSync(join(REPO, 'src/pernix/skills/pernix/SKILL.src.md')))
   const overrides = readdirSync(join(REPO, 'src/pernix/skills/pernix')).filter((f) => f !== 'SKILL.src.md')
-  assert.deepEqual(overrides, [])
+  assert.deepEqual(overrides, ['foreman-resume.md'])
 })
 
 test('build check clean', (t) => {

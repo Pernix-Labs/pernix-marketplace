@@ -11,7 +11,7 @@ import {
   system,
   tamperedItem,
 } from "../../e2e/fake/fixtures";
-import type { Flag, FlagReason, HistoryView, ItemView, Op, PrState } from "../api";
+import type { Board, Flag, FlagReason, HistoryView, ItemView, Op, PrState } from "../api";
 import type { Fail } from "../client/http";
 
 const board = {
@@ -28,10 +28,11 @@ const board = {
     { id: "it_eeeeeeeeee", title: "Dropped item", status: "abandoned", outcome: "dropped" },
   ],
 };
+const live: { board?: Board } = {};
 vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
-  useBoard: () => board,
-  useLive: () => ({ writable: true, system: null }),
+  useBoard: () => live.board ?? board,
+  useLive: () => ({ writable: true, system: null, board: live.board }),
   subscribe: () => () => {},
   onResync: () => () => {},
 }));
@@ -97,6 +98,7 @@ const abandon: Op = {
 afterEach(() => {
   state.view = null;
   state.fail = null;
+  delete live.board;
 });
 
 describe("notice precedence", () => {
@@ -1007,4 +1009,59 @@ test("G2: the commit in a paused notice and the target in a dependency notice ar
   const dep = { dependency: { target: T, until: "implement", abandoned: false } } as FlagReason;
   const blocked = noticeFor(v({ flags: [flag("attention", dep)] }))?.body;
   expect(renderToString(<span>{blocked}</span>)).toContain(`aria-label="Copy ${T}"`);
+});
+
+describe("project pause notice (R6.4)", () => {
+  const pause = {
+    project: "pernix",
+    name: "Pernix",
+    reason: "release",
+    by: "human" as const,
+    at: 0,
+  };
+  const paused = () => {
+    live.board = { ...board, pauses: [pause], restart: [] } as unknown as Board;
+  };
+  test("an assignment pause shows the project banner only", () => {
+    paused();
+    const a = { end: null, pause: { at: 0, sha: "4e1b9c0aa11ce5", note: null } };
+    const s = html(
+      <Notice
+        view={v({
+          project: "pernix",
+          flags: [flag("paused", "paused")],
+          assignments: [a as unknown as ItemView["assignments"][number]],
+        })}
+        mobile={false}
+      />,
+    );
+    expect(s.match(/class="px-banner /g)).toHaveLength(1);
+    expect(s).toContain("Agents paused in Pernix");
+    expect(s).toContain("The agent on this item waits until you resume.");
+    expect(s).toContain("All agents are waiting. You can restart now.");
+    expect(s).toContain('aria-label="Resume agents"');
+    expect(s).not.toContain("Last pushed");
+  });
+  test("the header keeps the start request and attention lines", () => {
+    paused();
+    const view = {
+      ...ASSIGN.requested,
+      project: "pernix",
+      flags: [flag("attention", "no-heartbeat")],
+    };
+    expect(noticeFor(view, undefined, live.board)?.title).toBe("Agents paused in Pernix");
+    const s = html(
+      <Header
+        view={view}
+        mobile={false}
+        canMove
+        system={null}
+        now={0}
+        set={() => {}}
+        fresh={async () => null}
+      />,
+    );
+    expect(s).toContain("Waits for the foreman to start the agent.");
+    expect(s).toContain("The agent has shown no activity since it started.");
+  });
 });

@@ -66,6 +66,8 @@ pub const PROJECT: (&str, &str) = ("GET", "/api/project");
 pub const PROJECT_HISTORY: (&str, &str) = ("GET", "/api/project/history");
 pub const PROJECT_COMMANDS: (&str, &str) = ("POST", "/api/project/commands");
 pub const PROJECT_MIGRATE: (&str, &str) = ("POST", "/api/project/migrate");
+pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
+pub const PAUSES_RESUME: (&str, &str) = ("POST", "/api/pauses/resume");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
 pub const MESSAGE: (&str, &str) = ("GET", "/api/messages/{id}");
 pub const MESSAGE_ASK: (&str, &str) = ("POST", "/api/messages/{id}/ask");
@@ -257,6 +259,8 @@ pub const FORMS: &[Form] = &[
     p(&["project", "context", "rm"], "remove-context"),
     p(&["project", "context", "note"], "add-note"),
     p(&["project", "role-agent"], "set-role-agent"),
+    f(&["project", "pause"], PAUSES),
+    f(&["project", "resume"], PAUSES_RESUME),
     f(&["orca", "read-now"], READ_NOW),
     f(&["repo", "login"], LOGIN),
     f(&["logins", "set"], LOGINS),

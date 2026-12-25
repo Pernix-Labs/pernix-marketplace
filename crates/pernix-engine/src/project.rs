@@ -711,6 +711,7 @@ impl Core {
         let snap = &self.orca_projects;
         let view = ProjectView {
             project: key.as_str(),
+            pause: self.pause_view(key.as_str()),
             charter: fold.charter.and_then(|e| charter_view(e, &html)),
             conflicts: fold
                 .conflicts

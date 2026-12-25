@@ -1,5 +1,6 @@
 import { openMessage, prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
+import { barControl } from "../pause/lazy";
 import { goBack, navigate } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { Copyable } from "../ui/Copyable";
@@ -26,8 +27,9 @@ const Back = ({ to, inHistory = false }: { to: string; inHistory?: boolean }) =>
 );
 
 export function MobileHeader(props: MobileHeaderProps) {
-  const { login } = useLive();
+  const { login, board, system } = useLive();
   const k = useKeys();
+  const { open, ...bar } = barControl(board, system);
   switch (props.variant) {
     case "none":
       return (
@@ -41,6 +43,7 @@ export function MobileHeader(props: MobileHeaderProps) {
           <Brand sub={false} />
           <div class="px-mhead__end">
             <Connection state={props.connection} />
+            <IconButton {...bar} size="touch" disabled={!props.ready} onClick={open} />
             <IconButton
               icon="plus"
               label="New item"
