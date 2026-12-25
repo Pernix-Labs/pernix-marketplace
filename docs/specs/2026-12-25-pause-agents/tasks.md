@@ -211,7 +211,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`tests/pause.rs`): flag only on the item with an open agent assignment, not on another item of the project; gone after resume; an older assignment pause keeps its `raised_at`.
   - Gate: Rust gates, crate `pernix-engine`.
 
-- [ ] 8 Daemon integration test with fake-orca
+- [x] 8 Daemon integration test with fake-orca
   - Deps: 3, 7
   - Files: crates/pernix-daemon/tests/pause.rs
   - Agent: claude:claude-opus-5-5:medium
