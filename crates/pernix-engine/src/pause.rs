@@ -77,8 +77,9 @@ impl Core {
             return Err(CoreError::BadRequest("projects"));
         }
         // Projects named by the Pernix project key, the Orca project name (project_of, D1).
+        // Resume works on the stored pause alone: a project gone from Orca can still resume.
         let rows = &self.orca_projects.projects.rows;
-        if keys.iter().any(|k| !rows.iter().any(|p| *p.name == **k)) {
+        if paused && keys.iter().any(|k| !rows.iter().any(|p| *p.name == **k)) {
             return Err(CoreError::NoEntry("project"));
         }
         if let Some(k) = keys

@@ -2,7 +2,9 @@ import { renderToString } from "preact-render-to-string";
 import { expect, test, vi } from "vitest";
 import type { Board } from "../api";
 import { type LiveState, live } from "../live";
+import { restartSentence } from "../text/pause";
 import type { SelectProps } from "../ui/Select";
+import { resumeState } from "./lazy";
 import { ResumeDialog } from "./ResumeDialog";
 
 const S = vi.hoisted(() => ({ props: null as SelectProps | null }));
@@ -38,4 +40,27 @@ test("Resume dialog: a stopping project is disabled and not chosen (R9.8)", () =
     { value: "beta", label: "beta", disabled: false, helper: "Paused" },
   ]);
   expect(html).toContain("Resume 1 project<");
+});
+
+test("two paused projects, one foreman and one coordinator working: 2 agents (R9.6, R9.7)", () => {
+  const pauses = [
+    { project: "alpha", name: "alpha", by: "human", at: 1 },
+    { project: "beta", name: "beta", by: "human", at: 1 },
+  ];
+  const board = {
+    entries: [],
+    pauses,
+    restart: [
+      { project: "alpha", who: "agent", title: "A1", state: "working" },
+      { project: "alpha", who: "foreman", state: "working" },
+      { project: "beta", who: "foreman", state: "working" },
+    ],
+  } as unknown as Board;
+  expect(restartSentence(board.restart ?? [], board.pauses ?? [])).toBe(
+    "2 agents are still finishing their step.",
+  );
+  expect(resumeState(board)).toEqual({
+    busy: true,
+    label: "Resume agents, 2 agents are still stopping",
+  });
 });

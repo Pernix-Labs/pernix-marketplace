@@ -66,7 +66,7 @@ flowchart LR
 
 - **Purpose:** validate, store, notify (R2.1, R2.3, R5.3, R5.6, R7.1-R7.4, R7.6).
 - **Interfaces:** `Core::pause(req: wire::PauseRequest, actor) -> Result<wire::Pauses, CoreError>`, `Core::resume(req: wire::ResumeRequest, actor) -> Result<wire::Pauses, CoreError>`.
-- Order: actor (human; foreman needs `quote`, else `HumanWordRequired`; other agent `HumanOnly { action: Action::PauseAgents }`) -> `check_quote` -> reason `check_body`, trimmed blank -> `None` -> every project known to Orca (`snap.projects`, same list as `ProjectRow`) -> none already paused (pause) / all paused (resume) -> one append per project, one `save_settings` -> `watch.pauses_changed(..)` -> `log.resync()`. All or nothing: any refusal changes nothing.
+- Order: actor (human; foreman needs `quote`, else `HumanWordRequired`; other agent `HumanOnly { action: Action::PauseAgents }`) -> `check_quote` -> reason `check_body`, trimmed blank -> `None` -> pause: every project known to Orca (`snap.projects`, same list as `ProjectRow`), resume: no Orca lookup, the stored pause alone -> none already paused (pause) / all paused (resume) -> one append per project, one `save_settings` -> `watch.pauses_changed(..)` -> `log.resync()`. All or nothing: any refusal changes nothing.
 - Resume has no stopping check: it works at any time (R7.6).
 - `Core::project_pause(project) -> Option<&ProjectPauseChange>` for C3, C4, C6, C7.
 
@@ -269,3 +269,4 @@ sequenceDiagram
 - 2026-12-25: first draft.
 - 2026-12-25: approved R9 correction: Orca turn state only, unseen agents, other projects, one sentence by priority (C9, C10).
 - 2026-12-25: foreman change request: line bell counts owed and just-rung agents as stopping (C9), busy button aria-disabled not disabled (C10), M1 fields named, Q1 and Q2 ruled.
+- 2026-12-25: ruled by the foreman (code review round 1): resume works on the stored pause alone, no Orca lookup (C2).

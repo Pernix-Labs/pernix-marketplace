@@ -360,10 +360,24 @@ pub type SlotKey = (Box<str>, PathBuf);
 /// First handle -> stderr line of a paused project's agent (pause-agents C6).
 pub type PausedLines = Arc<std::sync::Mutex<Arc<HashMap<Handle, Box<str>>>>>;
 
+/// Reason chars in the `Pernix-Paused` header: the CLI refuses a response head over 4 KiB.
+/// The full reason stays in the watch line and `pernix project show` (foreman ruling).
+const HEADER_REASON_CHARS: usize = 200;
+
 /// R3.7 text: `Agents are paused in <project>: <reason>. Wait for resume.`
 fn paused_line(project: &str, reason: Option<&str>) -> Box<str> {
-    // One header line: a reason's line breaks become spaces.
-    let reason = reason.map(|r| r.replace(char::is_control, " "));
+    // One header line: a reason's line breaks become spaces; a long reason is cut at a char.
+    let reason = reason.map(|r| {
+        let mut out: String = r
+            .chars()
+            .take(HEADER_REASON_CHARS)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        if r.chars().nth(HEADER_REASON_CHARS).is_some() {
+            out.push_str("...");
+        }
+        out
+    });
     match reason {
         Some(r) => format!("Agents are paused in {project}: {r}. Wait for resume.").into(),
         None => format!("Agents are paused in {project}. Wait for resume.").into(),
@@ -4869,6 +4883,26 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
 
 #[cfg(test)]
 mod tests {
+    /// API-1 (review round 1): the header reason is cut to 200 chars at a char boundary, then
+    /// "...", control chars become spaces; a short reason and none stay whole.
+    #[test]
+    fn paused_line_cuts_long_reason() {
+        let long = format!("Grün\nstop {}", "x".repeat(4096));
+        let want = format!("Grün stop {}", "x".repeat(190));
+        assert_eq!(
+            &*super::paused_line("proj", Some(&long)),
+            format!("Agents are paused in proj: {want}.... Wait for resume.")
+        );
+        assert_eq!(
+            &*super::paused_line("proj", Some("Orca Restart")),
+            "Agents are paused in proj: Orca Restart. Wait for resume."
+        );
+        assert_eq!(
+            &*super::paused_line("proj", None),
+            "Agents are paused in proj. Wait for resume."
+        );
+    }
+
     #[test]
     fn owner_login_needs_exactly_one_match() {
         let own = |l: &[&str]| l.iter().map(|&s| s.into()).collect::<Vec<Box<str>>>();

@@ -270,6 +270,21 @@ fn all_or_nothing_and_blank_reason() {
     assert_eq!(paused(&core), [("api".to_owned(), None)]);
 }
 
+/// Foreman ruling (review round 1): resume works on the stored pause alone, no Orca lookup;
+/// pause still needs a project Orca knows.
+#[test]
+fn resume_without_orca_project() {
+    let env = Env::new();
+    let mut core = env.core();
+    core.pause(pause(&["api"], None, None), &Actor::Human)
+        .unwrap();
+    core.observe_projects(&Arc::new(pernix_orca::Snapshot::empty()));
+    let r = core.pause(pause(&["proj"], None, None), &Actor::Human);
+    assert!(matches!(r, Err(CoreError::NoEntry("project"))), "{r:?}");
+    core.resume(resume(&["api"]), &Actor::Human).unwrap();
+    assert_eq!(paused(&core), []);
+}
+
 /// R2.2: a pause is still there after the core reopens.
 #[test]
 fn pause_survives_reopen() {

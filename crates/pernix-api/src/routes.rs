@@ -374,12 +374,18 @@ fn note_paused(parts: &Parts, app: &App, handle: Handle) {
     if lines.is_empty() {
         return;
     }
-    let first = app.published().terms.first(handle);
+    // Every handle of the agent: the map holds the assignment's handle, which `first` no
+    // longer gives once the identity record has expired.
+    let p = app.published();
+    let terms = &p.terms;
+    let line = terms
+        .ids()
+        .handles(handle.as_str(), terms)
+        .iter()
+        .find_map(|h| lines.get(h));
     if let (Some(slot), Some(Ok(v))) = (
         parts.extensions.get::<Paused>(),
-        lines
-            .get(&first)
-            .map(|l| HeaderValue::from_bytes(l.as_bytes())),
+        line.map(|l| HeaderValue::from_bytes(l.as_bytes())),
     ) {
         *lock(&slot.0) = Some(v);
     }

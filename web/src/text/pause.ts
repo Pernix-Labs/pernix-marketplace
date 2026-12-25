@@ -68,9 +68,13 @@ const who = (a: AgentSeen) => {
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** Distinct agents: the restart view lists the foreman once per paused project it owes. */
+export const agentCount = (xs: AgentSeen[]) =>
+  xs.filter((a) => a.who !== "foreman").length + (xs.some((a) => a.who === "foreman") ? 1 : 0);
+
 export function restartSentence(restart: AgentSeen[], scope: PauseView[]): string {
   const inScope = (a: AgentSeen) => scope.some((p) => p.project === a.project);
-  const stopping = restart.filter((a) => a.state === "working" && inScope(a)).length;
+  const stopping = agentCount(restart.filter((a) => a.state === "working" && inScope(a)));
   if (stopping) {
     return stopping === 1
       ? "1 agent is still finishing its step."
@@ -81,7 +85,7 @@ export function restartSentence(restart: AgentSeen[], scope: PauseView[]): strin
   const unseen = restart.find((a) => a.state === "unseen");
   if (unseen) return `Pernix can't see what ${lower(who(unseen))} is doing.`;
   // Working entries left here are outside scope: the in-scope ones returned above.
-  const elsewhere = restart.filter((a) => a.state === "working").length;
+  const elsewhere = agentCount(restart.filter((a) => a.state === "working"));
   if (elsewhere) {
     const rest =
       elsewhere === 1

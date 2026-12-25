@@ -1,7 +1,7 @@
 import { type ComponentType, h, render } from "preact";
 import type { Board, SystemStatus } from "../api";
 import { orcaProjects } from "../text/labels";
-import { resumeBusyName } from "../text/pause";
+import { agentCount, resumeBusyName } from "../text/pause";
 import { toast } from "../ui/toasts";
 
 export const projectsText = (verb: string, n: number) =>
@@ -34,9 +34,14 @@ export function stopping(board: Board | null): Map<string, number> {
 
 /** Resume button state: busy while no paused project has fully stopped (R9.7). */
 export function resumeState(board: Board | null): { busy: boolean; label: string } {
-  const n = [...stopping(board).values()];
+  const m = stopping(board);
+  const n = [...m.values()];
   const busy = n.length > 0 && n.every((x) => x > 0);
-  return { busy, label: busy ? resumeBusyName(n.reduce((a, x) => a + x, 0)) : "Resume agents" };
+  if (!busy) return { busy, label: "Resume agents" };
+  const working = (board?.restart ?? []).filter(
+    (a) => a.state === "working" && a.project !== undefined && m.has(a.project),
+  );
+  return { busy, label: resumeBusyName(agentCount(working)) };
 }
 
 /** Top bar control: Resume once every Orca project is paused (R1.2), else Pause (R1.1). */

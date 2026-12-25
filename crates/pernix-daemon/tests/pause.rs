@@ -325,6 +325,23 @@ async fn pause_rings_refuses_and_resumes() {
         .post_json(&format!("/api/items/{next}/start"), &check())
         .await);
     assert!(plan["lease"].is_string(), "{plan}");
+
+    // 6. API-1 (review round 1): a 4 KiB reason with an umlaut and a line break still lets the
+    // coordinator's calls run (header cut: core.rs `paused_line_cuts_long_reason`); the watch
+    // line keeps the full reason. `PAUSED` holds this process's first line, so no text check.
+    let reason = format!("Grün\nstop {}", "x".repeat(4096));
+    let r = h
+        .post_json(
+            "/api/pauses",
+            &json!({"projects": [PROJECT], "reason": reason}),
+        )
+        .await;
+    assert_eq!(ok(&r)["pauses"][0]["reason"], reason.as_str());
+    let (code, _, err) = pernix(&d, CO, WT, &["item", "show", &open]).await;
+    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = pernix(&d, CO, WT, &["watch", "--drain"]).await;
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains(&"x".repeat(4096)), "{out}");
 }
 
 /// Step 4: the daemon stops after `POST /api/pauses` and before any ring; after the restart the
