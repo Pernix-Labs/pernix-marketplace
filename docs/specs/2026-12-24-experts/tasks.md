@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-25T07:05:00Z
-updatedAt: 2026-12-25T11:30:00Z
+updatedAt: 2026-12-25T12:00:00Z
 approvedAt: null
 ---
 
@@ -15,7 +15,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 **Spec ID:** 2026-12-24-experts
 **Requirements:** [requirements.md](./requirements.md) (v4, approved)
 **Design:** [design.md](./design.md) (approved: experts in Orca terminals, started as agents)
-**Test cases:** [test-cases.md](./test-cases.md) (TC1-TC5: TC1-TC4 screens, TC5 real run by hand)
+**Test cases:** [test-cases.md](./test-cases.md) (TC1-TC4 screens; post-release check in test-cases.md)
 **Item:** it_5d43fb0b0c
 
 Scope: design "Delivery split", this Spec only. CLI `add`, `edit`, `rm`, `list`, `show`, `ask`, `wait`, `stop`, `log`, `verify`, project scope, claude start command and frame, Orca terminal flow, pernixd save, close and stop, record, guards, `WaitingHuman` `ExpertWaiting`, role texts, project History lines, item Expert chats with session dialog. Nothing of it_ca183094ec, it_6ecb454421, it_1398ec9ec3, it_987ccdc321, it_4dffe2cdb3, it_0554371ed7: no Settings group, prompt box, `expert draft`, assign, Suggested, start-prompt line, Required, `ConsultMissing`, global experts, `expert copy`, codex, opencode or agy arms.
@@ -93,7 +93,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
 | 2 | R6.6 (record), R8.1, R8.2, R10.1, D6, D6a 1, D6a 5a, D11 | none |
 | 3 | R6.7, R6.9, R6.10, R9.5, R14.3 (route), D6a 3-5a, D6a 7, D16 4 | none |
 | 4 | R1.1-R1.5, R2.3, R5.1, R5.2, R5.4, R8.3-R8.5, R9.2, R10.4, R14.3, D9, D14 | none |
-| 5 | R6.1-R6.10, R9.1-R9.4, R15.1-R15.3, R16.1, D2, D3, D6a, D8, D16, D17, D18 | TC5 (QA by hand) |
+| 5 | R6.1-R6.10, R9.1-R9.4, R15.1-R15.3, R16.1, D2, D3, D6a, D8, D16, D17, D18 | post-release check in test-cases.md |
 | 6 | D5, HQ1 role rule, HQ3 foreman steps | none |
 | 7 | R2.4, R3.1 | TC1 |
 | 8 | R6.10, R8.2, R11.1, R11.3, R11.4, R14.1, R14.2 | TC2, TC3 |
@@ -244,3 +244,4 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside SLACK needs 
 
 - 2026-12-25: first draft, for the headless-runner design.
 - 2026-12-25: rewritten for the approved design with experts in Orca terminals (Q7): `pernix-agent` crate, runner, `end_agent`, pids and `fake-expert` dropped; 9 tasks, task 5 waits for it_e0d768eef8; tests named per behaviour since test-cases.md keeps TC1-TC5 only; D7a test (foreman msg_768a0e09ba89).
+- 2026-12-25: TC5 references changed to the post-release check in test-cases.md (QA author).
