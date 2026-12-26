@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-26T01:07:14Z
-updatedAt: 2026-12-26T01:07:14Z
-approvedAt: 2026-12-26T01:07:46Z
+updatedAt: 2026-12-26T05:03:04Z
+approvedAt: 2026-12-26T05:03:36Z
 ---
 
 # Test cases: Create and edit experts in Settings, with an AI prompt box
@@ -93,11 +93,11 @@ Covers: R2.5
 Rig S, desktop and phone.
 
 1. New expert, touch nothing, close.
-2. New expert, type only in the description. Close by X, by Escape, by Cancel, by click outside. Each time Keep editing.
+2. New expert, type only in the description. Close by X, by Escape, by Cancel, each time Keep editing. Then click outside.
 3. Close, Discard. Open New expert.
 4. Edit an expert, change one field, close, Discard. Open Edit.
 
-Expected: 1 closes, no question. 2 question with this design's text every time, input stays. 3 empty form. 4 stored values.
+Expected: 1 closes, no question. 2 X, Escape, Cancel: question with this design's text every time, input stays. Click outside: form stays open, no question, input kept. 3 empty form. 4 stored values.
 
 Needs real claude: nothing.
 
@@ -195,3 +195,4 @@ Needs real claude: nothing.
 ## Changelog
 
 - 2026-12-26: first draft.
+- 2026-12-26: TC4 step 2, click outside keeps form open without question (foreman ruling msg_34393ee7fe89, QA run 1 `fail:case`).
