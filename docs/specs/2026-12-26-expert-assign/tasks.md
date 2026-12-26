@@ -125,7 +125,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: vitest: assigned, empty without "0", removed row. Playwright: panel shows both groups, unassign, live update.
   - Gate: Web gate (vitest `src/item/Experts.test.tsx`; Playwright `item-experts.spec.ts budget.spec.ts expert-chats.spec.ts`).
 
-- [ ] 6 Web: Assign and Change dialog, then compare pictures
+- [x] 6 Web: Assign and Change dialog, then compare pictures
   - Deps: 5
   - Files: web/src/item/ExpertAssign.tsx, web/src/item/Experts.tsx, web/src/item/experts.css, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/item-experts.spec.ts, web/e2e/axe.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
