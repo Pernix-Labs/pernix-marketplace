@@ -259,12 +259,17 @@ pub(crate) fn list_item(
                 ),
                 ExpertRowState::RemovedProject => (", removed from the project", String::new()),
             };
+            // A removed expert has no description left, so its row ends at the state.
+            let desc = if a.description.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", a.description)
+            };
             let _ = writeln!(
                 s,
-                "  {} ({}{state}){cant}: {}",
+                "  {} ({}{state}){cant}{desc}",
                 a.name,
                 part_label(a.part),
-                a.description
             );
         }
     }

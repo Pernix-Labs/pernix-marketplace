@@ -565,6 +565,20 @@ fn item_experts_assign_change_unassign_and_list() {
         &ex(&["expert", "rm", "PostgreSQL DBA"]),
         0,
     );
+    let text = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "list", "--item", &item]),
+        0,
+    );
+    assert_eq!(
+        text,
+        format!(
+            "{header}Assigned:\n  PostgreSQL DBA (whole item, removed from the project)\n\
+             Others:\n  Index DBA (suggested: the title mentions Index): Tuning\n"
+        )
+    );
     let json: Value = serde_json::from_str(&expect(
         &d,
         &fakes,
