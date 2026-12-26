@@ -61,7 +61,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: rules: blank gives no-answer, text gives answered. Engine: `done` row without text records `failed: no-answer`, no close. CLI: `ask` with blank `done` row exits 53 with text, no terminal close call.
   - Gate: Rust gate, `pernix-model`, `pernix-rules` (`--test consult`), `pernix-engine` (`--test consult`), `pernix-cli` (`--test expert_ask`). Web: typecheck.
 
-- [ ] 2 Start table with claude, opencode and agy, agy's file, lost first question
+- [x] 2 Start table with claude, opencode and agy, agy's file, lost first question
   - Deps: 1
   - Files: crates/pernix-model/src/consult.rs, crates/pernix-cli/src/role.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/tests/expert_ask.rs
   - Agent: claude:claude-opus-5-5:medium
