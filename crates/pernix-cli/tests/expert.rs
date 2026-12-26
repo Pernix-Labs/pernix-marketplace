@@ -15,6 +15,8 @@ use common::{
     WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, start_world_with,
     until,
 };
+use pernix_api::assist::Hook;
+use pernix_store::assist::{Agent, CLAUDE, CODEX, Spec};
 use serde_json::{Value, json};
 
 const KEY: &str = "project-1";
@@ -46,9 +48,61 @@ const GOOD_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output
 #[cfg(unix)]
 const LINES_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.\n\nAnswer with SQL.\n  Keep it short.","agent":"claude"}}"#;
 
-/// Pernixd's Claude, a shell script set as the daemon's test hook (expert-settings D2): it answers
-/// `auth status` with `signed_in` and a run with the reply, or a failure when signed out.
-/// Unix only: elsewhere no claude is found and the availability reads are `unknown`.
+/// Claude's fake: `auth status` answers `signed_in`, a run prints `run` and exits 0 when signed in.
+#[cfg(unix)]
+fn claude_script(signed_in: bool, run: &str) -> String {
+    let code = i32::from(!signed_in);
+    format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = auth ]; then printf '%s\\n' '{{\"loggedIn\": {signed_in}}}'; exit 0; fi\n\
+         cat >/dev/null\n\
+         printf '%s\\n' '{run}'\n\
+         exit {code}\n"
+    )
+}
+
+/// Codex's fake: `login status` answers `signed_in`, a run prints `run` and exits `code`.
+#[cfg(unix)]
+fn codex_script(signed_in: bool, run: &str, code: i32) -> String {
+    format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = login ]; then\n\
+         if [ \"{signed_in}\" = true ]; then exit 0; fi\n\
+         echo 'Not logged in'; exit 1\n\
+         fi\n\
+         cat >/dev/null\n\
+         printf '%s\\n' '{run}'\n\
+         exit {code}\n"
+    )
+}
+
+/// Pernixd's fake agents as the daemon's test hook (expert-settings D2, assist-agent D8): one
+/// script each, the agents `agents` names and no others.
+#[cfg(unix)]
+fn fake_agents(d: &Daemon, agents: &[(&'static Spec, String)]) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut hooked = Vec::new();
+    for (spec, script) in agents {
+        let dir = d.scratch.root.join(spec.name);
+        std::fs::create_dir_all(&dir).expect("agent dir");
+        let exe = dir.join(spec.name);
+        std::fs::write(&exe, script).expect("fake agent");
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        hooked.push(Agent {
+            spec,
+            exe,
+            env: Vec::new(),
+        });
+    }
+    let (done, _) = std::sync::mpsc::channel();
+    d.running.as_ref().expect("running").assist_hook(Hook {
+        agents: hooked,
+        limit: None,
+        done,
+    });
+}
+
+/// Claude signed in or out, codex signed out. [`fake_claude_reply`] with the run's reply `run`.
 #[cfg(unix)]
 fn fake_claude(d: &Daemon, signed_in: bool) {
     let run = if signed_in {
@@ -62,32 +116,25 @@ fn fake_claude(d: &Daemon, signed_in: bool) {
 /// [`fake_claude`] with the run's reply line `run` (a JSON line, exit 0 when signed in).
 #[cfg(unix)]
 fn fake_claude_reply(d: &Daemon, signed_in: bool, run: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = d.scratch.root.join("claude");
-    std::fs::create_dir_all(&dir).expect("claude dir");
-    let exe = dir.join("claude");
-    let code = i32::from(!signed_in);
-    let script = format!(
-        "#!/bin/sh\n\
-         if [ \"$1\" = auth ]; then printf '%s\\n' '{{\"loggedIn\": {signed_in}}}'; exit 0; fi\n\
-         cat >/dev/null\n\
-         printf '%s\\n' '{run}'\n\
-         exit {code}\n"
+    fake_agents(
+        d,
+        &[
+            (&CLAUDE, claude_script(signed_in, run)),
+            (&CODEX, codex_script(false, "", 1)),
+        ],
     );
-    std::fs::write(&exe, script).expect("fake claude");
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
-    let (done, _) = std::sync::mpsc::channel();
-    d.running
-        .as_ref()
-        .expect("running")
-        .assist_hook(pernix_api::assist::Hook {
-            agent: pernix_store::assist::Agent {
-                spec: &pernix_store::assist::CLAUDE,
-                exe,
-                env: Vec::new(),
-            },
-            done,
-        });
+}
+
+/// Claude signed in with its good reply, and codex with `run` and exit `code`.
+#[cfg(unix)]
+fn fake_codex(d: &Daemon, signed_in: bool, code: i32, run: &str) {
+    fake_agents(
+        d,
+        &[
+            (&CLAUDE, claude_script(true, GOOD_REPLY)),
+            (&CODEX, codex_script(signed_in, run, code)),
+        ],
+    );
 }
 
 #[cfg(not(unix))]
@@ -879,6 +926,90 @@ fn draft_signed_out_names_the_sign_in() {
         "Claude is signed out on this computer. Sign in and try again.\n"
     );
 }
+
+/// The setting picks the agent: codex runs the draft, its last agent message read as the form.
+#[cfg(unix)]
+#[test]
+fn draft_with_codex_setting_runs_codex() {
+    let (d, fakes) = world("expert-draft-codex");
+    fake_codex(&d, true, 0, &codex_line(GOOD_DRAFT));
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "ai-help", "--agent", "codex"],
+        0,
+    );
+    let text = expect(&d, &fakes, &[], &["expert", "draft", "A DBA"], 0);
+    assert!(text.starts_with("Name: PostgreSQL DBA\n"), "{text}");
+}
+
+/// Each draft error names the agent that ran, codex here (assist-agent R6.1-R6.4). Signed out
+/// keeps exit 12, the others exit 18.
+#[cfg(unix)]
+#[test]
+fn draft_errors_name_codex() {
+    let (d, fakes) = world("expert-draft-codex-errors");
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "ai-help", "--agent", "codex"],
+        0,
+    );
+    let cases = [
+        (
+            false,
+            1,
+            String::new(),
+            12,
+            "Codex is signed out on this computer. Sign in and try again.\n",
+        ),
+        (
+            true,
+            2,
+            String::new(),
+            18,
+            "Codex is too old for AI help. Update Codex and try again.\n",
+        ),
+        (
+            true,
+            1,
+            String::new(),
+            18,
+            "Codex couldn't fill in the form. Try again or check `pernix settings ai-help`.\n",
+        ),
+        (
+            true,
+            0,
+            "not a reply".into(),
+            18,
+            "Codex's reply didn't fit the form. Try again or fill it in yourself.\n",
+        ),
+    ];
+    for (signed_in, code, run, want, text) in cases {
+        fake_codex(&d, signed_in, code, &run);
+        assert_eq!(
+            refused(&d, &fakes, &[], &["expert", "draft", "x"], want),
+            text
+        );
+    }
+    // Offered but not found: codex's fake is not hooked.
+    fake_agents(&d, &[(&CLAUDE, claude_script(true, GOOD_REPLY))]);
+    assert_eq!(
+        refused(&d, &fakes, &[], &["expert", "draft", "x"], 18),
+        "Pernix can't find Codex. If it is installed, run `pernix daemon install` again.\n"
+    );
+}
+
+/// A reply line of codex's `--json` output: its last agent message is `draft`.
+#[cfg(unix)]
+fn codex_line(draft: &str) -> String {
+    json!({"type": "item.completed", "item": {"type": "agent_message", "text": draft}}).to_string()
+}
+
+#[cfg(unix)]
+const GOOD_DRAFT: &str = r#"{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.","agent":"claude"}"#;
 
 /// A worker's draft is refused by the daemon with the approved line (expert-settings D6).
 #[test]

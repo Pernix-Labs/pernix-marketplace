@@ -303,8 +303,8 @@ impl Running {
         }
     }
 
-    /// Test hook: the claude `POST /api/experts/draft` runs, and where each run's deleted
-    /// temp dir is reported once it is reaped and the slot is free.
+    /// Test hook: the fake agents `POST /api/experts/draft` runs, the run limit, and where each
+    /// run's deleted temp dir is reported once it is reaped and the slot is free.
     #[doc(hidden)]
     pub fn assist_hook(&self, hook: assist::Hook) {
         self.assist.set_hook(hook);

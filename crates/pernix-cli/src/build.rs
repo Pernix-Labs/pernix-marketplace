@@ -15,8 +15,9 @@ use pernix_model::text::{
 };
 use pernix_model::wire::{
     AddListenAddr, AskMessage, FinishMessage, LoginRequest, LoginsRequest, MarkRead, PairRequest,
-    PushPolicyRequest, RenderRequest, RepoRequest, SetAutoApproveDefault, SetAutoMergeDefault,
-    SetCardsPerColumn, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase, StartReceipt,
+    PushPolicyRequest, RenderRequest, RepoRequest, SetAiHelp, SetAutoApproveDefault,
+    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase,
+    StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -46,7 +47,10 @@ pub struct Route {
 }
 
 impl Route {
-    const fn new((method, path): (&'static str, &'static str), id: Option<Ref>) -> Route {
+    pub(crate) const fn new(
+        (method, path): (&'static str, &'static str),
+        id: Option<Ref>,
+    ) -> Route {
         Route {
             method,
             path,
@@ -309,6 +313,29 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             p.steps
                 .push(mutate(forms::ROLE_AGENTS_SET, None, &body, vec![]));
             p.shape = Shape::RoleAgents;
+        }
+        Cmd::Settings(cli::Settings::AiHelp(a)) => {
+            if a.quote.is_some() && a.agent.is_none() && !a.unset {
+                return Err(usage("--quote needs --agent or --unset"));
+            }
+            if a.agent.is_none() && !a.unset {
+                // Both reads: the run.rs reader joins them into one line.
+                p.steps.push(Step::Read(Route::new(forms::AI_HELP, None)));
+                p.steps
+                    .push(Step::Read(Route::new(forms::AI_HELP_STATE, None)));
+            } else {
+                let body = SetAiHelp {
+                    entry: a.agent.map(|agent| RoleAgent {
+                        agent,
+                        model: a.model,
+                        effort: a.effort,
+                    }),
+                    quote: opt("--quote", check_quote, a.quote.as_ref())?,
+                };
+                p.steps
+                    .push(mutate(forms::AI_HELP_SET, None, &body, vec![]));
+            }
+            p.shape = Shape::AiHelp;
         }
         Cmd::Settings(cli::Settings::CardsPerColumn { n, quote }) => {
             p.steps.push(match n {

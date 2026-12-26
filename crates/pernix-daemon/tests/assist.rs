@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use pernix_store::assist::{Agent, CLAUDE};
+use pernix_store::assist::{Agent, CLAUDE, CODEX, Spec};
+use serde_json::{Value, json};
 use support::Daemon;
 
 /// One fake process's hello line and its open socket.
@@ -47,28 +48,67 @@ fn name(p: &Path) -> String {
         .into_owned()
 }
 
-/// Started daemon with a UI session and fake claude (`env` on top of the run's own).
-fn daemon(tag: &str, env: &[(&str, &str)]) -> (Daemon, String, Receiver<PathBuf>) {
+/// A fake agent of `spec` (the one fake bin plays both) with `env` on top of the run's own.
+fn fake(spec: &'static Spec, env: &[(&str, &str)]) -> Agent {
+    Agent {
+        spec,
+        exe: support::fake_claude_exe(),
+        env: env
+            .iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+            .collect(),
+    }
+}
+
+/// Started daemon with a UI session and the fakes `agents`, and the run limit (`None` = default).
+fn daemon_with(
+    tag: &str,
+    agents: Vec<Agent>,
+    limit: Option<Duration>,
+) -> (Daemon, String, Receiver<PathBuf>) {
     let mut d = Daemon::new(tag);
     let session = support::world::seed_session(&d);
     d.start();
     let (done_tx, done) = std::sync::mpsc::channel();
-    let env = env
-        .iter()
-        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
-        .collect();
     d.running
         .as_ref()
         .expect("running")
         .assist_hook(pernix_api::assist::Hook {
-            agent: Agent {
-                spec: &CLAUDE,
-                exe: support::fake_claude_exe(),
-                env,
-            },
+            agents,
+            limit,
             done: done_tx,
         });
     (d, session, done)
+}
+
+/// Started daemon with a UI session, fake claude (`env` on top of the run's own) and fake codex.
+fn daemon(tag: &str, env: &[(&str, &str)]) -> (Daemon, String, Receiver<PathBuf>) {
+    daemon_with(tag, vec![fake(&CLAUDE, env), fake(&CODEX, &[])], None)
+}
+
+/// The human sets AI help's entry through the UI route.
+fn set_ai_help(d: &Daemon, session: &str, entry: &Value) -> (u16, Value) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let reply = rt.block_on(
+        support::world::human(d, session)
+            .put_json("/api/settings/ai-help", &json!({"entry": entry})),
+    );
+    (reply.status, reply.json())
+}
+
+/// A codex run's prompt: its last agent message is `draft`.
+fn codex_quick(code: u8, draft: &Value) -> String {
+    let line = json!({"type": "item.completed",
+        "item": {"type": "agent_message", "text": draft.to_string()}});
+    format!("-\n-\n{code}\n{line}\n")
+}
+
+/// A run that waits for the release file `release` and then exits with `code`.
+fn held_until(release: &Path, code: u8) -> String {
+    format!("-\n{}\n{code}\n", release.display())
 }
 
 /// Sends the draft request. HTTP/1.0: the streamed body ends with the connection, no chunks.
@@ -239,13 +279,19 @@ fn assist_signed_out_and_bad_reply_lines() {
     let failed = serde_json::json!({"type": "result", "is_error": true});
     let (code, line) = finish(post(&d, &session, &quick(1, &failed), "f1"));
     assert_eq!(code, 200, "{line}");
-    assert_eq!(line, serde_json::json!({"error": "signed-out"}));
+    assert_eq!(
+        line,
+        serde_json::json!({"error": "signed-out", "agent": "claude"})
+    );
 
     let mut bad = good();
     bad["structured_output"]["name"] = " spaces at the ends ".into();
     let (code, line) = finish(post(&d, &session, &quick(0, &bad), "f1"));
     assert_eq!(code, 200, "{line}");
-    assert_eq!(line, serde_json::json!({"error": "bad-reply"}));
+    assert_eq!(
+        line,
+        serde_json::json!({"error": "bad-reply", "agent": "claude"})
+    );
 }
 
 /// An item agent's draft is refused with 403 before any run starts: experts are the human's and
@@ -277,4 +323,146 @@ fn assist_item_agent_gets_403() {
         "{:?}",
         reply.json()
     );
+}
+
+/// A change during a run leaves that run on its agent, and the next run starts the new one
+/// (assist-agent R5.1, R5.2): the errors name the agent that ran.
+#[test]
+fn assist_change_during_run_leaves_the_run_and_next_run_uses_new() {
+    let (d, session, _done) = daemon_with(
+        "assist-change",
+        vec![
+            fake(&CLAUDE, &[]),
+            fake(&CODEX, &[("FAKE_CLAUDE_AUTH", "false")]),
+        ],
+        None,
+    );
+    let release = d.scratch.root.join("release-claude");
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = l.local_addr().expect("addr").port();
+    let http = post(
+        &d,
+        &session,
+        &format!("{port}\n{}\n1\n", release.display()),
+        "f1",
+    );
+    // The run is known started once its child and grandchild say hello.
+    let (_, child) = accept(&l);
+    let (_, grand) = accept(&l);
+    let (code, v) = set_ai_help(&d, &session, &json!({"agent": "codex"}));
+    assert_eq!(code, 200, "{v}");
+    std::fs::write(&release, "").expect("release");
+    eof(child);
+    eof(grand);
+    let (code, line) = finish(http);
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line,
+        json!({"error": "failed", "agent": "claude"}),
+        "{line}"
+    );
+
+    // The next run starts codex, which is signed out here.
+    let (code, line) = finish(post(&d, &session, "-\n-\n1\n", "f2"));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line,
+        json!({"error": "signed-out", "agent": "codex"}),
+        "{line}"
+    );
+}
+
+/// Codex's replies: a draft is read from its last agent message, exit 2 is too old, and a reply
+/// without a draft is bad. Each error line names codex.
+#[test]
+fn assist_codex_replies_name_codex() {
+    let (d, session, _done) = daemon_with(
+        "assist-codex",
+        vec![fake(&CLAUDE, &[]), fake(&CODEX, &[])],
+        None,
+    );
+    let (code, v) = set_ai_help(&d, &session, &json!({"agent": "codex"}));
+    assert_eq!(code, 200, "{v}");
+
+    let (code, line) = finish(post(
+        &d,
+        &session,
+        &codex_quick(0, &good()["structured_output"]),
+        "f1",
+    ));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(line["draft"]["name"], "PostgreSQL DBA", "{line}");
+    assert_eq!(line["draft"]["agent"], "claude", "{line}");
+
+    let (code, line) = finish(post(&d, &session, "-\n-\n2\n", "f1"));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line,
+        json!({"error": "too-old", "agent": "codex"}),
+        "{line}"
+    );
+
+    let (code, line) = finish(post(&d, &session, "-\n-\n0\nnot a reply\n", "f1"));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line,
+        json!({"error": "bad-reply", "agent": "codex"}),
+        "{line}"
+    );
+}
+
+/// A stored agent outside `AI_HELP_AGENTS` is refused before any process starts (assist-agent
+/// D7, R5.4): 409, nothing cancelled, no record written.
+#[test]
+fn assist_stored_agent_outside_the_list_starts_nothing() {
+    let mut d = Daemon::new("assist-outside");
+    let session = support::world::seed_session(&d);
+    std::fs::write(
+        d.data.join("settings.json"),
+        json!({"aiHelp": [{"entry": {"agent": "opencode", "model": null, "effort": null},
+            "at": 5, "by": "human"}]})
+        .to_string(),
+    )
+    .expect("settings.json");
+    d.start();
+    let (done_tx, done) = std::sync::mpsc::channel();
+    d.running
+        .as_ref()
+        .expect("running")
+        .assist_hook(pernix_api::assist::Hook {
+            agents: vec![fake(&CLAUDE, &[]), fake(&CODEX, &[])],
+            limit: None,
+            done: done_tx,
+        });
+    let (code, e) = finish(post(&d, &session, &quick(0, &good()), "f1"));
+    assert_eq!(code, 409, "{e}");
+    assert_eq!(e["kind"], "ai-help-agent", "{e}");
+    assert_eq!(
+        e["message"], "AI help no longer works with opencode.",
+        "{e}"
+    );
+    assert!(done.try_recv().is_err(), "a run started");
+    assert!(!d.data.join("assist.json").exists(), "a run was recorded");
+}
+
+/// A run that reaches the limit at once fails and leaves nothing: no temp dir, no `assist.json`
+/// (assist-agent D14). The run has no sockets, so nothing waits on the fake.
+#[test]
+fn assist_limit_zero_fails_and_leaves_nothing() {
+    let (d, session, done) = daemon_with(
+        "assist-limit",
+        vec![fake(&CLAUDE, &[]), fake(&CODEX, &[])],
+        Some(Duration::ZERO),
+    );
+    let release = d.scratch.root.join("release-never");
+    let (code, line) = finish(post(&d, &session, &held_until(&release, 0), "f1"));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line,
+        json!({"error": "failed", "agent": "claude"}),
+        "{line}"
+    );
+    let dir = done.recv().expect("run done");
+    assert!(!dir.exists(), "temp dir {dir:?} left");
+    assert!(!d.data.join("assist.json").exists(), "assist.json left");
 }

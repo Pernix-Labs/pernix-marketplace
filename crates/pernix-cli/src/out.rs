@@ -7,12 +7,12 @@ use std::io::{self, Write};
 
 use pernix_model::error::{PreFailure, PreconditionReport, RowId};
 use pernix_model::wire::{
-    ActorView, AgentMatrixView, Applied, AssigneeView, AutoApproveDefault, AutoMergeDefault, Board,
-    CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health, InProgressView, ItemPath,
-    ItemView, ListenState, ListenView, LoginBound, MatrixSource, MessageView, Messages,
-    MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered, RepoState, RepoSynced,
-    Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken, Staged, SystemStatus,
-    ThreadStateView, VerifyReason,
+    ActorView, AgentMatrixView, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
+    AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health,
+    InProgressView, ItemPath, ItemView, ListenState, ListenView, LoginBound, MatrixSource,
+    MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
+    RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken,
+    Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{
     AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, Outcome, RoleAgentChange,
@@ -58,6 +58,8 @@ pub enum Shape {
     Listen,
     /// `settings role-agents`, `settings role-agent`: one line per role set globally.
     RoleAgents,
+    /// `settings ai-help`: the entry, its source and, on a read, why it can't run.
+    AiHelp,
     /// `pr merge`: one fixed line; the board flags show what blocks the merge.
     MergeRequested,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
@@ -215,6 +217,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let m: MessageView = decode(&v)?;
             w(writeln!(out, "{} done", m.id))
         }
+        Shape::AiHelp => ai_help(out, &v),
         Shape::RoleAgents => {
             let r: pernix_model::wire::RoleAgents = decode(&v)?;
             let mut s = String::new();
@@ -355,6 +358,37 @@ fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
 }
 
 /// `agent model effort`, `-` for an unset model or effort.
+/// `settings ai-help` (assist-agent design, CLI). A read's `state` adds the second line for a
+/// state that can't run; `unknown` and a set's body add none.
+fn ai_help(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
+    let view: AiHelpView = decode(v)?;
+    let (entry, source) = match &view.entry {
+        Some(e) => (e, "set for all of Pernix"),
+        None => (&view.built_in, "built-in default"),
+    };
+    let mut parts = vec![entry.agent.as_str().to_owned()];
+    if let Some(m) = &entry.model {
+        parts.push(m.as_str().to_owned());
+    }
+    if let Some(e) = &entry.effort {
+        parts.push(format!("effort {}", e.as_str()));
+    }
+    w(writeln!(out, "AI help: {} ({source})", parts.join(", ")))?;
+    let agent = entry.agent.as_str();
+    match v["state"].as_str() {
+        Some("signed-out") => w(writeln!(
+            out,
+            "Can't run: {agent} is signed out on this computer"
+        )),
+        Some("not-installed") => w(writeln!(out, "Can't run: Pernix can't find {agent}")),
+        Some("not-offered") => w(writeln!(
+            out,
+            "Can't run: AI help no longer works with {agent}"
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn role_entry(e: &pernix_model::RoleAgent) -> String {
     format!(
         "{} {} {}",
