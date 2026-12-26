@@ -143,7 +143,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Note: `fake` builds never read Orca's settings, so the permission id is proven by unit tests of 2 and 3, not here.
   - Gate: Rust gate, `pernix-model`, `pernix-rules` (`--test project`), `pernix-cli` (`--lib --test expert --test expert_ask --test agents`), `pernix-daemon` (`--test assist --test project`).
 
-- [ ] 7 Web: agent list, locked fields that fit, chats with the real agent
+- [x] 7 Web: agent list, locked fields that fit, chats with the real agent
   - Deps: 4
   - Files: web/src/system/ExpertForm.tsx, web/src/system/expertFields.ts, web/src/system/expertFields.test.ts, web/src/system/experts.css, web/src/assign/Pickers.tsx, web/src/item/ExpertChats.tsx, web/src/item/ExpertChats.test.tsx, web/src/item/expert-chats.css, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/experts.spec.ts, web/e2e/expert-chats.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
