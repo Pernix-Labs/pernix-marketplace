@@ -653,12 +653,13 @@ impl crate::core::Core {
             }
             _ => Vec::new(),
         };
-        match pernix_rules::consult::check(&line, &item, &lines, &experts) {
+        let global = global_fold(&self.settings.experts);
+        match pernix_rules::consult::check(&line, &item, &lines, &experts, &global) {
             Ok(Accept::Recorded(first)) => return Ok(first.clone()),
             Ok(Accept::Append) => {}
             Err(r) => return Err(consult_refusal(r)),
         }
-        drop(experts);
+        drop((experts, global));
         let now = self.cfg.clock.now();
         let repo = open_repo_mut(&mut self.repos[slot])?;
         repo.append_consult(id, &line, now).map_err(save_error)?;
@@ -714,10 +715,17 @@ impl crate::core::Core {
                 turn,
                 at,
                 expert,
+                rev: asked,
                 terminal,
                 q,
                 files,
             } => {
+                if expert == pernix_model::ExpertRef::Global && asked.is_none() {
+                    return Err(CoreError::BadValue {
+                        field: "rev",
+                        reason: "a global expert needs its rev",
+                    });
+                }
                 let (slot, item, lines) = self.consult_lines(id)?;
                 // An expert turn starts an agent: refused in a paused project (pause-agents C3).
                 self.refuse_paused(&item)?;
@@ -730,15 +738,26 @@ impl crate::core::Core {
                 let machine = self.repos[slot]
                     .machine()
                     .ok_or(CoreError::Unavailable("machine"))?;
-                let kept = match pernix_rules::consult::last_started(&lines, cs) {
+                let global = global_fold(&self.settings.experts);
+                let prev = pernix_rules::consult::last_started(&lines, cs);
+                // The live terminal keeps its definition only for the same expert (D7).
+                let same = prev.is_some_and(|p| {
+                    let posted = match expert {
+                        pernix_model::ExpertRef::Project(pe) => Some((expert, pe)),
+                        pernix_model::ExpertRef::Global => asked
+                            .and_then(|r| pernix_rules::consult::global_expert(r, &global))
+                            .map(|x| (expert, x.id())),
+                    };
+                    posted.is_some() && pernix_rules::consult::expert_of(p, &global) == posted
+                });
+                let kept = match prev {
                     Some(L::Started {
-                        expert: e,
                         terminal: t,
                         rev,
                         name,
                         agent,
                         ..
-                    }) if *t == terminal && *e == expert => Some((*rev, name.clone(), *agent)),
+                    }) if *t == terminal && same => Some((*rev, name.clone(), *agent)),
                     _ => None,
                 };
                 let (rev, name, agent) = match (kept, expert) {
@@ -752,9 +771,14 @@ impl crate::core::Core {
                             .ok_or(CoreError::NoEntry("expert"))?;
                         (Some(d.0), d.1.name.as_str().into(), d.1.agent)
                     }
-                    // Global experts come with it_987ccdc321.
                     (None, pernix_model::ExpertRef::Global) => {
-                        return Err(CoreError::NoEntry("expert"));
+                        let x = asked
+                            .and_then(|r| pernix_rules::consult::global_expert(r, &global))
+                            .filter(|x| x.live());
+                        let d = x
+                            .and_then(|x| Some((x.def_ev.id, x.def()?)))
+                            .ok_or(CoreError::NoEntry("expert"))?;
+                        (Some(d.0), d.1.name.as_str().into(), d.1.agent)
                     }
                 };
                 L::Started {
@@ -775,20 +799,23 @@ impl crate::core::Core {
         })
     }
 
-    /// `POST /api/items/{id}/expert-start`: expert `name` of `id`'s project with its
-    /// instructions, for `pernix expert ask` to build the start command. The start route hands
-    /// the instructions to the CLI of any verified agent so that it can start the expert, a rule
-    /// for the normal path, not a secret store. Refused, nothing written, for an expert terminal
-    /// of any item this machine watches or that the item records (experts Q3, D9), on a sealed
-    /// item, in a paused project (as an agent start) and for an expert not in the item's
-    /// project. An unverified claim never reaches it (`Who`).
+    /// `POST /api/items/{id}/expert-start`: the expert `name` finds for `id` (project, else
+    /// global here, global-experts R3) with its instructions, for `pernix expert ask` to build
+    /// the start command. The start route hands the instructions to the CLI of any verified agent
+    /// so that it can start the expert, a rule for the normal path, not a secret store. Refused,
+    /// nothing written, for an expert terminal of any item this machine watches or that the item
+    /// records (experts Q3, D9), on a sealed item, in a paused project (as an agent start), for
+    /// a name that finds no expert here (one only on another computer too), and for a `session`
+    /// whose expert is another one (D7). An unverified claim never reaches it (`Who`).
     pub fn expert_start(
         &mut self,
         id: ItemId,
         name: &str,
+        session: Option<ConsultId>,
         actor: &Actor,
     ) -> Result<pernix_model::wire::ExpertStartView, CoreError> {
-        let (_, item, lines) = self.consult_lines(id)?;
+        use pernix_rules::expert::Found;
+        let (slot, item, lines) = self.consult_lines(id)?;
         let expert_terminal = |h: &Handle| {
             self.consults.is_expert_terminal(h)
                 || lines.iter().any(
@@ -808,7 +835,45 @@ impl crate::core::Core {
             return Err(consult_refusal(pernix_rules::consult::Refusal::Sealed));
         }
         self.refuse_paused(&item)?;
-        self.project_expert_start(&item.project, name)
+        let here = self.repos[slot]
+            .machine()
+            .ok_or(CoreError::Unavailable("machine"))?;
+        let project = pernix_rules::project::fold(
+            self.projects.iter().flat_map(|p| &p.events),
+            &item.project,
+        );
+        let global = global_fold(&self.settings.experts);
+        let (expert, x) =
+            match pernix_rules::expert::find(name, &project, &global, &lines, Some(here)) {
+                Ok(Found::Project(x)) => (pernix_model::ExpertRef::Project(x.id()), x),
+                Ok(Found::Global(x)) => (pernix_model::ExpertRef::Global, x),
+                Ok(Found::Elsewhere(_)) | Err(pernix_rules::project::ExpertMiss::Missing) => {
+                    return Err(CoreError::NoEntry("expert"));
+                }
+                Err(pernix_rules::project::ExpertMiss::Ambiguous) => {
+                    return Err(CoreError::BadValue {
+                        field: "expert",
+                        reason: "two experts have this name",
+                    });
+                }
+            };
+        if let Some(cs) = session {
+            let prev = pernix_rules::consult::last_started(&lines, cs)
+                .ok_or(CoreError::NoEntry("consultation"))?;
+            if pernix_rules::consult::expert_of(prev, &global) != Some((expert, x.id())) {
+                return Err(CoreError::Rule(RuleError::Consult {
+                    code: pernix_model::ConsultRefusal::OtherExpert,
+                }));
+            }
+        }
+        let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
+        Ok(pernix_model::wire::ExpertStartView {
+            expert,
+            rev: x.def_ev.id,
+            name: d.name.as_str().into(),
+            agent: d.agent,
+            instructions: d.persona.clone(),
+        })
     }
 
     /// `POST /api/items/{id}/consultations`: one line per `Idempotency-Key`; the same key with
@@ -912,7 +977,7 @@ impl crate::core::Core {
             at: self.cfg.clock.now(),
             by: *actor,
         };
-        pernix_rules::consult::check(&stop, &item, &lines, &[])
+        pernix_rules::consult::check(&stop, &item, &lines, &[], &Fold::default())
             .map(drop)
             .map_err(consult_refusal)
     }
@@ -1032,6 +1097,7 @@ fn consult_refusal(r: pernix_rules::consult::Refusal) -> CoreError {
         Refusal::TurnOpen => C::TurnOpen,
         Refusal::NoOpenTurn => C::NoOpenTurn,
         Refusal::StopWho => C::StopWho,
+        Refusal::OtherExpert => C::OtherExpert,
     };
     CoreError::Rule(RuleError::Consult { code })
 }

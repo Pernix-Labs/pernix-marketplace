@@ -3065,8 +3065,8 @@ pub enum ExpertAvailability {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpertStartView {
-    /// Id of the expert's add event.
-    pub expert: ProjectEventId,
+    /// The expert: a project expert by its add event, or this computer's global one.
+    pub expert: crate::consult::ExpertRef,
     /// Id of its last add or edit event.
     pub rev: ProjectEventId,
     pub name: Box<str>,

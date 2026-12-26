@@ -139,14 +139,14 @@ fn source_of(
 // ---- reads ----
 
 /// `GET /api/experts?<query>`, parsed.
-fn lookup_value(d: &Daemon, query: &str, err: &mut dyn Write) -> Result<Value, u8> {
+pub(crate) fn lookup_value(d: &Daemon, query: &str, err: &mut dyn Write) -> Result<Value, u8> {
     let path = format!("/api/experts?{query}");
     let body = d.answer(Method::Get, &path, &[], None, err)?;
     serde_json::from_slice(&body).map_err(|_| project::internal(err))
 }
 
 /// The lookup rows of a parsed `GET /api/experts`.
-fn rows_of<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<ExpertLookup<'a>>, u8> {
+pub(crate) fn rows_of<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<ExpertLookup<'a>>, u8> {
     Vec::<ExpertLookup<'a>>::deserialize(v).map_err(|_| project::internal(err))
 }
 
@@ -164,24 +164,30 @@ fn agents_value(d: &Daemon, err: &mut dyn Write) -> Result<Value, u8> {
     serde_json::from_slice(&body).map_err(|_| project::internal(err))
 }
 
-/// The live experts named `name`, case-insensitive (experts R10.2). Two machines may add one
-/// name, so several match (experts D4 `Ambiguous`).
-fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Vec<&'a ExpertView<'b>> {
-    list.iter()
-        .filter(|e| pernix_model::same_name(e.name, name))
-        .collect()
-}
-
-/// The one expert named `name`: a usage line naming the list command when none, the clash
-/// refusal (rule exit 10) when two.
+/// The one expert an ask of `name` uses among the lookup `rows` (global-experts R3): its
+/// project or global row. A usage line naming the list command when none, the clash refusal
+/// (rule exit 10) when two project experts share it (experts D4 `Ambiguous`), the Appendix B
+/// refusal (rule exit 10) for one only on another computer (R4.4).
 pub(crate) fn named<'a, 'b>(
-    list: &'a [ExpertView<'b>],
+    rows: &'a [ExpertLookup<'b>],
     name: &str,
     err: &mut dyn Write,
 ) -> Result<&'a ExpertView<'b>, u8> {
-    let hits = find(list, name);
+    let hits: Vec<&ExpertLookup<'b>> = rows
+        .iter()
+        .filter(|r| pernix_model::same_name(row_name(r), name))
+        .collect();
     match hits.as_slice() {
-        [e] => Ok(*e),
+        [ExpertLookup::Project(e) | ExpertLookup::Global(e)] => Ok(e),
+        [ExpertLookup::Elsewhere(x)] => {
+            let _ = writeln!(
+                err,
+                "{n} lives only on {m}. Ask from that computer, or run: pernix expert copy \"{n}\" --project",
+                n = x.name,
+                m = x.machine
+            );
+            Err(exit::code(ErrorKind::Rule))
+        }
         [] => Err(project::usage(
             err,
             &format!(
@@ -1164,7 +1170,10 @@ mod tests {
     /// Two live experts named one: edit and rm get the clash line and rule exit 10 (D4, R10.2).
     #[test]
     fn clash_refuses_with_the_rule_exit() {
-        let list = [view(1, "PostgreSQL DBA"), view(2, "postgresql dba")];
+        let list = [
+            ExpertLookup::Project(view(1, "PostgreSQL DBA")),
+            ExpertLookup::Project(view(2, "postgresql dba")),
+        ];
         let mut err = Vec::new();
         assert_eq!(
             named(&list, "PostgreSQL DBA", &mut err).err(),

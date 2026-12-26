@@ -14,11 +14,11 @@ use pernix_model::wire::{
     ActorView, ConsultSessionView, ConsultTurnView, ExpertStartView, ExpertView,
 };
 use pernix_model::{
-    ConsultFile, ConsultId, ConsultLine, ConsultPost, ExpertRef, FailReason, GitFile, GitSnapshot,
-    ItemId, Millis, QUESTION_MAX, RoleAgent, TurnOutcome,
+    ConsultFile, ConsultId, ConsultLine, ConsultPost, FailReason, GitFile, GitSnapshot, ItemId,
+    Millis, QUESTION_MAX, RoleAgent, TurnOutcome,
 };
 use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -98,11 +98,7 @@ pub(crate) fn ask(
     // D18 3: cwd in a worktree of the item's repo.
     let item = get(d, &format!("/api/items/{}", a.item), err)?;
     let item = item.get("item").unwrap_or(&item);
-    let (Some(repo), Some(proj), Some(status)) = (
-        item["repo"].as_str(),
-        item["project"].as_str(),
-        item["status"].as_str(),
-    ) else {
+    let (Some(repo), Some(status)) = (item["repo"].as_str(), item["status"].as_str()) else {
         return Err(project::internal(err));
     };
     let sys = get(d, "/api/system", err)?;
@@ -119,16 +115,9 @@ pub(crate) fn ask(
                 &format!("Run ask from a worktree of {repo}, the repo of {}.", a.item),
             )
         })?;
-    // D18 5: the expert, live and not ambiguous.
-    let pv = get(
-        d,
-        &format!("/api/project?project={}", crate::build::pct(proj)),
-        err,
-    )?;
-    let experts = pernix_model::wire::ProjectView::deserialize(&pv)
-        .map_err(|_| project::internal(err))?
-        .experts
-        .unwrap_or_default();
+    // D18 5: the expert, live and not ambiguous: project, else global here (global-experts R3).
+    let lv = crate::expert::lookup_value(d, &format!("item={}", a.item), err)?;
+    let experts = crate::expert::rows_of(&lv, err)?;
     let e: &ExpertView<'_> = crate::expert::named(&experts, &a.name, err)?;
     // D18 6: agent installed, model in its catalog.
     let av = get(d, "/api/agents", err)?;
@@ -194,7 +183,7 @@ pub(crate) fn ask(
         return Err(exit::code(pernix_model::wire::ErrorKind::Rule));
     }
     // The expert's start; refused in a paused project as every agent start.
-    let body = json!({ "name": e.name }).to_string();
+    let body = json!({ "name": e.name, "session": a.session }).to_string();
     let path = format!("/api/items/{}/expert-start", a.item);
     let start: ExpertStartView =
         serde_json::from_slice(&d.answer(Method::Post, &path, body.as_bytes(), None, err)?)
@@ -268,7 +257,8 @@ pub(crate) fn ask(
         id: cs,
         turn,
         at: now(),
-        expert: ExpertRef::Project(start.expert),
+        expert: start.expert,
+        rev: Some(start.rev),
         terminal: parse_handle(&handle).map_err(|_| project::internal(err))?,
         q: q.as_str().into(),
         files,

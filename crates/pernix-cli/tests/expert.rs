@@ -533,18 +533,18 @@ fn post_line(d: &Daemon, item: &str, key: &str, line: &Value) -> Value {
     r.json()
 }
 
-/// One answered session on `item` by expert `pe`: started, sent and ended. Returns its id.
-fn seed_session(d: &Daemon, item: &str, pe: &str, answer: &str) -> String {
+/// One answered session on `item` by the expert `expert` names (the `expert` and `rev` fields
+/// of the started line): started, sent and ended. Returns its id.
+fn seed_session(d: &Daemon, item: &str, expert: &Value, answer: &str) -> String {
     let handle = common::support::world::handle(WORKER);
-    let started = post_line(
-        d,
-        item,
-        "seed-started-1",
-        &json!({
-            "line": "started", "id": "cs_3f9a12bc04", "turn": 1, "at": 1_767_225_600_100u64,
-            "expert": {"project": pe}, "terminal": handle, "q": "Which index?", "files": [],
-        }),
-    );
+    let mut line = json!({
+        "line": "started", "id": "cs_3f9a12bc04", "turn": 1, "at": 1_767_225_600_100u64,
+        "terminal": handle, "q": "Which index?", "files": [],
+    });
+    for (k, v) in expert.as_object().expect("expert fields") {
+        line[k] = v.clone();
+    }
+    let started = post_line(d, item, "seed-started-1", &line);
     let cs = started["id"].as_str().expect("session id").to_owned();
     post_line(
         d,
@@ -607,7 +607,7 @@ fn seeded(tag: &str) -> (Daemon, PathBuf, String, String) {
         "high",
         KEY,
     );
-    let cs = seed_session(&d, &item, &pe, ANSWER);
+    let cs = seed_session(&d, &item, &json!({"expert": {"project": pe}}), ANSWER);
     (d, fakes, item, cs)
 }
 
@@ -1191,4 +1191,151 @@ fn copy_refused_for_a_taken_name() {
     .expect("json");
     assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
     assert_eq!(rows[0]["scope"], "project");
+}
+
+/// An item whose record holds one answered chat with "Mongo DBA" for all projects from another
+/// computer (global-experts D6): asked here, then this computer loses its global experts and
+/// gets a new machine name. Returns the daemon, fakes, item and the other computer's name.
+fn elsewhere(tag: &str) -> (Daemon, PathBuf, String, String) {
+    let (mut d, fakes, _orca, main) = start_world_with(tag, |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Mongo DBA",
+            "--global",
+            "--about",
+            "Documents",
+            "--persona",
+            "You are a Mongo DBA.",
+        ],
+        0,
+    );
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "Mongo DBA", "--global"],
+        0,
+    ))
+    .expect("json");
+    let rev = shown["rev"].as_str().expect("rev").to_owned();
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    seed_session(&d, &item, &json!({"expert": "global", "rev": rev}), ANSWER);
+    let log: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "log", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let machine = log[0]["machine"].as_str().expect("machine").to_owned();
+    d.stop();
+    let path = d.data.join("settings.json");
+    let mut settings: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("settings")).expect("json");
+    settings["experts"] = json!([]);
+    std::fs::write(&path, settings.to_string()).expect("settings");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.machine", "mac-b7c1"]);
+    d.start();
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    (d, fakes, item, machine)
+}
+
+/// Global-experts R4.6: `list --item` shows an expert only on another computer with the
+/// computer, in text and `--json`.
+#[test]
+fn list_item_shows_an_expert_elsewhere() {
+    let (d, fakes, item, machine) = elsewhere("expert-list-elsewhere");
+    let text = expect(&d, &fakes, &[], &["expert", "list", "--item", &item], 0);
+    assert!(
+        text.contains(&format!("Mongo DBA (only on {machine})")),
+        "{text}"
+    );
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let row = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|r| r["name"] == "Mongo DBA")
+        .expect("Mongo DBA row");
+    assert_eq!(row["scope"], "elsewhere", "{rows}");
+    assert_eq!(row["machine"], machine.as_str(), "{rows}");
+}
+
+/// Global-experts R4.6: `show --item` of an expert only on another computer names the computer,
+/// in text and `--json`, and gives no instructions.
+#[test]
+fn show_item_of_an_expert_elsewhere() {
+    let (d, fakes, item, machine) = elsewhere("expert-show-elsewhere");
+    let text = expect(
+        &d,
+        &fakes,
+        &[],
+        &["expert", "show", "Mongo DBA", "--item", &item],
+        0,
+    );
+    assert!(
+        text.contains(&format!("Mongo DBA lives only on {machine}.")),
+        "{text}"
+    );
+    assert!(!text.contains("You are a Mongo DBA."), "{text}");
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "show", "Mongo DBA", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(shown["scope"], "elsewhere", "{shown}");
+    assert_eq!(shown["machine"], machine.as_str(), "{shown}");
+}
+
+/// Global-experts R4.3: `log` names the computer of a global expert's chat from another
+/// computer, in text and `--json` `from`.
+#[test]
+fn log_names_the_computer_of_a_chat_from_elsewhere() {
+    let (d, fakes, item, machine) = elsewhere("expert-log-from");
+    let text = expect(&d, &fakes, &[], &["expert", "log", "--item", &item], 0);
+    assert!(
+        text.contains(&format!("Mongo DBA (from {machine})")),
+        "{text}"
+    );
+    assert!(text.contains(ANSWER), "{text}");
+    let log: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "log", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(log[0]["from"], machine.as_str(), "{log}");
 }

@@ -1020,30 +1020,6 @@ impl Core {
 }
 
 impl Core {
-    /// The one live expert of `key` named `name` with its instructions, for an expert start.
-    /// Same refusals as [`Core::project_expert`].
-    pub fn project_expert_start(
-        &self,
-        key: &ProjectKey,
-        name: &str,
-    ) -> Result<pernix_model::wire::ExpertStartView, CoreError> {
-        let id = self.project_expert(key, name)?;
-        let fold = rules::fold(all(&self.projects), key);
-        let x = fold
-            .experts
-            .iter()
-            .find(|x| x.id() == id)
-            .ok_or(CoreError::NoEntry("expert"))?;
-        let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
-        Ok(pernix_model::wire::ExpertStartView {
-            expert: id,
-            rev: x.def_ev.id,
-            name: d.name.as_str().into(),
-            agent: d.agent,
-            instructions: d.persona.clone(),
-        })
-    }
-
     /// Id of the one live expert of `key` named `name`, case-insensitive (the CLI's lookup):
     /// `NoEntry("expert")` when none, `BadValue` when two live ones share it (experts D4).
     pub fn project_expert(
