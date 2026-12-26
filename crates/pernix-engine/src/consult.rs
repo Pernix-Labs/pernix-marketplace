@@ -15,9 +15,11 @@ use pernix_model::{
 };
 use pernix_orca::Snapshot;
 use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
+use pernix_rules::expert::from_elsewhere;
+use pernix_rules::project::Fold;
 
 use crate::core::{CoreError, open_repo_mut, save_error};
-use crate::project::actor_view;
+use crate::project::{actor_view, global_fold};
 
 /// The latest turn of one session whose expert terminal runs on this machine.
 #[derive(Clone, Debug)]
@@ -367,7 +369,8 @@ impl Consults {
     /// The item's sessions, oldest first (`GET /api/items/{id}/consultations`), only `only`
     /// when given. `live` and `terminal` come from the last Orca read, never from the lines.
     /// `coordinator`: the assignee's handle, the only asker whose role the board knows. `cli`:
-    /// the CLI listener, which alone gets each turn's `sentAt` and `sentGit`.
+    /// the CLI listener, which alone gets each turn's `sentAt` and `sentGit`. `global`: the global
+    /// experts fold, for `from` of a chat from another computer (global experts D6, D12).
     pub fn sessions<'a>(
         &'a self,
         lines: &'a [ConsultLine],
@@ -375,10 +378,11 @@ impl Consults {
         coordinator: Option<&Handle>,
         only: Option<ConsultId>,
         cli: bool,
+        global: &Fold<'_>,
     ) -> Vec<ConsultSessionView<'a>> {
         let mut out: Vec<ConsultSessionView<'a>> = Vec::new();
-        // Per session: the last turn's terminal and whether it runs on this machine.
-        let mut last: Vec<(u32, &'a str, bool)> = Vec::new();
+        // Per session: the last turn's terminal, whether it runs on this machine, and `from`.
+        let mut last: Vec<(u32, &'a str, bool, Option<&'a str>)> = Vec::new();
         for l in lines.iter().filter(|l| only.is_none_or(|c| c == l.id())) {
             let ix = out.iter().position(|s| s.id == l.id());
             let turn_of = |out: &mut Vec<ConsultSessionView<'a>>, turn: u32| {
@@ -428,11 +432,12 @@ impl Consults {
                         sent_git: None,
                     };
                     let ours = Some(*m) == machine;
+                    let from = from_elsewhere(l, global, machine.as_ref()).then_some(m.as_str());
                     match ix {
                         Some(i) => {
                             out[i].turns.push(t);
                             if *turn > last[i].0 {
-                                last[i] = (*turn, terminal.as_str(), ours);
+                                last[i] = (*turn, terminal.as_str(), ours, from);
                                 out[i].machine = m.as_str();
                             }
                         }
@@ -448,8 +453,9 @@ impl Consults {
                                 turns: vec![t],
                                 live: None,
                                 terminal: None,
+                                from: None,
                             });
-                            last.push((*turn, terminal.as_str(), ours));
+                            last.push((*turn, terminal.as_str(), ours, from));
                         }
                     }
                 }
@@ -501,9 +507,10 @@ impl Consults {
         }
         // `live` from the last turn once every line is in: line order across computers is not
         // time order, so a late `stop` of an ended turn changes nothing.
-        for (s, &(_, terminal, ours)) in out.iter_mut().zip(&last) {
+        for (s, &(_, terminal, ours, from)) in out.iter_mut().zip(&last) {
             s.turns.sort_by_key(|t| t.turn);
             s.terminal = (ours && listed(&self.snap, terminal)).then_some(terminal);
+            s.from = from;
             let Some(t) = s.turns.last().filter(|t| t.ended_at.is_none()) else {
                 continue;
             };
@@ -999,9 +1006,15 @@ impl crate::core::Core {
             pernix_model::Assignee::Agent(i) => item.actors.get(usize::from(i)).map(|a| &a.handle),
             _ => None,
         };
-        let v = self
-            .consults
-            .sessions(&lines, self.repos[slot].machine(), coordinator, only, cli);
+        let global = global_fold(&self.settings.experts);
+        let v = self.consults.sessions(
+            &lines,
+            self.repos[slot].machine(),
+            coordinator,
+            only,
+            cli,
+            &global,
+        );
         out.clear();
         // A `Vec` writer cannot fail.
         let _ = serde_json::to_writer(out, &v);
@@ -1077,7 +1090,7 @@ mod tests {
 
     fn view(lines: &[ConsultLine]) -> serde_json::Value {
         let c = Consults::default();
-        serde_json::to_value(c.sessions(lines, None, None, None, false)).unwrap()
+        serde_json::to_value(c.sessions(lines, None, None, None, false, &global_fold(&[]))).unwrap()
     }
 
     /// DATA-7: one computer recorded the answer, the other a stop; the union puts the stop
@@ -1128,7 +1141,7 @@ mod tests {
         let lines = [started(1, "a", "term_e1"), other];
         let c = Consults::default();
         let only = Some(ConsultId::from_raw([8; 5]));
-        let v = c.sessions(&lines, None, None, only, false);
+        let v = c.sessions(&lines, None, None, only, false, &global_fold(&[]));
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].id, ConsultId::from_raw([8; 5]));
     }

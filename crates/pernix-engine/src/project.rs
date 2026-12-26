@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertView, HISTORY_PAGE_BYTES,
-    MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart,
-    ProjectMigrateRequest, ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
+    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertView,
+    HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView,
+    ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
+    ProjectWriteResult, RulingView,
 };
 use pernix_model::{
     Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
@@ -18,11 +19,13 @@ use pernix_model::{
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
-use pernix_rules::project::{self as rules, ExpertMiss, Refusal, RulingState};
+use pernix_rules::expert::{self, Found};
+use pernix_rules::project::{self as rules, ExpertMiss, Fold, Refusal, RulingState};
 use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
 use crate::events::store_code;
+use crate::settings;
 
 /// `IdCollision` retries with fresh entropy, as for items.
 const TRIES: usize = 4;
@@ -1057,6 +1060,70 @@ impl Core {
                 reason: "two experts have this name",
             }),
         }
+    }
+}
+
+/// Which experts `GET /api/experts` lists (global experts R3): one item's, one project's, or the
+/// global ones only.
+pub enum ExpertScope {
+    Item(ItemId),
+    Project(ProjectKey),
+    Global,
+}
+
+/// The global experts fold over the raw events of `settings.json` (global experts D1).
+pub(crate) fn global_fold(experts: &[ProjectEvent]) -> Fold<'_> {
+    rules::fold(experts.iter(), &settings::global_key())
+}
+
+impl Core {
+    /// `GET /api/experts` JSON into `out` (cleared first): each name once, as
+    /// [`expert::all`] finds it. `reveal`: the reader gets instructions (experts D7a).
+    pub fn experts_lookup(
+        &mut self,
+        scope: &ExpertScope,
+        reveal: bool,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        // This clone's machine: the item's own, else any clone's. Without lines it is never read.
+        let any = self.repos.iter().find_map(|s| s.machine());
+        let (key, lines, here) = match scope {
+            ExpertScope::Item(id) => {
+                let (slot, item, lines) = self.consult_lines(*id)?;
+                (Some(item.project), lines, self.repos[slot].machine())
+            }
+            ExpertScope::Project(k) => {
+                if !self.project_known(k) {
+                    return Err(CoreError::NoEntry("project"));
+                }
+                (Some(*k), Vec::new(), any)
+            }
+            ExpertScope::Global => (None, Vec::new(), any),
+        };
+        let global = global_fold(&self.settings.experts);
+        // No project fold for `scope=global`: the empty one holds no experts.
+        let project = match &key {
+            Some(k) => rules::fold(all(&self.projects), k),
+            None => rules::fold(std::iter::empty(), &settings::global_key()),
+        };
+        let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, here)
+            .into_iter()
+            .filter_map(|f| {
+                Some(match f {
+                    Found::Project(x) => {
+                        ExpertLookup::Project(expert_view(x.added, x.def_ev, reveal)?)
+                    }
+                    Found::Global(x) => {
+                        ExpertLookup::Global(expert_view(x.added, x.def_ev, reveal)?)
+                    }
+                    Found::Elsewhere(e) => ExpertLookup::Elsewhere(e),
+                })
+            })
+            .collect();
+        out.clear();
+        // Wire views hold only serializable data and a `Vec` writer cannot fail.
+        let _ = serde_json::to_writer(out, &views);
+        Ok(())
     }
 }
 

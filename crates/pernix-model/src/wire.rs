@@ -2893,6 +2893,10 @@ pub struct ConsultSessionView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub terminal: Option<&'a str>,
+    /// Computer of a global expert's chat when it is not this one (global experts D12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub from: Option<&'a str>,
 }
 
 /// One question and its end.
