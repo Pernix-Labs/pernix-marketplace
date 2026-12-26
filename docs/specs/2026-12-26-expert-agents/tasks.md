@@ -84,7 +84,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests (steps 1-6, there already): `role.rs`: each entry's command with and without model and effort, per permission choice; shell round trip for opencode of quotes, `$`, backticks, backslashes, line breaks; every `EXPERT_AGENTS` name has an entry; `tools:` line is there and has `run_command`. Existing claude tests stay green unchanged. Runs of `ask` with agy: task 6.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert_ask --test role --test role_start`).
 
-- [ ] 3 Codex entry, one TOML quoting function
+- [x] 3 Codex entry, one TOML quoting function
   - Deps: 2
   - Files: Cargo.lock, crates/pernix-model/src/lib.rs, crates/pernix-model/src/toml.rs, crates/pernix-store/src/assist.rs, crates/pernix-cli/src/role.rs
   - Agent: claude:claude-haiku-5-5:high
