@@ -51,16 +51,11 @@ const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
 
-/// Both-listener routes with no pernix form yet: global experts task 4 adds them (D8, R4).
-const FORM_PENDING: [(&str, &str); 2] =
-    [("GET", "/api/experts"), ("POST", "/api/experts/commands")];
-
 #[test]
 fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.on != On::Ui)
-        .filter(|r| !FORM_PENDING.contains(&(r.method, r.path)))
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
@@ -593,9 +588,6 @@ fn project_forms_map_routes() {
                 "project rulings",
                 "project context",
                 "project context show",
-                // experts D14: the project's experts, read from the same view.
-                "expert show",
-                "expert list"
             ],
             None
         )
@@ -612,6 +604,7 @@ fn project_forms_map_routes() {
         ("expert add", "add-expert"),
         ("expert edit", "edit-expert"),
         ("expert rm", "rm-expert"),
+        ("expert copy", "add-expert"),
     ]
     .map(|(w, g)| (w.to_owned(), Some(g)))
     .to_vec();
