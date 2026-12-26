@@ -6,8 +6,6 @@ import { MatrixPickers } from "../assign/Pickers";
 import { call, type Fail, type Result } from "../client/http";
 import { newKey } from "../client/key";
 import { roleAgents } from "../client/settings";
-import { refusal } from "../project/text";
-import { segsText } from "../text/labels";
 import { Button } from "../ui/Button";
 import { Discard, useLeaveGuard } from "../ui/guard";
 import { Overlay } from "../ui/Overlay";
@@ -18,10 +16,10 @@ import {
   dirty,
   type Fields,
   fresh,
-  KEYS,
   type Key,
   payload,
   pick,
+  refused,
   typed,
 } from "./expertFields";
 import { Line } from "./Row";
@@ -58,21 +56,6 @@ export function fillFailed(
   if (f.type === "api" && f.error.kind === "draft-busy")
     return "Another fill-in is running. Try again when it ends.";
   return f.type === "api" ? FILL_FAILED : LOST;
-}
-
-export function refused(f: Fail): { key?: Key; text: string } {
-  if (f.type === "api" && "bad-request" in f.error.detail) {
-    const b = f.error.detail["bad-request"];
-    const key = KEYS.find((k) => k === b.field);
-    if (key) return { key, text: b.reason ?? segsText(refusal(f).text) };
-  }
-  if (
-    f.type === "api" &&
-    "not-found" in f.error.detail &&
-    f.error.detail["not-found"].id === "expert"
-  )
-    return { text: "Already gone." };
-  return { text: segsText(refusal(f).text) };
 }
 
 export function ExpertForm({

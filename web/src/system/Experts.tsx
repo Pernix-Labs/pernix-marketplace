@@ -1,6 +1,12 @@
 import "./experts.css";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ExpertAvailability, ExpertView, ProjectCommand, ProjectWriteResult } from "../api";
+import type {
+  ExpertAvailability,
+  ExpertLookup,
+  ExpertView,
+  ProjectCommand,
+  ProjectWriteResult,
+} from "../api";
 import { call } from "../client/http";
 import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
@@ -9,13 +15,14 @@ import { loader } from "../pages/lazy";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { useProject } from "../project/useProject";
-import { agentLabel, modelLabel, pernixProjects, type Seg, segsText } from "../text/labels";
+import { agentLabel, modelLabel, pernixProjects, type Seg } from "../text/labels";
 import { Avatar, logoFor } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { Overlay } from "../ui/Overlay";
 import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
+import { refused } from "./expertFields";
 import { Group, Line } from "./Row";
 
 export type Availability = Partial<Record<string, ExpertAvailability>>;
@@ -129,10 +136,7 @@ function CopyWindow({
     const r = await send(to, cmd, newKey());
     if (r.ok) return onCopied(r.value.summary);
     setBusy(false);
-    const f = r.fail;
-    const b =
-      f.type === "api" && "bad-request" in f.error.detail ? f.error.detail["bad-request"] : null;
-    setErr(b?.reason ?? segsText(refusal(f).text));
+    setErr(refused(r.fail).text);
   };
   return (
     <Overlay
@@ -193,16 +197,22 @@ export function Experts({ mobile }: { mobile: boolean }) {
   const globGen = useRef(0);
   const readGlobal = () => {
     const at = ++globGen.current;
-    void call<ExpertView[]>("GET", "/api/experts", { query: { scope: "global" } }).then((r) => {
-      if (at === globGen.current)
-        setGlob((g) => (r.ok ? { list: r.value, failed: false } : { list: g.list, failed: true }));
+    void call<ExpertLookup[]>("GET", "/api/experts", { query: { scope: "global" } }).then((r) => {
+      if (at !== globGen.current) return;
+      if (!r.ok) return setGlob((g) => ({ list: g.list, failed: true }));
+      const list = r.value.filter(
+        (x): x is Extract<ExpertLookup, { scope: "global" }> => x.scope === "global",
+      );
+      setGlob({ list, failed: false });
     });
   };
+  // Before the first system read isAll is true without a choice, so wait for system.
+  const globalOn = isAll && !!system;
   useEffect(() => {
-    if (!isAll) return;
+    if (!globalOn) return;
     readGlobal();
     return onResync(readGlobal);
-  }, [isAll]);
+  }, [globalOn]);
 
   const rows = isAll ? (glob.list ?? []) : (pd.view?.experts ?? []);
   const failed = isAll ? glob.list === null && glob.failed : !!pd.error && !pd.view;
