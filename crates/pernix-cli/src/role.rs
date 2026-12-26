@@ -245,8 +245,8 @@ fn check_values(model: Option<&str>, effort: Option<&str>) -> Result<(), RoleErr
     Ok(())
 }
 
-/// ` --model <m> --effort <e>` and the permission flags Orca gives the human's choice, for a
-/// claude or agy start (roles and experts alike).
+/// ` --model <m> --effort <e>` and the permission flags Orca gives the human's choice, for the
+/// claude, codex and agy starts (roles and experts alike).
 fn flags(
     h: Harness,
     model: Option<&str>,
@@ -858,6 +858,16 @@ mod tests {
         for name in pernix_model::EXPERT_AGENTS {
             assert!(expert_agent(name).is_some(), "{name}");
         }
+    }
+
+    /// Codex is an expert agent only: role starts still refuse it.
+    #[test]
+    fn role_start_still_refuses_codex() {
+        let l = launch("codex", None, None);
+        assert_eq!(
+            build(&l, Some(Permission::Own), false),
+            Err(RoleError::Agent("codex".into()))
+        );
     }
 
     /// D3: agy's file gives the shell (`run_command`) from the built role files' list.

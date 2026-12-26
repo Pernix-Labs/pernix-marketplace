@@ -364,24 +364,27 @@ fn refusals_name_the_reason() {
         "{clash}"
     );
 
-    let codex = refused(
+    let other = refused(
         &d,
         &fakes,
         &env,
         &ex(&[
             "expert",
             "add",
-            "Codex helper",
+            "Cursor helper",
             "--about",
             "a",
             "--persona",
             "b",
             "--agent",
-            "codex",
+            "cursor",
         ]),
         2,
     );
-    assert_eq!(codex, "Experts can't run on codex. Use claude.\n");
+    assert_eq!(
+        other,
+        "Experts can't run on cursor. Use claude, codex, opencode or antigravity.\n"
+    );
 
     let model = refused(
         &d,
@@ -1059,6 +1062,40 @@ fn verify_names_each_quote() {
         0,
     );
     assert_eq!(stdout, format!("ok: matches {cs}#1\nok: matches {cs}#1\n"));
+}
+
+/// `--agent agy` is stored and shown as Orca's id `antigravity` (experts D4).
+#[test]
+fn agy_is_stored_as_antigravity() {
+    let (mut d, fakes) = world("expert-agy-name");
+    install(&mut d, &fakes, &["claude", "antigravity"]);
+    let fm = foreman_env(&d);
+    expect(
+        &d,
+        &fakes,
+        &env_ref(&fm),
+        &ex(&[
+            "expert",
+            "add",
+            "Antigravity helper",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--agent",
+            "agy",
+        ]),
+        0,
+    );
+    let show = expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["expert", "show", "Antigravity helper"]),
+        0,
+    );
+    assert!(show.contains("Agent: antigravity\n"), "{show}");
+    assert!(!show.contains("agy"), "{show}");
 }
 
 /// Adds the expert every availability test lists.

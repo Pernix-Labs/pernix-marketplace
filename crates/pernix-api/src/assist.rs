@@ -701,7 +701,7 @@ impl HttpBody for Lines {
 mod tests {
     use std::sync::atomic::{AtomicU64, AtomicUsize};
 
-    use pernix_model::Millis;
+    use pernix_model::{InlineStr, Millis};
 
     use super::*;
 
@@ -847,6 +847,37 @@ mod tests {
         assert!(matches!(start_failed(&gone), ApiError::AgentMissing(_)));
     }
 
+    /// Signed-out agy marks only agy: claude's cached sign-in stays.
+    #[tokio::test]
+    async fn antigravity_signed_out_leaves_claude_alone() {
+        let probe: Arc<Probe> = Arc::new(|a: &Agent| Some(a.spec.name != "antigravity"));
+        let avail = Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe);
+        let agy = Agent {
+            spec: &run::AGY,
+            exe: PathBuf::from("agy"),
+            env: Vec::new(),
+        };
+        avail.note("claude", &json!({"draft": {}}));
+        assert_eq!(avail.signed_in(&agy).await, Some(false));
+        let c = claude().expect("claude");
+        assert_eq!(avail.signed_in(&c).await, Some(true));
+    }
+
+    /// Signed-out claude marks only claude: agy's sign-in is read on its own.
+    #[tokio::test]
+    async fn claude_signed_out_leaves_antigravity_alone() {
+        let probe: Arc<Probe> = Arc::new(|a: &Agent| Some(a.spec.name != "claude"));
+        let avail = Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe);
+        let agy = Agent {
+            spec: &run::AGY,
+            exe: PathBuf::from("agy"),
+            env: Vec::new(),
+        };
+        let c = claude().expect("claude");
+        assert_eq!(avail.signed_in(&c).await, Some(false));
+        assert_eq!(avail.signed_in(&agy).await, Some(true));
+    }
+
     #[tokio::test]
     async fn codex_signed_out_leaves_claudes_ok_alone() {
         let probes = Arc::new(AtomicUsize::new(0));
@@ -901,6 +932,17 @@ mod tests {
         m.source = MatrixSource::Stale;
         let s: Value = serde_json::from_str(&schema(&m, "claude")).expect("schema json");
         assert_eq!(s["properties"]["agent"]["enum"], json!(["claude"]));
+    }
+
+    #[test]
+    fn schema_offers_only_installed_expert_agents_on_a_fresh_matrix() {
+        let mut m = Matrix::placeholder();
+        let mut codex = m.agents[0].clone();
+        codex.name = InlineStr::new("codex").expect("name");
+        codex.models = Box::new([]);
+        m.agents = vec![m.agents[0].clone(), codex].into();
+        let s: Value = serde_json::from_str(&schema(&m, "claude")).expect("schema json");
+        assert_eq!(s["properties"]["agent"]["enum"], json!(["claude", "codex"]));
     }
 
     #[test]
