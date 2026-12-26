@@ -11,6 +11,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pernix_model::toml::toml_string;
 use serde::{Deserialize, Serialize};
 
 use crate::child::{self, Out, Spawned};
@@ -284,14 +285,6 @@ fn codex_args(
     args.push(format!("developer_instructions={}", toml_string(system)).into());
     args.push("-".into());
     Ok(args)
-}
-
-/// A TOML basic string of `s` (assist-agent D3). JSON escapes are valid TOML; DEL is the one
-/// character JSON leaves raw that TOML forbids.
-pub fn toml_string(s: &str) -> String {
-    serde_json::to_string(s)
-        .unwrap_or_default()
-        .replace('\u{7f}', "\\u007f")
 }
 
 /// `<data>/assist.json`: the open run's leader and its temp dir.

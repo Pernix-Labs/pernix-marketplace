@@ -60,6 +60,7 @@ pub mod status;
 pub mod text;
 pub mod thread;
 pub mod time;
+pub mod toml;
 pub mod wire;
 
 pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};

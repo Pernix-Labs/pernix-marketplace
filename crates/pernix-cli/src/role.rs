@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 pub use pernix_model::AgentRole as Role;
+use pernix_model::toml::toml_string;
 use pernix_orca::{Config, Permission, agent_permission};
 use serde_json::{Value, json};
 
@@ -124,6 +125,7 @@ impl fmt::Display for RoleError {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Harness {
     Claude,
+    Codex,
     OpenCode,
     Agy,
 }
@@ -131,6 +133,7 @@ enum Harness {
 fn harness(agent: &str) -> Result<Harness, RoleError> {
     match agent {
         "claude" => Ok(Harness::Claude),
+        "codex" => Ok(Harness::Codex),
         "opencode" => Ok(Harness::OpenCode),
         "agy" | "antigravity" => Ok(Harness::Agy),
         _ => Err(RoleError::Agent(agent.into())),
@@ -143,6 +146,8 @@ fn harness(agent: &str) -> Result<Harness, RoleError> {
 pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), RoleError> {
     let (prog, agent, args) = match harness(agent)? {
         Harness::Claude => (Prog::Claude, "claude", ["plugin", "list", "--json"]),
+        // Roles don't run on codex (experts only).
+        Harness::Codex => return Err(RoleError::Agent(agent.into())),
         Harness::Agy => (Prog::Agy, "agy", ["plugin", "list", "--json"]),
         Harness::OpenCode => (
             Prog::OpenCode,
@@ -218,6 +223,7 @@ pub fn check_role(role: Role, agent: &str, dir: &Path, env: &Env) -> Result<(), 
 pub fn launch_command(l: &RoleLaunch<'_>, orca: Option<&Config>) -> Result<String, RoleError> {
     let id = match harness(l.agent)? {
         Harness::Claude => "claude",
+        Harness::Codex => "codex",
         Harness::OpenCode => "opencode",
         Harness::Agy => "antigravity",
     };
@@ -261,6 +267,13 @@ fn flags(
         (Harness::Claude, None | Some(Permission::Auto)) => " --permission-mode auto",
         (Harness::Claude, Some(Permission::Ask)) => " --permission-mode default",
         (Harness::Claude, Some(Permission::AcceptEdits)) => " --permission-mode acceptEdits",
+        (Harness::Codex, Some(Permission::Ask)) => {
+            " -a on-request -s read-only -c approvals_reviewer=user"
+        }
+        (Harness::Codex, Some(Permission::Auto)) => " --approve-for-me",
+        (Harness::Codex, Some(Permission::FullAccess)) => {
+            " --dangerously-bypass-approvals-and-sandbox"
+        }
         (_, Some(Permission::FullAccess)) => " --dangerously-skip-permissions",
         (Harness::Agy, Some(Permission::Auto)) => " --mode auto",
         _ => "",
@@ -291,6 +304,9 @@ fn build(
 ) -> Result<String, RoleError> {
     check_values(l.model, l.effort)?;
     let h = harness(l.agent)?;
+    if h == Harness::Codex {
+        return Err(RoleError::Agent(l.agent.into()));
+    }
     let role = &*name(l.role);
     if h == Harness::OpenCode {
         let mut config = json!({ "default_agent": role });
@@ -356,13 +372,20 @@ pub struct ExpertAgent {
 }
 
 /// D1: one entry per name of `EXPERT_AGENTS`, and the agents that come next.
-pub const EXPERT_LAUNCH: [ExpertAgent; 3] = [
+pub const EXPERT_LAUNCH: [ExpertAgent; 4] = [
     ExpertAgent {
         name: "claude",
         start: claude_start,
         signed_in: Some(claude_signed_in),
         // `RoleAgent::builtin`'s model, as before D5.
         model_fallback: Some("opus"),
+        settle: Duration::ZERO,
+    },
+    ExpertAgent {
+        name: "codex",
+        start: codex_start,
+        signed_in: None,
+        model_fallback: None,
         settle: Duration::ZERO,
     },
     ExpertAgent {
@@ -453,6 +476,27 @@ fn claude_signed_in(cwd: &Path, env: &Env) -> bool {
         .filter(|o| o.status.success())
         .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
         .is_some_and(|v| v["loggedIn"] == true)
+}
+
+/// codex takes the instructions as a config value (D2): a TOML string, through `word`. `-m` and
+/// the reasoning effort only when set.
+fn codex_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
+    check_values(l.model, l.effort)?;
+    let instructions = format!("developer_instructions={}", toml_string(&expert_prompt(l)));
+    let mut command = format!("codex -c {}", word(&instructions, false)?);
+    if let Some(m) = l.model {
+        command.push_str(" -m ");
+        command.push_str(&word(m, false)?);
+    }
+    if let Some(e) = l.effort {
+        command.push_str(" -c ");
+        command.push_str(&word(&format!("model_reasoning_effort={e}"), false)?);
+    }
+    command.push_str(&flags(Harness::Codex, None, None, permission, false)?);
+    Ok(Start {
+        command,
+        file: None,
+    })
 }
 
 /// Orca has no permission flag for opencode; without `--standalone` the shared server answers
@@ -693,6 +737,80 @@ mod tests {
         }
     }
 
+    /// Experts D2: codex's command with model and effort, per permission choice; the
+    /// instructions are one TOML string, `; exit` last.
+    #[test]
+    fn expert_command_codex_per_permission_choice() {
+        use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
+        for (p, flags) in [
+            (None, ""),
+            (Some(Own), ""),
+            (
+                Some(Ask),
+                " -a on-request -s read-only -c approvals_reviewer=user",
+            ),
+            (Some(AcceptEdits), ""),
+            (Some(Auto), " --approve-for-me"),
+            (
+                Some(FullAccess),
+                " --dangerously-bypass-approvals-and-sandbox",
+            ),
+        ] {
+            let cmd = expert_command(&expert("You are a DBA.", "codex"), p, false)
+                .unwrap()
+                .command;
+            assert!(
+                cmd.starts_with(
+                    "PERNIX_EXPERT_RUN=cs_3f9a12bc04 codex -c 'developer_instructions=\""
+                ),
+                "{cmd}"
+            );
+            let tail =
+                format!("DBA.\"' -m opus-5.5 -c 'model_reasoning_effort=medium'{flags}; exit");
+            assert!(cmd.ends_with(&tail), "{p:?}: {cmd}");
+        }
+    }
+
+    /// Experts D2: without a model or effort, codex's command has neither `-m` nor the effort.
+    #[test]
+    fn expert_command_codex_without_model_or_effort() {
+        let l = ExpertLaunch {
+            model: None,
+            effort: None,
+            ..expert("You are a DBA.", "codex")
+        };
+        let cmd = expert_command(&l, Some(Permission::Auto), false)
+            .unwrap()
+            .command;
+        assert!(!cmd.contains(" -m "), "{cmd}");
+        assert!(!cmd.contains("model_reasoning_effort"), "{cmd}");
+        assert!(cmd.ends_with("DBA.\"' --approve-for-me; exit"), "{cmd}");
+    }
+
+    /// The shell hands codex the instructions as one TOML string that decodes to the prompt.
+    #[cfg(unix)]
+    #[test]
+    fn codex_instructions_survive_the_shell() {
+        let nasty = "it's \"double\" and 'single', a `backtick`, $HOME, $(id), ${X}, a\\b \\\\ !x ;&|<>*?~#%\nline two\r\n\\";
+        let cmd = expert_command(&expert(nasty, "codex"), None, false)
+            .unwrap()
+            .command;
+        let cmd = cmd.strip_suffix("; exit").unwrap();
+        let script = format!("codex() {{ printf '%s\\0' \"$@\"; }}; {cmd}");
+        let args = ["-c", script.as_str()].map(OsStr::new);
+        let t = std::time::Duration::from_secs(30);
+        let out = spawn::run_inherit(Path::new("/bin/sh"), &args, t).unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let argv: Vec<&str> = text.split_terminator('\0').collect();
+        assert_eq!(
+            argv[2..],
+            ["-m", "opus-5.5", "-c", "model_reasoning_effort=medium"]
+        );
+        let value = argv[1].strip_prefix("developer_instructions=").unwrap();
+        let decoded: String = serde_json::from_str(value).unwrap();
+        assert_eq!(decoded, expert_prompt(&expert(nasty, "codex")));
+    }
+
     /// D15: the frame comes first in the prompt, then the persona.
     #[test]
     fn expert_frame_comes_first() {
@@ -724,12 +842,10 @@ mod tests {
 
     #[test]
     fn expert_command_refuses_other_agents_and_windows() {
-        for agent in ["codex", "agy"] {
-            assert_eq!(
-                expert_command(&expert("p", agent), None, false),
-                Err(RoleError::Agent(agent.into()))
-            );
-        }
+        assert_eq!(
+            expert_command(&expert("p", "agy"), None, false),
+            Err(RoleError::Agent("agy".into()))
+        );
         assert_eq!(
             expert_command(&expert("p", "claude"), None, true),
             Err(RoleError::Shell)
