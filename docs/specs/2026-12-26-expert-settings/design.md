@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-26T00:57:55Z
 updatedAt: 2026-12-26T03:35:59Z
-approvedAt: 2026-12-26T01:04:15Z
+approvedAt: 2026-12-26T03:36:40Z
 ---
 
 # Design: Create and edit experts in Settings, with an AI prompt box
