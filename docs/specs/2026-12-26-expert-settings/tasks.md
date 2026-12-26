@@ -148,7 +148,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: vitest: creator kept after edit; both mark texts; no mark on `unknown`. Playwright: list, empty, remove, mark gone after tab returns, axe, desktop and phone.
   - Gate: Web gate (vitest `src/system/Experts.test.tsx`; Playwright `experts.spec.ts settings.spec.ts`).
 
-- [ ] 8 Web: New and Edit expert form by hand
+- [x] 8 Web: New and Edit expert form by hand
   - Deps: 7
   - Files: web/src/system/ExpertForm.tsx, web/src/system/expertForm.ts, web/src/system/expertForm.test.ts, web/src/system/Experts.tsx, web/src/system/experts.css, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/experts.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
