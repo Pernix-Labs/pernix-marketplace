@@ -1034,7 +1034,7 @@ fn stored_agent(a: AgentName) -> AgentName {
     }
 }
 
-/// The expert agents for a text: `claude, codex or antigravity`.
+/// The expert agents for a text: `claude, codex, opencode or antigravity`.
 fn agent_list() -> String {
     match EXPERT_AGENTS.split_last() {
         Some((last, [])) => (*last).to_owned(),

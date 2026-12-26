@@ -54,7 +54,7 @@ One table, `EXPERT_LAUNCH` in `crates/pernix-cli/src/role.rs`, one entry per nam
 | Agent | Start command | Sign-in | Notes |
 | --- | --- | --- | --- |
 | `claude` | `claude --agents <json> --agent pernix-expert` | own check in the asker's environment | model fallback `opus` |
-| `codex` | `codex -c developer_instructions=<TOML string> [-m <m>] [-c model_reasoning_effort=<e>]` | pernixd: `codex login status`, exit 1 is signed out | trust prompt of the repo root has no Orca row: the idle wait reports it as `waiting` |
+| `codex` | `codex -c developer_instructions=<TOML string> [-m <m>] [-c model_reasoning_effort=<e>]` | pernixd: `codex login status`, exit 0 is signed in, a non-zero exit with "Not logged in" is signed out, any other result is unknown | trust prompt of the repo root has no Orca row: the idle wait reports it as `waiting` |
 | `opencode` | `OPENCODE_CONFIG_CONTENT=<json> opencode --standalone` | unknown: no check | `settle` 2 s |
 | `antigravity` (`agy`) | `agy --add-dir <dir> --agent pernix-expert [--model <m>] [--effort <e>]` | pernixd: `agy login --status`, exit 0 signed in, exit 1 signed out, else unknown | needs its file, below |
 
