@@ -1250,6 +1250,63 @@ fn files_changed_while_the_expert_worked() {
     assert_eq!(std::fs::read_to_string(&file).expect("kept"), "three");
 }
 
+/// pernixd records the end before the CLI looks (the CLI's own rows never say `done`): `ask`
+/// and `wait` still compare the snapshots, and the list reaches the stored turn.
+#[cfg(unix)]
+#[test]
+fn files_changed_when_pernixd_records_the_end_first() {
+    let mut w = world("ask-files-daemon");
+    let file = w.main.join("notes.txt");
+    let working = turn(&w, &[ps("working", SENT + 5, "")], &[list(true)]);
+    let stored = |w: &W, cs: &str| -> Value {
+        let s = w.sessions();
+        let mut all = s.as_array().expect("sessions").iter();
+        let x = all.find(|x| x["id"] == cs).expect("session");
+        x["turns"][0].clone()
+    };
+    let daemon_done = |w: &W| {
+        let mut fx = fixture("worktree.ps.json");
+        fx["worktrees"][0]["agents"] = json!([{"paneKey": "tab-e1:leaf-e1", "state": "done",
+            "agentType": "claude", "address": exp(), "stateStartedAt": SENT + 300,
+            "lastAssistantMessage": "Index."}]);
+        std::fs::write(w.d.fixtures.join("worktree.ps.json"), fx.to_string()).expect("ps");
+    };
+    let ask = |w: &W, extra: &[&str], f: &dyn Fn()| -> Output {
+        w.script(&working);
+        std::fs::write(w.dir().join("fake-orca.hold"), "").expect("hold");
+        std::thread::scope(|s| {
+            let h = s.spawn(|| w.ask(extra, "Which index?"));
+            at_send(w, f);
+            h.join().expect("ask")
+        })
+    };
+
+    let o = ask(&w, &["--wait", "0"], &|| {
+        std::fs::write(&file, "one").expect("change");
+    });
+    assert_eq!(code(&o), Some(50), "{}", dump(&o));
+    let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    daemon_done(&w);
+    restart(&mut w.d, &w.fakes);
+    until("pernixd records the end", || {
+        stored(&w, &cs)["answer"] == "Index."
+    });
+    let o = w.run(&w.asker(), &["expert", "wait", &cs, "--turn", "1"]);
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(advice(&o)["changed_while_working"], json!(["notes.txt"]));
+    assert_eq!(stored(&w, &cs)["changedWhileWorking"], json!(["notes.txt"]));
+
+    // pernixd reads Orca right after the `sent` line.
+    let o = ask(&w, &[], &|| {
+        std::fs::write(&file, "two").expect("change");
+    });
+    assert_eq!(code(&o), Some(52), "{}", dump(&o));
+    let v = advice(&o);
+    assert_eq!(v["changed_while_working"], json!(["notes.txt"]));
+    let cs = v["consultation"].as_str().expect("cs");
+    assert_eq!(stored(&w, cs)["changedWhileWorking"], json!(["notes.txt"]));
+}
+
 /// Review API-3: a question just under 1 MB whose bytes all need a JSON escape passes the
 /// route; the `started` line records it whole.
 #[cfg(unix)]
@@ -1270,11 +1327,11 @@ fn a_question_near_1_mb_of_escapes_is_recorded() {
     assert_eq!(q.len(), big.len());
 }
 
-/// Review DATA-5: an end snapshot that fails (`git status` fails at the end) reports no changed
-/// files.
+/// Review DATA-5: an end snapshot that fails (`git status` fails at the end) reports `null`:
+/// nobody compared.
 #[cfg(unix)]
 #[test]
-fn failed_end_snapshot_reports_no_changes() {
+fn failed_end_snapshot_reports_null() {
     use std::os::unix::fs::PermissionsExt;
     let w = world("ask-no-end-snapshot");
     w.script(&turn(
@@ -1306,7 +1363,7 @@ fn failed_end_snapshot_reports_no_changes() {
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
     assert_eq!(
         advice(&o)["changed_while_working"],
-        json!([]),
+        Value::Null,
         "{}",
         dump(&o)
     );
