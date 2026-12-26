@@ -115,7 +115,7 @@ pub struct Running {
     pub boot: u64,
     minter: routes::Minter,
     listen: Arc<added::Listen>,
-    assist: assist::HookSlot,
+    assist: Arc<assist::Assist>,
     loaded: tokio::sync::watch::Receiver<bool>,
     core: std::sync::Weak<Mutex<Core>>,
     orca: Arc<Shared>,
@@ -209,7 +209,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
     let (loaded_tx, loaded) = tokio::sync::watch::channel(false);
-    let assist = assist::HookSlot::default();
+    let assist = Arc::new(assist::Assist::new(data.0.clone(), start_of(procs.clone())));
     let parts = Parts {
         core: Arc::clone(&core),
         shared: Arc::clone(&shared),
@@ -299,11 +299,11 @@ impl Running {
         }
     }
 
-    /// Test hook: the executable `POST /api/experts/draft` runs, and where each run's deleted
-    /// temp dir is reported once it is reaped.
+    /// Test hook: the claude `POST /api/experts/draft` runs, and where each run's deleted
+    /// temp dir is reported once it is reaped and the slot is free.
     #[doc(hidden)]
     pub fn assist_hook(&self, hook: assist::Hook) {
-        *self.assist.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
+        self.assist.set_hook(hook);
     }
 
     /// Test hook: blocks until the repos are open, or the daemon ended before that.
@@ -376,7 +376,7 @@ struct Parts {
     web: &'static web::Site,
     host: Option<Box<str>>,
     listen: Arc<added::Listen>,
-    assist: assist::HookSlot,
+    assist: Arc<assist::Assist>,
     loaded: tokio::sync::watch::Sender<bool>,
 }
 
@@ -813,6 +813,8 @@ async fn serve(
     while app.inflight.load(Ordering::SeqCst) > 0 && t0.elapsed() < DRAIN {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    // No run outlives pernixd (R3.9): cancelled and reaped before exit.
+    app.assist.close().await;
     // Stopped while the repos open: no write was accepted, so there is nothing to commit, and the
     // open holds the core.
     let Some((seals, ..)) = work else {
