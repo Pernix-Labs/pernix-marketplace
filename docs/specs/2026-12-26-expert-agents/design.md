@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-26T10:16:00Z
-updatedAt: 2026-12-26T10:33:31Z
-approvedAt: 2026-12-26T10:36:23Z
+updatedAt: 2026-12-26T11:12:00Z
+approvedAt: 2026-12-26T11:12:36Z
 ---
 
 # Design: Experts with Codex, OpenCode and Antigravity
@@ -17,7 +17,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Overview
 
-One table, one entry per expert agent. Entry holds everything that differs: Orca id, start command, permission flags, sign-in check. `ask`, turn rule, record, stop stay one code path. Three new entries, plus fixes where claude is fixed in code (F3, F4, F6, F7).
+One table, one entry per expert agent. Entry holds everything that differs: Orca id, start command, permission flags, sign-in check, pause before the first question. `ask`, turn rule, record, stop stay one code path. Three new entries, plus fixes where claude is fixed in code (F3, F4, F6, F7).
 
 ```mermaid
 flowchart TD
@@ -30,24 +30,27 @@ flowchart TD
   W -- prompt --> P[waiting, a person answers in the terminal]
   P --> W
   W -- yes --> X[agy only: delete its file]
-  X --> Q[type question]
+  X --> Z[opencode only: 2 s pause]
+  Z --> Q[type question, once]
   Q --> D{Orca row done after send}
+  Q -- no turn after 10 s, agent idle --> L[failed: not-sent, terminal closed]
   D -- text --> OK[answered]
   D -- no text --> F[failed: no-answer]
 ```
 
 ## Agents: answers and sources
 
-Versions on this Mac: codex-cli 0.180.0, opencode 2.2.4, agy 1.6.4, Orca 1.4.321. Real runs: foreman, 2026-12-26, msg_d975473df5d4 and msg_121e8e025cdc, no prompt came in any of them. No agent run by the author.
+Versions on this Mac: codex-cli 0.180.0, opencode 2.6.7 (first runs: 2.2.4), agy 1.6.4, Orca 1.4.321. Real runs: foreman, 2026-12-26, msg_d975473df5d4, msg_121e8e025cdc and msg_b3f80e46ede3 (opencode 2.6.7, human's default model, no model flag), no prompt came in any of them. No agent run by the author.
 
 | | codex | opencode | antigravity (`agy`) |
 | --- | --- | --- | --- |
-| Instructions | `-c developer_instructions=<TOML string>`, after codex's own base text. Documented key (developers.openai.com/codex/config-reference), answered live (it_9f6321a58d T2) | `OPENCODE_CONFIG_CONTENT`, agent key `system`, replaces base text (opencode.ai/v2/docs/agents), live (it_9f6321a58d B) | Agent file `<dir>/.agents/agents/pernix-expert.md` with `--add-dir <dir> --agent pernix-expert`. Body is system prompt, agy adds its own after it (antigravity.google/docs/subagents), live (T4). No flag for text without a file found |
+| Instructions | `-c developer_instructions=<TOML string>`, after codex's own base text. Documented key (developers.openai.com/codex/config-reference), answered live (it_9f6321a58d T2) | `OPENCODE_CONFIG_CONTENT`, agent key `system`, replaces base text (opencode.ai/v2/docs/agents), live (it_9f6321a58d B). 2.6.7: role held, quotes, `$HOME`, backticks, backslash exact (real run) | Agent file `<dir>/.agents/agents/pernix-expert.md` with `--add-dir <dir> --agent pernix-expert`. Body is system prompt, agy adds its own after it (antigravity.google/docs/subagents), live (T4). No flag for text without a file found |
 | File needed | No | No | Yes |
 | Model, effort | `-m`, `-c model_reasoning_effort=` | `model: "<m>#<effort>"` in agent | `--model`, `--effort` |
 | Question and answer | Typed by Orca, answer read from Orca's row. Agent never calls `orca`, so codex's sandbox block doesn't matter | same | same |
-| Follow-up, same session | Works (real run) | Works (B) | Works (real run) |
-| Normal tools | Yes, ran a command (real run) | Yes | Yes, with a `tools` entry in its file (D3, real run). Without it no shell |
+| Follow-up, same session | Works (real run) | Works (B, 2.6.7 real run) | Works (real run) |
+| Normal tools | Yes, ran a command (real run) | Yes, file read and shell (2.6.7 real run) | Yes, with a `tools` entry in its file (D3, real run). Without it no shell |
+| First question after idle | Arrives | Can get lost (2 of 4 starts, 2.6.7) → D9a | Arrives |
 | Prompts that stop it | Trust, for repo root (T2). Command approval | None seen | Trust, for folder (T4, it_7bdde2fa27). Approval depends on its mode |
 | Not installed | Orca's list (`pernix agents`) | same | same, Orca's id `antigravity` |
 | Signed out | `codex login status`, exit 1 with "Not logged in" (it_3f408dfc20) | No check: providers also come from env and cloud logins, `opencode auth list` can't say signed out (opencode.ai/v2/docs/cli/providers) → unknown, R3.4 | `agy login --status`, exit 0 signed in, 1 otherwise (antigravity.google/docs/cli/reference). Exists in 1.6.4 (real run) |
@@ -95,6 +98,17 @@ Choice not readable: no flag, agent's own default. Claude keeps `auto` as today.
   - New `FailReason::NoAnswer`. Text names the agent and points to its terminal. Nothing of the screen is copied: opencode's error holds a workspace id. This is how Q3 "say what the terminal shows" is met (foreman msg_d975473df5d4).
   - Terminal stays open. A follow-up goes to it. Chat dialog keeps its Open terminal button while the last turn has no answer and that terminal is open. Today the footer goes away when a turn ends.
 - **D9. Prompts (R4).** Nothing new: idle wait returns `blockedReason`, `ask` reports `waiting`, same ask sends it later (it_e0d768eef8). Codex has no Orca row at its trust prompt, so this wait is what holds the first question back. As today, the repeated `ask` opens a new terminal in place of the old one: the agent has saved the trust by then. No pre-trust, no setting of the person changed.
+- **D9a. First question can get lost (foreman msg_b3f80e46ede3).** opencode 2.6.7: idle wait satisfied, send returns ok, input box stays empty, row stays at its boot `done`. Sent 36 to 92 ms after the boot row: 2 of 4 lost. 2 s after idle: 4 of 4 arrive. Two parts:
+  - **Avoid it: pause, opencode only.** Entry field `settle`, 2 s for opencode, zero for others. `open_terminal` waits it after idle, before it returns, so it covers first question and a follow-up in a new terminal. Follow-up in a live terminal: no pause. In `caller.sleep()` steps, asker gone = exit 50, nothing sent. No signal found for "input box ready": idle and boot row both come too early, send receipt says only that input was accepted. Reason goes in a comment at the field. `fake` builds skip the pause (no fixed waits in tests).
+  - **Never hang: one rule, all agents, every turn.** In `follow`, so `ask` and `wait` both have it. Turn counts as lost when all hold, in this order:
+    1. More than 10 s since `sent_at`, compared in ms. Seen start: `working` 270 to 850 ms after send.
+    2. `terminal_wait` says idle, no `blockedReason`. A reason = `waiting`, as in D9. Timeout or error = go on.
+    3. Row read again after that: still `done` with `stateStartedAt` <= `sent_at`. Any other row = go on by the turn rule. Row missing or read failed = go on, never lost.
+  - Clock alone never ends a turn (R4.4): agent must sit idle with no turn begun. A slow model shows `working`, so it isn't touched.
+  - **Then:** record `failed: not-sent`, close the terminal, also one from an earlier turn. Today's text and exit 53: "The question did not reach the expert. Ask again.". Record first, close second, so pernixd doesn't record `closed`.
+  - **Never sent twice:** Pernix sends once and never repeats by itself. Terminal closes before the asker can ask again, so a second ask always meets a new agent, even if the rule was wrong. A follow-up then carries the earlier messages, as today.
+  - pernixd doesn't get the rule: it can't type or ask for idle. Asker gone within 10 s: turn stays open until `wait` or stop, as today.
+  - Rejected: `terminal send --wait-submit`. It proves a started turn, its timeout proves nothing (Orca's guide: "never resend on silence"), and an older Orca refuses it. Row gives the same proof. Rejected: automatic second send, can't be told from a slow start.
 - **D10. Agent in chats (R2.8, F7).** `ConsultSessionView` gains `expertAgent` from the `started` line, which holds it already. `ExpertChats.tsx` and `expert log` use it. No model set: only "Expert".
 - **D11. One list for the web (R5.4, F1).** `AgentMatrixView` entry gains `expert: bool`, set by pernixd from `EXPERT_AGENTS`. Form shows entries with it. Copy in `ExpertForm.tsx` goes away. Same way as `recommended` today.
 - **D11a. Locked fields fit (R1.4).** Agent without listed models: Agent, Model, Effort stand one below the other, full width, on phone and desktop, as in the role agent dialog. Today's side by side fields in this form cut "Agent only, no model/effort choice". `MatrixPickers` marks the two locked fields, one `:has()` rule in `web/src/system/experts.css`. Texts stay. Claude keeps its layout.
@@ -144,6 +158,7 @@ Real web components on the e2e fake server, headless. Desktop light, dark, phone
 | Known signed out | Refused, named, nothing opened or recorded |
 | Sign-in unknown | Goes on. A sign-in screen in the terminal is `waiting` where Orca reports it |
 | Turn ends without text | `failed: no-answer`, exit 53, terminal stays |
+| First question lost (D9a) | `failed: not-sent`, exit 53, terminal closed. Asker asks again |
 | Agent retries by itself, model not available for minutes (agy, real run) | Row stays working, wait goes on, answer is recorded. No clock |
 | Agy's file can't be written | Local error, exit 5, no terminal |
 | Crash with agy's file on disk | pernixd deletes it (D3) |
@@ -160,25 +175,27 @@ Real web components on the e2e fake server, headless. Desktop light, dark, phone
 ## Integration tests
 
 - `crates/pernix-cli/tests/expert.rs` with fake Orca: ask and follow-up per new agent, right permission id read, trust prompt then the same ask, failed turn, signed-out codex refused without a terminal, agy's file mode and removal, also after a killed `ask`.
+- `crates/pernix-cli/tests/expert_ask.rs`, `first_question_lost` (D9a), **task 2**: first send ignored. Fake send returns ok, every row stays at boot `done` before `SENT`, idle wait satisfied. Expect exit 53 with the not-sent text, exactly one `terminal send`, turn recorded `not-sent`, terminal closed after that. Runs with claude, rule is the same for all. No wait: fake `SENT` lies in 1970, so 10 s are over at once. Tests with an old `done` row right after the send now see one idle wait more.
 - `web/e2e/experts.spec.ts`, `expert-chats.spec.ts`: agent list, codex saved without model, locked fields not cut on phone and desktop, logo and failed text. axe as today.
 - No real agent, no wall clock.
 
 ## Real runs before merge (R5.1, foreman)
 
-Per new agent, build of the branch, cheapest model: `pernix expert add`, `ask` with a question that reads a file, trust prompt answered by the human if shown, follow-up with `--session`, `stop`. Permission choice of the human, so `--approve-for-me` and `--mode auto` run here for the first time if he has `auto`. Trust prompt of a new agent wasn't seen in the design runs: use a worktree the agent doesn't know. OpenCode needs a working subscription or a free model (foreman asks human). Then: chat shows right agent, `ps` shows no process left, `<data>/expert-run/` is empty.
+Per new agent, build of the branch, cheapest model: `pernix expert add`, `ask` with a question that reads a file, trust prompt answered by the human if shown, follow-up with `--session`, `stop`. Permission choice of the human, so `--approve-for-me` and `--mode auto` run here for the first time if he has `auto`. Trust prompt of a new agent wasn't seen in the design runs: use a worktree the agent doesn't know. OpenCode runs with the human's default model (provider connected, 2.6.7), so TC6 runs on the reviewed head like TC5 and TC7. Then: chat shows right agent, `ps` shows no process left, `<data>/expert-run/` is empty.
 
 ## Order of work (foreman 6)
 
-1. First, touches no file of the other two items: start table with opencode and agy entries, agy's file, `expert_ask.rs`, turn rule, engine `consult.rs`.
+1. First, touches no file of the other two items: start table with opencode and agy entries, agy's file, `expert_ask.rs` with D9a (task 2, in its rework), turn rule, engine `consult.rs`.
 2. After it_6ecb454421: `wire.rs` fields and what reads them (`ExpertChats.tsx`, D11), `expert.rs` in CLI, `experts.md` copies.
 3. After it_0554371ed7: `toml_string` move and codex entry, sign-in per agent, Fill in, `ExpertForm.tsx`.
 4. Names go into `EXPERT_AGENTS` last, so no step offers an agent that can't start yet.
 
 ## Open questions
 
-None for the design. OpenCode's real run waits for the human (subscription), doesn't block: built as one entry (foreman msg_121e8e025cdc).
+None.
 
 ## Changelog
 
 - 2026-12-26: first draft, foreman's real runs folded in.
 - 2026-12-26: review round 1: no-answer text names each agent, locked Model and Effort fields stacked so text fits (D11a, P2 rendered again).
+- 2026-12-26: foreman's opencode 2.6.7 runs: lost first question (D9a, test in task 2), version in table, TC6 no longer waits for the human.
