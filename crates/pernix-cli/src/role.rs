@@ -371,7 +371,7 @@ pub struct ExpertAgent {
     pub settle: Duration,
 }
 
-/// D1: one entry per name of `EXPERT_AGENTS`, and the agents that come next.
+/// D1: one entry per name of `EXPERT_AGENTS`.
 pub const EXPERT_LAUNCH: [ExpertAgent; 4] = [
     ExpertAgent {
         name: "claude",
