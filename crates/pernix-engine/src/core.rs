@@ -19,10 +19,10 @@ use pernix_model::wire::{
     ThreadView,
 };
 use pernix_model::{
-    Actor, AgentName, Assignee, AttachmentId, Channel, Command, CreateItem, FlagSet, Handle,
-    IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, Millis, ModelName,
-    Observations, Op, PostId, ProjectKey, QaPhase, RepoKey, Role, RuleError, SealCheck, TextError,
-    TextField, ThreadId, ThreadState,
+    AI_HELP_AGENTS, Actor, AgentName, AiHelpRefusal, Assignee, AttachmentId, Channel, Command,
+    CreateItem, FlagSet, Handle, IdemKey, Item, ItemId, ItemType, MachineName, MediaType,
+    MessageId, Millis, ModelName, Observations, Op, PostId, ProjectKey, QaPhase, RepoKey, Role,
+    RoleAgent, RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -3013,6 +3013,27 @@ impl Core {
         }
     }
 
+    /// Who may set a global value, and the quote's check (it_59e90fcbf6, assist-agent D6): the
+    /// human, or the foreman with the human's quote.
+    fn check_global_set(
+        actor: &Actor,
+        quote: Option<&str>,
+        action: pernix_model::Action,
+    ) -> Result<(), CoreError> {
+        let human = *actor == Actor::Human;
+        let foreman = matches!(actor, Actor::Agent(a) if a.foreman);
+        if !human && !foreman {
+            return Err(CoreError::Rule(RuleError::HumanOnly { action }));
+        }
+        if !human && quote.is_none() {
+            return Err(CoreError::Rule(RuleError::HumanWordRequired));
+        }
+        if let Some(q) = quote {
+            pernix_model::text::check_quote(q).map_err(|e| CoreError::Rule(RuleError::Text(e)))?;
+        }
+        Ok(())
+    }
+
     /// Sets the global entry of a role (it_59e90fcbf6): the human, or the foreman with the
     /// human's quote. Every change is kept with actor, time and quote.
     pub fn set_role_agent_global(
@@ -3020,19 +3041,11 @@ impl Core {
         req: wire::SetRoleAgent,
         actor: &Actor,
     ) -> Result<wire::RoleAgents, CoreError> {
-        let human = *actor == Actor::Human;
-        let foreman = matches!(actor, Actor::Agent(a) if a.foreman);
-        if !human && !foreman {
-            return Err(CoreError::Rule(RuleError::HumanOnly {
-                action: pernix_model::Action::SetRoleAgent,
-            }));
-        }
-        if !human && req.quote.is_none() {
-            return Err(CoreError::Rule(RuleError::HumanWordRequired));
-        }
-        if let Some(q) = &req.quote {
-            pernix_model::text::check_quote(q).map_err(|e| CoreError::Rule(RuleError::Text(e)))?;
-        }
+        Self::check_global_set(
+            actor,
+            req.quote.as_deref(),
+            pernix_model::Action::SetRoleAgent,
+        )?;
         if let Some(e) = &req.entry {
             self.matrix
                 .check(Some(e.agent.as_str()), None, None, false)
@@ -3051,6 +3064,109 @@ impl Core {
         self.save_settings(next)?;
         self.log.resync();
         Ok(self.role_agents_global())
+    }
+
+    /// `GET /api/settings/ai-help` (assist-agent D5).
+    pub fn ai_help_view(&self) -> wire::AiHelpView {
+        wire::AiHelpView {
+            entry: self.settings.ai_help_set().cloned(),
+            built_in: RoleAgent::ai_help_builtin(),
+            agents: AI_HELP_AGENTS.iter().map(|a| (*a).into()).collect(),
+            history: self.settings.ai_help.clone(),
+        }
+    }
+
+    /// The entry AI help runs now: the setting, else the built-in default (assist-agent R1.2, R5.1).
+    pub fn ai_help_entry(&self) -> RoleAgent {
+        self.settings
+            .ai_help_set()
+            .cloned()
+            .unwrap_or_else(RoleAgent::ai_help_builtin)
+    }
+
+    /// Sets the AI help entry (assist-agent D5, D6): the human, or the foreman with the human's
+    /// quote. `entry` None clears it. The built-in entry is always allowed. Installed and signed in
+    /// are not looked at (R2.5).
+    pub fn set_ai_help(
+        &mut self,
+        req: wire::SetAiHelp,
+        actor: &Actor,
+    ) -> Result<wire::AiHelpView, CoreError> {
+        Self::check_global_set(
+            actor,
+            req.quote.as_deref(),
+            pernix_model::Action::SetRoleAgent,
+        )?;
+        if self.settings.ai_help_bad {
+            return Err(CoreError::Unavailable("aiHelp"));
+        }
+        if let Some(e) = req
+            .entry
+            .as_ref()
+            .filter(|e| **e != RoleAgent::ai_help_builtin())
+        {
+            self.check_ai_help_entry(e)?;
+        }
+        let set = pernix_model::AiHelpSet {
+            entry: req.entry,
+            at: self.cfg.clock.now(),
+            by: *actor,
+            quote: req.quote,
+        };
+        let mut next = self.settings.clone();
+        // shortcut: no cap, each change needs the human's word; cap it when settings.json grows.
+        settings::push_ai_help(&mut next, set).ok_or(CoreError::BadValue {
+            field: "aiHelp",
+            reason: "settings.json aiHelp is unreadable",
+        })?;
+        self.save_settings(next)?;
+        self.log.resync();
+        Ok(self.ai_help_view())
+    }
+
+    /// The agent, model and effort checks of an AI help entry (assist-agent D6, R2.2, R2.3). Models
+    /// and efforts come from the agent matrix; when none is known, nothing is refused.
+    fn check_ai_help_entry(&self, e: &RoleAgent) -> Result<(), CoreError> {
+        let refuse = |code: AiHelpRefusal| {
+            CoreError::Rule(RuleError::AiHelp {
+                code: Box::new(code),
+            })
+        };
+        let agent = e.agent.as_str();
+        if !AI_HELP_AGENTS.contains(&agent) {
+            return Err(refuse(AiHelpRefusal::Agent {
+                agent: agent.into(),
+            }));
+        }
+        let models = self.matrix.agent(agent).map_or(&[][..], |a| &a.models[..]);
+        if models.is_empty() {
+            return Ok(());
+        }
+        match (&e.model, &e.effort) {
+            (Some(m), effort) => {
+                let Some(listed) = models.iter().find(|x| x.id.as_str() == m.as_str()) else {
+                    return Err(refuse(AiHelpRefusal::Model {
+                        agent: agent.into(),
+                        model: m.as_str().into(),
+                    }));
+                };
+                match effort {
+                    Some(x) if !listed.efforts.contains(x) => Err(refuse(AiHelpRefusal::Effort {
+                        model: m.as_str().into(),
+                        effort: x.as_str().into(),
+                    })),
+                    _ => Ok(()),
+                }
+            }
+            // An effort without a model: some model of the agent must offer it.
+            (None, Some(x)) if !models.iter().any(|m| m.efforts.contains(x)) => {
+                Err(refuse(AiHelpRefusal::Effort {
+                    model: agent.into(),
+                    effort: x.as_str().into(),
+                }))
+            }
+            (None, _) => Ok(()),
+        }
     }
 
     /// `POST /api/experts/commands` (global experts D4, D10): add, edit or remove an expert for
