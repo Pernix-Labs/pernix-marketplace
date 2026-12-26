@@ -1062,9 +1062,10 @@ fn global_with_project_is_refused() {
         "b",
     ];
     for args in [list, add] {
-        assert_eq!(
-            refused(&d, &fakes, &env, args, 2),
-            "--global is for all projects. Leave out --project.\n"
+        let text = refused(&d, &fakes, &env, args, 2);
+        assert!(
+            text.contains("'--global' cannot be used with '--project"),
+            "{text}"
         );
     }
 }

@@ -398,7 +398,7 @@ pub struct ExpertWrite {
     #[arg(long)]
     pub reason: Option<String>,
     /// The expert for all projects on this computer, not the project's
-    #[arg(long)]
+    #[arg(long, conflicts_with = "project")]
     pub global: bool,
 }
 
@@ -410,7 +410,7 @@ pub struct ExpertRm {
     #[arg(long)]
     pub reason: Option<String>,
     /// The expert for all projects on this computer, not the project's
-    #[arg(long)]
+    #[arg(long, conflicts_with = "project")]
     pub global: bool,
 }
 
@@ -433,7 +433,7 @@ pub struct ExpertShow {
     #[arg(long, value_parser = de::<ItemId>)]
     pub item: Option<ItemId>,
     /// The expert for all projects on this computer, not the project's
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["project", "item"])]
     pub global: bool,
 }
 
@@ -443,7 +443,7 @@ pub struct ExpertList {
     #[arg(long, value_parser = de::<ItemId>)]
     pub item: Option<ItemId>,
     /// Only the experts for all projects on this computer
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["project", "item"])]
     pub global: bool,
 }
 
