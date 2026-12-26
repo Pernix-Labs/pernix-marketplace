@@ -117,7 +117,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: `expert.rs`: rename; draft text and JSON; list and show with signed-out. Daemon: item agent gets 403.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test parity`), `pernix-api` (`--lib`), `pernix-daemon` (`--test assist --test routes`).
 
-- [ ] 6 Web shared parts: dialog options, avatar in lists, discard text
+- [x] 6 Web shared parts: dialog options, avatar in lists, discard text
   - Deps: 1
   - Files: web/src/ui/Dialog.tsx, web/src/ui/BottomSheet.tsx, web/src/ui/Overlay.tsx, web/src/ui/ui.css, web/src/ui/Select.tsx, web/src/ui/Menu.tsx, web/src/ui/controls.css, web/src/ui/guard.tsx, web/src/ui/ui.test.tsx, web/src/ui/controls.test.tsx, web/src/assign/matrix.ts, web/src/item/ExpertChats.tsx, web/src/item/expert-chats.css, web/e2e/expert-chats.spec.ts
   - Agent: claude:claude-haiku-5-5:high
