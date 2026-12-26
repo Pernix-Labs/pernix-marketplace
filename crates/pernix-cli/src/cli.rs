@@ -272,9 +272,10 @@ pub enum Cmd {
 /// `pernix expert`: every verb takes `--project` and the global `--json`, as `pernix project`.
 #[derive(Debug, Args)]
 pub struct ExpertArgs {
-    /// Stored project key (default: the project of the repo at the current directory).
-    #[arg(long, global = true, value_name = "key", value_parser = de::<ProjectKey>)]
-    pub project: Option<ProjectKey>,
+    /// Stored project key (default: the project of the repo at the current directory). Alone,
+    /// the default.
+    #[arg(long, global = true, value_name = "key", num_args = 0..=1, value_parser = de::<ProjectKey>)]
+    pub project: Option<Option<ProjectKey>>,
     #[command(subcommand)]
     pub verb: Expert,
 }
@@ -289,6 +290,8 @@ pub enum Expert {
     Draft(ExpertDraftArgs),
     /// Remove an expert. Past chats stay
     Rm(ExpertRm),
+    /// Copy an expert for all projects into one project
+    Copy(ExpertCopy),
     /// Show one expert in full
     Show(ExpertShow),
     /// List experts and how to ask them
@@ -394,6 +397,9 @@ pub struct ExpertWrite {
     /// Why you add or change it
     #[arg(long)]
     pub reason: Option<String>,
+    /// The expert for all projects on this computer, not the project's
+    #[arg(long)]
+    pub global: bool,
 }
 
 #[derive(Debug, Args)]
@@ -403,6 +409,19 @@ pub struct ExpertRm {
     /// Why you remove it
     #[arg(long)]
     pub reason: Option<String>,
+    /// The expert for all projects on this computer, not the project's
+    #[arg(long)]
+    pub global: bool,
+}
+
+/// `pernix expert copy <name> [--project [<key>]] [--item <id>]`: the global expert, added to the project.
+#[derive(Debug, Args)]
+pub struct ExpertCopy {
+    /// The expert's name, among the experts for all projects on this computer.
+    pub name: String,
+    /// Item whose record names an expert on another computer.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: Option<ItemId>,
 }
 
 /// `pernix expert show <name>`.
@@ -410,6 +429,12 @@ pub struct ExpertRm {
 pub struct ExpertShow {
     /// The expert's name.
     pub name: String,
+    /// Item whose project and record name it (`it_...`).
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: Option<ItemId>,
+    /// The expert for all projects on this computer, not the project's
+    #[arg(long)]
+    pub global: bool,
 }
 
 #[derive(Debug, Args)]
@@ -417,6 +442,9 @@ pub struct ExpertList {
     /// Item whose header names it (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
     pub item: Option<ItemId>,
+    /// Only the experts for all projects on this computer
+    #[arg(long)]
+    pub global: bool,
 }
 
 #[derive(Debug, Args)]
