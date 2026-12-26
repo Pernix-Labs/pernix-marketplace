@@ -814,9 +814,7 @@ pub enum Settings {
     /// Set or unset the global agent for a role (human, or foreman with --quote).
     /// PUT /api/settings/role-agents
     RoleAgent(RoleAgentArgs),
-    /// Agent for Pernix's own AI help, such as filling in a new expert. No flag reads it; set
-    /// with --agent (human, or foreman with --quote), or --unset for the built-in default.
-    /// GET|PUT /api/settings/ai-help, GET /api/settings/ai-help/state
+    /// Agent for Pernix's own AI help, such as filling in a new expert.
     AiHelp(AiHelpArgs),
 }
 

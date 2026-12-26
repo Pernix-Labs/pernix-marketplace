@@ -357,7 +357,6 @@ fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
     w(out.write_all(s.as_bytes()))
 }
 
-/// `agent model effort`, `-` for an unset model or effort.
 /// `settings ai-help` (assist-agent design, CLI). A read's `state` adds the second line for a
 /// state that can't run; `unknown` and a set's body add none.
 fn ai_help(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
@@ -389,6 +388,7 @@ fn ai_help(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
     }
 }
 
+/// `agent model effort`, `-` for an unset model or effort.
 fn role_entry(e: &pernix_model::RoleAgent) -> String {
     format!(
         "{} {} {}",
