@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use crate::paths::Os;
 
-/// Tools the daemon spawns, in lookup order.
-const TOOLS: [&str; 3] = ["orca", "git", "gh"];
+/// Tools the daemon spawns, in lookup order. `claude` runs the experts and the prompt box
+/// (experts D2); it comes last so the other tools keep their dirs.
+const TOOLS: [&str; 4] = ["orca", "git", "gh", "claude"];
 
 fn defaults(os: Os) -> &'static [&'static str] {
     match os {
@@ -17,7 +18,7 @@ fn defaults(os: Os) -> &'static [&'static str] {
     }
 }
 
-/// Dirs of the first `orca`, `git`, `gh` on `installer_path` (as found, no realpath, so
+/// Dirs of the first `orca`, `git`, `gh`, `claude` on `installer_path` (as found, no realpath, so
 /// symlinked app dirs survive upgrades), minus the OS defaults, deduped, then the defaults.
 /// `None` when no hit lies outside the defaults (the definition then sets no `PATH`), and on
 /// Windows (Task Scheduler and `Run` get no env).
@@ -124,6 +125,17 @@ mod tests {
         assert_eq!(
             path_env(&p, Os::Macos, &is).unwrap(),
             "/opt/orca:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        );
+    }
+
+    /// experts D2: `claude` is captured like the other tools.
+    #[test]
+    fn claude_dir_captured() {
+        let p = path(&["/opt/claude", "/usr/bin"]);
+        let is = exes(&["/opt/claude/claude"]);
+        assert_eq!(
+            path_env(&p, Os::Linux, is).unwrap(),
+            "/opt/claude:/usr/local/bin:/usr/bin:/bin"
         );
     }
 

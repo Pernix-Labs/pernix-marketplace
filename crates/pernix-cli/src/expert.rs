@@ -642,7 +642,7 @@ fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
 mod tests {
     use std::borrow::Cow;
 
-    use pernix_model::wire::ActorView;
+    use pernix_model::wire::{ActorView, ExpertAdded};
     use pernix_model::{Millis, ProjectEventId};
 
     use super::*;
@@ -661,6 +661,11 @@ mod tests {
             by: ActorView::Human,
             at: Millis(1_767_225_600_000),
             reason: None,
+            added: ExpertAdded {
+                by: ActorView::Human,
+                at: Millis(1_767_225_600_000),
+                reason: None,
+            },
         }
     }
 

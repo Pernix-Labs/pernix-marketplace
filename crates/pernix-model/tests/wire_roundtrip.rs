@@ -2315,6 +2315,11 @@ fn project_wire_round_trip() {
                 by: ActorView::Human,
                 at: Millis(6),
                 reason: None,
+                added: ExpertAdded {
+                    by: ActorView::Human,
+                    at: Millis(5),
+                    reason: Some(Cow::Borrowed("design needs a DBA")),
+                },
             }]),
             pause: None,
         }

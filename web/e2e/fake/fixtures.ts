@@ -1928,6 +1928,7 @@ export const expertEvents = (): ProjectEventView[] => {
       by: foreman,
       at: T0 + 1000,
       reason: "design needs a DBA",
+      added: { by: foreman, at: T0 + 1000, reason: "design needs a DBA" },
       ...o,
     }) satisfies ExpertView;
   const edited = expert({

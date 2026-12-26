@@ -21,6 +21,7 @@ const expert = (o: Partial<ExpertView> = {}): ExpertView => ({
   by: FOREMAN,
   at: 1_795_000_000_000,
   reason: "design needs a DBA",
+  added: { by: FOREMAN, at: 1_795_000_000_000, reason: "design needs a DBA" },
   ...o,
 });
 const text = {
