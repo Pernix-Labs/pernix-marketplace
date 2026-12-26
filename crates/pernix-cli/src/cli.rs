@@ -1053,7 +1053,7 @@ pub struct Create {
     pub relates_to: Vec<ItemId>,
     #[arg(long)]
     pub quote: Option<String>,
-    /// `low`, `medium`, `high` or `urgent`; absent = medium. Only H and the foreman.
+    /// `low`, `medium`, `high` or `urgent`; absent = not set. Only H and the foreman.
     #[arg(long, value_parser = de::<Priority>)]
     pub priority: Option<Priority>,
     /// `tiny`, `small`, `medium` or `large`. A Task is always tiny; the foreman gives one on a Spec or Spike.
