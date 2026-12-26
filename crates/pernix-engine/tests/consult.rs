@@ -600,9 +600,10 @@ fn lines_persist_stream_to_ui_only_and_show_each_state() {
 }
 
 /// D6a 3: pernixd ends the turn from the `worktree.ps` row when no CLI posts it; the old
-/// `done` row of the previous turn does not end it; a later `ended` is a no-op.
+/// `done` row of the previous turn does not end it; a later `ended` adds only
+/// its changed files list.
 #[test]
-fn pernixd_saves_the_answer_and_second_ended_is_a_no_op() {
+fn pernixd_saves_the_answer_and_second_ended_adds_only_its_list() {
     let mut env = Env::new();
     let mut core = env.core();
     let (id, pe) = setup(&mut core);
@@ -640,6 +641,9 @@ fn pernixd_saves_the_answer_and_second_ended_is_a_no_op() {
         "{got:?}"
     );
     assert_eq!(ended(&mut core, id), [want]);
+    // The late reader compared the snapshots: its list joins the recorded end.
+    let s = sessions(&mut core, id);
+    assert_eq!(s[0]["turns"][0]["changedWhileWorking"], json!([]));
 }
 
 /// D6a 4: a handle missing from a failed read or while Orca is unreachable decides nothing;

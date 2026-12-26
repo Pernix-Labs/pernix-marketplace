@@ -7,7 +7,7 @@ Experts need Orca and can't change the board.
 - Human or foreman: `pernix expert draft "<need>"` fills in fields and saves nothing; `pernix expert edit <name> --name <new>` renames. `list` and `show` mark an expert that can't run, with the reason.
 - Human or foreman: `--global` on `add`, `edit`, `rm`, `list` or `show` takes the experts for all projects on this computer, never with `--project`. `pernix expert copy <name> [--project [<key>]]` adds one of them to a project. `--project` without a key takes the project of the current directory.
 - A project expert wins over a global expert of the same name. An expert that lives only on <computer> can't be asked here: run `pernix expert copy <name>` on that computer.
-- Exit 52 `expert-changed-files`: keep or undo the changed files. Exit 53 `expert-unavailable`: no answer; ask again.
+- Exit 52 `expert-changed-files`: keep or undo the changed files. `"changed_while_working":null`: not known, check `git status`. Exit 53 `expert-unavailable`: no answer; ask again.
 - Quote answers only in a `Consulted` block with the expert name and `cs_<id>#<turn>`:
 
 ```markdown

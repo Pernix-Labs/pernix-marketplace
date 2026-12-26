@@ -31,7 +31,8 @@ pub enum Refusal {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Accept<'l> {
     Append,
-    /// A second `ended` of a turn: nothing is written, the first one stands.
+    /// A second `ended` of a turn: nothing is written, the recorded one stands. Only the first
+    /// that knows the changed files is `Append` (D3).
     Recorded(&'l ConsultLine),
 }
 
@@ -77,6 +78,7 @@ pub fn check<'l>(
             Ok(Accept::Append)
         }
         ConsultLine::Ended { .. } => match (open, end) {
+            (_, Some(first)) if lists(line) && !lists(first) => Ok(Accept::Append),
             (_, Some(first)) => Ok(Accept::Recorded(first)),
             (Some(_), None) => Ok(Accept::Append),
             (None, None) => Err(Refusal::NoOpenTurn),
@@ -146,11 +148,23 @@ pub fn sent(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultL
         .find(|l| l.id() == id && l.turn() == turn && matches!(l, ConsultLine::Sent { .. }))
 }
 
-/// The first `ended` line of the turn: the first one wins.
+/// The end of the turn: the first `ended` line that lists the changed files, else the first one.
 pub fn ended(lines: &[ConsultLine], id: ConsultId, turn: u32) -> Option<&ConsultLine> {
-    lines
+    let mut ends = lines
         .iter()
-        .find(|l| l.id() == id && l.turn() == turn && matches!(l, ConsultLine::Ended { .. }))
+        .filter(|l| l.id() == id && l.turn() == turn && matches!(l, ConsultLine::Ended { .. }));
+    ends.clone().find(|l| lists(l)).or_else(|| ends.next())
+}
+
+/// An `ended` line whose writer compared the snapshots, also when nothing changed.
+fn lists(l: &ConsultLine) -> bool {
+    matches!(
+        l,
+        ConsultLine::Ended {
+            changed_while_working: Some(_),
+            ..
+        }
+    )
 }
 
 /// The first `started` line of the session's last turn.
