@@ -332,6 +332,19 @@ test.describe("Fill in fails", () => {
         })),
     },
     {
+      cause: "run cannot start",
+      text: "Couldn't fill in the form. Try again or fill it in yourself.",
+      run: (fake) =>
+        fake.onExpertDraft(() => ({
+          status: 503,
+          body: {
+            kind: "unavailable",
+            detail: { unavailable: { reason: "draft" } },
+            message: "unavailable",
+          },
+        })),
+    },
+    {
       cause: "signed out",
       text: "Claude is signed out on this computer. Sign in and try again.",
       run: (fake) => {

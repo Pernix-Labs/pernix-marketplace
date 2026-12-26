@@ -333,7 +333,7 @@ pub(crate) async fn draft(
         assist: Arc::clone(&assist),
     };
     let mut run =
-        Run::start(&claude, SYSTEM, &req.prompt, &schema).map_err(|_| ApiError::ClaudeMissing)?;
+        Run::start(&claude, SYSTEM, &req.prompt, &schema).map_err(|_| start_failed(&claude))?;
     if let Err(e) = run.record(&assist.data, &*assist.start_of) {
         eprintln!("pernixd: assist.json not written: {e}");
     }
@@ -378,6 +378,15 @@ pub(crate) async fn draft(
         HeaderValue::from_static("application/x-ndjson"),
     );
     Ok(r)
+}
+
+/// A run that did not start: `claude-missing` only when its exe is gone (expert-settings D2).
+fn start_failed(claude: &Claude) -> ApiError {
+    if claude.exe.is_file() {
+        ApiError::Unavailable("draft")
+    } else {
+        ApiError::ClaudeMissing
+    }
 }
 
 /// Models `agent` offers in the matrix; empty when none are known.
@@ -623,5 +632,22 @@ mod tests {
             ExpertAvailability::Ok
         );
         assert_eq!(probes.load(Ordering::Acquire), 2);
+    }
+
+    #[test]
+    fn start_failure_is_claude_missing_only_without_exe() {
+        let present = Claude {
+            exe: std::env::current_exe().expect("test exe"),
+            env: Vec::new(),
+        };
+        let gone = Claude {
+            exe: PathBuf::from("pernix-no-such-claude"),
+            env: Vec::new(),
+        };
+        assert!(matches!(
+            start_failed(&present),
+            ApiError::Unavailable("draft")
+        ));
+        assert!(matches!(start_failed(&gone), ApiError::ClaudeMissing));
     }
 }

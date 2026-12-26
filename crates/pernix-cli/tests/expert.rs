@@ -40,20 +40,31 @@ fn served(d: &Daemon, fakes: &Path) {
 #[cfg(unix)]
 const GOOD_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.","agent":"claude"}}"#;
 
+/// A reply whose instructions have line breaks, as JSON escapes (one output line).
+#[cfg(unix)]
+const LINES_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.\n\nAnswer with SQL.\n  Keep it short.","agent":"claude"}}"#;
+
 /// Pernixd's Claude, a shell script set as the daemon's test hook (experts D2): it answers
 /// `auth status` with `signed_in` and a run with the reply, or a failure when signed out.
 /// Unix only: elsewhere no claude is found and the availability reads are `unknown`.
 #[cfg(unix)]
 fn fake_claude(d: &Daemon, signed_in: bool) {
+    let run = if signed_in {
+        GOOD_REPLY
+    } else {
+        r#"{"type":"result","is_error":true}"#
+    };
+    fake_claude_reply(d, signed_in, run);
+}
+
+/// [`fake_claude`] with the run's reply line `run` (a JSON line, exit 0 when signed in).
+#[cfg(unix)]
+fn fake_claude_reply(d: &Daemon, signed_in: bool, run: &str) {
     use std::os::unix::fs::PermissionsExt;
     let dir = d.scratch.root.join("claude");
     std::fs::create_dir_all(&dir).expect("claude dir");
     let exe = dir.join("claude");
-    let (run, code) = if signed_in {
-        (GOOD_REPLY, 0)
-    } else {
-        (r#"{"type":"result","is_error":true}"#, 1)
-    };
+    let code = i32::from(!signed_in);
     let script = format!(
         "#!/bin/sh\n\
          if [ \"$1\" = auth ]; then printf '%s\\n' '{{\"loggedIn\": {signed_in}}}'; exit 0; fi\n\
@@ -829,6 +840,19 @@ fn draft_text_and_json_save_nothing() {
             "instructions": "You are a PostgreSQL DBA.",
             "agent": "claude",
         })
+    );
+    // Instructions keep their line breaks in text; they are the last field.
+    fake_claude_reply(&d, true, LINES_REPLY);
+    let text = expect(&d, &fakes, &[], &["expert", "draft", "A DBA"], 0);
+    assert_eq!(
+        text,
+        "Name: PostgreSQL DBA\n\
+         Ask it about: Postgres tuning and queries\n\
+         Agent: claude\n\
+         Instructions: You are a PostgreSQL DBA.\n\
+         \n\
+         Answer with SQL.\n\
+         \x20 Keep it short.\n"
     );
     let list = expect(&d, &fakes, &[], &ex(&["--json", "expert", "list"]), 0);
     assert_eq!(list, "[]\n", "draft saves nothing");
