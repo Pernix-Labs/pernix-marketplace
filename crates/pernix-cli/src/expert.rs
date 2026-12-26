@@ -50,7 +50,22 @@ fn flow(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let scoped = is_global(&a.verb);
+    // `--project` given before the verb escapes clap's conflicts: refuse it here, nothing sent (R6.2).
+    if a.project.is_some() {
+        if is_global(&a.verb) {
+            return Err(project::usage(
+                err,
+                "--global cannot be used with --project.",
+            ));
+        }
+        if matches!(
+            &a.verb,
+            Expert::List(ExpertList { item: Some(_), .. })
+                | Expert::Show(ExpertShow { item: Some(_), .. })
+        ) {
+            return Err(project::usage(err, "--item cannot be used with --project."));
+        }
+    }
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
     // The project key: `--project`, else the project of the repo at the current directory.
     let key = |err: &mut dyn Write| match &a.project {
@@ -59,7 +74,7 @@ fn flow(
     };
     // Whose experts a verb changes or reads: the ones for all projects, else this project's.
     let scope = |err: &mut dyn Write| -> Result<Scope, u8> {
-        if scoped {
+        if is_global(&a.verb) {
             Ok(Scope::Global)
         } else {
             key(err).map(Scope::Project)
@@ -188,12 +203,7 @@ pub(crate) fn named<'a, 'b>(
             );
             Err(exit::code(ErrorKind::Rule))
         }
-        [] => Err(project::usage(
-            err,
-            &format!(
-                "No expert named \"{name}\" in this project. Run pernix expert list --item <id>."
-            ),
-        )),
+        [] => Err(missing(false, name, err)),
         _ => Err(clash(err, name)),
     }
 }
@@ -207,14 +217,15 @@ fn clash(err: &mut dyn Write, name: &str) -> u8 {
     exit::code(ErrorKind::Rule)
 }
 
-/// No row of the read has `name`: the Appendix B line of the read's scope.
-fn missing(read: &Source, name: &str, err: &mut dyn Write) -> u8 {
-    match read {
-        Source::Scope(Scope::Global) => project::usage(
+/// No expert has `name`: the Appendix B line of the experts for all projects when `global`,
+/// else of the project's (an `--item` read is the item's project).
+fn missing(global: bool, name: &str, err: &mut dyn Write) -> u8 {
+    match global {
+        true => project::usage(
             err,
             &format!("No expert named \"{name}\" for all projects on this computer."),
         ),
-        _ => project::usage(
+        false => project::usage(
             err,
             &format!(
                 "No expert named \"{name}\" in this project. Run pernix expert list --item <id>."
@@ -240,7 +251,10 @@ fn show(
         .collect();
     let states = read_states(d);
     let row = match hits.as_slice() {
-        [] => return Err(missing(&read, &n.name, err)),
+        [] => {
+            let global = matches!(read, Source::Scope(Scope::Global));
+            return Err(missing(global, &n.name, err));
+        }
         [row] => *row,
         _ => {
             let views: Vec<&ExpertView<'_>> = hits
@@ -745,7 +759,7 @@ fn edit(
     let persona = persona(w, err)?;
     let v = lookup_value(d, &scope.query(), err)?;
     let rows = rows_of(&v, err)?;
-    let cur = target(&rows, scope, &w.name, err)?;
+    let cur = expert_to_change(&rows, scope, &w.name, err)?;
     let agent = edited_agent(w, cur, err)?;
     if let Some(a) = agent {
         let av = agents_value(d, err)?;
@@ -769,7 +783,7 @@ fn edit(
 
 /// The one expert `scope` changes under `name`: this project's own, or the one for all projects.
 /// A name that only the other scope holds is refused with the flag that changes it (R6.3).
-fn target<'a, 'b>(
+fn expert_to_change<'a, 'b>(
     rows: &'a [ExpertLookup<'b>],
     scope: &Scope,
     name: &str,
@@ -799,16 +813,8 @@ fn target<'a, 'b>(
                     ),
                 )
             }
-            Scope::Project(_) => project::usage(
-                err,
-                &format!(
-                    "No expert named \"{name}\" in this project. Run pernix expert list --item <id>."
-                ),
-            ),
-            Scope::Global => project::usage(
-                err,
-                &format!("No expert named \"{name}\" for all projects on this computer."),
-            ),
+            Scope::Project(_) => missing(false, name, err),
+            Scope::Global => missing(true, name, err),
         }),
         _ => Err(clash(err, name)),
     }
@@ -850,7 +856,7 @@ fn rm(
 ) -> Result<(), u8> {
     let v = lookup_value(d, &scope.query(), err)?;
     let rows = rows_of(&v, err)?;
-    let cur = target(&rows, scope, &r.name, err)?;
+    let cur = expert_to_change(&rows, scope, &r.name, err)?;
     let cmd = ProjectCommand::RmExpert {
         expert: cur.id,
         reason: r.reason.as_deref().map(Into::into),
@@ -858,11 +864,11 @@ fn rm(
     send(d, scope, global, &cmd, out, err)
 }
 
-/// `copy <name> [--item <id>]`: the expert for all projects, added to project `target` with its
+/// `copy <name> [--item <id>]`: the expert for all projects, added to `project` with its
 /// fields (global-experts R5). Refused with nothing sent when this reader can't see its instructions.
 fn copy(
     d: &Daemon,
-    target: &str,
+    project: &str,
     c: &ExpertCopy,
     global: &Global,
     out: &mut dyn Write,
@@ -884,22 +890,16 @@ fn copy(
                 _ => None,
             });
             if let Some(x) = elsewhere {
-                return Err(project::usage(
+                // The rule exit of `ask` for the same state (R4.4), not a usage error.
+                let _ = writeln!(
                     err,
-                    &format!(
-                        "{} lives only on {}. Run the copy there.",
-                        x.name, x.machine
-                    ),
-                ));
+                    "{} lives only on {}. Run the copy there.",
+                    x.name, x.machine
+                );
+                return Err(exit::code(ErrorKind::Rule));
             }
         }
-        return Err(project::usage(
-            err,
-            &format!(
-                "No expert named \"{}\" for all projects on this computer.",
-                c.name
-            ),
-        ));
+        return Err(missing(true, &c.name, err));
     };
     if e.instructions_hidden {
         let _ = writeln!(err, "{FOREMAN_ONLY}");
@@ -919,7 +919,7 @@ fn copy(
     };
     send(
         d,
-        &Scope::Project(target.to_owned()),
+        &Scope::Project(project.to_owned()),
         global,
         &cmd,
         out,

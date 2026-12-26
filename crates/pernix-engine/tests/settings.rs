@@ -974,6 +974,24 @@ fn auto_approve_default_off_when_file_unreadable() {
     }
 }
 
+/// Global-experts D2: a `settings.json` that exists but cannot be read is never saved over, so
+/// the global experts only it holds stay.
+#[cfg(unix)]
+#[test]
+fn unreadable_file_is_never_saved_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new();
+    let bytes = r#"{"inProgressLimit":3,"experts":[]}"#;
+    env.write_settings(bytes);
+    let path = env.data().join("settings.json");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+    let mut core = env.core();
+    assert!(core.set_limit(4, &Actor::Human).is_err(), "save refused");
+    drop(core);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(env.settings().as_deref(), Some(bytes), "bytes kept");
+}
+
 /// R2.5, DF9: when the Off marker cannot be written the bad file stays, so restarts keep
 /// reading Off, and a human set then saves (Off included).
 #[test]
@@ -1805,6 +1823,16 @@ fn global_expert_bad_entry_survives_write() {
             .len(),
         1
     );
+    // An entry of another project (a pasted `experts.jsonl` line) is unreadable too.
+    let mut other = list[1].clone();
+    other["project"] = "api".into();
+    env.write_settings(&serde_json::json!({ "experts": [list[1].clone(), other] }).to_string());
+    assert_eq!(
+        settings::load(&DataDir(env.data()), Millis(0))
+            .experts
+            .len(),
+        1
+    );
 }
 
 /// global experts D2: `experts` that is no array: no global experts, writes refused, the value
@@ -1817,10 +1845,7 @@ fn global_experts_no_array_refuses_write() {
     let mut core = env.core();
     assert!(matches!(
         add_global(&mut core, "g1"),
-        Err(CoreError::BadValue {
-            field: "experts",
-            ..
-        })
+        Err(CoreError::Unavailable("experts"))
     ));
     assert_eq!(env.settings().as_deref(), Some(bad), "file unchanged");
     let s = settings::load(&DataDir(env.data()), Millis(0));

@@ -2977,8 +2977,8 @@ pub struct ExpertAdded<'a> {
     pub reason: Option<Cow<'a, str>>,
 }
 
-/// One project expert. `instructions` is null, and `instructionsHidden` true, for every reader
-/// but the human and the foreman (experts D7a).
+/// One expert, of a project or for all projects on this computer. `instructions` is null, and
+/// `instructionsHidden` true, for every reader but the human and the foreman (experts D7a).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3378,7 +3378,8 @@ pub struct RoleAgents {
     pub built_in: crate::role_agent::RoleAgent,
 }
 
-/// Reply of a project write (D5): how many of the project's repos hold the event.
+/// Reply of a project write (D5): how many of the project's repos hold the event. 0 and 0 for
+/// an expert for all projects on this computer: no repo holds it.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

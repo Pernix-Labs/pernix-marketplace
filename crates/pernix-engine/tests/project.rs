@@ -1564,10 +1564,9 @@ fn experts_add_edit_remove_survive_reopen() {
     };
     h(&mut core, "x4", rm);
     assert_eq!(lines(&core, 0).len(), 0, "events.jsonl untouched");
-    assert_eq!(
-        core.project_expert(&pk("proj"), "postgresql dba").ok(),
-        Some(dba.id)
-    );
+    let live = &v(&core)["experts"];
+    assert_eq!(live.as_array().unwrap().len(), 1, "GCP removed: {live}");
+    assert_eq!(rev(&live[0]["id"]), dba.id);
     drop(core);
     let mut core = env.core(&repos, "data", "alice");
     core.observe_projects(&snap(&[("proj", &["pernix"])]));
@@ -1605,10 +1604,6 @@ fn experts_add_edit_remove_survive_reopen() {
     assert_eq!(hist[1]["expert"]["description"], "Indexes");
     assert_eq!(hist[2]["by"]["agent"]["foreman"], true);
     assert_eq!(hist[3]["at"], 1_000_000);
-    assert!(matches!(
-        core.project_expert(&pk("proj"), "GCP"),
-        Err(CoreError::NoEntry("expert"))
-    ));
 }
 
 /// experts R1.2, R1.7 (D10): an edit by another actor changes `by` and `at`, and keeps who
@@ -1674,7 +1669,7 @@ fn global_experts_add_edit_remove_survive_reopen() {
     // A project expert of that name does not block a global one.
     h(&mut core, "p1", add("PostgreSQL DBA"));
     let dba = g(&mut core, "g1", add("PostgreSQL DBA"), &Actor::Human).unwrap();
-    assert_eq!((dba.held, dba.repos, &*dba.summary), (1, 1, "Saved."));
+    assert_eq!((dba.held, dba.repos, &*dba.summary), (0, 0, "Saved."));
     assert_eq!(
         g(&mut core, "g1", add("PostgreSQL DBA"), &Actor::Human)
             .unwrap()

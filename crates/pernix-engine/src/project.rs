@@ -20,7 +20,7 @@ use pernix_model::{
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
 use pernix_rules::expert::{self, Found};
-use pernix_rules::project::{self as rules, ExpertMiss, Fold, Refusal, RulingState};
+use pernix_rules::project::{self as rules, Fold, Refusal, RulingState};
 use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
@@ -1016,26 +1016,6 @@ impl Core {
         }
         out.push(b']');
         Ok(())
-    }
-}
-
-impl Core {
-    /// Id of the one live expert of `key` named `name`, case-insensitive (the CLI's lookup):
-    /// `NoEntry("expert")` when none, `BadValue` when two live ones share it (experts D4).
-    pub fn project_expert(
-        &self,
-        key: &ProjectKey,
-        name: &str,
-    ) -> Result<ProjectEventId, CoreError> {
-        let fold = rules::fold(all(&self.projects), key);
-        match fold.expert(name) {
-            Ok(x) => Ok(x.id()),
-            Err(ExpertMiss::Missing) => Err(CoreError::NoEntry("expert")),
-            Err(ExpertMiss::Ambiguous) => Err(CoreError::BadValue {
-                field: "expert",
-                reason: "two experts have this name",
-            }),
-        }
     }
 }
 

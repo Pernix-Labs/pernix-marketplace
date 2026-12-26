@@ -1015,8 +1015,66 @@ fn follow_up_into_the_live_terminal_keeps_the_rev() {
     if let ConsultPost::Started { terminal, .. } = &mut fresh {
         *terminal = parse_handle("term_00000000-0000-4000-8000-0000000000e2").unwrap();
     }
-    let new = post(&mut core, id, fresh, &asker()).unwrap();
+    let new = post(&mut core, id, fresh.clone(), &asker()).unwrap();
     assert_eq!(rev_of(&new), Some(rev2), "a new terminal takes the edit");
+    core.consult_append(id, answer(3)).unwrap();
+    // Review CTR-2: a new terminal records the definition it got, the posted rev, not the newest.
+    let with_rev = |turn, r, t: &str| match fresh.clone() {
+        ConsultPost::Started {
+            id,
+            at,
+            expert,
+            q,
+            files,
+            ..
+        } => ConsultPost::Started {
+            id,
+            turn,
+            at,
+            expert,
+            rev: Some(r),
+            terminal: parse_handle(t).unwrap(),
+            q,
+            files,
+        },
+        _ => unreachable!(),
+    };
+    let old = post(
+        &mut core,
+        id,
+        with_rev(4, pe, "term_00000000-0000-4000-8000-0000000000e3"),
+        &asker(),
+    )
+    .unwrap();
+    assert_eq!(rev_of(&old), Some(pe), "the posted rev is recorded");
+    core.consult_append(id, answer(4)).unwrap();
+    let other = ProjectCommand::AddExpert {
+        name: "Mongo DBA".into(),
+        description: "Documents".into(),
+        instructions: "You know Mongo.".into(),
+        agent: None,
+        reason: None,
+    };
+    let other = core
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &other,
+            parse_idem_key("x3").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap()
+        .id;
+    assert!(
+        post(
+            &mut core,
+            id,
+            with_rev(5, other, "term_00000000-0000-4000-8000-0000000000e4"),
+            &asker()
+        )
+        .is_err(),
+        "a rev of another expert is refused"
+    );
 }
 
 /// `from` commits and pushes, `to` fetches and merges.
