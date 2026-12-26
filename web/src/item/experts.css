@@ -3,6 +3,9 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+.px-ex__top {
+  align-items: center;
+}
 .px-ex__group {
   display: flex;
   flex-direction: column;
@@ -11,10 +14,14 @@
 .px-ex__head {
   display: flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: var(--space-2);
   margin: 0;
   color: var(--ink);
   font: var(--type-label-13-strong);
+}
+.px-ex__group--sug .px-ex__head {
+  color: var(--ink-2);
+  font-weight: 400;
 }
 .px-ex__count {
   color: var(--ink-2);
@@ -45,6 +52,19 @@
   flex-direction: column;
   min-width: 0;
 }
+.px-ex__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.px-ex__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  font: var(--type-label-13);
+}
 .px-ex__name {
   color: var(--ink);
   font: var(--type-label-13-strong);
@@ -60,24 +80,29 @@
   font: var(--type-label-13);
 }
 .px-ex__mark {
-  justify-self: start;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-1);
   margin-top: var(--space-1);
   padding: var(--space-0-5) var(--space-2);
   border-radius: var(--r-full);
   background: var(--flag-waiting-wash);
   color: var(--flag-waiting-ink);
   font: var(--type-caption-12);
+  font-weight: 500;
+}
+.px-ex__mark::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .px-ex__btns {
   display: flex;
   flex: none;
   gap: var(--space-2);
-}
-.px-ex__foot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
 }
 .px-ex__err {
   margin: 0;
@@ -89,6 +114,10 @@
   .px-ex__row {
     flex-direction: column;
     align-items: stretch;
+  }
+  .px-ex__row--sug {
+    flex-direction: row;
+    align-items: center;
   }
   .px-ex__btns {
     flex-wrap: wrap;

@@ -23,6 +23,7 @@ const dba = {
   name: "PostgreSQL DBA",
   description: "Ask it about indexes and query plans",
   agent: "claude",
+  model: "opus",
   part: "design" as const,
   by: "human" as const,
   at: 0,
@@ -36,14 +37,17 @@ test("assigned row shows name, agent, part, asked text, Change and Unassign", ()
   H.list = list({ assigned: [dba] });
   const html = render();
   expect(html).toContain("PostgreSQL DBA");
-  expect(html).toContain("Claude · Design · Architect");
+  expect(html).toContain(">Opus</span>");
+  expect(html).toContain(">Design · Architect</span>");
   expect(html).toContain("Asked 2 times · last by Architect at ");
   expect(html).toContain(">Change</button>");
   expect(html).toContain(">Unassign</button>");
 });
 
 test("nothing assigned: the empty text, no count beside Assigned", () => {
-  H.list = list({ choices: [{ expert: "pe_x000000002", name: "Mongo DBA", agent: "claude" }] });
+  H.list = list({
+    choices: [{ expert: "pe_x000000002", name: "Mongo DBA", agent: "claude", model: null }],
+  });
   const html = render();
   expect(html).toContain("No experts assigned.");
   expect(html).not.toContain(">0<");
@@ -53,7 +57,7 @@ test("nothing assigned: the empty text, no count beside Assigned", () => {
 test("removed row: state text and Unassign only", () => {
   H.list = list({
     assigned: [{ ...dba, state: "removed-project", asked: { ...dba.asked, count: 0 } }],
-    choices: [{ expert: "pe_x000000002", name: "Mongo DBA", agent: "claude" }],
+    choices: [{ expert: "pe_x000000002", name: "Mongo DBA", agent: "claude", model: null }],
   });
   const html = render();
   expect(html).toContain("Removed from the project");

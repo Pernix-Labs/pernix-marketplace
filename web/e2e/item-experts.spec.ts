@@ -64,6 +64,7 @@ test("an item-experts event shows the new row", async ({ page, fake }) => {
         name: mongo.name,
         description: "Ask it about MongoDB",
         agent: mongo.agent,
+        model: "opus",
         part: "whole",
         by: "human",
         at: 0,
