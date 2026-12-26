@@ -113,6 +113,7 @@ const LISTED: AgentEntryView[] = [
 ];
 export const ROLES = ["coordinator", "product", "architect", "teamlead", "qa"] as const;
 export const ROLE_BUILT_IN = { agent: "claude", model: "opus", effort: "medium" };
+export const AI_HELP_BUILT_IN = { agent: "claude", model: "haiku", effort: "low" };
 export const MATRIX_REASON = "orca agents --json: exit status 2";
 
 export function agentMatrix(source: MatrixSource = "orca"): AgentMatrixView {

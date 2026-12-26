@@ -55,6 +55,9 @@ vi.mock("../client/settings", () => ({
   projectRoleAgents: async () => ok({ repos: 2, roleAgents: [] }),
   setRoleAgent: async () => ok({ roleAgents: [], builtIn: entry }),
   setProjectRoleAgent: async () => H.reply,
+  aiHelp: async () => ok({ entry: null, builtIn: entry, agents: [], history: [] }),
+  aiHelpState: async () => ok({ agent: "claude", state: "ok" }),
+  setAiHelp: async () => H.reply,
 }));
 
 const { RoleDefaults } = await import("./RoleDefaults");

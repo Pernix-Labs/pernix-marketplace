@@ -316,11 +316,28 @@ test.describe("Fill in fails", () => {
   const cases: { cause: string; text: string; run: (fake: Fake) => void }[] = [
     {
       cause: "claude missing",
-      text: "Pernix can't find Claude. Run pernix daemon install again.",
+      text: "Pernix can't find Claude. If it is installed, run pernix daemon install again.",
       run: (fake) =>
         fake.onExpertDraft(() => ({
           status: 503,
-          body: { kind: "agent-missing", detail: {}, message: "claude missing" },
+          body: {
+            kind: "agent-missing",
+            detail: { unavailable: { reason: "claude" } },
+            message: "claude missing",
+          },
+        })),
+    },
+    {
+      cause: "agent left the list",
+      text: "AI help no longer works with Codex. Choose another agent in Settings.",
+      run: (fake) =>
+        fake.onExpertDraft(() => ({
+          status: 409,
+          body: {
+            kind: "ai-help-agent",
+            detail: { unavailable: { reason: "codex" } },
+            message: "codex",
+          },
         })),
     },
     {
@@ -350,7 +367,23 @@ test.describe("Fill in fails", () => {
       text: "Claude is signed out on this computer. Sign in and try again.",
       run: (fake) => {
         const r = fake.holdDraft();
-        void r.started.then(() => r.end({ error: "signed-out" }));
+        void r.started.then(() => r.end({ error: "signed-out", agent: "claude" }));
+      },
+    },
+    {
+      cause: "failed",
+      text: "Claude couldn't fill in the form. Try again or check AI help in Settings.",
+      run: (fake) => {
+        const r = fake.holdDraft();
+        void r.started.then(() => r.end({ error: "failed", agent: "claude" }));
+      },
+    },
+    {
+      cause: "too old",
+      text: "Codex is too old for AI help. Update Codex and try again.",
+      run: (fake) => {
+        const r = fake.holdDraft();
+        void r.started.then(() => r.end({ error: "too-old", agent: "codex" }));
       },
     },
     {
@@ -358,7 +391,7 @@ test.describe("Fill in fails", () => {
       text: "Claude's reply didn't fit the form. Try again or fill it in yourself.",
       run: (fake) => {
         const r = fake.holdDraft();
-        void r.started.then(() => r.end({ error: "bad-reply" }));
+        void r.started.then(() => r.end({ error: "bad-reply", agent: "claude" }));
       },
     },
     {
@@ -387,6 +420,41 @@ test.describe("Fill in fails", () => {
       await expect(dialog.getByLabel("Ask it about")).toHaveValue(expertDraft.description);
       await expect(dialog.getByRole("alert")).toHaveCount(0);
     });
+});
+
+test("help names the agent that is set", async ({ fake, page }) => {
+  fake.setAiHelp({ agent: "codex", model: null, effort: null });
+  const dialog = await newExpert(page, fake);
+  await expect(
+    dialog.getByText("Codex fills in the form. You can change anything before you save."),
+  ).toBeVisible();
+});
+
+test.describe("setting cannot be read", () => {
+  test.use({ allowed: [/status of 500/] });
+
+  test("help says AI", async ({ fake, page }) => {
+    fake.onAiHelpRead(() => ({ status: 500, body: { kind: "store", detail: {}, message: "x" } }));
+    const dialog = await newExpert(page, fake);
+    await expect(
+      dialog.getByText("AI fills in the form. You can change anything before you save."),
+    ).toBeVisible();
+  });
+});
+
+test("an error names the agent of its line, even when the setting changed during the run", async ({
+  fake,
+  page,
+}) => {
+  const dialog = await newExpert(page, fake);
+  const r = fake.holdDraft();
+  await fillIn(dialog).click();
+  await r.started;
+  fake.setAiHelp({ agent: "codex", model: null, effort: null });
+  r.end({ error: "failed", agent: "claude" });
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Claude couldn't fill in the form. Try again or check AI help in Settings.",
+  );
 });
 
 test("the form has no accessibility violations while filling in", async ({ fake, page }) => {

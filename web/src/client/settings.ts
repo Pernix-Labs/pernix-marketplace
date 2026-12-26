@@ -1,4 +1,6 @@
 import type {
+  AiHelpState,
+  AiHelpView,
   AutoApproveDefault,
   AutoMergeDefault,
   CardsPerColumn,
@@ -6,6 +8,7 @@ import type {
   ProjectView,
   ProjectWriteResult,
   RoleAgents,
+  SetAiHelp,
   SetAutoApproveDefault,
   SetAutoMergeDefault,
   SetRoleAgent,
@@ -17,6 +20,7 @@ const PATH = "/api/settings/auto-merge";
 const APPROVE = "/api/settings/auto-approve";
 const ROLES = "/api/settings/role-agents";
 const CARDS = "/api/settings/cards-per-column";
+const AI_HELP = "/api/settings/ai-help";
 
 export const autoMergeDefault = () => call<AutoMergeDefault>("GET", PATH);
 export const setAutoMergeDefault = (on: boolean, key: string) =>
@@ -42,6 +46,10 @@ export const setCardsPerColumn = (n: number, key: string) =>
 export const roleAgents = () => call<RoleAgents>("GET", ROLES);
 export const setRoleAgent = (b: SetRoleAgent, key: string) =>
   call<RoleAgents>("PUT", ROLES, { json: b, key, mutate: true });
+export const aiHelp = () => call<AiHelpView>("GET", AI_HELP);
+export const setAiHelp = (b: SetAiHelp, key: string) =>
+  call<AiHelpView>("PUT", AI_HELP, { json: b, key, mutate: true });
+export const aiHelpState = () => call<AiHelpState>("GET", `${AI_HELP}/state`);
 // Same calls as project/api.ts: importing it would split the project page and add a preload to the entry.
 export const projectRoleAgents = (project: string) =>
   call<ProjectView>("GET", "/api/project", { query: { project } });
