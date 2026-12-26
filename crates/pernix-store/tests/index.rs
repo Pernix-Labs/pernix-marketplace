@@ -13,7 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pernix_model::{
-    Assignee, Dependency, Item, ItemId, ItemType, Millis, SealCheck, Skips, Stage, Status, Until,
+    ActorRef, Assignee, Channel, Dependency, Item, ItemId, ItemType, Millis, Op, Priority,
+    SealCheck, Skips, Stage, Status, Until,
 };
 use pernix_rules::matrix::Matrix;
 use pernix_rules::{Board, Summary};
@@ -420,4 +421,36 @@ fn related_side_table_rebuilt_and_updated() {
     ix.refresh(&repo, &[a.id, b.id]);
     assert!(ix.related_to(spike.id));
     assert!(!ix.related_to(a.id));
+}
+
+/// A stored Medium counts as set only with a priority event to Medium in its history: the old
+/// create wrote Medium with no event. The index (card, board) and a load agree.
+#[test]
+fn stored_medium_without_a_priority_line_reads_as_not_set() {
+    let s = Scratch::new();
+    let mut repo = open(&s, &s.repo("r"));
+    let mut unset = item(1, Status::Draft);
+    unset.priority = Some(Priority::Medium);
+    repo.create(&unset, Millis(40)).unwrap();
+    let mut set = item(2, Status::Draft);
+    set.priority = Some(Priority::Medium);
+    set.history.append(
+        Millis(40),
+        ActorRef::Human,
+        Channel::CliHuman,
+        rules::key("k2"),
+        0,
+        Op::Priority {
+            from: None,
+            to: Priority::Medium,
+            quote: None,
+        },
+    );
+    repo.create(&set, Millis(40)).unwrap();
+
+    let ix = scan(&[&repo]);
+    assert_eq!(entry(&ix, unset.id).priority, None);
+    assert_eq!(entry(&ix, set.id).priority, Some(Priority::Medium));
+    assert_eq!(repo.load(unset.id).unwrap().priority, None);
+    assert_eq!(repo.load(set.id).unwrap().priority, Some(Priority::Medium));
 }

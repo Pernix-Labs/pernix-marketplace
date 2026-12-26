@@ -136,7 +136,7 @@ From the human, sent in the web app. In order:
 
 - Create: `pernix item create --type <type> --size <size> --category <category> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model>` plus `--status draft` (proposal) or `--status planned --quote "<verbatim>"` (the human's words that asked for it).
 - Size is your estimate: a Task always tiny, a Spec never. Category: `feature` new or changed for the user, `bug` works wrongly, `nfr` speed, security, accessibility, reliability, `chore` upkeep no user notices. Item without one: `pernix item edit <id> --size <size> --category <category>`.
-- Priority comes from the human's words, else medium: after the create, `pernix item edit <id> --priority <priority> --quote "<verbatim>"`. One the human set changes only that way.
+- Priority comes from the human's words, else not set: after the create, `pernix item edit <id> --priority <priority> --quote "<verbatim>"`. One the human set changes only that way.
 - Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human --quote "<verbatim>"`.
 - Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`, `pernix project pause --project <key>... [--reason <text>] --quote "<verbatim>"`, `pernix project resume --project <key>... --quote "<verbatim>"`.

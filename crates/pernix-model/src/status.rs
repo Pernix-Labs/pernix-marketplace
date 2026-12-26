@@ -93,7 +93,7 @@ impl ItemType {
     }
 }
 
-/// Item priority. Stored on every item from create on.
+/// Item priority. An item with none is not set.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

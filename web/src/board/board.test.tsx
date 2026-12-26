@@ -137,11 +137,12 @@ describe("Card", () => {
     expect(at("px-who--planned")).toBeLessThan(at("px-pips"));
   });
 
-  test("Medium priority and Tiny size on a Task are hidden; Tiny on a Spec is shown", () => {
-    const hidden = card(entry("a", { priority: "medium", size: "tiny" }));
-    expect(hidden).not.toContain("px-glyph--medium");
-    expect(hidden).not.toContain("px-glyph--size");
-    expect(card(entry("b", { type: "spec", size: "tiny" }))).toContain('data-tip="Tiny"');
+  test("Medium priority and Tiny size on a Task are shown; a missing priority is not", () => {
+    const shown = card(entry("a", { priority: "medium", size: "tiny" }));
+    expect(shown).toContain('class="px-glyph px-glyph--medium"');
+    expect(shown).toContain('data-tip="Tiny"');
+    expect(card(entry("b", { priority: undefined }))).not.toContain("px-glyph--medium");
+    expect(card(entry("c", { type: "spec", size: undefined }))).not.toContain("px-glyph--size");
   });
 
   test("doc marks: Spec R D C T, Task C only, Spike none, QA skipped drops C, all missing shows none", () => {

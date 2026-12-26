@@ -83,7 +83,7 @@ export function MainPanel({
           <Select
             label={fieldKeyLabel("priority")}
             options={PRIORITY_OPTIONS}
-            value={v.priority || (item === null ? "medium" : null)}
+            value={v.priority || null}
             placeholder={NOT_SET}
             size={mobile ? "touch" : "md"}
             {...pri}
