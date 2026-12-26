@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertView, HISTORY_PAGE_BYTES,
-    MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart,
-    ProjectMigrateRequest, ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
+    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertView,
+    HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView,
+    ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
+    ProjectWriteResult, RulingView,
 };
 use pernix_model::{
     Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
@@ -18,11 +19,13 @@ use pernix_model::{
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
-use pernix_rules::project::{self as rules, ExpertMiss, Refusal, RulingState};
+use pernix_rules::expert::{self, Found};
+use pernix_rules::project::{self as rules, Fold, Refusal, RulingState};
 use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
 use crate::events::store_code;
+use crate::settings;
 
 /// `IdCollision` retries with fresh entropy, as for items.
 const TRIES: usize = 4;
@@ -335,7 +338,14 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
 /// Says `NOTES_MAX`; the test `notes_view_kind_and_cap` keeps the number in step.
 pub const NOTES_FULL: &str = "the project holds 30 notes: merge or remove one first";
 
-fn refused(r: Refusal) -> CoreError {
+/// What [`Core::checked_event`] found.
+pub(crate) enum Checked {
+    /// The same write again: its event id.
+    Repeat(ProjectEventId),
+    New(Box<ProjectEvent>),
+}
+
+pub(crate) fn refused(r: Refusal) -> CoreError {
     match r {
         Refusal::Rule(e) => CoreError::Rule(e),
         Refusal::BadRequest(f) => CoreError::BadRequest(f),
@@ -606,7 +616,9 @@ impl Core {
             let mut raw = [0u8; 5];
             self.cfg.entropy.fill(&mut raw);
             let id = ProjectEventId::from_raw(raw);
-            if !self.projects.iter().any(|p| p.ids.contains(&id)) {
+            // Global expert events share the id space (global experts D1).
+            let global = self.settings.experts.iter().any(|e| e.id == id);
+            if !global && !self.projects.iter().any(|p| p.ids.contains(&id)) {
                 return Ok(id);
             }
         }
@@ -654,16 +666,36 @@ impl Core {
         rules::authorize(cmd, actor).map_err(refused)?;
         let members = self.write_members(key)?;
         self.repair(key, &members);
-        let now = self.cfg.clock.now();
         let fold = rules::fold(all(&self.projects), key);
+        let ev = match self.checked_event(&fold, *key, cmd, k, actor, channel)? {
+            Checked::Repeat(id) => return Ok(self.write_result(&members, id)),
+            Checked::New(ev) => *ev,
+        };
+        self.fan_out(&members, &ev)?;
+        Ok(self.write_result(&members, ev.id))
+    }
+
+    /// Check-to-event part of a write to `fold`, project or global (global experts D4): a repeat
+    /// of `k`, the rules, the agent of an expert, the new event. The caller authorized `cmd`
+    /// first, before any repair.
+    pub(crate) fn checked_event(
+        &self,
+        fold: &rules::Fold<'_>,
+        key: ProjectKey,
+        cmd: &ProjectCommand,
+        k: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<Checked, CoreError> {
+        let now = self.cfg.clock.now();
         if let Some(&id) = fold.keys.get(&k) {
             let first = fold.history.iter().find(|e| e.id == id);
             if !first.is_some_and(|e| same(cmd, &e.op)) {
                 return Err(CoreError::Rule(RuleError::IdempotencyConflict));
             }
-            return Ok(self.write_result(&members, id));
+            return Ok(Checked::Repeat(id));
         }
-        let op = rules::check(&fold, cmd, actor, channel, now).map_err(refused)?;
+        let op = rules::check(fold, cmd, actor, channel, now).map_err(refused)?;
         // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
         // An expert's agent must be installed here too (experts R1.3).
         let agent = match (cmd, &op) {
@@ -692,12 +724,11 @@ impl Core {
             k,
             at: now,
             by: *actor,
-            project: *key,
+            project: key,
             op,
             origin: None,
         };
-        self.fan_out(&members, &ev)?;
-        Ok(self.write_result(&members, ev.id))
+        Ok(Checked::New(Box::new(ev)))
     }
 
     /// `POST /api/project/migrate` (D10). Members are D1 members plus `req.repo`; actor H.
@@ -988,47 +1019,67 @@ impl Core {
     }
 }
 
-impl Core {
-    /// The one live expert of `key` named `name` with its instructions, for an expert start.
-    /// Same refusals as [`Core::project_expert`].
-    pub fn project_expert_start(
-        &self,
-        key: &ProjectKey,
-        name: &str,
-    ) -> Result<pernix_model::wire::ExpertStartView, CoreError> {
-        let id = self.project_expert(key, name)?;
-        let fold = rules::fold(all(&self.projects), key);
-        let x = fold
-            .experts
-            .iter()
-            .find(|x| x.id() == id)
-            .ok_or(CoreError::NoEntry("expert"))?;
-        let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
-        Ok(pernix_model::wire::ExpertStartView {
-            expert: id,
-            rev: x.def_ev.id,
-            name: d.name.as_str().into(),
-            agent: d.agent,
-            instructions: d.persona.clone(),
-        })
-    }
+/// Which experts `GET /api/experts` lists (global experts R3): one item's, one project's, or the
+/// global ones only.
+pub enum ExpertScope {
+    Item(ItemId),
+    Project(ProjectKey),
+    Global,
+}
 
-    /// Id of the one live expert of `key` named `name`, case-insensitive (the CLI's lookup):
-    /// `NoEntry("expert")` when none, `BadValue` when two live ones share it (experts D4).
-    pub fn project_expert(
-        &self,
-        key: &ProjectKey,
-        name: &str,
-    ) -> Result<ProjectEventId, CoreError> {
-        let fold = rules::fold(all(&self.projects), key);
-        match fold.expert(name) {
-            Ok(x) => Ok(x.id()),
-            Err(ExpertMiss::Missing) => Err(CoreError::NoEntry("expert")),
-            Err(ExpertMiss::Ambiguous) => Err(CoreError::BadValue {
-                field: "expert",
-                reason: "two experts have this name",
-            }),
-        }
+/// The global experts fold over the raw events of `settings.json` (global experts D1).
+pub(crate) fn global_fold(experts: &[ProjectEvent]) -> Fold<'_> {
+    rules::fold(experts.iter(), &settings::global_key())
+}
+
+impl Core {
+    /// `GET /api/experts` JSON into `out` (cleared first): each name once, as
+    /// [`expert::all`] finds it. `reveal`: the reader gets instructions (experts D7a).
+    pub fn experts_lookup(
+        &mut self,
+        scope: &ExpertScope,
+        reveal: bool,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CoreError> {
+        // This clone's machine: the item's own, else any clone's. Without lines it is never read.
+        let any = self.repos.iter().find_map(|s| s.machine());
+        let (key, lines, here) = match scope {
+            ExpertScope::Item(id) => {
+                let (slot, item, lines) = self.consult_lines(*id)?;
+                (Some(item.project), lines, self.repos[slot].machine())
+            }
+            ExpertScope::Project(k) => {
+                if !self.project_known(k) {
+                    return Err(CoreError::NoEntry("project"));
+                }
+                (Some(*k), Vec::new(), any)
+            }
+            ExpertScope::Global => (None, Vec::new(), any),
+        };
+        let global = global_fold(&self.settings.experts);
+        // No project fold for `scope=global`: the empty one holds no experts.
+        let project = match &key {
+            Some(k) => rules::fold(all(&self.projects), k),
+            None => rules::fold(std::iter::empty(), &settings::global_key()),
+        };
+        let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, here)
+            .into_iter()
+            .filter_map(|f| {
+                Some(match f {
+                    Found::Project(x) => {
+                        ExpertLookup::Project(expert_view(x.added, x.def_ev, reveal)?)
+                    }
+                    Found::Global(x) => {
+                        ExpertLookup::Global(expert_view(x.added, x.def_ev, reveal)?)
+                    }
+                    Found::Elsewhere(e) => ExpertLookup::Elsewhere(e),
+                })
+            })
+            .collect();
+        out.clear();
+        // Wire views hold only serializable data and a `Vec` writer cannot fail.
+        let _ = serde_json::to_writer(out, &views);
+        Ok(())
     }
 }
 

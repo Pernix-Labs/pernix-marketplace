@@ -1,6 +1,12 @@
 import "./experts.css";
 import { useEffect, useState } from "preact/hooks";
-import type { AssignedExpert, ExpertAvailability, ItemPart, SuggestedExpert } from "../api";
+import type {
+  AssignedExpert,
+  ExpertAvailability,
+  ExpertRowState,
+  ItemPart,
+  SuggestedExpert,
+} from "../api";
 import { call, refusal } from "../client/http";
 import { useItemExperts, useLive } from "../live";
 import { loader } from "../pages/lazy";
@@ -23,6 +29,12 @@ const TITLE = "Experts";
 const NONE_ASSIGNED = "No experts assigned.";
 const ALL_ASSIGNED = "All experts are assigned.";
 const LOAD_FAILED = "Can't load the experts.";
+
+const STATE: Record<Exclude<ExpertRowState, "here">, (a: AssignedExpert) => string> = {
+  "removed-project": () => "Removed from the project",
+  "removed-computer": () => "Removed from this computer",
+  "only-on": (a) => `Only on ${a.computer}`,
+};
 
 const PART: Record<ItemPart, string> = {
   whole: "Whole item",
@@ -76,7 +88,8 @@ export function Experts({ view }: PartProps) {
   if (!v)
     return failed ? (
       <section class="px-panel px-ex" aria-label={TITLE}>
-        <p class="px-ex__err" role="alert">
+        {/* Offline, the app's banner is the one alert; the line stays as text. */}
+        <p class="px-ex__err" role={writable ? "alert" : undefined}>
           {LOAD_FAILED}{" "}
           <Button variant="secondary" size={size} onClick={reload}>
             Retry
@@ -118,7 +131,7 @@ export function Experts({ view }: PartProps) {
   const buttons = (a: AssignedExpert) =>
     closed ? null : (
       <div class="px-ex__btns">
-        {a.state === "here" && (
+        {(a.state === "here" || a.state === "only-on") && (
           <Button
             variant="secondary"
             size={size}
@@ -178,9 +191,7 @@ export function Experts({ view }: PartProps) {
                     </span>
                     <span class="px-ex__meta">{PART[a.part]}</span>
                     <span class="px-ex__meta">{askedText(a)}</span>
-                    {a.state === "removed-project" && (
-                      <span class="px-ex__mark">Removed from the project</span>
-                    )}
+                    {a.state !== "here" && <span class="px-ex__mark">{STATE[a.state](a)}</span>}
                     {mark && <span class="px-ex__mark">{mark}</span>}
                   </div>
                   {buttons(a)}

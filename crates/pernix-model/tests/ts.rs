@@ -11,6 +11,7 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::expert_assign::ItemExperts;
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
+use pernix_model::wire::ExpertLookup;
 use pernix_model::wire::{
     AddListenAddr, AgentMatrixView, AnswerMessage, Applied, AskMessage, AutoApproveDefault,
     AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, ConsultSessionView,
@@ -107,6 +108,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ExpertAvailability,
         ItemExperts,
     );
+    all!(ExpertLookup<'static>);
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
         .unwrap()

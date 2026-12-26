@@ -3068,6 +3068,53 @@ impl Core {
         Ok(self.role_agents_global())
     }
 
+    /// `POST /api/experts/commands` (global experts D4, D10): add, edit or remove an expert for
+    /// all projects on this computer, with the checks of a project expert, kept in
+    /// `settings.json`. No project history and no event text: open streams resync.
+    pub fn global_expert_command(
+        &mut self,
+        cmd: &wire::ProjectCommand,
+        k: pernix_model::IdemKey,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<wire::ProjectWriteResult, CoreError> {
+        use wire::ProjectCommand as C;
+        if !matches!(
+            cmd,
+            C::AddExpert { .. } | C::EditExpert { .. } | C::RmExpert { .. }
+        ) {
+            return Err(CoreError::BadRequest("command"));
+        }
+        pernix_rules::project::authorize(cmd, actor).map_err(crate::project::refused)?;
+        // A broken `experts` is the server's state, not the request's: one answer for all three.
+        if self.settings.experts_bad {
+            return Err(CoreError::Unavailable("experts"));
+        }
+        // No repo holds a global expert.
+        let done = |id| wire::ProjectWriteResult {
+            id,
+            held: 0,
+            repos: 0,
+            summary: "Saved.".into(),
+        };
+        let key = settings::global_key();
+        let fold = pernix_rules::project::fold(self.settings.experts.iter(), &key);
+        let ev = match self.checked_event(&fold, key, cmd, k, actor, channel)? {
+            crate::project::Checked::Repeat(id) => return Ok(done(id)),
+            crate::project::Checked::New(ev) => *ev,
+        };
+        let id = ev.id;
+        let mut next = self.settings.clone();
+        // shortcut: no cap, each add or edit keeps up to 100 KB of instructions; cap it when settings.json grows.
+        settings::push_expert(&mut next, ev).ok_or(CoreError::BadValue {
+            field: "experts",
+            reason: "settings.json experts is unreadable",
+        })?;
+        self.save_settings(next)?;
+        self.log.resync();
+        Ok(done(id))
+    }
+
     /// DS8 show changes of a sealed item.
     pub fn seal_changes(&self, id: ItemId) -> Result<wire::SealChanges, CoreError> {
         let slot = self.slot_of(id)?;

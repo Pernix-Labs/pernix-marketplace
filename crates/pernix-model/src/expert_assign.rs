@@ -7,7 +7,7 @@ use crate::actor::Actor;
 use crate::history::Channel;
 use crate::id::ProjectEventId;
 use crate::role_agent::AgentRole;
-use crate::text::{AgentName, IdemKey, ModelName};
+use crate::text::{AgentName, IdemKey, MachineName, ModelName};
 use crate::time::Millis;
 
 /// Where an assignment applies (D12, R1.2).
@@ -22,8 +22,8 @@ pub enum ItemPart {
     Tasks,
 }
 
-/// One line of `items/<id>/experts.jsonl` (D2). Name and agent unit are kept beside the id, so
-/// another computer can show the row without a lookup (D4).
+/// One line of `items/<id>/experts.jsonl` (D2). Name and agent unit are kept beside the id, plus
+/// the computer of a global expert, so another computer can show the row without a lookup (D4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "line",
@@ -40,6 +40,9 @@ pub enum ExpertAssignLine {
         name: Box<str>,
         agent: AgentName,
         part: ItemPart,
+        /// The computer of a global expert; absent for a project expert.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        computer: Option<MachineName>,
     },
     /// `from` is the expert the row held before; the row moves to `expert`.
     Changed {
@@ -53,6 +56,9 @@ pub enum ExpertAssignLine {
         name: Box<str>,
         agent: AgentName,
         part: ItemPart,
+        /// The computer of a global expert; absent for a project expert.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        computer: Option<MachineName>,
     },
     Unassigned {
         key: IdemKey,
@@ -88,14 +94,16 @@ pub enum ExpertAssignPost {
     },
 }
 
-/// Whether an assigned expert's row is live, or its project removed it (D5). Other states come
-/// with the shared lookup.
+/// Whether an assigned expert's row is live, or why not (D5): its project removed it, this
+/// computer removed the global expert, or the global expert lives only on another computer.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExpertRowState {
     Here,
     RemovedProject,
+    RemovedComputer,
+    OnlyOn,
 }
 
 /// How often an assigned expert was asked, and by whom last (R3.3).
@@ -125,6 +133,10 @@ pub struct AssignedExpert {
     pub by: Actor,
     pub at: Millis,
     pub state: ExpertRowState,
+    /// The computer an `only-on` expert lives on, as its assignment line stored it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub computer: Option<Box<str>>,
     pub asked: ExpertAsked,
 }
 

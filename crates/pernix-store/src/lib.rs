@@ -34,6 +34,7 @@ pub use git::GitEnv;
 pub use git::seam_short_busy_ladder;
 pub use index::{Entry, Index, SealState, Who};
 pub use layout::validate_login;
+pub use project::{expert_from_json, expert_to_json};
 pub use remote::{
     DefaultPolicy, FetchJob, FetchResult, HelperCmd, PROMPTING, Prompting, PushJob, PushPolicy,
     PushResult, RemoteInfo,

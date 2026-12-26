@@ -8,6 +8,7 @@ use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::response::Response;
 use bytes::Bytes;
+use pernix_engine::project::ExpertScope;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::{
     HISTORY_PAGE, HISTORY_PAGE_MAX, MigrateStatus, ProjectCommand, ProjectMigrateRequest,
@@ -19,7 +20,7 @@ use crate::errors::ApiError;
 use crate::listen::Listener;
 use crate::markdown::Cache;
 use crate::routes::{
-    Conn, Gate, Idem, JSON_MAX, Who, json, only, parse, renderer, to_json, with_core,
+    Conn, Gate, Idem, JSON_MAX, Who, item_id, json, only, parse, renderer, to_json, with_core,
 };
 
 /// A charter belongs to no item: image routes of this id never resolve.
@@ -147,6 +148,49 @@ pub async fn commands(
     // Appends ride the commit debounce.
     c.app.wake.notify_one();
     r
+}
+
+/// `GET /api/experts`: exactly one of `item=<id>`, `project=<key>`, `scope=global` (global
+/// experts R3). Instructions only per [`reveal_instructions`].
+pub async fn lookup(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    q: RawQuery,
+) -> Result<Response, ApiError> {
+    let Query(m) = q.map_err(|_| ApiError::BadRequest("query"))?;
+    let scope = match (m.get("item"), m.get("project"), m.get("scope")) {
+        (Some(i), None, None) => ExpertScope::Item(item_id(i)?),
+        (None, Some(p), None) => {
+            ExpertScope::Project(parse_project_key(p).map_err(|_| ApiError::BadRequest("project"))?)
+        }
+        (None, None, Some(s)) if s == "global" => ExpertScope::Global,
+        _ => return Err(ApiError::BadRequest("query")),
+    };
+    let reveal = reveal_instructions(&who);
+    with_core(&c.app, move |core, _| {
+        let mut out = Vec::new();
+        core.experts_lookup(&scope, reveal, &mut out)?;
+        Ok(json(out))
+    })
+    .await
+}
+
+/// `POST /api/experts/commands` with `Idempotency-Key`: add, edit or remove a global expert
+/// (global experts D4). Other kinds are `bad-request`; a non-foreman is refused (experts D7).
+pub async fn expert_commands(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Idem(k): Idem,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let cmd: ProjectCommand = parse(body, JSON_MAX)?;
+    with_core(&c.app, move |core, _| {
+        let r = core.global_expert_command(&cmd, k, &who.actor, who.channel)?;
+        Ok(to_json(&r))
+    })
+    .await
 }
 
 /// `POST /api/project/migrate?project=<key>`: CLI listener, human only (D7, as `/api/repos/migrate`).

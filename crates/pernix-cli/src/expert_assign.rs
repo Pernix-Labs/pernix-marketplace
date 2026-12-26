@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::io::Write;
 
-use pernix_model::wire::{ErrorKind, ExpertView};
+use pernix_model::wire::{ErrorKind, ExpertLookup};
 use pernix_model::{
     AssignedExpert, ExpertAssignPost, ExpertRowState, ItemExperts, ItemId, ItemPart,
     ProjectEventId, RuleError, SuggestReason, same_name,
@@ -18,9 +18,9 @@ use crate::expert::{self, States};
 use crate::http::Method;
 use crate::project::{self, Daemon};
 
-/// The rows a name is looked up in: the project's live experts, or the item's assigned rows.
+/// The rows a name is looked up in: the shared lookup of the item, or its assigned rows.
 enum Among<'a, 'b> {
-    Project(&'a [ExpertView<'b>]),
+    Lookup(&'a [ExpertLookup<'b>]),
     Assigned(&'a [AssignedExpert]),
 }
 
@@ -31,12 +31,13 @@ struct Picked {
     part: Option<ItemPart>,
 }
 
-/// The name step: `assign` and `--to` take a live project expert; `change` and `unassign` take an
-/// assigned row, the live one first.
+/// The name step: `assign` and `--to` take what the shared lookup finds, a live project expert,
+/// else a live global one here; an expert only on another computer is refused with its text.
+/// `change` and `unassign` take an assigned row, the live one first.
 fn resolve_name(among: &Among<'_, '_>, name: &str, err: &mut dyn Write) -> Result<Picked, u8> {
     match among {
-        Among::Project(list) => {
-            let e = expert::named(list, name, err)?;
+        Among::Lookup(rows) => {
+            let e = expert::named(rows, name, err)?;
             Ok(Picked {
                 expert: e.id,
                 name: e.name.into(),
@@ -118,17 +119,21 @@ fn send(
     expert::line(out, done)
 }
 
+/// `GET /api/experts?item=<id>`: the item's project experts, global ones here and ones elsewhere.
+fn lookup(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<Value, u8> {
+    expert::lookup_value(d, &format!("item={item}"), err)
+}
+
 pub(crate) fn assign(
     d: &Daemon,
-    key: &str,
     a: &ExpertAssign,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let v = expert::project_value(d, key, err)?;
-    let list = expert::experts_or_internal(&v, err)?;
-    let pick = resolve_name(&Among::Project(&list), &a.name, err)?;
+    let v = lookup(d, a.item, err)?;
+    let rows = expert::rows_of(&v, err)?;
+    let pick = resolve_name(&Among::Lookup(&rows), &a.name, err)?;
     let post = ExpertAssignPost::Assign {
         expert: pick.expert,
         part: a.part,
@@ -144,7 +149,6 @@ pub(crate) fn assign(
 
 pub(crate) fn change(
     d: &Daemon,
-    key: &str,
     a: &ExpertChange,
     global: &Global,
     out: &mut dyn Write,
@@ -158,9 +162,9 @@ pub(crate) fn change(
     let (to, to_name) = match &a.to {
         None => (from.expert, from.name.clone()),
         Some(name) => {
-            let v = expert::project_value(d, key, err)?;
-            let list = expert::experts_or_internal(&v, err)?;
-            let pick = resolve_name(&Among::Project(&list), name, err)?;
+            let v = lookup(d, a.item, err)?;
+            let rows = expert::rows_of(&v, err)?;
+            let pick = resolve_name(&Among::Lookup(&rows), name, err)?;
             (pick.expert, pick.name)
         }
     };
@@ -202,7 +206,7 @@ pub(crate) fn unassign(
 pub(crate) fn list_item(
     d: &Daemon,
     item: ItemId,
-    list: &[ExpertView<'_>],
+    rows: &[ExpertLookup<'_>],
     states: &States,
     global: &Global,
     out: &mut dyn Write,
@@ -210,16 +214,25 @@ pub(crate) fn list_item(
 ) -> Result<(), u8> {
     let view = item_view(d, item, err)?;
     let assigned = |id: ProjectEventId| view.assigned.iter().find(|a| a.expert == id);
+    let suggested = |r: &ExpertLookup<'_>| {
+        id_of(r).and_then(|id| view.suggested.iter().find(|g| g.expert == id))
+    };
+    // An expert elsewhere has no id: its assigned row, if any, holds its name and stands for it.
+    let held_elsewhere = |r: &ExpertLookup<'_>| {
+        matches!(r, ExpertLookup::Elsewhere(x)
+            if view.assigned.iter().any(|a| same_name(&a.name, &x.name)))
+    };
     if global.json {
-        let mut rows: Vec<Value> = list
+        let mut list: Vec<Value> = rows
             .iter()
-            .map(|e| {
-                let mut v = expert::listed_value(e, states);
+            .filter(|r| !held_elsewhere(r))
+            .map(|r| {
+                let mut v = expert::row_json(r, states);
                 if let Some(o) = v.as_object_mut() {
-                    if let Some(a) = assigned(e.id) {
+                    if let Some(a) = id_of(r).and_then(assigned) {
                         o.insert("assignment".into(), assignment_json(a));
                     }
-                    if let Some(g) = view.suggested.iter().find(|g| g.expert == e.id) {
+                    if let Some(g) = suggested(r) {
                         o.insert(
                             "suggested".into(),
                             json!({"word": g.reason.word, "in": g.reason.place}),
@@ -229,10 +242,10 @@ pub(crate) fn list_item(
                 v
             })
             .collect();
-        rows.extend(
+        list.extend(
             view.assigned
                 .iter()
-                .filter(|a| a.state == ExpertRowState::RemovedProject)
+                .filter(|a| a.state != ExpertRowState::Here)
                 .map(|a| {
                     json!({
                         "expert": a.expert,
@@ -244,7 +257,7 @@ pub(crate) fn list_item(
                     })
                 }),
         );
-        return expert::line(out, &expert::to_json(&rows));
+        return expert::line(out, &expert::to_json(&list));
     }
     let mut s = format!(
         "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n"
@@ -254,10 +267,19 @@ pub(crate) fn list_item(
         for a in &view.assigned {
             let (state, cant) = match a.state {
                 ExpertRowState::Here => (
-                    "",
+                    String::new(),
                     expert::mark(&expert::availability_for(&a.agent, states)),
                 ),
-                ExpertRowState::RemovedProject => (", removed from the project", String::new()),
+                ExpertRowState::RemovedProject => {
+                    (", removed from the project".into(), String::new())
+                }
+                ExpertRowState::RemovedComputer => {
+                    (", removed from this computer".into(), String::new())
+                }
+                ExpertRowState::OnlyOn => (
+                    format!(", only on {}", a.computer.as_deref().unwrap_or_default()),
+                    String::new(),
+                ),
             };
             // A removed expert has no description left, so its row ends at the state.
             let desc = if a.description.is_empty() {
@@ -273,30 +295,40 @@ pub(crate) fn list_item(
             );
         }
     }
-    if list.is_empty() && view.assigned.is_empty() {
+    if rows.is_empty() && view.assigned.is_empty() {
         s.push_str("No experts in this project. Only the human or the foreman can add one.\n");
     }
-    let others: Vec<&ExpertView<'_>> = list.iter().filter(|e| assigned(e.id).is_none()).collect();
+    let others: Vec<&ExpertLookup<'_>> = rows
+        .iter()
+        .filter(|r| !held_elsewhere(r) && id_of(r).and_then(assigned).is_none())
+        .collect();
     if !others.is_empty() {
         s.push_str("Others:\n");
-        for e in others {
-            let sug = view
-                .suggested
-                .iter()
-                .find(|g| g.expert == e.id)
-                .map_or_else(String::new, |g| {
-                    format!(" (suggested: {})", reason(&g.reason))
-                });
-            let cant = expert::mark(&expert::availability_for(e.agent, states));
-            let _ = writeln!(s, "  {}{sug}{cant}: {}", e.name, e.description);
+        for r in others {
+            let sug = suggested(r).map_or_else(String::new, |g| {
+                format!(" (suggested: {})", reason(&g.reason))
+            });
+            let _ = writeln!(s, "  {}", expert::row_line(r, &sug, states));
         }
     }
     expert::write_out(out, &s)
 }
 
+/// The id of a lookup row that has one: an expert elsewhere is known only by name.
+fn id_of(r: &ExpertLookup<'_>) -> Option<ProjectEventId> {
+    match r {
+        ExpertLookup::Project(e) | ExpertLookup::Global(e) => Some(e.id),
+        ExpertLookup::Elsewhere(_) => None,
+    }
+}
+
 /// `assignment` of a `--json` entry (it_6ecb454421 "Data and wire changes").
 fn assignment_json(a: &AssignedExpert) -> Value {
-    json!({"part": a.part, "by": a.by, "at": a.at, "state": a.state})
+    let mut v = json!({"part": a.part, "by": a.by, "at": a.at, "state": a.state});
+    if let (Some(c), Some(o)) = (&a.computer, v.as_object_mut()) {
+        o.insert("computer".into(), json!(c));
+    }
+    v
 }
 
 /// The reason a suggestion gives, as the CLI shows it: "the title mentions Index".

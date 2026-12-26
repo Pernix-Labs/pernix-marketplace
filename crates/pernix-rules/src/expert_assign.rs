@@ -1,6 +1,7 @@
 //! Expert assignment on an item (it_6ecb454421 D2, D8, D9, D11, D12): fold of the lines, the
 //! checks of a write, the parts an item has, and suggestions by word match. Pure.
 
+use pernix_model::text::MachineName;
 use pernix_model::{
     Actor, ExpertAssignLine, ExpertAssignPost, Item, ItemPart, ItemType, Millis, ProjectEventId,
     RuleError, Stage, SuggestReason, SuggestedExpert,
@@ -24,9 +25,11 @@ pub struct Row {
     pub part: ItemPart,
     pub by: Actor,
     pub at: Millis,
+    /// The computer of a global expert, as its last line stored it (D4).
+    pub computer: Option<MachineName>,
 }
 
-/// A live project expert the caller found: id, name, "Ask it about", agent unit.
+/// A live expert the caller found, project or global: id, name, "Ask it about", agent unit.
 #[derive(Clone, Copy, Debug)]
 pub struct Candidate<'a> {
     pub expert: ProjectEventId,
@@ -58,10 +61,19 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                 name,
                 agent,
                 part,
+                computer,
                 ..
             } => {
                 rows.retain(|r| r.expert != *expert);
-                rows.push(row(*expert, name, agent.as_str(), *part, *by, *at));
+                rows.push(row(
+                    *expert,
+                    name,
+                    agent.as_str(),
+                    *part,
+                    *by,
+                    *at,
+                    *computer,
+                ));
             }
             ExpertAssignLine::Changed {
                 at,
@@ -71,10 +83,19 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                 name,
                 agent,
                 part,
+                computer,
                 ..
             } => {
                 rows.retain(|r| r.expert != *from && r.expert != *expert);
-                rows.push(row(*expert, name, agent.as_str(), *part, *by, *at));
+                rows.push(row(
+                    *expert,
+                    name,
+                    agent.as_str(),
+                    *part,
+                    *by,
+                    *at,
+                    *computer,
+                ));
             }
             ExpertAssignLine::Unassigned { expert, .. } => rows.retain(|r| r.expert != *expert),
         }
@@ -89,6 +110,7 @@ fn row(
     part: ItemPart,
     by: Actor,
     at: Millis,
+    computer: Option<MachineName>,
 ) -> Row {
     Row {
         expert,
@@ -97,6 +119,7 @@ fn row(
         part,
         by,
         at,
+        computer,
     }
 }
 
@@ -119,8 +142,9 @@ pub fn parts_of(item: &Item) -> Vec<ItemPart> {
     }
 }
 
-/// Rights, then state, then the write itself (D11, R1.6-R1.8). `live` is the project's live
-/// experts with their names; a removed expert is not in it.
+/// Rights, then state, then the write itself (D11, R1.6-R1.8). `live` is the experts a write may
+/// name, with their names: live project and global experts, and assigned rows only on another
+/// computer (their Change keeps them, D5). A removed expert is not in it.
 pub fn check(
     item: &Item,
     rows: &[Row],

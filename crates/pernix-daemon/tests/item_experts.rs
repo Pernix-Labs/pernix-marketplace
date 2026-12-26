@@ -13,19 +13,31 @@ const KEY: &str = "project-1";
 
 /// Daemon over `r1` in Orca project `KEY`; returns once `KEY` is served.
 async fn world(tag: &str) -> (Daemon, String) {
+    let (d, session, _) = world_at(tag).await;
+    (d, session)
+}
+
+/// [`world`] plus the repo's main worktree, for lines written by hand.
+async fn world_at(tag: &str) -> (Daemon, String, std::path::PathBuf) {
     let mut d = Daemon::new(tag);
     // Claim-less CLI callers are `Human` (outside any Orca terminal).
     d.procs = Some(support::outside_peer());
-    one_repo(&d, "alice", &["a1"]);
+    let main = one_repo(&d, "alice", &["a1"]);
     let mut p = fixture("project.list.json");
     p["projects"][0]["sourceRepoIds"] = json!([REPO]);
     std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
     let session = seed_session(&d);
     d.start();
-    let h = human(&d, &session);
+    served(&d, &session).await;
+    (d, session, main)
+}
+
+/// Returns once `KEY` is served.
+async fn served(d: &Daemon, session: &str) {
+    let h = human(d, session);
     for _ in 0..100 {
         if h.get(&format!("/api/project?project={KEY}")).await.status == 200 {
-            return (d, session);
+            return;
         }
         h.post_json("/api/orca/read-now", &json!({})).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -275,6 +287,114 @@ async fn suggestion_follows_title_edit() {
             "reason": {"word": "MongoDB", "in": "title"}}]),
         "{v}"
     );
+}
+
+/// A global expert (global-experts D4); returns its id.
+async fn add_global(h: &Client, k: &str, name: &str, about: &str) -> String {
+    let body = json!({"kind": "add-expert", "name": name, "description": about,
+        "instructions": "Secret persona text."});
+    let r = idem(h, k).post_json("/api/experts/commands", &body).await;
+    ok(&r)["id"].as_str().expect("id").to_owned()
+}
+
+/// Task 7 (D4, D5, TC9 steps 4, 5): a global expert's line stores this computer; it is a choice
+/// and a normal row while it lives here, "removed-computer" after this computer removes it. A
+/// line whose id no history here knows, never asked on the item, is "only-on" with the stored
+/// computer, and Change keeps it.
+#[tokio::test(flavor = "current_thread")]
+async fn global_expert_rows_here_removed_and_only_on() {
+    let (mut d, session, main) = world_at("ie-global").await;
+    let h = human(&d, &session);
+    let helper = add_global(&h, "g1", "Release helper", "Release notes").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let v = view(&h, &id).await;
+    assert_eq!(
+        v["choices"],
+        json!([{"expert": helper, "name": "Release helper", "agent": "claude", "model": "opus"}]),
+        "{v}"
+    );
+    let v = ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": helper, "part": "whole"}),
+    )
+    .await);
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    assert!(v["assigned"][0].get("computer").is_none(), "{v}");
+
+    let rm = json!({"kind": "rm-expert", "expert": helper});
+    ok(&idem(&h, "g2").post_json("/api/experts/commands", &rm).await);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"][0]["state"], "removed-computer", "{v}");
+    assert_eq!(v["assigned"][0]["name"], "Release helper");
+    assert_eq!(v["choices"], json!([]));
+    d.stop();
+
+    // The line on disk names this computer; a second line takes an id no history here knows.
+    let dir = find_dir(&main, &id).expect("item dir");
+    let file = dir.join("experts.jsonl");
+    let text = std::fs::read_to_string(&file).expect("experts.jsonl");
+    let mut line: Value = serde_json::from_str(text.lines().next().expect("line")).expect("json");
+    assert!(
+        line["computer"].as_str().is_some_and(|c| !c.is_empty()),
+        "{line}"
+    );
+    let far = format!("{}f", &helper[..helper.len() - 1]);
+    let far = if far == helper {
+        format!("{}e", &helper[..helper.len() - 1])
+    } else {
+        far
+    };
+    // The test clock stands still: lines fold by key, so this one sorts before "a2".
+    line["key"] = json!("a0-far");
+    line["expert"] = json!(far);
+    line["name"] = json!("Mongo DBA");
+    line["computer"] = json!("mac-7f3a");
+    std::fs::write(&file, format!("{text}{line}\n")).expect("write");
+    d.scratch.ok(&dir, &["add", "-A", "."]);
+    let who = [
+        "-c",
+        "user.name=Scratch",
+        "-c",
+        "user.email=scratch@example.invalid",
+    ];
+    d.scratch.ok(
+        &dir,
+        &[&who[..], &["commit", "-q", "-m", "far line"]].concat(),
+    );
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+    let v = view(&h, &id).await;
+    let row = v["assigned"]
+        .as_array()
+        .expect("assigned")
+        .iter()
+        .find(|r| r["expert"] == json!(far))
+        .cloned()
+        .expect("far row");
+    assert_eq!(row["state"], "only-on", "{v}");
+    assert_eq!(row["computer"], "mac-7f3a", "{v}");
+    assert_eq!(row["name"], "Mongo DBA");
+    let v = ok(&post(
+        &h,
+        &id,
+        "a2",
+        &json!({"op": "change", "from": far, "to": far, "part": "design"}),
+    )
+    .await);
+    let row = v["assigned"]
+        .as_array()
+        .expect("assigned")
+        .iter()
+        .find(|r| r["expert"] == json!(far))
+        .cloned()
+        .expect("far row");
+    assert_eq!(row["part"], "design", "{v}");
+    assert_eq!(row["computer"], "mac-7f3a", "{v}");
+    let v = ok(&post(&h, &id, "a3", &json!({"op": "unassign", "expert": far})).await);
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
 }
 
 /// The refusal text of an error body, wherever the detail puts it.

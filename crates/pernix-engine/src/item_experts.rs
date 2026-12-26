@@ -1,26 +1,79 @@
 //! Experts of an item (it_6ecb454421 D2-D5, D8, D11, D12): the view that UI, CLI and start
 //! prompts read, and the writes of `POST /api/items/{id}/experts`. The view joins the item's
-//! `experts.jsonl`, the project's experts, its consultation lines and its title and description.
+//! `experts.jsonl`, the project's experts and this computer's global ones (the shared lookup of
+//! it_987ccdc321), its consultation lines and its title and description.
 //! No answer carries an expert's instructions.
 
+use pernix_model::text::MachineName;
 use pernix_model::{
     Actor, AgentRole, AssignedExpert, Assignee, Channel, ConsultLine, ExpertAsked,
     ExpertAssignLine, ExpertAssignPost, ExpertChoice, ExpertRef, ExpertRowState, Handle, IdemKey,
-    Item, ItemExperts, ItemId, ItemPart, ProjectEventId, RuleError,
+    Item, ItemExperts, ItemId, ItemPart, ProjectEventId, ProjectOp, RuleError,
 };
+use pernix_rules::expert::{self, Found};
 use pernix_rules::expert_assign::{Candidate, Row, check, fold, parts_of, suggest};
-use pernix_rules::project::ExpertState;
+use pernix_rules::project::{ExpertState, Fold};
 
 use crate::core::{Core, CoreError, open_repo_mut, save_error};
+use crate::project::global_fold;
 use crate::prompt::expert_lines;
 
-/// The state of an assigned expert's row (D5). The one place that decides it; task 7 adds the
-/// shared lookup here.
-pub fn row_state(experts: &[ExpertState<'_>], expert: ProjectEventId) -> ExpertRowState {
-    if experts.iter().any(|x| x.id() == expert && x.live()) {
-        ExpertRowState::Here
-    } else {
-        ExpertRowState::RemovedProject
+/// The state of an assigned expert's row (D5, D6), by id: the project's history first, then this
+/// computer's global history, else the expert lives only on the computer its line stored. The
+/// one place that decides it. A computer name never decides: an id in a history does.
+pub fn row_state(
+    project: &[ExpertState<'_>],
+    global: &[ExpertState<'_>],
+    expert: ProjectEventId,
+) -> ExpertRowState {
+    if let Some(x) = project.iter().find(|x| x.id() == expert) {
+        return if x.live() {
+            ExpertRowState::Here
+        } else {
+            ExpertRowState::RemovedProject
+        };
+    }
+    match global.iter().find(|x| x.id() == expert) {
+        Some(x) if x.live() => ExpertRowState::Here,
+        Some(_) => ExpertRowState::RemovedComputer,
+        None => ExpertRowState::OnlyOn,
+    }
+}
+
+/// The experts an item may be given (R1.11): live project experts, then live global experts
+/// here, each name once, as the shared lookup lists them. An expert elsewhere is not one.
+fn assignable<'a>(project: &Fold<'a>, global: &Fold<'a>) -> Vec<ExpertState<'a>> {
+    expert::all(project, global, &[], None)
+        .into_iter()
+        .filter_map(|f| match f {
+            Found::Project(x) | Found::Global(x) => Some(x),
+            Found::Elsewhere(_) => None,
+        })
+        .collect()
+}
+
+/// The live expert of `id`, project or global here.
+fn live_def<'a>(
+    project: &Fold<'a>,
+    global: &Fold<'a>,
+    id: ProjectEventId,
+) -> Option<&'a pernix_model::ExpertDef> {
+    project
+        .experts
+        .iter()
+        .chain(&global.experts)
+        .find(|x| x.id() == id && x.live())
+        .and_then(ExpertState::def)
+}
+
+/// The global expert a global line's `rev` names: its add event, or the expert an edit changed.
+/// A rev this computer doesn't know is taken as the expert's own id.
+fn global_expert(global: &Fold<'_>, rev: ProjectEventId) -> ProjectEventId {
+    match global.history.iter().find(|e| e.id == rev).map(|e| &e.op) {
+        Some(ProjectOp::Expert {
+            expert: Some(x), ..
+        }) => *x,
+        _ => rev,
     }
 }
 
@@ -41,6 +94,7 @@ pub fn role_part(role: AgentRole) -> Option<ItemPart> {
 /// knows.
 fn asked(
     lines: &[ConsultLine],
+    global: &Fold<'_>,
     expert: ProjectEventId,
     coordinator: Option<&Handle>,
 ) -> ExpertAsked {
@@ -57,13 +111,18 @@ fn asked(
             turn,
             at,
             by,
-            expert: ExpertRef::Project(e),
+            expert: e,
+            rev,
             ..
         } = l
         else {
             continue;
         };
-        if *e != expert || turns.contains(&(*id, *turn)) {
+        let e = match e {
+            ExpertRef::Project(e) => Some(*e),
+            ExpertRef::Global => rev.map(|r| global_expert(global, r)),
+        };
+        if e != Some(expert) || turns.contains(&(*id, *turn)) {
             continue;
         }
         turns.push((*id, *turn));
@@ -85,24 +144,21 @@ pub fn view(
     item: &Item,
     lines: &[ExpertAssignLine],
     consults: &[ConsultLine],
-    experts: &[ExpertState<'_>],
+    project: &Fold<'_>,
+    global: &Fold<'_>,
 ) -> ItemExperts {
     let rows = fold(lines);
     let coordinator = match item.assignee {
         Assignee::Agent(i) => item.actors.get(usize::from(i)).map(|a| &a.handle),
         _ => None,
     };
-    let live = || {
-        experts
-            .iter()
-            .filter(|x| x.live())
-            .filter_map(|x| Some((x.id(), x.def()?)))
-    };
+    let pool = assignable(project, global);
+    let live = || pool.iter().filter_map(|x| Some((x.id(), x.def()?)));
     let assigned = rows
         .iter()
         .map(|r| {
-            let state = row_state(experts, r.expert);
-            let def = live().find(|(id, _)| *id == r.expert).map(|(_, d)| d);
+            let state = row_state(&project.experts, &global.experts, r.expert);
+            let def = live_def(project, global, r.expert);
             AssignedExpert {
                 expert: r.expert,
                 name: def.map_or_else(|| r.name.clone(), |d| d.name.as_str().into()),
@@ -113,7 +169,10 @@ pub fn view(
                 by: r.by,
                 at: r.at,
                 state,
-                asked: asked(consults, r.expert, coordinator),
+                computer: (state == ExpertRowState::OnlyOn)
+                    .then(|| r.computer.map(|c| c.as_str().into()))
+                    .flatten(),
+                asked: asked(consults, global, r.expert, coordinator),
             }
         })
         .collect();
@@ -182,43 +241,57 @@ fn key_of(line: &ExpertAssignLine) -> &IdemKey {
 
 /// The line a checked post writes: names and agent unit of the live expert, or as the row stored
 /// them (D4).
+#[allow(clippy::too_many_arguments)]
 fn line_of(
     post: &ExpertAssignPost,
     rows: &[Row],
-    experts: &[ExpertState<'_>],
+    project: &Fold<'_>,
+    global: &Fold<'_>,
+    here: Option<MachineName>,
     key: IdemKey,
     at: pernix_model::Millis,
     by: Actor,
     channel: Channel,
 ) -> Result<ExpertAssignLine, CoreError> {
-    let live = |id: ProjectEventId| {
-        experts
-            .iter()
-            .find(|x| x.id() == id && x.live())
-            .and_then(ExpertState::def)
+    let row = |id: ProjectEventId| rows.iter().find(|r| r.expert == id);
+    // Name, agent and computer of the expert a line names: the live one here, else (a Change of
+    // an `only-on` row to itself) as its row stored them (D4).
+    let unit = |id: ProjectEventId| {
+        if let Some(d) = live_def(project, global, id) {
+            let computer = global
+                .experts
+                .iter()
+                .any(|x| x.id() == id)
+                .then_some(here)
+                .flatten();
+            return Ok((Box::<str>::from(d.name.as_str()), d.agent.agent, computer));
+        }
+        row(id)
+            .filter(|_| row_state(&project.experts, &global.experts, id) == ExpertRowState::OnlyOn)
+            .and_then(|r| {
+                let agent = pernix_model::text::parse_agent_name(&r.agent).ok()?;
+                Some((r.name.clone(), agent, r.computer))
+            })
             .ok_or(CoreError::Rule(RuleError::ExpertRemoved))
     };
-    let stored = |id: ProjectEventId| {
-        rows.iter()
-            .find(|r| r.expert == id)
-            .map_or_else(Box::default, |r| r.name.clone())
-    };
+    let stored = |id: ProjectEventId| row(id).map_or_else(Box::default, |r| r.name.clone());
     Ok(match *post {
         ExpertAssignPost::Assign { expert, part } => {
-            let d = live(expert)?;
+            let (name, agent, computer) = unit(expert)?;
             ExpertAssignLine::Assigned {
                 key,
                 at,
                 by,
                 channel,
                 expert,
-                name: d.name.as_str().into(),
-                agent: d.agent.agent,
+                name,
+                agent,
                 part,
+                computer,
             }
         }
         ExpertAssignPost::Change { from, to, part } => {
-            let d = live(to)?;
+            let (name, agent, computer) = unit(to)?;
             ExpertAssignLine::Changed {
                 key,
                 at,
@@ -227,9 +300,10 @@ fn line_of(
                 from,
                 from_name: stored(from),
                 expert: to,
-                name: d.name.as_str().into(),
-                agent: d.agent.agent,
+                name,
+                agent,
                 part,
+                computer,
             }
         }
         ExpertAssignPost::Unassign { expert } => ExpertAssignLine::Unassigned {
@@ -297,7 +371,8 @@ impl Core {
     ) -> ItemExperts {
         let events = self.projects.iter().flat_map(|p| &p.events);
         let f = pernix_rules::project::fold(events, &item.project);
-        view(item, lines, consults, &f.experts)
+        let global = global_fold(&self.settings.experts);
+        view(item, lines, consults, &f, &global)
     }
 
     /// `GET /api/items/{id}/experts`.
@@ -344,13 +419,23 @@ impl Core {
         let rows = fold(&lines);
         let events = self.projects.iter().flat_map(|p| &p.events);
         let f = pernix_rules::project::fold(events, &item.project);
-        let live: Vec<(ProjectEventId, &str)> = f
-            .live_experts()
+        let global = global_fold(&self.settings.experts);
+        // Assignable experts, plus rows only on another computer: their Change keeps them (D5).
+        let mut live: Vec<(ProjectEventId, &str)> = assignable(&f, &global)
+            .iter()
             .filter_map(|x| Some((x.id(), x.def()?.name.as_str())))
             .collect();
+        live.extend(
+            rows.iter()
+                .filter(|r| {
+                    row_state(&f.experts, &global.experts, r.expert) == ExpertRowState::OnlyOn
+                })
+                .map(|r| (r.expert, &*r.name)),
+        );
         check(&item, &rows, &live, *actor, post).map_err(CoreError::Rule)?;
         let now = self.cfg.clock.now();
-        let line = line_of(post, &rows, &f.experts, key, now, *actor, channel)?;
+        let here = self.repos[slot].machine();
+        let line = line_of(post, &rows, &f, &global, here, key, now, *actor, channel)?;
         let repo = open_repo_mut(&mut self.repos[slot])?;
         repo.append_expert_assign(id, &line, now)
             .map_err(save_error)?;

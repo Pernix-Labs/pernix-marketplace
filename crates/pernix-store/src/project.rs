@@ -415,3 +415,23 @@ pub(crate) fn read_file(path: &Path, bytes: &[u8]) -> Result<Vec<ProjectEvent>, 
     })?;
     Ok(out)
 }
+
+/// One expert event as a JSON object, an entry of `experts` in `settings.json` (global experts
+/// D1). Same fields as its `experts.jsonl` line; any other op is refused.
+pub fn expert_to_json(ev: &ProjectEvent) -> Result<serde_json::Value, Corruption> {
+    if !matches!(ev.op, ProjectOp::Expert { .. }) {
+        return Err(Corruption::Name);
+    }
+    let mut out = Vec::new();
+    write_event(ev, &mut out)?;
+    serde_json::from_slice(&out).map_err(|_| Corruption::Json)
+}
+
+/// The reverse of [`expert_to_json`], with the checks of an `experts.jsonl` line.
+pub fn expert_from_json(v: &serde_json::Value) -> Result<ProjectEvent, Corruption> {
+    let ev = read_event(&serde_json::to_vec(v).map_err(|_| Corruption::Json)?)?;
+    match ev.op {
+        ProjectOp::Expert { .. } => Ok(ev),
+        _ => Err(Corruption::Name),
+    }
+}

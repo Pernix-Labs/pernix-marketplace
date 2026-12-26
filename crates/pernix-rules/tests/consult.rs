@@ -102,7 +102,43 @@ fn run<'l>(
         evs.push(expert_ev(2, 2, Some(1), false));
     }
     let f = fold(evs.iter(), &parse_project_key("pernix").unwrap());
-    check(line, &fixture(ItemType::Task, status), lines, &f.experts)
+    check(
+        line,
+        &fixture(ItemType::Task, status),
+        lines,
+        &f.experts,
+        &Default::default(),
+    )
+}
+
+/// `line` against `lines` with project experts pe(1) and pe(3) live and `global` as this
+/// computer's global events.
+fn run_global<'l>(
+    line: &ConsultLine,
+    lines: &'l [ConsultLine],
+    global: &[ProjectEvent],
+) -> Result<Accept<'l>, Refusal> {
+    let key = parse_project_key("pernix").unwrap();
+    let evs = [expert_ev(1, 1, None, true), expert_ev(3, 3, None, true)];
+    let f = fold(evs.iter(), &key);
+    let g = fold(global.iter(), &key);
+    check(
+        line,
+        &fixture(ItemType::Task, Status::InProgress),
+        lines,
+        &f.experts,
+        &g,
+    )
+}
+
+/// A `started` line of `turn` asking the global expert of `rev`.
+fn started_global(turn: u32, rev: Option<u8>) -> ConsultLine {
+    let mut line = started(turn, as_());
+    if let ConsultLine::Started { expert, rev: r, .. } = &mut line {
+        *expert = ExpertRef::Global;
+        *r = rev.map(pe);
+    }
+    line
 }
 
 fn ok(line: &ConsultLine, lines: &[ConsultLine]) -> Result<(), Refusal> {
@@ -253,16 +289,51 @@ fn turn_end_boot_done() {
     assert_eq!(first_end(&rows, 1500), answer(a));
 }
 
-/// Review CTR-2: a global expert is refused until global experts exist.
+/// Global-experts D5: a global expert is live when its `rev` leads to it, also an older rev
+/// after an edit; no `rev` names none.
 #[test]
-fn global_expert_is_refused() {
-    let mut line = started(1, as_());
-    if let ConsultLine::Started { expert, .. } = &mut line {
-        *expert = ExpertRef::Global;
+fn global_expert_live() {
+    let global = [expert_ev(5, 5, None, true), expert_ev(6, 6, Some(5), true)];
+    assert_eq!(
+        run_global(&started_global(1, Some(5)), &[], &global),
+        Ok(Accept::Append)
+    );
+    assert_eq!(
+        run_global(&started_global(1, None), &[], &global),
+        Err(Refusal::ExpertGone)
+    );
+}
+
+/// R1.8: a removed global expert takes no new turn.
+#[test]
+fn global_expert_removed() {
+    let global = [expert_ev(5, 5, None, true), expert_ev(6, 6, Some(5), false)];
+    assert_eq!(
+        run_global(&started_global(1, Some(5)), &[], &global),
+        Err(Refusal::ExpertGone)
+    );
+}
+
+/// R3.7, D7: turn 2 with another expert than the chat's is refused, project experts too.
+#[test]
+fn turn_two_with_another_expert() {
+    let global = [expert_ev(5, 5, None, true)];
+    let lines = [started(1, as_()), sent(1), ended(1, "a")];
+    assert_eq!(
+        run_global(&started_global(2, Some(5)), &lines, &global),
+        Err(Refusal::OtherExpert)
+    );
+    let mut other = started(2, as_());
+    if let ConsultLine::Started { expert, .. } = &mut other {
+        *expert = ExpertRef::Project(pe(3));
     }
     assert_eq!(
-        run(&line, Status::InProgress, &[], false),
-        Err(Refusal::ExpertGone)
+        run_global(&other, &lines, &global),
+        Err(Refusal::OtherExpert)
+    );
+    assert_eq!(
+        run_global(&started(2, as_()), &lines, &global),
+        Ok(Accept::Append)
     );
 }
 

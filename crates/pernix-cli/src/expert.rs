@@ -1,15 +1,16 @@
-//! `pernix expert` (expert-settings D7, D9, D14, Appendix B): add, edit, rm, draft, show, list, log and
-//! verify. Writes go to `POST /api/project/commands`; `draft` to `POST /api/experts/draft`; reads
-//! to `GET /api/project`, `GET /api/agents`, `GET /api/experts/availability` and
-//! `GET /api/items/{id}/consultations`. The expert-run guard is in `http::request`.
+//! `pernix expert` (expert-settings D7, D9, D14, Appendix B; global-experts D8, D9): add, edit, rm,
+//! copy, draft, show, list, log and verify. Writes go to `POST /api/project/commands`, or with
+//! `--global` to `POST /api/experts/commands`. Reads go to `GET /api/experts` (the lookup),
+//! `GET /api/agents`, `GET /api/experts/availability` and `GET /api/items/{id}/consultations`;
+//! `draft` to `POST /api/experts/draft`. The expert-run guard is in `http::request`.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 
 use pernix_model::wire::{
-    AgentMatrixView, ConsultSessionView, ErrorKind, ExpertAvailability, ExpertDraft, ExpertView,
-    ProjectCommand, ProjectView,
+    AgentMatrixView, ConsultSessionView, ErrorKind, ExpertAvailability, ExpertDraft,
+    ExpertElsewhere, ExpertLookup, ExpertView, ProjectCommand,
 };
 use pernix_model::{
     AgentName, ConsultId, EXPERT_AGENTS, ItemId, ModelName, PERSONA_MAX, RoleAgent,
@@ -18,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::cli::{
-    Expert, ExpertArgs, ExpertDraftArgs, ExpertEdit, ExpertList, ExpertLog, ExpertRm, ExpertShow,
-    ExpertVerify, ExpertWrite, Global,
+    Expert, ExpertArgs, ExpertCopy, ExpertDraftArgs, ExpertEdit, ExpertList, ExpertLog, ExpertRm,
+    ExpertShow, ExpertVerify, ExpertWrite, Global,
 };
 use crate::exit::{self, Local};
 use crate::expert_assign;
@@ -27,6 +28,8 @@ use crate::http::Method;
 use crate::out::{self, actor, utc};
 use crate::project::{self, Daemon};
 use crate::{Env, build};
+
+const FOREMAN_ONLY: &str = "Only the human or the foreman can change experts. Ask the foreman.";
 
 pub fn run(
     a: &ExpertArgs,
@@ -48,11 +51,35 @@ fn flow(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    // `--project` given before the verb escapes clap's conflicts: refuse it here, nothing sent (R6.2).
+    if a.project.is_some() {
+        if is_global(&a.verb) {
+            return Err(project::usage(
+                err,
+                "--global cannot be used with --project.",
+            ));
+        }
+        if matches!(
+            &a.verb,
+            Expert::List(ExpertList { item: Some(_), .. })
+                | Expert::Show(ExpertShow { item: Some(_), .. })
+        ) {
+            return Err(project::usage(err, "--item cannot be used with --project."));
+        }
+    }
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
     // The project key: `--project`, else the project of the repo at the current directory.
     let key = |err: &mut dyn Write| match &a.project {
-        Some(k) => Ok(k.as_str().to_owned()),
-        None => project::default_key(&d, err),
+        Some(Some(k)) => Ok(k.as_str().to_owned()),
+        _ => project::default_key(&d, err),
+    };
+    // Whose experts a verb changes or reads: the ones for all projects, else this project's.
+    let scope = |err: &mut dyn Write| -> Result<Scope, u8> {
+        if is_global(&a.verb) {
+            Ok(Scope::Global)
+        } else {
+            key(err).map(Scope::Project)
+        }
     };
     match &a.verb {
         Expert::Ask(x) => crate::expert_ask::ask(&d, x, global, env, out, err),
@@ -61,24 +88,93 @@ fn flow(
         Expert::Log(l) => log(&d, global, l, out, err),
         Expert::Verify(v) => verify(&d, v, out, err),
         Expert::Draft(x) => draft(&d, x, global, out, err),
-        Expert::Show(n) => show(&d, &key(err)?, n, global, out, err),
-        Expert::List(l) => list(&d, &key(err)?, l, global, out, err),
-        Expert::Add(w) => add(&d, &key(err)?, w, global, out, err),
-        Expert::Edit(e) => edit(&d, &key(err)?, e, global, out, err),
-        Expert::Rm(r) => rm(&d, &key(err)?, r, global, out, err),
-        Expert::Assign(x) => expert_assign::assign(&d, &key(err)?, x, global, out, err),
-        Expert::Change(x) => expert_assign::change(&d, &key(err)?, x, global, out, err),
+        Expert::Show(n) => show(&d, &scope, n, global, out, err),
+        Expert::List(l) => list(&d, &scope, l, global, out, err),
+        Expert::Add(w) => add(&d, &scope(err)?, w, global, out, err),
+        Expert::Edit(e) => edit(&d, &scope(err)?, e, global, out, err),
+        Expert::Rm(r) => rm(&d, &scope(err)?, r, global, out, err),
+        Expert::Copy(c) => copy(&d, &key(err)?, c, global, out, err),
+        Expert::Assign(x) => expert_assign::assign(&d, x, global, out, err),
+        Expert::Change(x) => expert_assign::change(&d, x, global, out, err),
         Expert::Unassign(x) => expert_assign::unassign(&d, x, global, out, err),
+    }
+}
+
+/// The verb's `--global` flag: it reads or changes the experts for all projects (R6.2).
+fn is_global(verb: &Expert) -> bool {
+    match verb {
+        Expert::Add(w) => w.global,
+        Expert::Edit(e) => e.write.global,
+        Expert::Rm(r) => r.global,
+        Expert::Show(n) => n.global,
+        Expert::List(l) => l.global,
+        _ => false,
+    }
+}
+
+/// Whose experts a verb changes: this project's, or the ones for all projects on this computer.
+enum Scope {
+    Project(String),
+    Global,
+}
+
+impl Scope {
+    /// The `GET /api/experts` query of this scope.
+    fn query(&self) -> String {
+        match self {
+            Scope::Project(k) => format!("project={}", build::pct(k)),
+            Scope::Global => "scope=global".to_owned(),
+        }
+    }
+}
+
+/// What a read names: an item's record (its project's experts and the ones elsewhere), or a scope.
+enum Source {
+    Item(ItemId),
+    Scope(Scope),
+}
+
+impl Source {
+    fn query(&self) -> String {
+        match self {
+            Source::Item(i) => format!("item={i}"),
+            Source::Scope(s) => s.query(),
+        }
+    }
+}
+
+/// The read a verb's `--item` names, else its scope. clap keeps `--global` and `--item` apart.
+fn source_of(
+    item: Option<ItemId>,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
+    err: &mut dyn Write,
+) -> Result<Source, u8> {
+    match item {
+        Some(i) => Ok(Source::Item(i)),
+        None => scope(err).map(Source::Scope),
     }
 }
 
 // ---- reads ----
 
-/// `GET /api/project` of `key`, parsed.
-pub(crate) fn project_value(d: &Daemon, key: &str, err: &mut dyn Write) -> Result<Value, u8> {
-    let path = format!("/api/project?project={}", build::pct(key));
+/// `GET /api/experts?<query>`, parsed.
+pub(crate) fn lookup_value(d: &Daemon, query: &str, err: &mut dyn Write) -> Result<Value, u8> {
+    let path = format!("/api/experts?{query}");
     let body = d.answer(Method::Get, &path, &[], None, err)?;
     serde_json::from_slice(&body).map_err(|_| project::internal(err))
+}
+
+/// The lookup rows of a parsed `GET /api/experts`.
+pub(crate) fn rows_of<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<ExpertLookup<'a>>, u8> {
+    Vec::<ExpertLookup<'a>>::deserialize(v).map_err(|_| project::internal(err))
+}
+
+/// The name a lookup row goes by.
+fn row_name<'a>(r: &'a ExpertLookup<'_>) -> &'a str {
+    match r {
+        ExpertLookup::Project(e) | ExpertLookup::Global(e) => e.name,
+        ExpertLookup::Elsewhere(x) => &x.name,
+    }
 }
 
 /// `GET /api/agents`, parsed (the reads `pernix agents` shows).
@@ -87,78 +183,147 @@ fn agents_value(d: &Daemon, err: &mut dyn Write) -> Result<Value, u8> {
     serde_json::from_slice(&body).map_err(|_| project::internal(err))
 }
 
-/// Live experts of a project view, add order.
-fn experts(v: &Value) -> Option<Vec<ExpertView<'_>>> {
-    let p = ProjectView::deserialize(v).ok()?;
-    Some(p.experts.unwrap_or_default())
-}
-
-/// The live experts named `name`, case-insensitive (experts R10.2). Two machines may add one
-/// name, so several match (experts D4 `Ambiguous`).
-fn find<'a, 'b>(list: &'a [ExpertView<'b>], name: &str) -> Vec<&'a ExpertView<'b>> {
-    list.iter()
-        .filter(|e| pernix_model::same_name(e.name, name))
-        .collect()
-}
-
-/// The one expert named `name`: a usage line naming the list command when none, the clash
-/// refusal (rule exit 10) when two.
+/// The one expert an ask of `name` uses among the lookup `rows` (global-experts R3): its
+/// project or global row. A usage line naming the list command when none, the clash refusal
+/// (rule exit 10) when two project experts share it (experts D4 `Ambiguous`), the Appendix B
+/// refusal (rule exit 10) for one only on another computer (R4.4).
 pub(crate) fn named<'a, 'b>(
-    list: &'a [ExpertView<'b>],
+    rows: &'a [ExpertLookup<'b>],
     name: &str,
     err: &mut dyn Write,
 ) -> Result<&'a ExpertView<'b>, u8> {
-    let hits = find(list, name);
+    let hits: Vec<&ExpertLookup<'b>> = rows
+        .iter()
+        .filter(|r| pernix_model::same_name(row_name(r), name))
+        .collect();
     match hits.as_slice() {
-        [e] => Ok(*e),
-        [] => Err(project::usage(
+        [ExpertLookup::Project(e) | ExpertLookup::Global(e)] => Ok(e),
+        [ExpertLookup::Elsewhere(x)] => {
+            let _ = writeln!(
+                err,
+                "{n} lives only on {m}. Ask from that computer, or run: pernix expert copy \"{n}\" --project",
+                n = x.name,
+                m = x.machine
+            );
+            Err(exit::code(ErrorKind::Rule))
+        }
+        [] => Err(missing(false, name, err)),
+        _ => Err(clash(err, name)),
+    }
+}
+
+/// The refusal of a name two experts of one scope share (rule exit 10).
+fn clash(err: &mut dyn Write, name: &str) -> u8 {
+    let _ = writeln!(
+        err,
+        "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
+    );
+    exit::code(ErrorKind::Rule)
+}
+
+/// No expert has `name`: the Appendix B line of the experts for all projects when `global`,
+/// else of the project's (an `--item` read is the item's project).
+fn missing(global: bool, name: &str, err: &mut dyn Write) -> u8 {
+    match global {
+        true => project::usage(
+            err,
+            &format!("No expert named \"{name}\" for all projects on this computer."),
+        ),
+        false => project::usage(
             err,
             &format!(
                 "No expert named \"{name}\" in this project. Run pernix expert list --item <id>."
             ),
-        )),
-        _ => {
-            let _ = writeln!(
-                err,
-                "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
-            );
-            Err(exit::code(ErrorKind::Rule))
-        }
+        ),
     }
-}
-
-pub(crate) fn experts_or_internal<'a>(
-    v: &'a Value,
-    err: &mut dyn Write,
-) -> Result<Vec<ExpertView<'a>>, u8> {
-    experts(v).ok_or_else(|| project::internal(err))
 }
 
 fn show(
     d: &Daemon,
-    key: &str,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
     n: &ExpertShow,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let v = project_value(d, key, err)?;
-    let list = experts_or_internal(&v, err)?;
-    let hits = find(&list, &n.name);
+    let read = source_of(n.item, scope, err)?;
+    let v = lookup_value(d, &read.query(), err)?;
+    let rows = rows_of(&v, err)?;
+    let hits: Vec<&ExpertLookup<'_>> = rows
+        .iter()
+        .filter(|r| pernix_model::same_name(row_name(r), &n.name))
+        .collect();
     let states = read_states(d);
-    if hits.len() > 1 {
-        return show_clash(&hits, &n.name, &states, global.json, out);
-    }
-    let e = named(&list, &n.name, err)?;
-    let listed = Listed {
-        expert: e,
-        availability: availability_of(e, &states),
+    let row = match hits.as_slice() {
+        [] => {
+            let global = matches!(read, Source::Scope(Scope::Global));
+            return Err(missing(global, &n.name, err));
+        }
+        [row] => *row,
+        _ => {
+            let views: Vec<&ExpertView<'_>> = hits
+                .iter()
+                .filter_map(|r| match r {
+                    ExpertLookup::Project(e) => Some(e),
+                    _ => None,
+                })
+                .collect();
+            return show_clash(&views, &n.name, &states, global.json, out);
+        }
     };
     if global.json {
-        return line(out, &to_json(&listed));
+        return line(out, &to_json(&row_json(row, &states)));
     }
-    let mut s = String::new();
-    let _ = writeln!(s, "{}{}", e.name, mark(&listed.availability));
+    match row {
+        ExpertLookup::Elsewhere(x) => show_elsewhere(x, out),
+        ExpertLookup::Global(e) => show_expert(
+            e,
+            &availability_of(e, &states),
+            "all projects on this computer",
+            "",
+            out,
+        ),
+        ExpertLookup::Project(e) => {
+            // The project's expert hides a global one of the same name: say so first (R3.6).
+            let mut prefix = String::new();
+            if global_named(d, &n.name, err)? {
+                let _ = writeln!(
+                    prefix,
+                    "Two experts are named {}. This project's one is used.",
+                    n.name
+                );
+            }
+            show_expert(
+                e,
+                &availability_of(e, &states),
+                "this project",
+                &prefix,
+                out,
+            )
+        }
+    }
+}
+
+/// Whether an expert for all projects on this computer is named `name`.
+fn global_named(d: &Daemon, name: &str, err: &mut dyn Write) -> Result<bool, u8> {
+    let v = lookup_value(d, &Scope::Global.query(), err)?;
+    let rows = rows_of(&v, err)?;
+    Ok(rows
+        .iter()
+        .any(|r| matches!(r, ExpertLookup::Global(e) if pernix_model::same_name(e.name, name))))
+}
+
+/// `show` of one expert in full: `prefix` first, then the scope it is for, its fields and instructions.
+fn show_expert(
+    e: &ExpertView<'_>,
+    availability: &Availability,
+    scope: &str,
+    prefix: &str,
+    out: &mut dyn Write,
+) -> Result<(), u8> {
+    let mut s = prefix.to_owned();
+    let _ = writeln!(s, "{}{}", e.name, mark(availability));
+    let _ = writeln!(s, "For: {scope}");
     let _ = writeln!(s, "Ask it about: {}", e.description);
     let _ = writeln!(s, "Agent: {}", agent_line(e));
     let _ = writeln!(s, "Changed by {} at {}", actor(&e.by), utc(e.at));
@@ -181,6 +346,15 @@ fn show(
     write_out(out, &s)
 }
 
+/// `show` of an expert known only from an item's record: where it lives, never its instructions (R4.6).
+fn show_elsewhere(x: &ExpertElsewhere<'_>, out: &mut dyn Write) -> Result<(), u8> {
+    let mut s = String::new();
+    let _ = writeln!(s, "{} lives only on {}.", x.name, x.machine);
+    let _ = writeln!(s, "Agent: {}", role_line(&x.agent));
+    let _ = writeln!(s, "Last asked: {}", utc(x.last_asked));
+    write_out(out, &s)
+}
+
 /// `show` of a name two live experts share: both, each with its id, author and time (exit 0).
 fn show_clash(
     hits: &[&ExpertView<'_>],
@@ -195,6 +369,7 @@ fn show_clash(
             .map(|e| Listed {
                 expert: e,
                 availability: availability_of(e, states),
+                scope: "project",
             })
             .collect();
         return line(out, &to_json(&listed));
@@ -213,28 +388,30 @@ fn agent_line(e: &ExpertView<'_>) -> String {
     parts.join(" ")
 }
 
+fn role_line(a: &RoleAgent) -> String {
+    let mut parts = vec![a.agent.as_str().to_owned()];
+    parts.extend(a.model.map(|m| m.as_str().to_owned()));
+    parts.extend(a.effort.map(|x| x.as_str().to_owned()));
+    parts.join(" ")
+}
+
 fn list(
     d: &Daemon,
-    key: &str,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
     l: &ExpertList,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let v = project_value(d, key, err)?;
-    let list = experts_or_internal(&v, err)?;
+    let read = source_of(l.item, scope, err)?;
+    let v = lookup_value(d, &read.query(), err)?;
+    let rows = rows_of(&v, err)?;
     let states = read_states(d);
     if let Some(item) = l.item {
-        return expert_assign::list_item(d, item, &list, &states, global, out, err);
+        return expert_assign::list_item(d, item, &rows, &states, global, out, err);
     }
     if global.json {
-        let listed: Vec<_> = list
-            .iter()
-            .map(|e| Listed {
-                expert: e,
-                availability: availability_of(e, &states),
-            })
-            .collect();
+        let listed: Vec<Value> = rows.iter().map(|r| row_json(r, &states)).collect();
         return line(out, &to_json(&listed));
     }
     let mut s = String::new();
@@ -249,16 +426,60 @@ fn list(
             "Experts. Ask with: pernix expert ask \"<name>\" --item <id> \"<question>\"\n",
         ),
     }
-    if list.is_empty() {
-        s.push_str("No experts in this project. Only the human or the foreman can add one.\n");
+    if rows.is_empty() {
+        s.push_str(match &read {
+            Source::Scope(Scope::Global) => {
+                "No experts for all projects on this computer. Only the human or the foreman can add one.\n"
+            }
+            _ => "No experts in this project. Only the human or the foreman can add one.\n",
+        });
     } else {
         s.push_str("Others:\n");
-        for e in &list {
-            let cant = mark(&availability_of(e, &states));
-            let _ = writeln!(s, "  {}{cant}: {}", e.name, e.description);
+        for r in &rows {
+            let _ = writeln!(s, "  {}", row_line(r, "", &states));
         }
     }
     write_out(out, &s)
+}
+
+/// One lookup row of `list`: its name, the scope or computer it names, `sug` (a suggestion reason
+/// or empty), and the mark of an agent that can't run.
+pub(crate) fn row_line(r: &ExpertLookup<'_>, sug: &str, states: &States) -> String {
+    match r {
+        ExpertLookup::Project(e) => format!(
+            "{}{sug}{}: {}",
+            e.name,
+            mark(&availability_of(e, states)),
+            e.description
+        ),
+        ExpertLookup::Global(e) => format!(
+            "{} (all projects on this computer){sug}{}: {}",
+            e.name,
+            mark(&availability_of(e, states)),
+            e.description
+        ),
+        ExpertLookup::Elsewhere(x) => format!("{} (only on {})", x.name, x.machine),
+    }
+}
+
+/// One lookup row as `--json` shows it. An expert elsewhere is its lookup record, `scope` included.
+pub(crate) fn row_json(r: &ExpertLookup<'_>, states: &States) -> Value {
+    match r {
+        ExpertLookup::Project(e) => listed_json(e, states, "project"),
+        ExpertLookup::Global(e) => listed_json(e, states, "global"),
+        // shortcut: wire views have no fallible serialize path.
+        ExpertLookup::Elsewhere(_) => serde_json::to_value(r).unwrap_or_default(),
+    }
+}
+
+fn listed_json(e: &ExpertView<'_>, states: &States, scope: &'static str) -> Value {
+    // shortcut: wire views have no fallible serialize path.
+    serde_json::to_value(Listed {
+        expert: e,
+        availability: availability_of(e, states),
+        scope,
+    })
+    .unwrap_or_default()
 }
 
 /// Each expert agent's state from `GET /api/experts/availability` (expert-settings D9). A failed read
@@ -278,12 +499,15 @@ pub(crate) fn read_states(d: &Daemon) -> States {
     .unwrap_or_default()
 }
 
-/// One expert as `--json` shows it: its record and whether its agent can run (expert-settings D9).
+/// One expert as `--json` shows it: its record, whether its agent can run (expert-settings D9) and
+/// whose it is (global-experts D8).
 #[derive(Serialize)]
 struct Listed<'a, 'b> {
     #[serde(flatten)]
     expert: &'a ExpertView<'b>,
     availability: Availability,
+    /// `project` or `global`.
+    scope: &'static str,
 }
 
 #[derive(Serialize)]
@@ -291,15 +515,6 @@ pub(crate) struct Availability {
     state: ExpertAvailability,
     /// The text after "can't run:", `None` when the expert can run or the state is unknown.
     reason: Option<String>,
-}
-
-/// `e` as `--json` shows it: its record and availability.
-pub(crate) fn listed_value(e: &ExpertView<'_>, states: &States) -> Value {
-    serde_json::to_value(Listed {
-        expert: e,
-        availability: availability_of(e, states),
-    })
-    .unwrap_or_default()
 }
 
 fn availability_of(e: &ExpertView<'_>, states: &States) -> Availability {
@@ -353,7 +568,9 @@ fn log(
             .turns
             .first()
             .map_or_else(String::new, |t| actor(&t.asker));
-        let _ = writeln!(s, "{}  {}  asked by {asker}", c.id, c.expert_name);
+        // The computer of an expert from another one (global-experts R4.3).
+        let from = c.from.map_or_else(String::new, |m| format!(" (from {m})"));
+        let _ = writeln!(s, "{}  {}{from}  asked by {asker}", c.id, c.expert_name);
         for t in &c.turns {
             let _ = writeln!(s, "  #{} {}", t.turn, t.q);
             match (&t.answer, t.failed) {
@@ -506,7 +723,7 @@ fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
 
 fn add(
     d: &Daemon,
-    key: &str,
+    scope: &Scope,
     w: &ExpertWrite,
     global: &Global,
     out: &mut dyn Write,
@@ -539,12 +756,12 @@ fn add(
         ),
         reason: w.reason.as_deref().map(Into::into),
     };
-    send(d, key, global, &cmd, out, err)
+    send(d, scope, global, &cmd, out, err)
 }
 
 fn edit(
     d: &Daemon,
-    key: &str,
+    scope: &Scope,
     e: &ExpertEdit,
     global: &Global,
     out: &mut dyn Write,
@@ -552,9 +769,9 @@ fn edit(
 ) -> Result<(), u8> {
     let w = &e.write;
     let persona = persona(w, err)?;
-    let v = project_value(d, key, err)?;
-    let list = experts_or_internal(&v, err)?;
-    let cur = named(&list, &w.name, err)?;
+    let v = lookup_value(d, &scope.query(), err)?;
+    let rows = rows_of(&v, err)?;
+    let cur = expert_to_change(&rows, scope, &w.name, err)?;
     let agent = edited_agent(w, cur, err)?;
     if let Some(a) = agent {
         let av = agents_value(d, err)?;
@@ -573,7 +790,46 @@ fn edit(
         agent,
         reason: w.reason.as_deref().map(Into::into),
     };
-    send(d, key, global, &cmd, out, err)
+    send(d, scope, global, &cmd, out, err)
+}
+
+/// The one expert `scope` changes under `name`: this project's own, or the one for all projects.
+/// A name that only the other scope holds is refused with the flag that changes it (R6.3).
+fn expert_to_change<'a, 'b>(
+    rows: &'a [ExpertLookup<'b>],
+    scope: &Scope,
+    name: &str,
+    err: &mut dyn Write,
+) -> Result<&'a ExpertView<'b>, u8> {
+    let hits: Vec<&ExpertView<'b>> = rows
+        .iter()
+        .filter_map(|r| match (r, scope) {
+            (ExpertLookup::Project(e), Scope::Project(_))
+            | (ExpertLookup::Global(e), Scope::Global) => Some(e),
+            _ => None,
+        })
+        .filter(|e| pernix_model::same_name(e.name, name))
+        .collect();
+    match hits.as_slice() {
+        [e] => Ok(*e),
+        [] => Err(match scope {
+            Scope::Project(_)
+                if rows.iter().any(|r| {
+                    matches!(r, ExpertLookup::Global(e) if pernix_model::same_name(e.name, name))
+                }) =>
+            {
+                project::usage(
+                    err,
+                    &format!(
+                        "\"{name}\" is for all projects on this computer. Add --global to change it."
+                    ),
+                )
+            }
+            Scope::Project(_) => missing(false, name, err),
+            Scope::Global => missing(true, name, err),
+        }),
+        _ => Err(clash(err, name)),
+    }
 }
 
 /// The agent of an edited expert: `None` when no agent flag is given. A changed agent keeps
@@ -604,20 +860,83 @@ fn edited_agent(
 
 fn rm(
     d: &Daemon,
-    key: &str,
+    scope: &Scope,
     r: &ExpertRm,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let v = project_value(d, key, err)?;
-    let list = experts_or_internal(&v, err)?;
-    let cur = named(&list, &r.name, err)?;
+    let v = lookup_value(d, &scope.query(), err)?;
+    let rows = rows_of(&v, err)?;
+    let cur = expert_to_change(&rows, scope, &r.name, err)?;
     let cmd = ProjectCommand::RmExpert {
         expert: cur.id,
         reason: r.reason.as_deref().map(Into::into),
     };
-    send(d, key, global, &cmd, out, err)
+    send(d, scope, global, &cmd, out, err)
+}
+
+/// `copy <name> [--item <id>]`: the expert for all projects, added to `project` with its
+/// fields (global-experts R5). Refused with nothing sent when this reader can't see its instructions.
+fn copy(
+    d: &Daemon,
+    project: &str,
+    c: &ExpertCopy,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let v = lookup_value(d, &Scope::Global.query(), err)?;
+    let rows = rows_of(&v, err)?;
+    let found = rows.iter().find_map(|r| match r {
+        ExpertLookup::Global(e) if pernix_model::same_name(e.name, &c.name) => Some(e),
+        _ => None,
+    });
+    let Some(e) = found else {
+        // The item's record may name it on another computer: say where it lives (R5.6).
+        if let Some(item) = c.item {
+            let v = lookup_value(d, &format!("item={item}"), err)?;
+            let rows = rows_of(&v, err)?;
+            let elsewhere = rows.iter().find_map(|r| match r {
+                ExpertLookup::Elsewhere(x) if pernix_model::same_name(&x.name, &c.name) => Some(x),
+                _ => None,
+            });
+            if let Some(x) = elsewhere {
+                // The rule exit of `ask` for the same state (R4.4), not a usage error.
+                let _ = writeln!(
+                    err,
+                    "{} lives only on {}. Run the copy there.",
+                    x.name, x.machine
+                );
+                return Err(exit::code(ErrorKind::Rule));
+            }
+        }
+        return Err(missing(true, &c.name, err));
+    };
+    if e.instructions_hidden {
+        let _ = writeln!(err, "{FOREMAN_ONLY}");
+        return Err(exit::code(ErrorKind::Rule));
+    }
+    let agent = AgentName::new(e.agent).ok_or_else(|| project::internal(err))?;
+    let cmd = ProjectCommand::AddExpert {
+        name: e.name.into(),
+        description: (&*e.description).into(),
+        instructions: e.instructions.as_deref().unwrap_or_default().into(),
+        agent: Some(RoleAgent {
+            agent,
+            model: e.model.and_then(ModelName::new),
+            effort: e.effort,
+        }),
+        reason: None,
+    };
+    send(
+        d,
+        &Scope::Project(project.to_owned()),
+        global,
+        &cmd,
+        out,
+        err,
+    )
 }
 
 /// `--persona` or `--persona-file` text (`-` reads stdin); `None` when neither is given.
@@ -674,10 +993,11 @@ pub(crate) fn check_agent(
     Ok(())
 }
 
-/// Sends one project command; prints the daemon's summary, or its body with `--json`.
+/// Sends one command to the project's commands, or to the global experts' route with `--global`;
+/// prints the daemon's summary, or its body with `--json`.
 fn send(
     d: &Daemon,
-    key: &str,
+    scope: &Scope,
     global: &Global,
     cmd: &ProjectCommand,
     out: &mut dyn Write,
@@ -689,7 +1009,10 @@ fn send(
     })?;
     // shortcut: wire commands have no fallible serialize path.
     let json = serde_json::to_vec(cmd).unwrap_or_default();
-    let path = format!("/api/project/commands?project={}", build::pct(key));
+    let path = match scope {
+        Scope::Project(key) => format!("/api/project/commands?project={}", build::pct(key)),
+        Scope::Global => "/api/experts/commands".to_owned(),
+    };
     let body = d.answer(Method::Post, &path, &json, Some(&k), err)?;
     if global.json {
         return line(out, &String::from_utf8_lossy(&body));
@@ -859,7 +1182,10 @@ mod tests {
     /// Two live experts named one: edit and rm get the clash line and rule exit 10 (D4, R10.2).
     #[test]
     fn clash_refuses_with_the_rule_exit() {
-        let list = [view(1, "PostgreSQL DBA"), view(2, "postgresql dba")];
+        let list = [
+            ExpertLookup::Project(view(1, "PostgreSQL DBA")),
+            ExpertLookup::Project(view(2, "postgresql dba")),
+        ];
         let mut err = Vec::new();
         assert_eq!(
             named(&list, "PostgreSQL DBA", &mut err).err(),

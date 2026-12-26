@@ -439,6 +439,8 @@ pub enum ConsultRefusal {
     StopWho,
     /// An expert terminal asks for an expert start (experts Q3, D9).
     ExpertAsksExpert,
+    /// A turn of a chat whose name now means another expert (global-experts D7).
+    OtherExpert,
 }
 
 impl fmt::Display for ConsultRefusal {
@@ -449,6 +451,9 @@ impl fmt::Display for ConsultRefusal {
             Self::NoOpenTurn => "no open turn",
             Self::StopWho => "only the asker, the foreman or the human can stop",
             Self::ExpertAsksExpert => "an expert can't ask another expert",
+            Self::OtherExpert => {
+                "This chat was with another expert. Leave out --session to start a new one."
+            }
         })
     }
 }

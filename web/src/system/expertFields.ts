@@ -1,4 +1,7 @@
 import type { Effort, ExpertDraft, RoleAgent } from "../api";
+import type { Fail } from "../client/http";
+import { refusal } from "../project/text";
+import { segsText } from "../text/labels";
 
 export const KEYS = ["name", "description", "instructions", "agent", "model", "effort"] as const;
 export type Key = (typeof KEYS)[number];
@@ -87,4 +90,20 @@ export function payload(f: Fields): {
       effort: (f.effort.value || null) as Effort | null,
     },
   };
+}
+
+// One refusal text for the form and Copy to project.
+export function refused(f: Fail): { key?: Key; text: string } {
+  if (f.type === "api" && "bad-request" in f.error.detail) {
+    const b = f.error.detail["bad-request"];
+    const key = KEYS.find((k) => k === b.field);
+    if (key) return { key, text: b.reason ?? segsText(refusal(f).text) };
+  }
+  if (
+    f.type === "api" &&
+    "not-found" in f.error.detail &&
+    f.error.detail["not-found"].id === "expert"
+  )
+    return { text: "Already gone." };
+  return { text: segsText(refusal(f).text) };
 }
