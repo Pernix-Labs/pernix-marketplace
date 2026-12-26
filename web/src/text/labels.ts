@@ -3,6 +3,7 @@ import type {
   DocGate,
   DocKind,
   Effort,
+  Flag,
   FlagKind,
   ItemType,
   Outcome,
@@ -62,6 +63,51 @@ export function flagLabel(k: FlagKind): string {
       return "Paused";
     default:
       return assertNever(k, String(k));
+  }
+}
+
+/** Label of an `attention` flag shown without red (no human needed); null: loud. The one decision. */
+export function quietLabel(f: Flag, assigned: boolean): string | null {
+  if (f.kind !== "attention") return null;
+  const r = f.reason;
+  if (typeof r === "object") {
+    if (
+      "dependency" in r ||
+      "doc-approval" in r ||
+      "thread-turn" in r ||
+      "round-cap" in r ||
+      "expert-waiting" in r
+    )
+      return null;
+    return assertNever(r, "") || null;
+  }
+  switch (r) {
+    case "pr-conflict":
+      return assigned ? "Merge conflict" : null;
+    case "ci-stalled":
+      return "CI not read";
+    case "merge-refused":
+      return "Merge refused";
+    case "ci-auth":
+    case "terminal-gone":
+    case "dispatch-failed":
+    case "dispatch-lost":
+    case "no-heartbeat":
+    case "agent-unreachable":
+    case "capacity":
+    case "merge-permission":
+    case "proposal":
+    case "agent-blocked":
+    case "pr-verdict":
+    case "qa-env":
+    case "paused":
+    case "seal-mismatch":
+    case "start-requested":
+    case "spike-review":
+    case "dag-cap":
+      return null;
+    default:
+      return assertNever(r, "") || null;
   }
 }
 

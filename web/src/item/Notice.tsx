@@ -10,6 +10,7 @@ import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
+import { quietLabel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";
 import { hhmm, useNow } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
@@ -167,10 +168,13 @@ export function noticeFor(
       action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     };
   }
+  // A gone terminal returned above, so an open assignment here has a live agent.
+  const q = v.flags.find((f) => f.reason === r);
+  const quiet = q ? quietLabel(q, !!openAssignment(v)) : null;
   if (r)
     return {
-      tone: "error",
-      title: "Needs attention",
+      tone: quiet === null ? "error" : "info",
+      title: quiet ?? "Needs attention",
       body: <Segs segs={flagReasonSegs(r, { ...v, expert })} />,
     };
   const lww = lwwNotice(v);

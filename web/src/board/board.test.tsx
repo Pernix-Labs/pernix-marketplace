@@ -1,8 +1,9 @@
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { system } from "../../e2e/fake/fixtures";
+import { ASSIGN, system } from "../../e2e/fake/fixtures";
 import type { BoardEntry, Flag, Needs, SystemStatus } from "../api";
 import type { Result } from "../client/http";
+import { noticeFor } from "../item/Notice";
 import { type Conn, live } from "../live";
 import { beginMove, type Target } from "../move/flow";
 import { needItem } from "../move/MoveTo";
@@ -11,6 +12,7 @@ import { BoardPage, initialStatus, noMatchText } from "./BoardPage";
 import { Card, cardName } from "./Card";
 import { Column } from "./Column";
 import { highlight } from "./drag";
+import { applyFilters, EMPTY } from "./filters";
 
 // The board reads its query from the router's url store; routes.ts imports BoardPage, so it can't be mocked.
 function go(search: string) {
@@ -258,6 +260,22 @@ describe("Card", () => {
     expect(card(entry("e", { flags: [flag("blocked", 1)] }))).not.toMatch(
       /px-card--(attention|waiting-human|tampered)/,
     );
+  });
+
+  test("red only when the human is needed: a conflict the agent resolves is quiet", () => {
+    const at = (reason: Flag["reason"]): Flag => ({ kind: "attention", reason, raisedAt: NOW });
+    const conflict = entry("q", { flags: [at("pr-conflict")], liveness: "working" });
+    const h = card(conflict);
+    expect(h).toContain("px-flag--quiet");
+    expect(h).not.toMatch(/px-card--attention|px-flag--attention/);
+    expect(cardName(conflict, NOW)).toContain("Merge conflict now");
+    const gone = entry("g", { flags: [at("terminal-gone")], liveness: "gone" });
+    const nobody = entry("n", { flags: [at("pr-conflict")] });
+    for (const e of [gone, nobody]) expect(card(e)).toContain("px-card--attention");
+    const red = applyFilters([conflict, gone, nobody], { ...EMPTY, flags: ["attention"] });
+    expect(red.map((e) => e.id)).toEqual(["g", "n"]);
+    const page = { ...ASSIGN.working, flags: [at("pr-conflict")] };
+    expect(noticeFor(page)).toMatchObject({ tone: "info", title: "Merge conflict" });
   });
 
   test("Replaced comes after the flags", () => {

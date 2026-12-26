@@ -1,5 +1,13 @@
 import { Component } from "preact";
-import type { BoardEntry, DocGate, DocKind, FlagKind, LivenessState, StartAgent } from "../api";
+import type {
+  BoardEntry,
+  DocGate,
+  DocKind,
+  Flag,
+  FlagKind,
+  LivenessState,
+  StartAgent,
+} from "../api";
 import { Link } from "../router";
 import {
   agentLabel,
@@ -10,6 +18,7 @@ import {
   isReplaced,
   modelLabel,
   priorityLabel,
+  quietLabel,
   sizeLabel,
   statusText,
   typeLabel,
@@ -20,6 +29,7 @@ import { Copyable } from "../ui/Copyable";
 import { FlagChip, waitHref } from "../ui/FlagChip";
 import { StatusChip } from "../ui/StatusChip";
 import { cardKeyDown, prefetch } from "./drag";
+import { entryAssigned } from "./filters";
 import { EffortIcon, LEVELS, LineIcon, SizeIcon } from "./glyphs";
 
 export const MOVE_HINT_ID = "px-move-hint";
@@ -50,8 +60,19 @@ export type CardProps = {
   now: number;
 };
 
-export const sortedFlags = (e: Pick<BoardEntry, "flags">) =>
-  [...e.flags].sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
+/** A flag as shown: `look` is its chip class, `quiet` when no red is due (`quietLabel`). */
+export type ShownFlag = Flag & { look: FlagKind | "quiet"; label: string };
+// A quiet `attention` flag ranks after the human's waits: the loud ones come first.
+const rank = (f: ShownFlag) =>
+  f.look === "quiet" ? SEVERITY.indexOf("waiting-human") + 0.5 : SEVERITY.indexOf(f.kind);
+
+export const sortedFlags = (flags: readonly Flag[], assigned: boolean): ShownFlag[] =>
+  flags
+    .map((f): ShownFlag => {
+      const quiet = quietLabel(f, assigned);
+      return { ...f, look: quiet === null ? f.kind : "quiet", label: quiet ?? flagLabel(f.kind) };
+    })
+    .sort((a, b) => rank(a) - rank(b));
 
 type Tip = { text: string; tip: string };
 // The spoken name keeps the word ("Size Large"); the tooltip shows only the value.
@@ -143,7 +164,7 @@ function marksOf(e: BoardEntry): Mark[] {
 function view(e: BoardEntry, now: number) {
   const terminal = !open(e);
   const replaced = isReplaced(e.status, e.outcome);
-  const flags = sortedFlags(e);
+  const flags = sortedFlags(e.flags, entryAssigned(e));
   const priority =
     e.priority && e.priority !== "medium" ? valueTip("Priority", priorityLabel(e.priority)) : null;
   const size =
@@ -154,16 +175,16 @@ function view(e: BoardEntry, now: number) {
   const effort = e.startAgent?.effort ?? null;
   const who = whoOf(e);
   const marks = marksOf(e);
-  const edge = flags.find((f) => EDGE.includes(f.kind));
+  const edge = flags.find((f) => EDGE.includes(f.look as FlagKind));
   const movable = e.writable && !terminal;
   return {
     terminal,
     replaced,
     movable,
-    edge: edge?.kind ?? null,
+    edge: edge?.look ?? null,
     flags: flags.map((f) => ({
-      kind: f.kind,
-      label: flagLabel(f.kind),
+      kind: f.look,
+      label: f.label,
       age: age(f.raisedAt, now),
       href: f.kind === "waiting-human" ? waitHref(e.id, e.flags) : null,
     })),

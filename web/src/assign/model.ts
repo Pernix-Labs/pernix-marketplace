@@ -74,6 +74,8 @@ export const isGone = (v: ItemView) =>
   openAssignment(v)?.liveness?.state === "gone" ||
   v.flags.some((f) => f.kind === "attention" && f.reason === "terminal-gone");
 
+export const itemAssigned = (v: ItemView) => !!openAssignment(v) && !isGone(v);
+
 export const offReason = (v: ItemView, writable: boolean, system: SystemStatus | null) =>
   readOnlyText(v, system) ?? (writable ? undefined : RECONNECT);
 
