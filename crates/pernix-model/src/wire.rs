@@ -3002,6 +3002,32 @@ pub struct ExpertView<'a> {
     pub added: ExpertAdded<'a>,
 }
 
+/// One expert as a name finds it (global-experts R3): flat JSON, `scope` says which kind.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "kebab-case")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub enum ExpertLookup<'a> {
+    /// The project's own expert.
+    Project(ExpertView<'a>),
+    /// This computer's expert for all projects.
+    Global(ExpertView<'a>),
+    /// Known only from this item's record. Exists on `machine`.
+    Elsewhere(ExpertElsewhere<'a>),
+}
+
+/// A global expert known only from an item's record, on another computer (global-experts D6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ExpertElsewhere<'a> {
+    pub name: Cow<'a, str>,
+    pub machine: Cow<'a, str>,
+    pub agent: crate::role_agent::RoleAgent,
+    pub last_asked: Millis,
+}
+
 /// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
