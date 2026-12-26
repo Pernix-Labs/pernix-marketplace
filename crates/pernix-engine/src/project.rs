@@ -335,7 +335,14 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
 /// Says `NOTES_MAX`; the test `notes_view_kind_and_cap` keeps the number in step.
 pub const NOTES_FULL: &str = "the project holds 30 notes: merge or remove one first";
 
-fn refused(r: Refusal) -> CoreError {
+/// What [`Core::checked_event`] found.
+pub(crate) enum Checked {
+    /// The same write again: its event id.
+    Repeat(ProjectEventId),
+    New(Box<ProjectEvent>),
+}
+
+pub(crate) fn refused(r: Refusal) -> CoreError {
     match r {
         Refusal::Rule(e) => CoreError::Rule(e),
         Refusal::BadRequest(f) => CoreError::BadRequest(f),
@@ -606,7 +613,9 @@ impl Core {
             let mut raw = [0u8; 5];
             self.cfg.entropy.fill(&mut raw);
             let id = ProjectEventId::from_raw(raw);
-            if !self.projects.iter().any(|p| p.ids.contains(&id)) {
+            // Global expert events share the id space (global experts D1).
+            let global = self.settings.experts.iter().any(|e| e.id == id);
+            if !global && !self.projects.iter().any(|p| p.ids.contains(&id)) {
                 return Ok(id);
             }
         }
@@ -654,16 +663,36 @@ impl Core {
         rules::authorize(cmd, actor).map_err(refused)?;
         let members = self.write_members(key)?;
         self.repair(key, &members);
-        let now = self.cfg.clock.now();
         let fold = rules::fold(all(&self.projects), key);
+        let ev = match self.checked_event(&fold, *key, cmd, k, actor, channel)? {
+            Checked::Repeat(id) => return Ok(self.write_result(&members, id)),
+            Checked::New(ev) => *ev,
+        };
+        self.fan_out(&members, &ev)?;
+        Ok(self.write_result(&members, ev.id))
+    }
+
+    /// Check-to-event part of a write to `fold`, project or global (global experts D4): a repeat
+    /// of `k`, the rules, the agent of an expert, the new event. The caller authorized `cmd`
+    /// first, before any repair.
+    pub(crate) fn checked_event(
+        &self,
+        fold: &rules::Fold<'_>,
+        key: ProjectKey,
+        cmd: &ProjectCommand,
+        k: IdemKey,
+        actor: &Actor,
+        channel: Channel,
+    ) -> Result<Checked, CoreError> {
+        let now = self.cfg.clock.now();
         if let Some(&id) = fold.keys.get(&k) {
             let first = fold.history.iter().find(|e| e.id == id);
             if !first.is_some_and(|e| same(cmd, &e.op)) {
                 return Err(CoreError::Rule(RuleError::IdempotencyConflict));
             }
-            return Ok(self.write_result(&members, id));
+            return Ok(Checked::Repeat(id));
         }
-        let op = rules::check(&fold, cmd, actor, channel, now).map_err(refused)?;
+        let op = rules::check(fold, cmd, actor, channel, now).map_err(refused)?;
         // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
         // An expert's agent must be installed here too (experts R1.3).
         let agent = match (cmd, &op) {
@@ -692,12 +721,11 @@ impl Core {
             k,
             at: now,
             by: *actor,
-            project: *key,
+            project: key,
             op,
             origin: None,
         };
-        self.fan_out(&members, &ev)?;
-        Ok(self.write_result(&members, ev.id))
+        Ok(Checked::New(Box::new(ev)))
     }
 
     /// `POST /api/project/migrate` (D10). Members are D1 members plus `req.repo`; actor H.

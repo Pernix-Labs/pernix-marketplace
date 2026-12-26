@@ -1768,3 +1768,61 @@ fn project_pauses_round_trip_drops_bad_entry_keeps_other_keys() {
         })
     );
 }
+
+// ---- global experts (global experts D2) ----
+
+fn add_global(
+    core: &mut Core,
+    k: &str,
+) -> Result<pernix_model::wire::ProjectWriteResult, CoreError> {
+    let c = pernix_model::wire::ProjectCommand::AddExpert {
+        name: "PostgreSQL DBA".into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    core.global_expert_command(&c, parse_idem_key(k).unwrap(), &Actor::Human, Channel::Ui)
+}
+
+/// global experts R1.7 (D2): an unreadable `experts` entry is left out, and a later write
+/// keeps it in the file.
+#[test]
+fn global_expert_bad_entry_survives_write() {
+    let env = Env::new();
+    env.write_settings(r#"{"experts":[{"bogus":true}]}"#);
+    let mut core = env.core();
+    add_global(&mut core, "g1").unwrap();
+    let f = file(&env);
+    let list = f["experts"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{f}");
+    assert_eq!(list[0], serde_json::json!({"bogus": true}));
+    assert_eq!(list[1]["name"], "PostgreSQL DBA");
+    assert_eq!(list[1]["project"], settings::GLOBAL);
+    assert_eq!(
+        settings::load(&DataDir(env.data()), Millis(0))
+            .experts
+            .len(),
+        1
+    );
+}
+
+/// global experts D2: `experts` that is no array: no global experts, writes refused, the value
+/// stays.
+#[test]
+fn global_experts_no_array_refuses_write() {
+    let env = Env::new();
+    let bad = r#"{"experts":{"x":1}}"#;
+    env.write_settings(bad);
+    let mut core = env.core();
+    assert!(matches!(
+        add_global(&mut core, "g1"),
+        Err(CoreError::BadValue {
+            field: "experts",
+            ..
+        })
+    ));
+    assert_eq!(env.settings().as_deref(), Some(bad), "file unchanged");
+    let s = settings::load(&DataDir(env.data()), Millis(0));
+    assert!(s.experts.is_empty() && s.experts_bad);
+}

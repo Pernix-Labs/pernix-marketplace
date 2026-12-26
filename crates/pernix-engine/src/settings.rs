@@ -12,6 +12,7 @@ use pernix_model::wire::{
     AutoApproveDefault, AutoMergeDefault, CardsPerColumnSet, ListenAddr, ProjectPauseChange,
 };
 use pernix_model::{Millis, RoleAgentSet};
+use pernix_model::{ProjectEvent, ProjectKey};
 use serde_json::{Map, Value};
 
 use crate::core::DataDir;
@@ -19,6 +20,15 @@ use crate::listen;
 use crate::roots::write_atomic;
 
 const FILE: &str = "settings.json";
+
+/// Project key of every global expert event (global experts D1). Folded alone, so a real project
+/// with this key never mixes with them.
+pub const GLOBAL: &str = "global";
+
+/// [`GLOBAL`] as a key.
+pub fn global_key() -> ProjectKey {
+    ProjectKey::new(GLOBAL).unwrap_or_else(|| unreachable!("ASCII, short"))
+}
 
 /// Values `set_limit` accepts and `load` keeps (R13.2).
 pub const LIMIT_RANGE: std::ops::RangeInclusive<u16> = 1..=99;
@@ -49,6 +59,11 @@ pub struct Settings {
     /// `projectPauses`: every pause and resume, oldest first; the last change of a project counts
     /// (pause-agents C1). Unreadable entries are dropped.
     pub pauses: Vec<ProjectPauseChange>,
+    /// `experts`: global expert events, oldest first (global experts D1). Unreadable entries are
+    /// left out here and stay in `file`; `save` never writes this list, `push_expert` appends (D2).
+    pub experts: Vec<ProjectEvent>,
+    /// `experts` present but not an array: no global experts, writes refused, value stays (D2).
+    pub experts_bad: bool,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,
 }
@@ -169,7 +184,10 @@ fn parse(b: &[u8]) -> Option<Settings> {
         }
         Some(out)
     });
+    let (experts, experts_bad) = experts(&m);
     Some(Settings {
+        experts,
+        experts_bad,
         role_agents: list(&m, "roleAgents", "built-in", serde_json::from_value),
         pauses: list(&m, "projectPauses", "none", serde_json::from_value),
         cards_changes: list(&m, "cardsPerColumnChanges", "none", serde_json::from_value),
@@ -205,6 +223,46 @@ fn list<T>(
             Vec::new()
         }
     }
+}
+
+/// Readable global expert events of `experts`, and whether the key is there but no array (D2).
+fn experts(m: &Map<String, Value>) -> (Vec<ProjectEvent>, bool) {
+    match m.get("experts") {
+        None => (Vec::new(), false),
+        Some(Value::Array(v)) => {
+            let ok = v.iter().filter_map(|e| {
+                pernix_store::expert_from_json(e)
+                    .inspect_err(|_| {
+                        eprintln!("pernixd: settings.json experts entry {e} unreadable, kept")
+                    })
+                    .ok()
+            });
+            (ok.collect(), false)
+        }
+        Some(_) => {
+            eprintln!("pernixd: settings.json experts unreadable, no experts for all projects");
+            (Vec::new(), true)
+        }
+    }
+}
+
+/// Appends `ev` to the raw `experts` array of `s.file` and to `s.experts`; unreadable entries
+/// stay (D2). `None`: `experts` is no array, or `ev` no expert event; `s` is unchanged.
+pub fn push_expert(s: &mut Settings, ev: ProjectEvent) -> Option<()> {
+    if s.experts_bad {
+        return None;
+    }
+    let v = pernix_store::expert_to_json(&ev).ok()?;
+    let list = s
+        .file
+        .entry("experts")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(list) = list else {
+        return None;
+    };
+    list.push(v);
+    s.experts.push(ev);
+    Some(())
 }
 
 /// Atomic write of the file as read, stored keys overwritten.
