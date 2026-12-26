@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::Duration;
 
 pub use pernix_model::AgentRole as Role;
 use pernix_orca::{Config, Permission, agent_permission};
@@ -348,6 +349,10 @@ pub struct ExpertAgent {
     pub signed_in: Option<fn(&Path, &Env) -> bool>,
     /// The model `ask` checks when the expert has none (D5).
     pub model_fallback: Option<&'static str>,
+    /// The pause `ask` keeps after the new terminal is idle, before the first question (D9a).
+    /// No signal says the input box takes text: opencode reports idle and its boot row before
+    /// its box is ready, and a question sent then is lost.
+    pub settle: Duration,
 }
 
 /// D1: one entry per name of `EXPERT_AGENTS`, and the agents that come next.
@@ -358,18 +363,21 @@ pub const EXPERT_LAUNCH: [ExpertAgent; 3] = [
         signed_in: Some(claude_signed_in),
         // `RoleAgent::builtin`'s model, as before D5.
         model_fallback: Some("opus"),
+        settle: Duration::ZERO,
     },
     ExpertAgent {
         name: "opencode",
         start: opencode_start,
         signed_in: None,
         model_fallback: None,
+        settle: Duration::from_secs(2),
     },
     ExpertAgent {
         name: "antigravity",
         start: agy_start,
         signed_in: None,
         model_fallback: None,
+        settle: Duration::ZERO,
     },
 ];
 

@@ -39,6 +39,8 @@ const POLL: Duration = Duration::from_secs(1);
 const IDLE_MS: u128 = 60_000;
 /// The shortest bounded idle wait near `--wait` (review R2-6).
 const IDLE_MIN_MS: u128 = 5_000;
+/// D9a: a turn not begun this long after the send may be a lost question.
+const LOST_AFTER_MS: i64 = 10_000;
 /// The kill of a `terminal wait` call: its own timeout plus this.
 const IDLE_KILL_MARGIN: Duration = Duration::from_secs(10);
 /// Bytes a `sent` line's git snapshot may take: above it `git` is null, so the line always fits
@@ -450,6 +452,16 @@ fn open_terminal(
         match orca_write::terminal_wait(exe, &h, ms, kill) {
             Ok(None) => {
                 drop_file();
+                // D9a: the entry's pause before the first question; tests have no fixed waits.
+                let settle = role::expert_agent(l.agent)
+                    .filter(|_| !cfg!(feature = "fake"))
+                    .map_or(Duration::ZERO, |a| a.settle);
+                let until = Instant::now() + settle;
+                while Instant::now() < until {
+                    if caller.sleep() {
+                        return Err(Code::Running.code());
+                    }
+                }
                 return Ok(h);
             }
             Ok(Some(why)) => {
@@ -915,6 +927,21 @@ fn follow(
                     )),
                     Live::Answering => None,
                 };
+                if old_done(&row, sent_at) {
+                    match lost(exe, h, sent_at, until) {
+                        Lost::Yes => {
+                            // D9a: recorded first, so pernixd doesn't record `closed`.
+                            let outcome = TurnOutcome::Failed {
+                                reason: FailReason::NotSent,
+                            };
+                            let r = end_turn(d, t, outcome, top, env, out, err);
+                            close_expert_terminal(exe, h);
+                            return r;
+                        }
+                        Lost::Waiting(why) => waiting = Some(("permission".to_owned(), why)),
+                        Lost::No => {}
+                    }
+                }
             }
             if listed(exe, h) == Some(false) {
                 let outcome = TurnOutcome::Failed {
@@ -936,6 +963,39 @@ fn follow(
         if caller.sleep() {
             return Err(Code::Running.code());
         }
+    }
+}
+
+/// D9a: the row is still the `done` from before the send.
+fn old_done(row: &Row, sent_at: Millis) -> bool {
+    row.state == "done" && row.started <= sent_at.0
+}
+
+enum Lost {
+    Yes,
+    /// The idle wait names a `blockedReason`: `waiting` as D9.
+    Waiting(String),
+    No,
+}
+
+/// D9a: the question sent at `sent_at` got lost when, in this order, more than 10 s have
+/// passed, Orca says the agent is idle and nothing blocks it, and its row read again is still
+/// an old `done`. Anything unread or unclear goes on.
+fn lost(exe: &Path, h: &str, sent_at: Millis, until: Instant) -> Lost {
+    if now().0 - sent_at.0 <= LOST_AFTER_MS {
+        return Lost::No;
+    }
+    let left = until.saturating_duration_since(Instant::now()).as_millis();
+    let ms = left.clamp(IDLE_MIN_MS, IDLE_MS);
+    let kill = Duration::from_millis(u64::try_from(ms).unwrap_or(u64::MAX)) + IDLE_KILL_MARGIN;
+    match orca_write::terminal_wait(exe, h, ms, kill) {
+        Ok(None) => {}
+        Ok(Some(why)) => return Lost::Waiting(why.into()),
+        Err(_) => return Lost::No,
+    }
+    match ps_row(exe, h) {
+        Some(row) if old_done(&row, sent_at) => Lost::Yes,
+        _ => Lost::No,
     }
 }
 

@@ -57,8 +57,9 @@ pub enum FailReason {
     /// The expert's terminal is gone from a good `terminal.list` read (D6a 4).
     Closed,
     Stopped,
-    /// The question did not reach the live terminal (`terminal send` failed); the terminal
-    /// stays for the next question (review R2-4).
+    /// The question did not reach the expert. After a failed `terminal send` a live terminal
+    /// stays for the next question (review R2-4); after a lost question (design D9a) it is
+    /// closed.
     NotSent,
     /// Orca's row ended the turn with no text (design D8); the terminal stays open.
     NoAnswer,

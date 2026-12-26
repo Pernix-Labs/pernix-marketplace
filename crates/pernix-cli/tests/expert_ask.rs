@@ -1748,3 +1748,38 @@ fn follow_up_whose_name_means_another_expert_is_refused() {
     let turns = &w.sessions()[0]["turns"];
     assert_eq!(turns.as_array().map(Vec::len), Some(1), "{turns}");
 }
+
+/// D9a: the send returns ok but the row stays at its boot `done` and the agent sits idle: the
+/// turn ends `not-sent`, exit 53, the question went out once and the terminal is closed.
+/// `SENT` lies in 1970, so the 10 s are over at once.
+#[cfg(unix)]
+#[test]
+fn first_question_lost() {
+    let w = world("ask-lost");
+    let boot = ps("done", SENT - 100, "");
+    w.script(&turn(
+        &w,
+        &[boot.clone(), boot.clone(), boot],
+        &[list(true)],
+    ));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(53), "{}", dump(&o));
+    assert!(
+        text(&o.stderr).contains("The question did not reach the expert. Ask again."),
+        "{}",
+        dump(&o)
+    );
+    let calls = w.calls();
+    let sends = calls.iter().filter(|c| c.starts_with(&send_key())).count();
+    assert_eq!(sends, 1, "{calls:#?}");
+    let sent = calls.iter().position(|c| c.starts_with(&send_key()));
+    let last_ps = calls.iter().rposition(|c| c == "worktree ps --json");
+    let wait_after = calls.iter().rposition(|c| c.starts_with(&wait_prefix()));
+    let close = calls.iter().position(|c| *c == close_key());
+    assert!(
+        sent < wait_after && wait_after < last_ps && last_ps < close,
+        "{calls:#?}"
+    );
+    assert_eq!(calls.last(), Some(&close_key()), "{calls:#?}");
+    assert_eq!(w.sessions()[0]["turns"][0]["failed"], "not-sent");
+}
