@@ -91,6 +91,33 @@ test("BottomSheet stacks the Dialog footer with the primary action on top", () =
   expect(html.indexOf(">Delete</span>")).toBeLessThan(html.indexOf("Cancel"));
 });
 
+test("initialFocus close takes the modal's own Close over its footer primary", () => {
+  const close = { matches: () => false };
+  const primary = {};
+  const root = {
+    contains: () => false,
+    querySelector: (sel: string) => (sel.includes('aria-label="Close"') ? close : primary),
+    querySelectorAll: () => [close],
+  };
+  vi.stubGlobal("document", { activeElement: { id: "opener" } });
+  try {
+    expect(startTarget(root as unknown as HTMLElement, "close")).toBe(close);
+    expect(startTarget(root as unknown as HTMLElement)).toBe(primary);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("contentHeight adds the content-height class to the dialog and the sheet", () => {
+  expect(renderToString(<Dialog title="Chat" contentHeight onClose={noop} />)).toContain(
+    "px-dialog--content",
+  );
+  expect(renderToString(<BottomSheet full contentHeight title="Chat" onClose={noop} />)).toContain(
+    "px-sheet px-sheet--full px-sheet--content",
+  );
+  expect(renderToString(<Dialog title="Chat" onClose={noop} />)).not.toContain("--content");
+});
+
 test("Toast Info and Banner Info use the info icon", () => {
   const d = `d="${ICONS.info.d}"`;
   expect(renderToString(<Toast tone="info">Copied</Toast>)).toContain(d);

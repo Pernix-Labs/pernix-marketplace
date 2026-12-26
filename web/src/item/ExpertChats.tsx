@@ -1,5 +1,5 @@
 import "./expert-chats.css";
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { ActorView, ConsultSessionView, ConsultTurnView } from "../api";
 import { bytes } from "../attach/text";
 import { call, refusal } from "../client/http";
@@ -124,11 +124,6 @@ function Session({
   const { writable } = useLive();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // The copy button heads the dialog: start on X instead, so Enter does not overwrite the clipboard.
-  useLayoutEffect(
-    () => document.querySelector<HTMLElement>('[role="dialog"] [aria-label="Close"]')?.focus(),
-    [],
-  );
   const stop = async () => {
     setBusy(true);
     setErr(null);
@@ -141,6 +136,8 @@ function Session({
   return (
     <Overlay
       size="lg"
+      contentHeight
+      initialFocus="close"
       title={s.expertName}
       heading={
         <span class="px-xc__head">

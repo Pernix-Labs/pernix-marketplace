@@ -10,6 +10,8 @@ import "./controls.css";
 export type SelectOption = {
   value: string;
   label: string;
+  /** Agent name whose logo shows before the label. */
+  avatar?: string;
   group?: string;
   /** Listed but not choosable; `helper` says why (DS19). */
   disabled?: boolean;
@@ -54,6 +56,7 @@ export function Select(props: SelectProps) {
     const g = groups[groups.length - 1];
     g.items.push({
       label: o.label,
+      avatar: o.avatar,
       checked: chosen.includes(o.value),
       keepOpen: props.multiple,
       disabled: o.disabled,

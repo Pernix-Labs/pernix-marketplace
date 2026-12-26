@@ -94,7 +94,7 @@ export function lists(
     agents: keep(
       saved.agent,
       sameAgent,
-      m.agents.map((x) => ({ value: x.name, label: x.label })),
+      m.agents.map((x) => ({ value: x.name, label: x.label, avatar: x.name })),
       asGiven && m.source === "unavailable" ? "" : UNLISTED,
     ),
     models: [

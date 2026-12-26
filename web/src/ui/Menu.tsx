@@ -1,10 +1,13 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useRef } from "preact/hooks";
+import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { useOnScreen, usePopup } from "./onScreen";
 
 export type MenuItem = {
   label: string;
+  /** Agent name whose logo shows before the label. */
+  avatar?: string;
   onSelect: () => void;
   checked?: boolean;
   /** Shown, not choosable (`aria-disabled`); `helper` says why. */
@@ -105,6 +108,11 @@ export function Menu({
               aria-disabled={item.disabled}
               onClick={() => select(item)}
             >
+              {item.avatar && (
+                <span class="px-menu__avatar" aria-hidden="true">
+                  <Avatar name={item.avatar} agent={item.avatar} size="sm" />
+                </span>
+              )}
               <span class="px-menu__text">
                 {item.label}
                 {item.helper && <span class="px-menu__helper">{item.helper}</span>}

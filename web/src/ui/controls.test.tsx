@@ -158,6 +158,20 @@ describe("Select", () => {
     );
   });
 
+  test("an item with an avatar shows its logo before the label", () => {
+    const s = renderToString(
+      <Menu
+        label="Agent"
+        groups={[{ items: [{ label: "Claude", avatar: "claude", onSelect: noop }] }]}
+        onClose={noop}
+        opener={{ current: null }}
+      />,
+    );
+    expect(s).toMatch(
+      /<button[^>]*role="menuitem"[^>]*><span class="px-menu__avatar" aria-hidden="true"><img [^>]*><\/span><span class="px-menu__text">Claude</,
+    );
+  });
+
   test("the chevron points up while open (02.3 Open)", () => {
     const css = readFileSync(new URL("./controls.css", import.meta.url), "utf8");
     expect(css).toMatch(
