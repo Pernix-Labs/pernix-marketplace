@@ -52,6 +52,11 @@ pub enum ApiError {
     Image(ImageReject),
     NotFound(Box<str>),
     TooLarge(u64),
+    /// A DAG plan answer of `size` bytes over `limit` (it_088b21836c): 413 naming what repeats.
+    PlanTooLarge {
+        size: u64,
+        limit: u64,
+    },
     Unavailable(&'static str),
     /// Another form's prompt-box run is open (expert-settings D4): 409.
     DraftBusy,
@@ -178,7 +183,7 @@ impl ApiError {
             ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
             ApiError::Image(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            ApiError::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            ApiError::TooLarge(_) | ApiError::PlanTooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
             ApiError::Misdirected => StatusCode::MISDIRECTED_REQUEST,
         }
     }
@@ -355,6 +360,18 @@ impl ApiError {
                 ErrorDetail::TooLarge { limit: *limit },
                 "body too large",
             ),
+            ApiError::PlanTooLarge { size, limit } => {
+                msg = format!(
+                    "plan of {size} bytes, over the limit of {limit} bytes; every task repeats \
+                     the `## All tasks` of tasks.md and `.claude/orca-spec/standards.md`: \
+                     shorten those"
+                );
+                (
+                    ErrorKind::TooLarge,
+                    ErrorDetail::TooLarge { limit: *limit },
+                    &msg,
+                )
+            }
         };
         let e = Error {
             kind,
