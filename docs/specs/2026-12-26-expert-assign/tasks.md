@@ -78,7 +78,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: daemon `item_experts.rs`: assign, change, unassign with History; row after project expert is removed; same key twice; other agent refused; closed item refused; suggestion follows title edit.
   - Gate: Rust gate, `pernix-engine` (`--lib --test core`), `pernix-api` (`--lib`), `pernix-daemon` (`--test item_experts --test routes --test alloc`), `pernix-cli` (`--test parity`).
 
-- [ ] 3 Start lines: assignee prompt and role start
+- [x] 3 Start lines: assignee prompt and role start
   - Deps: 2
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-engine/src/prompt.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/tests/prompt.rs, crates/pernix-api/src/start.rs, crates/pernix-cli/src/start.rs, crates/pernix-cli/tests/role_start.rs, crates/pernix-cli/tests/item_start.rs
   - Agent: claude:claude-haiku-5-5:high
