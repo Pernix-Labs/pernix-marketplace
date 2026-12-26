@@ -115,7 +115,7 @@ Round 1 pictures (`d1`-`d10`, `after-dark-board-item.png`) stay in `images/` as 
   - `EffortIcon` bars after the visible text, no word, in every place with effort: card, Details, Agents panel, Settings rows.
   - The bars carry `title` and `data-tip` "Effort high" (card tips use `data-tip`, as `px-glyph--effort` today, F17). The spoken value is in D5's `px-sr-only` text.
   - An effort outside `LEVELS` ("minimal") shows its word in place of the bars.
-  - The bars are 18 × 10 px. Line 1 is `align-items: baseline`, so the bars' foot sits on the text baseline and their top near the cap height (R2.12).
+  - The bars are 21 × 12 px. Line 1 is `align-items: baseline`, so the bars' foot sits on the text baseline and their top near the cap height (R2.12).
   - The E2 effort picker keeps its words. "effort medium" text (`assign/model.ts:82`) goes.
 - **D7. States.**
   - `planned`: tile at 55 % with a dashed outline, grey text (card today).
