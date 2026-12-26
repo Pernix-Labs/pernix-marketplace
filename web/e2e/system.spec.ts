@@ -88,7 +88,7 @@ test("12 Healthy: header, cards, repos, no settings, no banner and no Agent list
     await expect(repos.locator("tbody tr")).toHaveCount(3);
     await expect(repos.locator("tbody tr").first().locator("td")).toHaveText([
       "acme/widgets",
-      "Core Platform",
+      "core-platform",
       "octo",
       "40 s ago",
       "3 min ago",

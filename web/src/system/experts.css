@@ -1,0 +1,66 @@
+.px-exp__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.px-exp__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+.px-exp__row + .px-exp__row {
+  border-top: 1px solid var(--hairline);
+}
+.px-exp__text {
+  display: grid;
+  gap: var(--space-0-5);
+  flex: 1;
+  min-width: 0;
+}
+.px-exp__name {
+  margin: 0;
+  font: var(--type-label-13);
+}
+.px-exp__agent,
+.px-exp__added {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-exp__mark {
+  justify-self: start;
+  margin: var(--space-0-5) 0 0;
+  padding: 0 var(--space-2);
+  border-radius: var(--r-sm);
+  background: var(--flag-waiting-wash);
+  color: var(--flag-waiting-ink);
+  font: var(--type-caption-12);
+}
+.px-exp__act {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+}
+.px-exp__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+.px-exp__why,
+.px-exp__empty {
+  margin: 0;
+  padding: var(--space-3) 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+@media (max-width: 639.98px) {
+  .px-exp__row {
+    flex-wrap: wrap;
+  }
+  .px-exp__act {
+    flex-basis: 100%;
+  }
+}

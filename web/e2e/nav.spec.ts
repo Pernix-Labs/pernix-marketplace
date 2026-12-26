@@ -58,7 +58,7 @@ test("F6: /projects/nope is not found and renders no other project", async ({ fa
     "/projects",
   );
   await expect(picker(page)).toHaveCount(0);
-  for (const name of [SANDBOX, FORVOX, "Core Platform", "Alpha Project"])
+  for (const name of [SANDBOX, FORVOX, "core-platform", "Alpha Project"])
     await expect(page.getByText(name)).toHaveCount(0);
 });
 

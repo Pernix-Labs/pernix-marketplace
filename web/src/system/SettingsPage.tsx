@@ -25,6 +25,41 @@ import { Group, Line } from "./Row";
 import { Shortcuts } from "./Shortcuts";
 
 const defaults = loader(() => import("./RoleDefaults"));
+const expertsPart = loader(() => import("./Experts"));
+
+function ExpertsPart({ mobile }: { mobile: boolean }) {
+  const [m, setM] = useState<{ mod: typeof import("./Experts") } | "failed" | null>(null);
+  const load = () => {
+    setM(null);
+    expertsPart.load().then(
+      (mod) => setM({ mod }),
+      () => setM("failed"),
+    );
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  if (m && m !== "failed") return <m.mod.Experts mobile={mobile} />;
+  return (
+    <Group id="px-set-experts" title="Experts" busy={m === null}>
+      {m === "failed" ? (
+        <Line
+          tone="error"
+          alert
+          actions={
+            <Button size={mobile ? "touch" : "sm"} aria-label="Retry experts" onClick={load}>
+              Retry
+            </Button>
+          }
+        >
+          Can't load the experts.
+        </Line>
+      ) : (
+        <ul class="px-set__list" aria-hidden="true" />
+      )}
+    </Group>
+  );
+}
 
 function Agents({ mobile }: { mobile: boolean }) {
   const { writable } = useLive();
@@ -215,6 +250,7 @@ export function SettingsPage() {
       </Group>
       <Shortcuts />
       <Agents mobile={mobile} />
+      <ExpertsPart mobile={mobile} />
       <Network mobile={mobile} tick={got} onRead={() => setNetRead(true)} />
       <ForemanCard cardRef={cardRef} host={got?.s.daemon.host || null} />
     </div>

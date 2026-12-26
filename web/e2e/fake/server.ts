@@ -21,6 +21,7 @@ import type {
   DocState,
   Effort,
   EventView,
+  ExpertView,
   Flag,
   FlagReason,
   ItemView,
@@ -136,6 +137,8 @@ export type Fake = {
   setProject(name: string, view: ProjectView, events?: ProjectEventView[]): void;
   /** `POST /api/project/commands` reply; undefined falls through to the stateful default. */
   onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
+  /** `GET /api/experts/availability`: the agents' states; default every agent `ok`. */
+  onExpertAvailability(fn: () => CommandReply): void;
   emitProject(name: string): void;
   setMessages(m: Partial<Messages>): void;
   onMessage(
@@ -718,9 +721,15 @@ export async function startFake(opts: {
         events: [],
       },
     ]),
+    // The project of the Settings fixture (systemHealthy) reads as an Orca project too.
+    ...fx.systemHealthy.projects.map(({ name }): [string, { view: ProjectView; events: [] }] => [
+      name,
+      { view: fx.projectView({ project: name, repos: 1 }), events: [] },
+    ]),
   ]);
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
+  let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
   const project = (
     url: URL,
   ): Refused | { name: string; view: ProjectView; events: ProjectEventView[] } => {
@@ -813,10 +822,51 @@ export async function startFake(opts: {
         ev = { id, kind: "role-agent-set", by, at, roleAgent };
         break;
       }
-      case "add-expert":
-      case "edit-expert":
-      case "rm-expert":
-        throw new Error("not in the fake");
+      case "add-expert": {
+        const expert: ExpertView = {
+          id,
+          rev: id,
+          name: b.name,
+          description: b.description,
+          instructions: b.instructions,
+          instructionsHidden: false,
+          agent: b.agent?.agent ?? "claude",
+          model: b.agent?.model ?? null,
+          effort: b.agent?.effort ?? null,
+          by,
+          at,
+          reason: b.reason,
+          added: { by, at, reason: b.reason },
+        };
+        next = { ...v, experts: [...(v.experts ?? []), expert] };
+        ev = { id, kind: "expert-added", by, at, expert };
+        break;
+      }
+      case "edit-expert": {
+        const cur = (v.experts ?? []).find((x) => x.id === b.expert);
+        if (!cur) return missing("expert");
+        const expert: ExpertView = {
+          ...cur,
+          rev: id,
+          name: b.name ?? cur.name,
+          description: b.description ?? cur.description,
+          instructions: b.instructions ?? cur.instructions,
+          agent: b.agent?.agent ?? cur.agent,
+          by,
+          at,
+          reason: b.reason,
+        };
+        next = { ...v, experts: (v.experts ?? []).map((x) => (x === cur ? expert : x)) };
+        ev = { id, kind: "expert-edited", by, at, expert };
+        break;
+      }
+      case "rm-expert": {
+        const cur = (v.experts ?? []).find((x) => x.id === b.expert);
+        if (!cur) return missing("expert");
+        next = { ...v, experts: (v.experts ?? []).filter((x) => x !== cur) };
+        ev = { id, kind: "expert-removed", by, at, expert: cur };
+        break;
+      }
     }
     s.view = next;
     s.events.unshift(ev);
@@ -1383,6 +1433,8 @@ export async function startFake(opts: {
       setTimeout(() => emitProject(s.name), 0); // the daemon emits on every fold change (project-store D13)
       return send(res, 200, w);
     }
+    if (r === "GET /api/experts/availability") return reply(onExpertAvailability());
+    if (r === "POST /api/experts/draft") return send(res, 200, { draft: fx.expertDraft });
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
@@ -1667,6 +1719,9 @@ export async function startFake(opts: {
     emit,
     setProject(name, view, events = []) {
       projects.set(name, { view, events: [...events] });
+    },
+    onExpertAvailability(fn) {
+      onExpertAvailability = fn;
     },
     onProjectCommand(fn) {
       onProjectCommand = fn;
