@@ -110,7 +110,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `tests/expert.rs`: `--global` on each verb; `--global` with `--project` refused; copy; copy refused for a taken name; `list` and `show --item` with an expert elsewhere; `log` with `from`.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test parity`).
 
-- [ ] 5 Ask a global expert, and go on with the same one
+- [x] 5 Ask a global expert, and go on with the same one
   - Deps: 4
   - Files: crates/pernix-model/src/consult.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/consult.rs, crates/pernix-rules/tests/consult.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-api/src/consult.rs, crates/pernix-api/src/errors.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/src/conn.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/tests/expert_ask.rs, web/src/api/ConsultRefusal.ts
   - Agent: claude:claude-opus-5-5:medium
