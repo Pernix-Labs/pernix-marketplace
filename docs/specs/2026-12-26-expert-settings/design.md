@@ -1,7 +1,7 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-26T00:57:55Z
-updatedAt: 2026-12-26T01:02:35Z
+updatedAt: 2026-12-26T03:35:59Z
 approvedAt: 2026-12-26T01:04:15Z
 ---
 
@@ -125,6 +125,7 @@ New texts, all others from Appendix B:
 | Button beside "Filling in…" | Stop |
 | Nothing written | Nothing changed. What you entered stays. |
 | Connection lost during run | Lost the connection to Pernix. Try again. |
+| Fill in fails for any other reason (run can't start, claude not missing) | Couldn't fill in the form. Try again or fill it in yourself. |
 | Close with unsaved input | Discard changes? Your changes to this expert are not saved. Buttons: Keep editing, Discard (app's own dialog, "item" becomes "expert") |
 
 ## Error handling
@@ -132,6 +133,7 @@ New texts, all others from Appendix B:
 | Case | Result |
 | --- | --- |
 | claude not found | "Pernix can't find Claude. …", prompt and fields stay |
+| Run can't start for another reason | Existing error kind, "Couldn't fill in the form. Try again or fill it in yourself.", prompt and fields stay. CLI prints the reason the server gives |
 | Exit not 0 or `is_error` | `claude auth status`: signed out → signed-out text, else bad reply |
 | Reply misses schema or field rules | Bad-reply text |
 | Other form's run open | "Another fill-in is running. …" |
@@ -161,3 +163,4 @@ None for human so far.
 
 - 2026-12-26: first draft.
 - 2026-12-26: pictures rendered. Gaps fixed: D14 layout and focus, signed out marks every row (D9), "Nothing changed" text and rule (D8), option name `contentHeight` (D12), lock file line (D5).
+- 2026-12-26: foreman ruling msg_bb19f7eb0cd9: text and error row for a run that can't start for a reason other than missing claude.

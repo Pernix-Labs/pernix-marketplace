@@ -203,6 +203,7 @@ Every Spec item is manageable, self-contained (merges and passes tests alone), t
 
 - Item agents ask you (`orca orchestration ask`) with the expert's name and need. They never create experts.
 - You create an expert when the human asks, when you start or plan an item no expert covers, or when an item agent asks. Write the persona in your own words, never pasted item text: `pernix expert add <name> --about "<one line>" --persona-file <file> --reason "<why>"`. It is usable at once.
+- `pernix expert draft "<need>"` fills in fields and saves nothing. `pernix expert edit <name> --name <new>` renames.
 - Then open a notice thread (`--no-reply`) on the item: name, reason, and where to read the instructions (Settings, Experts, or `pernix expert show <name>`). Never put the instructions in the thread: other agents read threads.
 
 ## Gates
