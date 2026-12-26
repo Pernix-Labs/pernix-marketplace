@@ -6,6 +6,9 @@ import {
   charterView,
   contextView,
   dagCapped,
+  EXPERTS,
+  itemExperts,
+  itemFor,
   PROJECT_KEY,
   prGranted,
   projectRow,
@@ -115,6 +118,19 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Change Architect agent" }).click();
     await expect(page.locator('[data-field="agent"] button.px-select')).toBeVisible();
     await scan(page, "role agent dialog", scheme);
+  });
+
+  test(`axe: item Experts panel and Assign dialog ${scheme}`, async ({ fake, page }) => {
+    fake.setItem(itemFor("in-progress", { id: EXPERTS, title: "Cache the board query" }));
+    fake.setItemExperts(EXPERTS, itemExperts());
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${EXPERTS}`);
+    const panel = page.getByRole("region", { name: "Experts", exact: true });
+    await expect(panel.locator("[data-suggested]")).toBeVisible();
+    await scan(page, "item Experts panel", scheme);
+    await panel.locator("[data-suggested] button", { hasText: "Assign" }).click();
+    await expect(page.getByRole("dialog", { name: "Assign an expert" })).toBeVisible();
+    await scan(page, "item Experts Assign dialog", scheme);
   });
 
   test(`axe: Spec item Auto Merge menu open ${scheme}`, async ({ fake, page, isMobile }) => {

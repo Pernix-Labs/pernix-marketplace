@@ -9,6 +9,7 @@ import type {
   AgentSeen,
   AnswerMessage,
   Error as ApiError,
+  AssignedExpert,
   AttachmentView,
   AuthReason,
   AutoApproveDefault,
@@ -25,6 +26,7 @@ import type {
   Flag,
   FlagReason,
   ItemExperts,
+  ItemPart,
   ItemView,
   ListenEntry,
   ListenView,
@@ -762,16 +764,62 @@ export async function startFake(opts: {
     undefined;
   const expertsOf = (id: string): ItemExperts =>
     experts.get(id) ?? { assigned: [], suggested: [], choices: [], parts: ["whole"] };
-  // Only unassign: the other ops land with the dialog (it_6ecb454421 task 6).
   function expertPost(id: string, body: unknown): CommandReply {
-    const b = body as { op?: string; expert?: string } | null;
-    if (b?.op !== "unassign" || typeof b.expert !== "string") return badRequest("op");
+    const b = body as {
+      op?: string;
+      expert?: string;
+      from?: string;
+      to?: string;
+      part?: ItemPart;
+    } | null;
+    const op = b?.op;
+    if (op !== "assign" && op !== "change" && op !== "unassign") return badRequest("op");
     if (["done", "abandoned"].includes(view(id).status))
       return { status: 409, body: fx.ruleError("expert-item-closed") };
     const v = expertsOf(id);
-    if (!v.assigned.some((a) => a.expert === b.expert))
-      return { status: 409, body: fx.ruleError({ "expert-not-assigned": { name: b.expert } }) };
-    const next = { ...v, assigned: v.assigned.filter((a) => a.expert !== b.expert) };
+    const was = v.assigned.find((a) => a.expert === (op === "change" ? b?.from : b?.expert));
+    if (op !== "assign" && !was)
+      return {
+        status: 409,
+        body: fx.ruleError({ "expert-not-assigned": { name: b?.from ?? b?.expert ?? "" } }),
+      };
+    if (op === "assign" && was)
+      return { status: 409, body: fx.ruleError({ "expert-already-assigned": { name: was.name } }) };
+    if (op !== "unassign" && !v.parts.includes(b?.part as ItemPart))
+      return { status: 409, body: fx.ruleError("part-not-on-item") };
+    const to = op === "change" ? b?.to : b?.expert;
+    const pick = v.choices.find((c) => c.expert === to);
+    const part = b?.part as ItemPart;
+    let row: AssignedExpert | null = null;
+    if (op !== "unassign") {
+      if (was && was.expert === to) row = { ...was, part };
+      else if (pick)
+        row = {
+          ...pick,
+          description: "",
+          part,
+          by: "human",
+          at: 0,
+          state: "here",
+          asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+        };
+      else return { status: 409, body: fx.ruleError("expert-removed") };
+    }
+    const kept = v.assigned.filter((a) => a !== was);
+    const next: ItemExperts = {
+      ...v,
+      assigned: row ? [...kept, row] : kept,
+      suggested: v.suggested.filter((x) => x.expert !== to),
+      choices: [
+        ...v.choices.filter((c) => c.expert !== to),
+        ...(was && was.expert !== to && was.state === "here" ? [was] : []).map((a) => ({
+          expert: a.expert,
+          name: a.name,
+          agent: a.agent,
+          model: a.model,
+        })),
+      ],
+    };
     experts.set(id, next);
     emit(fx.event(id, "item-experts"));
     return { status: 200, body: next };
