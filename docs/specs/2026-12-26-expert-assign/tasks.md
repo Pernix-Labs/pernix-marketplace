@@ -93,7 +93,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `prompt.rs`: whole-item line, no expert keeps today's bytes, removed expert left out. `role_start.rs`: prompt file holds the line of its part and not that of another part.
   - Gate: Rust gate, `pernix-engine` (`--test prompt`), `pernix-api` (`--lib`), `pernix-cli` (`--test role_start --test item_start`).
 
-- [ ] 4 CLI: assign, change, unassign, list groups
+- [x] 4 CLI: assign, change, unassign, list groups
   - Deps: 2
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/lib.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/expert_assign.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs, src/pernix/skills/pernix/experts.md, pernix/skills/pernix/experts.md, pernix/agy/skills/pernix/experts.md, pernix/opencode/skills/pernix/experts.md
   - Agent: claude:claude-haiku-5-5:high
