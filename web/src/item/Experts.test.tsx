@@ -1,0 +1,62 @@
+import { renderToString } from "preact-render-to-string";
+import { expect, test, vi } from "vitest";
+import { item } from "../../e2e/fake/fixtures";
+import type { ItemExperts } from "../api";
+import { Experts } from "./Experts";
+
+const H = vi.hoisted(() => ({ list: null as ItemExperts | null }));
+vi.mock("../live", async (orig) => ({
+  ...(await orig<typeof import("../live")>()),
+  useItemExperts: () => ({ v: H.list, failed: false, reload: () => {} }),
+  useLive: () => ({ writable: true, system: null }),
+}));
+
+const list = (o: Partial<ItemExperts> = {}): ItemExperts => ({
+  assigned: [],
+  suggested: [],
+  choices: [],
+  parts: ["whole", "design"],
+  ...o,
+});
+const dba = {
+  expert: "pe_x000000001",
+  name: "PostgreSQL DBA",
+  description: "Ask it about indexes and query plans",
+  agent: "claude",
+  part: "design" as const,
+  by: "human" as const,
+  at: 0,
+  state: "here" as const,
+  asked: { count: 2, lastBy: null, lastRole: "architect" as const, lastAt: 0 },
+};
+const render = () =>
+  renderToString(<Experts view={item("it_e7e0000001")} set={() => {}} fresh={async () => null} />);
+
+test("assigned row shows name, agent, part, asked text, Change and Unassign", () => {
+  H.list = list({ assigned: [dba] });
+  const html = render();
+  expect(html).toContain("PostgreSQL DBA");
+  expect(html).toContain("Claude · Design · Architect");
+  expect(html).toContain("Asked 2 times · last by Architect at ");
+  expect(html).toContain(">Change</button>");
+  expect(html).toContain(">Unassign</button>");
+});
+
+test("nothing assigned: the empty text, no count beside Assigned", () => {
+  H.list = list({ choices: [{ expert: "pe_x000000002", name: "Mongo DBA", agent: "claude" }] });
+  const html = render();
+  expect(html).toContain("No experts assigned.");
+  expect(html).not.toContain(">0<");
+  expect(html).not.toContain("Suggested");
+});
+
+test("removed row: state text and Unassign only", () => {
+  H.list = list({
+    assigned: [{ ...dba, state: "removed-project", asked: { ...dba.asked, count: 0 } }],
+    choices: [{ expert: "pe_x000000002", name: "Mongo DBA", agent: "claude" }],
+  });
+  const html = render();
+  expect(html).toContain("Removed from the project");
+  expect(html).toContain(">Unassign</button>");
+  expect(html).not.toContain(">Change</button>");
+});
