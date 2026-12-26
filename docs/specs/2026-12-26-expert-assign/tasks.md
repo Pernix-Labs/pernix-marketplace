@@ -61,7 +61,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: item without `experts.jsonl` loads and saves byte for byte as before.
   - Gate: Rust gate, `pernix-model`, `pernix-rules` (`--test expert_assign`), `pernix-store` (`--lib --test roundtrip --test seal`), `pernix-engine` (`--test kind`), `pernix-cli` (`--lib`). Web: typecheck, lint, vitest `src/text/history.test.ts src/text/rules.test.ts`.
 
-- [ ] 2 pernixd: item experts view, writes, history, live event, routes
+- [x] 2 pernixd: item experts view, writes, history, live event, routes
   - Deps: 1
   - Files: crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/events.rs, crates/pernix-api/src/item_experts.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-daemon/tests/item_experts.rs, crates/pernix-daemon/tests/routes.rs
   - Agent: claude:claude-opus-5-5:medium
