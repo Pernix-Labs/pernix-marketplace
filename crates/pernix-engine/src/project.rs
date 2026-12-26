@@ -165,8 +165,8 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     })
 }
 
-/// An expert as event `e` defines it; `added` is its add event (experts D10). `reveal` = the
-/// reader gets the instructions (experts D7a).
+/// An expert as event `e` defines it; `added` is its add event (expert-settings D10). `reveal` = the
+/// reader gets the instructions (expert-settings D7a).
 pub fn expert_view<'a>(
     added: &'a ProjectEvent,
     e: &'a ProjectEvent,

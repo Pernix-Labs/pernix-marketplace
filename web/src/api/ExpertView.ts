@@ -26,6 +26,6 @@ description: string, instructions: string | null, instructionsHidden: boolean, a
  */
 by: ActorView, at: Millis, reason?: string, 
 /**
- * Who added the expert, kept by its edits (experts D10).
+ * Who added the expert, kept by its edits (expert-settings D10).
  */
 added: ExpertAdded, };

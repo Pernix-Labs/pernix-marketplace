@@ -284,7 +284,7 @@ pub fn read_body(conn: &mut Conn, head: &Head) -> Result<Vec<u8>, Local> {
     Ok(body)
 }
 
-/// The body to its end: by `Content-Length`, or chunked when the answer streams (experts D3).
+/// The body to its end: by `Content-Length`, or chunked when the answer streams (expert-settings D3).
 pub fn read_all(conn: &mut Conn, head: &Head) -> Result<Vec<u8>, Local> {
     if head.len.is_some() {
         return read_body(conn, head);

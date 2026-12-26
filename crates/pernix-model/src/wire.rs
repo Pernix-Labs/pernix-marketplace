@@ -2649,9 +2649,9 @@ pub enum ErrorKind {
     NotFound,
     TooLarge,
     Unavailable,
-    /// A prompt-box run is open for another form (experts D4).
+    /// A prompt-box run is open for another form (expert-settings D4).
     DraftBusy,
-    /// `claude` is not found on this computer (experts D2).
+    /// `claude` is not found on this computer (expert-settings D2).
     ClaudeMissing,
 }
 
@@ -2960,7 +2960,7 @@ pub enum ConsultLive {
     Stopping,
 }
 
-/// Who added an expert and why, from its add event. Edits keep it (experts D10).
+/// Who added an expert and why, from its add event. Edits keep it (expert-settings D10).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2998,11 +2998,11 @@ pub struct ExpertView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub reason: Option<Cow<'a, str>>,
-    /// Who added the expert, kept by its edits (experts D10).
+    /// Who added the expert, kept by its edits (expert-settings D10).
     pub added: ExpertAdded<'a>,
 }
 
-/// What the prompt box fills in (experts D7). Saved only by the person's Create.
+/// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3019,7 +3019,7 @@ pub struct ExpertDraft {
     pub effort: Option<crate::item::Effort>,
 }
 
-/// Whether an expert's agent can run on this computer (experts D9, R4).
+/// Whether an expert's agent can run on this computer (expert-settings D9, R4).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

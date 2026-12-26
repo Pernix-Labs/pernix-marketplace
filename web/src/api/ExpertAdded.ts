@@ -3,6 +3,6 @@ import type { ActorView } from "./ActorView";
 import type { Millis } from "./Millis";
 
 /**
- * Who added an expert and why, from its add event. Edits keep it (experts D10).
+ * Who added an expert and why, from its add event. Edits keep it (expert-settings D10).
  */
 export type ExpertAdded = { by: ActorView, at: Millis, reason?: string, };

@@ -1,4 +1,4 @@
-//! `pernix expert` (experts D7, D9, D14, Appendix B): add, edit, rm, draft, show, list, log and
+//! `pernix expert` (expert-settings D7, D9, D14, Appendix B): add, edit, rm, draft, show, list, log and
 //! verify. Writes go to `POST /api/project/commands`; `draft` to `POST /api/experts/draft`; reads
 //! to `GET /api/project`, `GET /api/agents`, `GET /api/experts/availability` and
 //! `GET /api/items/{id}/consultations`. The expert-run guard is in `http::request`.
@@ -251,7 +251,7 @@ fn list(
     write_out(out, &s)
 }
 
-/// Each expert agent's state from `GET /api/experts/availability` (experts D9). A failed read
+/// Each expert agent's state from `GET /api/experts/availability` (expert-settings D9). A failed read
 /// is empty: every agent `unknown`, no mark, and the command still exits 0.
 type States = BTreeMap<String, ExpertAvailability>;
 
@@ -268,7 +268,7 @@ fn read_states(d: &Daemon) -> States {
     .unwrap_or_default()
 }
 
-/// One expert as `--json` shows it: its record and whether its agent can run (experts D9).
+/// One expert as `--json` shows it: its record and whether its agent can run (expert-settings D9).
 #[derive(Serialize)]
 struct Listed<'a, 'b> {
     #[serde(flatten)]
@@ -390,7 +390,7 @@ const BAD_REPLY: &str = "Claude's reply didn't fit the form. Try again or fill i
 const BUSY: &str = "Another fill-in is running. Try again when it ends.";
 const CLAUDE_MISSING: &str = "Pernix can't find Claude. Run `pernix daemon install` again.";
 
-/// `expert draft "<prompt>"` (experts D3, D4, D7): the reply as text or `--json`. Saves nothing.
+/// `expert draft "<prompt>"` (expert-settings D3, D4, D7): the reply as text or `--json`. Saves nothing.
 fn draft(
     d: &Daemon,
     x: &ExpertDraftArgs,
@@ -449,7 +449,7 @@ fn draft(
     Err(code)
 }
 
-/// A random id for the open form (experts D4): each `draft` is its own form.
+/// A random id for the open form (expert-settings D4): each `draft` is its own form.
 fn form_id(err: &mut dyn Write) -> Result<String, u8> {
     let mut b = [0u8; 8];
     getrandom::fill(&mut b).map_err(|_| {

@@ -36,7 +36,7 @@ fn served(d: &Daemon, fakes: &Path) {
     fake_claude(d, true);
 }
 
-/// The reply of a finished run that is signed in (experts D3, D7).
+/// The reply of a finished run that is signed in (expert-settings D3, D7).
 #[cfg(unix)]
 const GOOD_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.","agent":"claude"}}"#;
 
@@ -44,7 +44,7 @@ const GOOD_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output
 #[cfg(unix)]
 const LINES_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.\n\nAnswer with SQL.\n  Keep it short.","agent":"claude"}}"#;
 
-/// Pernixd's Claude, a shell script set as the daemon's test hook (experts D2): it answers
+/// Pernixd's Claude, a shell script set as the daemon's test hook (expert-settings D2): it answers
 /// `auth status` with `signed_in` and a run with the reply, or a failure when signed out.
 /// Unix only: elsewhere no claude is found and the availability reads are `unknown`.
 #[cfg(unix)]
@@ -870,7 +870,7 @@ fn draft_signed_out_names_the_sign_in() {
     );
 }
 
-/// A worker's draft is refused by the daemon with the approved line (experts D6).
+/// A worker's draft is refused by the daemon with the approved line (expert-settings D6).
 #[test]
 fn draft_refuses_an_agent() {
     let (d, fakes) = world("expert-draft-agent");

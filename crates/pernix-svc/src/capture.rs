@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::paths::Os;
 
 /// Tools the daemon spawns, in lookup order. `claude` runs the experts and the prompt box
-/// (experts D2); it comes last so the other tools keep their dirs.
+/// (expert-settings D2); it comes last so the other tools keep their dirs.
 const TOOLS: [&str; 4] = ["orca", "git", "gh", "claude"];
 
 fn defaults(os: Os) -> &'static [&'static str] {
@@ -128,7 +128,7 @@ mod tests {
         );
     }
 
-    /// experts D2: `claude` is captured like the other tools.
+    /// expert-settings D2: `claude` is captured like the other tools.
     #[test]
     fn claude_dir_captured() {
         let p = path(&["/opt/claude", "/usr/bin"]);

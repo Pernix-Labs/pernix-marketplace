@@ -273,7 +273,7 @@ pub const FORMS: &[Form] = &[
     p(&["expert", "rm"], "rm-expert"),
     f(&["expert", "show"], PROJECT),
     f(&["expert", "list"], PROJECT),
-    // experts D9: `show` reads availability too; the route needs a row, and `list` is its own.
+    // expert-settings D9: `show` reads availability too; the route needs a row, and `list` is its own.
     f(&["expert", "list"], EXPERT_AVAILABILITY),
     f(&["expert", "draft"], EXPERT_DRAFT),
     f(&["expert", "log"], CONSULTATIONS),

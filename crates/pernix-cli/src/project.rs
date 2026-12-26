@@ -392,7 +392,7 @@ impl Daemon {
         }))
     }
 
-    /// A `POST` whose answer streams (`expert draft`, experts D3): no read timeout, the answer
+    /// A `POST` whose answer streams (`expert draft`, expert-settings D3): no read timeout, the answer
     /// read to its end. A JSON error answer comes back as its status and body, as `answer` reads it.
     pub(crate) fn stream(
         &self,

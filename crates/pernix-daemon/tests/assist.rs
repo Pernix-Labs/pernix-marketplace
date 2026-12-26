@@ -248,7 +248,7 @@ fn assist_signed_out_and_bad_reply_lines() {
 }
 
 /// An item agent's draft is refused with 403 before any run starts: experts are the human's and
-/// the foreman's (experts D6).
+/// the foreman's (expert-settings D6).
 #[test]
 fn assist_item_agent_gets_403() {
     let mut d = Daemon::new("assist-agent");
