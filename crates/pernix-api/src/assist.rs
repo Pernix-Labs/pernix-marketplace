@@ -878,9 +878,9 @@ mod tests {
     #[test]
     fn antigravity_sign_in_reads_its_exit_code() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("pernix-agy-entry-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("scratch dir");
-        let exe = dir.join("agy");
+        let dir = crate::testutil::Scratch::new("agy-entry");
+        dir.create().expect("scratch dir");
+        let exe = dir.0.join("agy");
         std::fs::write(&exe, "#!/bin/sh\nexit \"$PERNIX_TEST_CODE\"\n").expect("script");
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
         let read = |code: &str| {
@@ -892,7 +892,6 @@ mod tests {
             run::signed_in(&agent, &AtomicBool::new(false))
         };
         let got = (read("0"), read("1"), read("3"));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(got, (Some(true), Some(false), None));
     }
 

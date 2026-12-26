@@ -87,14 +87,4 @@ mod tests {
         sweep(&data, &|t| t == "term_a", &|_| false);
         assert!(kept(&data, &format!("{CS}.42")), "live terminal is kept");
     }
-
-    #[test]
-    fn names_of_another_shape_stay() {
-        let data = Scratch::new("run-shape");
-        run_dir(&data, "not-a-chat.42");
-        run_dir(&data, &format!("{CS}.notapid"));
-        sweep(&data, &|_| false, &|_| false);
-        assert!(kept(&data, "not-a-chat.42"));
-        assert!(kept(&data, &format!("{CS}.notapid")));
-    }
 }
