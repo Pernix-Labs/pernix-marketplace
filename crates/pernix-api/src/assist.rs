@@ -27,7 +27,7 @@ use pernix_engine::{Clock, CoreError};
 use pernix_model::expert::{check_description, check_persona};
 use pernix_model::wire::{ExpertAvailability, ExpertDraft};
 use pernix_model::{EXPERT_AGENTS, Effort, ExpertName, RuleError};
-use pernix_store::assist::{self as run, Claude, Reply, Run};
+use pernix_store::assist::{self as run, Agent, Reply, Run};
 use pernix_store::child::Out;
 use serde::Deserialize;
 use serde_json::json;
@@ -45,12 +45,12 @@ const SYSTEM: &str = "You write one Pernix expert from the person's request: an 
     ask it about, one line of at most 200 characters. instructions: who the expert is and how \
     it answers. Reply only with the structured output.";
 
-/// Test seam (`Running::assist_hook`): the claude to run, and where each run's temp dir goes
+/// Test seam (`Running::assist_hook`): the agent to run, and where each run's temp dir goes
 /// once it is reaped and deleted and the slot is free.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct Hook {
-    pub claude: Claude,
+    pub agent: Agent,
     pub done: std::sync::mpsc::Sender<PathBuf>,
 }
 
@@ -98,11 +98,11 @@ impl Assist {
         *self.hook.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
     }
 
-    /// Hook's claude in tests, else the D2 finder.
-    fn claude(&self) -> Option<(Claude, Option<std::sync::mpsc::Sender<PathBuf>>)> {
+    /// Hook's agent in tests, else the D2 finder.
+    fn agent(&self) -> Option<(Agent, Option<std::sync::mpsc::Sender<PathBuf>>)> {
         match &*self.hook.lock().unwrap_or_else(PoisonError::into_inner) {
-            Some(h) => Some((h.claude.clone(), Some(h.done.clone()))),
-            None => run::find_claude().map(|c| (c, None)),
+            Some(h) => Some((h.agent.clone(), Some(h.done.clone()))),
+            None => run::find("claude").map(|c| (c, None)),
         }
     }
 
@@ -165,10 +165,10 @@ impl Assist {
 /// How long a fresh `ok` is kept (D9).
 const FRESH_MS: u64 = 5 * 60 * 1000;
 
-/// Claude's sign-in read: `Some(loggedIn)`, `None` when unreadable (D9).
-type Probe = dyn Fn(&Claude) -> Option<bool> + Send + Sync;
+/// The sign-in read: `Some(signed in)`, `None` when unreadable (D9).
+type Probe = dyn Fn(&Agent) -> Option<bool> + Send + Sync;
 
-fn signed_probe(c: &Claude) -> Option<bool> {
+fn signed_probe(c: &Agent) -> Option<bool> {
     run::signed_in(c, &AtomicBool::new(false))
 }
 
@@ -223,7 +223,7 @@ impl Avail {
 
     /// Claude's sign-in. A fresh `ok` answers without a probe. Otherwise a reader probes, unless
     /// a probe ended while it waited: then it takes that result.
-    async fn signed_in(&self, claude: &Claude) -> Option<bool> {
+    async fn signed_in(&self, claude: &Agent) -> Option<bool> {
         let before = self
             .seen
             .lock()
@@ -265,7 +265,7 @@ impl Avail {
     pub(crate) async fn states(
         &self,
         m: &Matrix,
-        claude: Option<Claude>,
+        claude: Option<Agent>,
     ) -> BTreeMap<&'static str, ExpertAvailability> {
         let mut out = BTreeMap::new();
         for agent in EXPERT_AGENTS {
@@ -293,7 +293,7 @@ pub(crate) async fn availability(
 ) -> Result<Response, ApiError> {
     let assist = Arc::clone(&c.app.assist);
     let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-    let claude = assist.claude().map(|(claude, _)| claude);
+    let claude = assist.agent().map(|(claude, _)| claude);
     Ok(to_json(&assist.avail.states(&matrix, claude).await))
 }
 
@@ -329,7 +329,7 @@ pub(crate) async fn draft(
     let req: DraftRequest = parse(body, JSON_MAX)?;
     let assist = Arc::clone(&c.app.assist);
     let (claude, done) = assist
-        .claude()
+        .agent()
         .ok_or_else(|| ApiError::AgentMissing("claude".into()))?;
     let matrix: Arc<Matrix> = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
     let schema = schema(&matrix);
@@ -338,8 +338,15 @@ pub(crate) async fn draft(
         run: None,
         assist: Arc::clone(&assist),
     };
-    let mut run =
-        Run::start(&claude, SYSTEM, &req.prompt, &schema).map_err(|_| start_failed(&claude))?;
+    let mut run = Run::start(
+        &claude,
+        Some("haiku"),
+        Some("low"),
+        SYSTEM,
+        &req.prompt,
+        &schema,
+    )
+    .map_err(|_| start_failed(&claude))?;
     if let Err(e) = run.record(&assist.data, &*assist.start_of) {
         eprintln!("pernixd: assist.json not written: {e}");
     }
@@ -354,10 +361,12 @@ pub(crate) async fn draft(
                 return;
             };
             let dir = run.dir().to_path_buf();
-            let out = run.wait(&flag);
+            let out = run.wait(&flag, run::RUN_LIMIT);
             let l = match out {
                 Ok(Some(o)) => Some(reply_line(&o, &claude, &flag, &matrix)),
-                Ok(None) => None,
+                // Cancelled: nobody reads a line. Otherwise the run limit ended it.
+                Ok(None) if flag.load(Ordering::Acquire) => None,
+                Ok(None) => Some(json!({ "error": "failed" })),
                 Err(_) => Some(json!({ "error": "bad-reply" })),
             };
             if let Some(l) = &l {
@@ -387,7 +396,7 @@ pub(crate) async fn draft(
 }
 
 /// A run that did not start: `agent-missing` only when its exe is gone (expert-settings D2).
-fn start_failed(claude: &Claude) -> ApiError {
+fn start_failed(claude: &Agent) -> ApiError {
     if claude.exe.is_file() {
         ApiError::Unavailable("draft")
     } else {
@@ -435,11 +444,12 @@ fn schema(m: &Matrix) -> String {
 }
 
 /// The last line of a finished run: `{"draft"}`, or `{"error"}` `signed-out` or `bad-reply`.
-fn reply_line(out: &Out, claude: &Claude, cancel: &AtomicBool, m: &Matrix) -> serde_json::Value {
+fn reply_line(out: &Out, claude: &Agent, cancel: &AtomicBool, m: &Matrix) -> serde_json::Value {
     let bad = json!({ "error": "bad-reply" });
-    match run::reply(out) {
+    match (claude.spec.reply)(out) {
         Reply::Draft(v) => check(v, m).map_or(bad, |d| json!({ "draft": d })),
         Reply::Bad => bad,
+        Reply::TooOld => json!({ "error": "too-old" }),
         Reply::Failed => match run::signed_in(claude, cancel) {
             Some(false) => json!({ "error": "signed-out" }),
             _ => bad,
@@ -575,15 +585,16 @@ mod tests {
         let clock = Arc::new(Ticks(AtomicU64::new(0)));
         let probes = Arc::new(AtomicUsize::new(0));
         let n = Arc::clone(&probes);
-        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+        let probe: Arc<Probe> = Arc::new(move |_: &Agent| {
             n.fetch_add(1, Ordering::AcqRel);
             answer
         });
         (Arc::clone(&clock), probes, Avail::with(clock, probe))
     }
 
-    fn claude() -> Option<Claude> {
-        Some(Claude {
+    fn claude() -> Option<Agent> {
+        Some(Agent {
+            spec: &run::CLAUDE,
             exe: PathBuf::from("claude"),
             env: Vec::new(),
         })
@@ -624,7 +635,7 @@ mod tests {
         let wait = Mutex::new(wait);
         let probes = Arc::new(AtomicUsize::new(0));
         let n = Arc::clone(&probes);
-        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+        let probe: Arc<Probe> = Arc::new(move |_: &Agent| {
             n.fetch_add(1, Ordering::AcqRel);
             let _ = wait.lock().unwrap_or_else(PoisonError::into_inner).recv();
             Some(false)
@@ -668,11 +679,13 @@ mod tests {
 
     #[test]
     fn start_failure_is_agent_missing_only_without_exe() {
-        let present = Claude {
+        let present = Agent {
+            spec: &run::CLAUDE,
             exe: std::env::current_exe().expect("test exe"),
             env: Vec::new(),
         };
-        let gone = Claude {
+        let gone = Agent {
+            spec: &run::CLAUDE,
             exe: PathBuf::from("pernix-no-such-claude"),
             env: Vec::new(),
         };

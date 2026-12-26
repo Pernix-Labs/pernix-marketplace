@@ -1,7 +1,8 @@
-//! Assist run (expert-settings D1, D2, D5): headless `claude -p` in an empty temp dir, prompt on
-//! stdin, cleared env. Cancel or drop ends the whole process tree, reaps it and deletes the dir.
-//! While a run is open, `<data>/assist.json` names it, so the next pernixd start ends a run a
-//! hard kill left behind ([`clear_leftover`]). The prompt goes to no file.
+//! Assist run (expert-settings D1, D2, D5; assist-agent D1-D4, D14): headless `claude -p` or
+//! `codex exec` in an empty temp dir, prompt on stdin, cleared env. Cancel, drop or the run limit
+//! ends the whole process tree, reaps it and deletes the dir. While a run is open,
+//! `<data>/assist.json` names it, so the next pernixd start ends a run a hard kill left behind
+//! ([`clear_leftover`]). The prompt goes to no file.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -12,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::child::{self, NO_LIMIT, Out, Spawned};
+use crate::child::{self, Out, Spawned};
 
 /// Env the run keeps; every other variable is cleared (D1).
 #[cfg(not(windows))]
@@ -31,75 +32,131 @@ const KEEP: &[&str] = &[
 ];
 /// Kill limit of the sign-in read: a query, not a run (D9).
 pub const AUTH_LIMIT: Duration = Duration::from_secs(30);
+/// Kill limit of a run: codex without network never ends (assist-agent D14).
+pub const RUN_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// Names the open run while it is open.
 const LEFTOVER: &str = "assist.json";
 
-/// The claude a run starts.
+/// A run's arguments: see [`Spec::args`].
+pub type ArgsFn = fn(&Path, &str, &str, Option<&str>, Option<&str>) -> io::Result<Vec<OsString>>;
+
+/// One agent a run can start: its name (also its exe name), its arguments, its reply reader and
+/// its sign-in check (assist-agent D1).
+#[derive(Debug)]
+pub struct Spec {
+    pub name: &'static str,
+    /// The run's arguments. Writes the files it needs into `dir` (the run dir) first.
+    pub args: ArgsFn,
+    pub reply: fn(&Out) -> Reply,
+    pub signed_in: fn(&Agent, &AtomicBool) -> Option<bool>,
+}
+
+pub static CLAUDE: Spec = Spec {
+    name: "claude",
+    args: claude_args,
+    reply: claude_reply,
+    signed_in: claude_signed_in,
+};
+
+pub static CODEX: Spec = Spec {
+    name: "codex",
+    args: codex_args,
+    reply: codex_reply,
+    signed_in: codex_signed_in,
+};
+
+/// The agent a run starts.
 #[derive(Clone, Debug)]
-pub struct Claude {
+pub struct Agent {
+    pub spec: &'static Spec,
     pub exe: PathBuf,
     /// Test seam: env a fake gets on top of [`KEEP`]. Empty in production.
     #[doc(hidden)]
     pub env: Vec<(OsString, OsString)>,
 }
 
-/// D2: absolute dirs of pernixd's `PATH`, then `$HOME/.local/bin`. No login shell.
-pub fn find_claude() -> Option<Claude> {
-    let name = format!("claude{}", std::env::consts::EXE_SUFFIX);
+/// D2: absolute dirs of pernixd's `PATH`, then `$HOME/.local/bin`. No login shell. Looked up at
+/// each call, never cached (assist-agent D4).
+pub fn find(name: &str) -> Option<Agent> {
+    let spec = [&CLAUDE, &CODEX].into_iter().find(|s| s.name == name)?;
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("bin"));
     std::env::split_paths(&path)
         .filter(|d| d.is_absolute())
         .chain(home)
-        .map(|d| d.join(&name))
+        .map(|d| d.join(&file))
         .find(|p| p.is_file())
-        .map(|exe| Claude {
+        .map(|exe| Agent {
+            spec,
             exe,
             env: Vec::new(),
         })
 }
 
-/// `claude` with the D1 env: cleared to [`KEEP`], claude's own dir first on `PATH`.
-fn command(claude: &Claude) -> Command {
-    let mut cmd = Command::new(&claude.exe);
+/// `agent` with the D1 env: cleared to [`KEEP`], its own dir first on `PATH`.
+fn command(agent: &Agent) -> Command {
+    let mut cmd = Command::new(&agent.exe);
     cmd.env_clear();
     for k in KEEP {
         if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
         }
     }
-    if let Some(dir) = claude.exe.parent() {
+    if let Some(dir) = agent.exe.parent() {
         let rest = std::env::var_os("PATH").unwrap_or_default();
         let dirs = std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&rest));
         if let Ok(p) = std::env::join_paths(dirs) {
             cmd.env("PATH", p);
         }
     }
-    cmd.envs(claude.env.iter().map(|(k, v)| (k, v)));
+    cmd.envs(agent.env.iter().map(|(k, v)| (k, v)));
     cmd
 }
 
-/// `claude auth status --json`: `Some(loggedIn)`, `None` when unreadable or cancelled.
-pub fn signed_in(claude: &Claude, cancel: &AtomicBool) -> Option<bool> {
-    let mut cmd = command(claude);
+/// The agent's sign-in: `Some(signed in)`, `None` when unreadable or cancelled.
+pub fn signed_in(agent: &Agent, cancel: &AtomicBool) -> Option<bool> {
+    (agent.spec.signed_in)(agent, cancel)
+}
+
+/// `claude auth status --json`: `loggedIn`.
+fn claude_signed_in(agent: &Agent, cancel: &AtomicBool) -> Option<bool> {
+    let mut cmd = command(agent);
     cmd.args(["auth", "status", "--json"]);
     let out = child::run(cmd, None, AUTH_LIMIT, Some(cancel)).ok()??;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
     v.get("loggedIn")?.as_bool()
 }
 
-/// What a finished run printed (`--output-format json`).
-#[derive(Debug, PartialEq)]
-pub enum Reply {
-    /// Exit 0, `is_error` false, `structured_output` an object: unchecked fields.
-    Draft(serde_json::Value),
-    /// Exit not 0 or `is_error`: the sign-in decides the cause.
-    Failed,
-    /// Exit 0 without a usable `structured_output`.
-    Bad,
+/// `codex login status`: exit 0 signed in; another exit with "Not logged in" signed out.
+fn codex_signed_in(agent: &Agent, cancel: &AtomicBool) -> Option<bool> {
+    let mut cmd = command(agent);
+    cmd.args(["login", "status"]);
+    let out = child::run(cmd, None, AUTH_LIMIT, Some(cancel)).ok()??;
+    if out.code == Some(0) {
+        return Some(true);
+    }
+    let text = [out.stdout.as_slice(), out.stderr.as_slice()].concat();
+    String::from_utf8_lossy(&text)
+        .contains("Not logged in")
+        .then_some(false)
 }
 
-pub fn reply(out: &Out) -> Reply {
+/// What a finished run printed.
+#[derive(Debug, PartialEq)]
+pub enum Reply {
+    /// A usable object: unchecked fields.
+    Draft(serde_json::Value),
+    /// Exit not 0 or `is_error`: the sign-in decides the cause. Codex: exit other than 0 or 2.
+    Failed,
+    /// Exit 0 without a usable object.
+    Bad,
+    /// Codex exit 2: its argument parser refused a flag, so the install is too old.
+    TooOld,
+}
+
+/// `--output-format json`: `structured_output` is the draft.
+fn claude_reply(out: &Out) -> Reply {
     let v: Option<serde_json::Value> = serde_json::from_slice(&out.stdout).ok();
     let is_error = v
         .as_ref()
@@ -112,6 +169,129 @@ pub fn reply(out: &Out) -> Reply {
         Some(d) if d.is_object() => Reply::Draft(d),
         _ => Reply::Bad,
     }
+}
+
+/// `--json` lines: the last `agent_message` item's text is the draft.
+fn codex_reply(out: &Out) -> Reply {
+    match out.code {
+        Some(0) => {}
+        Some(2) => return Reply::TooOld,
+        _ => return Reply::Failed,
+    }
+    let last = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["type"] == "item.completed" && v["item"]["type"] == "agent_message")
+        .filter_map(|v| v["item"]["text"].as_str().map(str::to_owned))
+        .next_back();
+    match last.map(|t| serde_json::from_str::<serde_json::Value>(&t)) {
+        Some(Ok(d)) if d.is_object() => Reply::Draft(d),
+        _ => Reply::Bad,
+    }
+}
+
+/// Appends `flag value` when `value` is set; both left out otherwise.
+fn option(args: &mut Vec<OsString>, flag: &str, value: Option<&str>) {
+    if let Some(v) = value {
+        args.push(flag.into());
+        args.push(v.into());
+    }
+}
+
+/// claude's D1 arguments, system text in a file beside the empty working dir.
+fn claude_args(
+    dir: &Path,
+    system: &str,
+    schema: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> io::Result<Vec<OsString>> {
+    let system_file = dir.join("system.txt");
+    std::fs::write(&system_file, system)?;
+    let mut args: Vec<OsString> = vec!["-p".into(), "--safe-mode".into()];
+    option(&mut args, "--model", model);
+    option(&mut args, "--effort", effort);
+    args.extend(
+        [
+            "--tools",
+            "",
+            "--permission-mode",
+            "dontAsk",
+            "--permission-prompts",
+            "none",
+            "--output-format",
+            "json",
+            "--json-schema",
+            schema,
+            "--system-prompt-file",
+        ]
+        .map(OsString::from),
+    );
+    args.push(system_file.into_os_string());
+    args.push("--no-session-persistence".into());
+    Ok(args)
+}
+
+/// Features switched off for codex (assist-agent D3), in the order of the command.
+const CODEX_OFF: [&str; 11] = [
+    "shell_tool",
+    "code_mode_host",
+    "apps",
+    "plugins",
+    "hooks",
+    "multi_agent",
+    "browser_use",
+    "computer_use",
+    "in_app_browser",
+    "image_generation",
+    "view_image",
+];
+
+/// codex's D3 command, schema file beside the empty working dir, system text as a TOML string.
+fn codex_args(
+    dir: &Path,
+    system: &str,
+    schema: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> io::Result<Vec<OsString>> {
+    let schema_file = dir.join("schema.json");
+    std::fs::write(&schema_file, schema)?;
+    let mut args: Vec<OsString> = [
+        "exec",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--no-subagents",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "--web-search",
+        "disabled",
+    ]
+    .map(OsString::from)
+    .to_vec();
+    for f in CODEX_OFF {
+        args.push("--disable".into());
+        args.push(f.into());
+    }
+    option(&mut args, "-m", model);
+    option(&mut args, "--effort", effort);
+    args.push("--output-schema".into());
+    args.push(schema_file.into_os_string());
+    args.push("--json".into());
+    args.push("-c".into());
+    args.push(format!("developer_instructions={}", toml_string(system)).into());
+    args.push("-".into());
+    Ok(args)
+}
+
+/// A TOML basic string of `s` (assist-agent D3). JSON escapes are valid TOML; DEL is the one
+/// character JSON leaves raw that TOML forbids.
+pub fn toml_string(s: &str) -> String {
+    serde_json::to_string(s)
+        .unwrap_or_default()
+        .replace('\u{7f}', "\\u007f")
 }
 
 /// `<data>/assist.json`: the open run's leader and its temp dir.
@@ -162,28 +342,27 @@ pub struct Run {
 }
 
 impl Run {
-    /// Starts `exe` (claude, a fake in tests) with the D1 arguments; `system` goes to a file
-    /// beside the empty working dir, `prompt` to stdin.
-    pub fn start(claude: &Claude, system: &str, prompt: &str, schema: &str) -> io::Result<Run> {
+    /// Starts `agent` with its arguments for `model` and `effort` (left out when `None`);
+    /// `system` and `schema` go to the run's files, `prompt` to stdin.
+    pub fn start(
+        agent: &Agent,
+        model: Option<&str>,
+        effort: Option<&str>,
+        system: &str,
+        prompt: &str,
+        schema: &str,
+    ) -> io::Result<Run> {
         let dir = temp_dir()?;
         let mut run = Run {
             spawned: None,
             dir,
             record: None,
         };
-        let system_file = run.dir.join("system.txt");
         let work = run.dir.join("work");
-        std::fs::write(&system_file, system)?;
         std::fs::create_dir(&work)?;
-        let mut cmd = command(claude);
-        cmd.args(["-p", "--safe-mode", "--model", "haiku", "--effort", "low"])
-            .args(["--tools", "", "--permission-mode", "dontAsk"])
-            .args(["--permission-prompts", "none", "--output-format", "json"])
-            .arg("--json-schema")
-            .arg(schema)
-            .arg("--system-prompt-file")
-            .arg(&system_file)
-            .current_dir(&work);
+        let args = (agent.spec.args)(&run.dir, system, schema, model, effort)?;
+        let mut cmd = command(agent);
+        cmd.args(args).current_dir(&work);
         run.spawned = Some(child::spawn(cmd, Some(prompt.as_bytes()), true)?);
         Ok(run)
     }
@@ -217,11 +396,12 @@ impl Run {
         self.spawned.as_ref().map(Spawned::id)
     }
 
-    /// Blocks until exit or `cancel`; `Ok(None)` = cancelled. Either way the tree is gone and
-    /// the dir deleted when this returns.
-    pub fn wait(mut self, cancel: &AtomicBool) -> io::Result<Option<Out>> {
+    /// Blocks until exit, `limit` or `cancel`. `Ok(None)` = cancelled or limit reached: the
+    /// caller tells them apart by `cancel`. Either way the tree is gone and the dir deleted when
+    /// this returns.
+    pub fn wait(mut self, cancel: &AtomicBool, limit: Duration) -> io::Result<Option<Out>> {
         match self.spawned.take() {
-            Some(s) => s.wait(NO_LIMIT, Some(cancel)),
+            Some(s) => s.wait(limit, Some(cancel)),
             None => Ok(None),
         }
     }

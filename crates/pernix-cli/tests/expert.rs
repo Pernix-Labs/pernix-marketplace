@@ -81,7 +81,8 @@ fn fake_claude_reply(d: &Daemon, signed_in: bool, run: &str) {
         .as_ref()
         .expect("running")
         .assist_hook(pernix_api::assist::Hook {
-            claude: pernix_store::assist::Claude {
+            agent: pernix_store::assist::Agent {
+                spec: &pernix_store::assist::CLAUDE,
                 exe,
                 env: Vec::new(),
             },

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use pernix_store::assist::Claude;
+use pernix_store::assist::{Agent, CLAUDE};
 use support::Daemon;
 
 /// One fake process's hello line and its open socket.
@@ -61,7 +61,8 @@ fn daemon(tag: &str, env: &[(&str, &str)]) -> (Daemon, String, Receiver<PathBuf>
         .as_ref()
         .expect("running")
         .assist_hook(pernix_api::assist::Hook {
-            claude: Claude {
+            agent: Agent {
+                spec: &CLAUDE,
                 exe: support::fake_claude_exe(),
                 env,
             },
