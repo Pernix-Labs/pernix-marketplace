@@ -3,4 +3,8 @@
 /**
  * An expert the person can assign to this item (R3.4).
  */
-export type ExpertChoice = { expert: string, name: string, agent: string, };
+export type ExpertChoice = { expert: string, name: string, agent: string, 
+/**
+ * None = the agent's own default.
+ */
+model: string | null, };

@@ -12,4 +12,8 @@ export type AssignedExpert = { expert: string, name: string,
 /**
  * "Ask it about".
  */
-description: string, agent: string, part: ItemPart, by: Actor, at: Millis, state: ExpertRowState, asked: ExpertAsked, };
+description: string, agent: string, 
+/**
+ * None = the agent's own default, or a removed expert.
+ */
+model: string | null, part: ItemPart, by: Actor, at: Millis, state: ExpertRowState, asked: ExpertAsked, };

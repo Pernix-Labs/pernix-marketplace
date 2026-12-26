@@ -1053,6 +1053,7 @@ impl Core {
         self.scans.fetch_add(1, Ordering::Release);
         self.src = open.iter().map(|(i, _)| *i).collect();
         self.index = index;
+        self.expert_lines.clear(); // slots changed: cached lines may name another repo's file
         for e in errors {
             if let Some(s) = self.repos.first_mut() {
                 s.reports.push(e);

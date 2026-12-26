@@ -95,6 +95,7 @@ pub fn view(
                 name: def.map_or_else(|| r.name.clone(), |d| d.name.as_str().into()),
                 description: def.map_or_else(Box::default, |d| d.description.clone()),
                 agent: def.map_or_else(|| r.agent.clone(), |d| d.agent.agent.as_str().into()),
+                model: def.and_then(|d| d.agent.model),
                 part: r.part,
                 by: r.by,
                 at: r.at,
@@ -123,6 +124,7 @@ pub fn view(
             expert: id,
             name: d.name.as_str().into(),
             agent: d.agent.agent.as_str().into(),
+            model: d.agent.model,
         })
         .collect();
     ItemExperts {
@@ -238,8 +240,10 @@ impl Core {
         let Some(repo) = self.repos[slot].repo.as_mut() else {
             return Vec::new();
         };
-        // An unreadable file shows no rows; the route reports the error.
-        let lines = repo.expert_assigns(id).unwrap_or_default();
+        // An unreadable file shows no rows and is read again next time; the route reports the error.
+        let Ok(lines) = repo.expert_assigns(id) else {
+            return Vec::new();
+        };
         self.expert_lines.insert(id, lines.clone());
         lines
     }

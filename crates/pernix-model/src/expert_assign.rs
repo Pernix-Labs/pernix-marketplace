@@ -7,7 +7,7 @@ use crate::actor::Actor;
 use crate::history::Channel;
 use crate::id::ProjectEventId;
 use crate::role_agent::AgentRole;
-use crate::text::{AgentName, IdemKey};
+use crate::text::{AgentName, IdemKey, ModelName};
 use crate::time::Millis;
 
 /// Where an assignment applies (D12, R1.2).
@@ -119,6 +119,8 @@ pub struct AssignedExpert {
     /// "Ask it about".
     pub description: Box<str>,
     pub agent: Box<str>,
+    /// None = the agent's own default, or a removed expert.
+    pub model: Option<ModelName>,
     pub part: ItemPart,
     pub by: Actor,
     pub at: Millis,
@@ -156,6 +158,8 @@ pub struct ExpertChoice {
     pub expert: ProjectEventId,
     pub name: Box<str>,
     pub agent: Box<str>,
+    /// None = the agent's own default.
+    pub model: Option<ModelName>,
 }
 
 /// `GET /api/items/{id}/experts` (design "Data and wire changes").
