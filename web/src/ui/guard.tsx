@@ -33,6 +33,7 @@ export function useLeaveGuard(
   busy = false,
   stay?: (to: string) => boolean,
   drop?: () => void,
+  body?: string,
 ): { clear(): void; dialog: JSX.Element | null } {
   const [target, setTarget] = useState<{ to: string; opts?: NavOpts } | null>(null);
   const off = useRef<(() => void) | null>(null);
@@ -55,6 +56,7 @@ export function useLeaveGuard(
   const dialog =
     target === null ? null : (
       <Discard
+        body={body}
         onKeep={() => setTarget(null)}
         onDiscard={() => {
           setTarget(null);
@@ -69,7 +71,15 @@ export function useLeaveGuard(
   return { clear, dialog };
 }
 
-export function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+export function Discard({
+  onKeep,
+  onDiscard,
+  body = DISCARD_BODY,
+}: {
+  onKeep: () => void;
+  onDiscard: () => void;
+  body?: string;
+}) {
   const size = useMobile() ? "touch" : "md";
   const keep = useId();
   // Runs after the modal's own initial focus (child effects first), so Keep editing wins.
@@ -77,7 +87,7 @@ export function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: 
   return (
     <Overlay
       title={DISCARD_TITLE}
-      summary={DISCARD_BODY}
+      summary={body}
       onClose={onKeep}
       footer={[
         <Button key="k" id={keep} size={size} onClick={onKeep}>

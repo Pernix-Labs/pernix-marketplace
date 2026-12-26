@@ -1,0 +1,683 @@
+//! `POST /api/experts/draft` (expert-settings D3, D4, D6, D7): the request is the run. One slot per
+//! pernixd: the same `form` replaces its open run, another `form` gets 409. The run waits on its
+//! own thread (the blocking pool has 2); the response streams a blank line per keepalive, then
+//! one JSON line. A closed connection drops the body, whose guard cancels the run: the process
+//! tree ends, is reaped, its temp dir deleted, and only then is the slot free. No clock ends a
+//! run. pernixd stop cancels and reaps it before exit.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::State;
+use axum::extract::rejection::BytesRejection;
+use axum::http::HeaderValue;
+use axum::http::header::CONTENT_TYPE;
+use axum::response::Response;
+use bytes::Bytes;
+use hyper::body::{Body as HttpBody, Frame};
+use pernix_engine::identity::StartOf;
+use pernix_engine::rules::matrix::{Matrix, MatrixSource, ModelEntry};
+use pernix_engine::{Clock, CoreError};
+use pernix_model::expert::{check_description, check_persona};
+use pernix_model::wire::{ExpertAvailability, ExpertDraft};
+use pernix_model::{EXPERT_AGENTS, Effort, ExpertName, RuleError};
+use pernix_store::assist::{self as run, Claude, Reply, Run};
+use pernix_store::child::Out;
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::errors::ApiError;
+use crate::project::reveal_instructions;
+use crate::routes::{Conn, Gate, JSON_MAX, Who, parse, to_json, with_core};
+
+/// Blank line spacing: a write is how a closed connection is noticed, so this bounds how long
+/// a run outlives its closed request.
+pub const KEEPALIVE: Duration = Duration::from_secs(1);
+const SYSTEM: &str = "You write one Pernix expert from the person's request: an agent other \
+    agents consult. name: 1-60 letters, digits, spaces, '.', '-' or '_'. description: what to \
+    ask it about, one line of at most 200 characters. instructions: who the expert is and how \
+    it answers. Reply only with the structured output.";
+
+/// Test seam (`Running::assist_hook`): the claude to run, and where each run's temp dir goes
+/// once it is reaped and deleted and the slot is free.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct Hook {
+    pub claude: Claude,
+    pub done: std::sync::mpsc::Sender<PathBuf>,
+}
+
+/// The one run slot of this pernixd (D4) and its leftover record (D5).
+pub struct Assist {
+    hook: Mutex<Option<Hook>>,
+    slot: watch::Sender<Slot>,
+    data: PathBuf,
+    start_of: StartOf,
+    pub(crate) avail: Avail,
+}
+
+impl std::fmt::Debug for Assist {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Assist").finish_non_exhaustive()
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    open: Option<Open>,
+    /// pernixd stops: no run starts.
+    closed: bool,
+}
+
+struct Open {
+    form: Box<str>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Assist {
+    /// Ends a run a hard kill left behind, before any new one can start.
+    pub(crate) fn new(data: PathBuf, start_of: StartOf, clock: Arc<dyn Clock>) -> Assist {
+        run::clear_leftover(&data, &*start_of);
+        Assist {
+            hook: Mutex::new(None),
+            slot: watch::Sender::new(Slot::default()),
+            data,
+            start_of,
+            avail: Avail::new(clock),
+        }
+    }
+
+    pub(crate) fn set_hook(&self, hook: Hook) {
+        *self.hook.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
+    }
+
+    /// Hook's claude in tests, else the D2 finder.
+    fn claude(&self) -> Option<(Claude, Option<std::sync::mpsc::Sender<PathBuf>>)> {
+        match &*self.hook.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some(h) => Some((h.claude.clone(), Some(h.done.clone()))),
+            None => run::find_claude().map(|c| (c, None)),
+        }
+    }
+
+    /// Takes the slot for `form`. The same form's open run is cancelled first, and its reap
+    /// awaited; another form's is 409.
+    async fn take(&self, form: &str) -> Result<Arc<AtomicBool>, ApiError> {
+        let mut rx = self.slot.subscribe();
+        loop {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let mut got = Err(ApiError::DraftBusy);
+            let mut replace = false;
+            self.slot.send_if_modified(|s| match &s.open {
+                _ if s.closed => {
+                    got = Err(ApiError::Unavailable("stopping"));
+                    false
+                }
+                None => {
+                    s.open = Some(Open {
+                        form: form.into(),
+                        cancel: Arc::clone(&cancel),
+                    });
+                    got = Ok(Arc::clone(&cancel));
+                    true
+                }
+                Some(o) if *o.form == *form => {
+                    o.cancel.store(true, Ordering::Release);
+                    replace = true;
+                    false
+                }
+                Some(_) => false,
+            });
+            if !replace {
+                return got;
+            }
+            let freed = |s: &Slot| s.closed || s.open.as_ref().is_none_or(|o| *o.form != *form);
+            if rx.wait_for(freed).await.is_err() {
+                return Err(ApiError::Unavailable("stopping"));
+            }
+        }
+    }
+
+    /// Only after the reap.
+    fn release(&self) {
+        self.slot.send_modify(|s| s.open = None);
+    }
+
+    /// pernixd stop: no new run, the open one cancelled and reaped before this returns.
+    pub(crate) async fn close(&self) {
+        let mut rx = self.slot.subscribe();
+        self.slot.send_modify(|s| {
+            s.closed = true;
+            if let Some(o) = &s.open {
+                o.cancel.store(true, Ordering::Release);
+            }
+        });
+        let _ = rx.wait_for(|s| s.open.is_none()).await;
+    }
+}
+
+/// How long a fresh `ok` is kept (D9).
+const FRESH_MS: u64 = 5 * 60 * 1000;
+
+/// Claude's sign-in read: `Some(loggedIn)`, `None` when unreadable (D9).
+type Probe = dyn Fn(&Claude) -> Option<bool> + Send + Sync;
+
+fn signed_probe(c: &Claude) -> Option<bool> {
+    run::signed_in(c, &AtomicBool::new(false))
+}
+
+/// What the cache knows: when `ok` was seen, and the result of the last finished probe.
+#[derive(Default)]
+struct Seen {
+    ok_at: Option<u64>,
+    /// Finished probes, so a reader that waited can tell one ended while it waited.
+    done: u64,
+    last: Option<bool>,
+}
+
+/// Expert availability (D9). One probe runs at a time; a reader that waited for it takes its
+/// result, so parallel reads share one process. Only `ok` is kept.
+pub struct Avail {
+    clock: Arc<dyn Clock>,
+    probe: Arc<Probe>,
+    seen: Arc<Mutex<Seen>>,
+    /// Held by the probe thread, so a reader dropped while it waits never frees it early.
+    gate: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Avail {
+    fn new(clock: Arc<dyn Clock>) -> Avail {
+        Avail::with(clock, Arc::new(signed_probe))
+    }
+
+    fn with(clock: Arc<dyn Clock>, probe: Arc<Probe>) -> Avail {
+        Avail {
+            clock,
+            probe,
+            seen: Arc::default(),
+            gate: Arc::default(),
+        }
+    }
+
+    /// A finished draft: `{"draft"}` stores `ok`, `signed-out` drops it. Other lines change nothing.
+    fn note(&self, line: &serde_json::Value) {
+        let ok = if line.get("draft").is_some() {
+            true
+        } else if line.get("error").and_then(serde_json::Value::as_str) == Some("signed-out") {
+            false
+        } else {
+            return;
+        };
+        let now = self.clock.mono_ms();
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ok_at = ok.then_some(now);
+    }
+
+    /// Claude's sign-in. A fresh `ok` answers without a probe. Otherwise a reader probes, unless
+    /// a probe ended while it waited: then it takes that result.
+    async fn signed_in(&self, claude: &Claude) -> Option<bool> {
+        let before = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .done;
+        let gate = Arc::clone(&self.gate).lock_owned().await;
+        {
+            let s = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            let now = self.clock.mono_ms();
+            if s.ok_at.is_some_and(|t| now.saturating_sub(t) <= FRESH_MS) {
+                return Some(true);
+            }
+            if s.done != before {
+                return s.last;
+            }
+        }
+        let (tx, rx) = oneshot::channel();
+        let (c, probe) = (claude.clone(), Arc::clone(&self.probe));
+        let (seen, clock) = (Arc::clone(&self.seen), Arc::clone(&self.clock));
+        std::thread::Builder::new()
+            .name("pernix-signed-in".into())
+            .spawn(move || {
+                let r = probe(&c);
+                let now = clock.mono_ms();
+                let mut s = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                s.done += 1;
+                s.last = r;
+                s.ok_at = (r == Some(true)).then_some(now);
+                drop(s);
+                drop(gate);
+                let _ = tx.send(r);
+            })
+            .ok()?;
+        rx.await.ok().flatten()
+    }
+
+    /// D9 state of each expert agent. The matrix decides `not-installed` and `unknown`; the
+    /// sign-in decides the rest.
+    pub(crate) async fn states(
+        &self,
+        m: &Matrix,
+        claude: Option<Claude>,
+    ) -> BTreeMap<&'static str, ExpertAvailability> {
+        let mut out = BTreeMap::new();
+        for agent in EXPERT_AGENTS {
+            let state = match (m.source, claude.as_ref()) {
+                (MatrixSource::Stale | MatrixSource::Unavailable, _) => ExpertAvailability::Unknown,
+                _ if m.agent(agent).is_none() => ExpertAvailability::NotInstalled,
+                (_, None) => ExpertAvailability::Unknown,
+                (_, Some(c)) => match self.signed_in(c).await {
+                    Some(true) => ExpertAvailability::Ok,
+                    Some(false) => ExpertAvailability::SignedOut,
+                    None => ExpertAvailability::Unknown,
+                },
+            };
+            out.insert(agent, state);
+        }
+        out
+    }
+}
+
+/// `GET /api/experts/availability` (D9): read when asked, never by `GET /api/project`.
+pub(crate) async fn availability(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    let assist = Arc::clone(&c.app.assist);
+    let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+    let claude = assist.claude().map(|(claude, _)| claude);
+    Ok(to_json(&assist.avail.states(&matrix, claude).await))
+}
+
+/// The slot and the run in it: dropped, the run ends and is reaped, then the slot is free.
+struct Held {
+    run: Option<Run>,
+    assist: Arc<Assist>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        drop(self.run.take());
+        self.assist.release();
+    }
+}
+
+#[derive(Deserialize)]
+struct DraftRequest {
+    prompt: String,
+    /// Random id of the open form (D4).
+    form: String,
+}
+
+pub(crate) async fn draft(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    if !reveal_instructions(&who) {
+        return Err(ApiError::Core(CoreError::Rule(RuleError::ExpertsWho)));
+    }
+    let req: DraftRequest = parse(body, JSON_MAX)?;
+    let assist = Arc::clone(&c.app.assist);
+    let (claude, done) = assist.claude().ok_or(ApiError::ClaudeMissing)?;
+    let matrix: Arc<Matrix> = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+    let schema = schema(&matrix);
+    let cancel = assist.take(&req.form).await?;
+    let mut held = Held {
+        run: None,
+        assist: Arc::clone(&assist),
+    };
+    let mut run =
+        Run::start(&claude, SYSTEM, &req.prompt, &schema).map_err(|_| start_failed(&claude))?;
+    if let Err(e) = run.record(&assist.data, &*assist.start_of) {
+        eprintln!("pernixd: assist.json not written: {e}");
+    }
+    held.run = Some(run);
+    let (line_tx, line) = oneshot::channel();
+    let flag = Arc::clone(&cancel);
+    // A failed spawn drops the closure and with it `held`, which ends the tree and frees the slot.
+    std::thread::Builder::new()
+        .name("pernix-assist".into())
+        .spawn(move || {
+            let Some(run) = held.run.take() else {
+                return;
+            };
+            let dir = run.dir().to_path_buf();
+            let out = run.wait(&flag);
+            let l = match out {
+                Ok(Some(o)) => Some(reply_line(&o, &claude, &flag, &matrix)),
+                Ok(None) => None,
+                Err(_) => Some(json!({ "error": "bad-reply" })),
+            };
+            if let Some(l) = &l {
+                held.assist.avail.note(l);
+            }
+            drop(held);
+            if let Some(done) = done {
+                let _ = done.send(dir);
+            }
+            // Cancelled: replaced, form closed or pernixd stopping. Nobody reads a line.
+            if let Some(l) = l.filter(|_| !flag.load(Ordering::Acquire)) {
+                let _ = line_tx.send(Bytes::from(format!("{l}\n")));
+            }
+        })
+        .map_err(|_| ApiError::Unavailable("thread"))?;
+    let (tx, rx) = mpsc::channel(2);
+    tokio::spawn(feed(line, tx));
+    let mut r = Response::new(Body::new(Lines {
+        rx,
+        _cancel: Cancel(cancel),
+    }));
+    r.headers_mut().insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("application/x-ndjson"),
+    );
+    Ok(r)
+}
+
+/// A run that did not start: `claude-missing` only when its exe is gone (expert-settings D2).
+fn start_failed(claude: &Claude) -> ApiError {
+    if claude.exe.is_file() {
+        ApiError::Unavailable("draft")
+    } else {
+        ApiError::ClaudeMissing
+    }
+}
+
+/// Models `agent` offers in the matrix; empty when none are known.
+fn models<'a>(m: &'a Matrix, agent: &str) -> &'a [ModelEntry] {
+    m.agent(agent).map_or(&[][..], |a| &a.models)
+}
+
+/// D7 schema: model and effort enums from the matrix, both left out when no models are known.
+fn schema(m: &Matrix) -> String {
+    let mut props = json!({
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "instructions": {"type": "string"},
+        "agent": {"type": "string", "enum": EXPERT_AGENTS},
+    });
+    let all: Vec<&ModelEntry> = EXPERT_AGENTS
+        .iter()
+        .flat_map(|a| models(m, a).iter())
+        .collect();
+    if !all.is_empty() {
+        let ids: Vec<&str> = all.iter().map(|x| x.id.as_str()).collect();
+        props["model"] = json!({"type": "string", "enum": ids});
+        let mut efforts: Vec<&str> = Vec::new();
+        for e in all.iter().flat_map(|x| x.efforts.iter()) {
+            if !efforts.contains(&e.as_str()) {
+                efforts.push(e.as_str());
+            }
+        }
+        if !efforts.is_empty() {
+            props["effort"] = json!({"type": "string", "enum": efforts});
+        }
+    }
+    json!({
+        "type": "object",
+        "properties": props,
+        "required": ["name", "description", "instructions", "agent"],
+        "additionalProperties": false,
+    })
+    .to_string()
+}
+
+/// The last line of a finished run: `{"draft"}`, or `{"error"}` `signed-out` or `bad-reply`.
+fn reply_line(out: &Out, claude: &Claude, cancel: &AtomicBool, m: &Matrix) -> serde_json::Value {
+    let bad = json!({ "error": "bad-reply" });
+    match run::reply(out) {
+        Reply::Draft(v) => check(v, m).map_or(bad, |d| json!({ "draft": d })),
+        Reply::Bad => bad,
+        Reply::Failed => match run::signed_in(claude, cancel) {
+            Some(false) => json!({ "error": "signed-out" }),
+            _ => bad,
+        },
+    }
+}
+
+#[derive(Deserialize)]
+struct Raw {
+    name: String,
+    description: String,
+    instructions: String,
+    agent: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+}
+
+/// D7 field checks; any miss is `None`. No models known: model and effort left out.
+fn check(v: serde_json::Value, m: &Matrix) -> Option<ExpertDraft> {
+    let r: Raw = serde_json::from_value(v).ok()?;
+    ExpertName::parse(&r.name).ok()?;
+    check_description(&r.description).ok()?;
+    check_persona(&r.instructions).ok()?;
+    if !EXPERT_AGENTS.contains(&r.agent.as_str()) {
+        return None;
+    }
+    let offered = models(m, &r.agent);
+    let (model, effort) = if offered.is_empty() {
+        (None, None)
+    } else {
+        let model = match &r.model {
+            Some(x) => Some(offered.iter().find(|e| e.id.as_str() == x)?),
+            None => None,
+        };
+        let effort = match &r.effort {
+            Some(x) => {
+                let e = Effort::parse(x)?;
+                let ok = match model {
+                    Some(me) => me.efforts.contains(&e),
+                    None => offered.iter().any(|me| me.efforts.contains(&e)),
+                };
+                if !ok {
+                    return None;
+                }
+                Some(e)
+            }
+            None => None,
+        };
+        (model.map(|me| me.id.as_str().to_owned()), effort)
+    };
+    Some(ExpertDraft {
+        name: r.name,
+        description: r.description,
+        instructions: r.instructions,
+        agent: r.agent,
+        model,
+        effort,
+    })
+}
+
+/// A blank line every `KEEPALIVE` until the run's line, which ends the body.
+async fn feed(mut line: oneshot::Receiver<Bytes>, tx: mpsc::Sender<Bytes>) {
+    let start = tokio::time::Instant::now() + KEEPALIVE;
+    let mut tick = tokio::time::interval_at(start, KEEPALIVE);
+    loop {
+        tokio::select! {
+            l = &mut line => {
+                if let Ok(l) = l {
+                    let _ = tx.send(l).await;
+                }
+                return;
+            }
+            _ = tick.tick() => {
+                if tx.send(Bytes::from_static(b"\n")).await.is_err() {
+                    return;
+                }
+            }
+            () = tx.closed() => return,
+        }
+    }
+}
+
+/// Sets the run's cancel flag when hyper drops the body: finished or connection closed.
+struct Cancel(Arc<AtomicBool>);
+
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+struct Lines {
+    rx: mpsc::Receiver<Bytes>,
+    _cancel: Cancel,
+}
+
+impl HttpBody for Lines {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        self.rx.poll_recv(cx).map(|f| f.map(|b| Ok(Frame::data(b))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, AtomicUsize};
+
+    use pernix_model::Millis;
+
+    use super::*;
+
+    /// Monotonic time the test moves by hand.
+    struct Ticks(AtomicU64);
+
+    impl Clock for Ticks {
+        fn now(&self) -> Millis {
+            Millis(0)
+        }
+        fn mono_ms(&self) -> u64 {
+            self.0.load(Ordering::Acquire)
+        }
+    }
+
+    /// Avail whose probe answers `answer` and counts its calls.
+    fn fixture(answer: Option<bool>) -> (Arc<Ticks>, Arc<AtomicUsize>, Avail) {
+        let clock = Arc::new(Ticks(AtomicU64::new(0)));
+        let probes = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&probes);
+        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+            n.fetch_add(1, Ordering::AcqRel);
+            answer
+        });
+        (Arc::clone(&clock), probes, Avail::with(clock, probe))
+    }
+
+    fn claude() -> Option<Claude> {
+        Some(Claude {
+            exe: PathBuf::from("claude"),
+            env: Vec::new(),
+        })
+    }
+
+    fn stale() -> Matrix {
+        let mut m = Matrix::placeholder();
+        m.source = MatrixSource::Stale;
+        m
+    }
+
+    #[tokio::test]
+    async fn stale_matrix_gives_unknown() {
+        let (_, probes, avail) = fixture(Some(true));
+        let s = avail.states(&stale(), claude()).await;
+        assert_eq!(s["claude"], ExpertAvailability::Unknown);
+        assert_eq!(probes.load(Ordering::Acquire), 0);
+    }
+
+    #[tokio::test]
+    async fn signed_out_is_read_again() {
+        let (_, probes, avail) = fixture(Some(false));
+        let m = Matrix::placeholder();
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::SignedOut
+        );
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::SignedOut
+        );
+        assert_eq!(probes.load(Ordering::Acquire), 2);
+    }
+
+    #[tokio::test]
+    async fn dropped_reader_keeps_the_probe_shared() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let probes = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&probes);
+        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+            n.fetch_add(1, Ordering::AcqRel);
+            let _ = wait.lock().unwrap_or_else(PoisonError::into_inner).recv();
+            Some(false)
+        });
+        let avail = Arc::new(Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe));
+        let c = claude().expect("claude");
+        let first = tokio::time::timeout(Duration::from_millis(50), avail.signed_in(&c)).await;
+        assert!(first.is_err(), "the first reader is dropped mid-probe");
+        let second = tokio::spawn({
+            let (avail, c) = (Arc::clone(&avail), c.clone());
+            async move { avail.signed_in(&c).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        go.send(()).expect("release the probe");
+        drop(go);
+        assert_eq!(second.await.expect("second reader"), Some(false));
+        assert_eq!(probes.load(Ordering::Acquire), 1);
+    }
+
+    #[tokio::test]
+    async fn ok_kept_until_clock_passes_five_minutes() {
+        let (clock, probes, avail) = fixture(Some(true));
+        let m = Matrix::placeholder();
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::Ok
+        );
+        clock.0.store(FRESH_MS, Ordering::Release);
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::Ok
+        );
+        assert_eq!(probes.load(Ordering::Acquire), 1);
+        clock.0.store(FRESH_MS + 1, Ordering::Release);
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::Ok
+        );
+        assert_eq!(probes.load(Ordering::Acquire), 2);
+    }
+
+    #[test]
+    fn start_failure_is_claude_missing_only_without_exe() {
+        let present = Claude {
+            exe: std::env::current_exe().expect("test exe"),
+            env: Vec::new(),
+        };
+        let gone = Claude {
+            exe: PathBuf::from("pernix-no-such-claude"),
+            env: Vec::new(),
+        };
+        assert!(matches!(
+            start_failed(&present),
+            ApiError::Unavailable("draft")
+        ));
+        assert!(matches!(start_failed(&gone), ApiError::ClaudeMissing));
+    }
+}

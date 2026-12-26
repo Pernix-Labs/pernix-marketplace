@@ -1,0 +1,90 @@
+import type { Effort, ExpertDraft, RoleAgent } from "../api";
+
+export const KEYS = ["name", "description", "instructions", "agent", "model", "effort"] as const;
+export type Key = (typeof KEYS)[number];
+export type FieldState = { value: string; mine: boolean };
+export type Fields = Record<Key, FieldState>;
+
+export function fresh(preset: Partial<Record<Key, string>> = {}): Fields {
+  const out = {} as Fields;
+  for (const k of KEYS) out[k] = { value: preset[k] ?? "", mine: false };
+  return out;
+}
+
+export function typed(f: Fields, k: Key, value: string): Fields {
+  return { ...f, [k]: { value, mine: value !== "" } };
+}
+
+// Model and effort reset by an agent pick are not mine.
+export function pickAgent(f: Fields, agent: string): Fields {
+  return {
+    ...f,
+    agent: { value: agent, mine: agent !== "" },
+    model: { value: "", mine: false },
+    effort: { value: "", mine: false },
+  };
+}
+
+// The matrix picker sends model and effort together; effort stays mine only while unchanged.
+export function pick(
+  f: Fields,
+  patch: { agent?: string; model?: string; effort?: string },
+): Fields {
+  if (patch.agent !== undefined) return pickAgent(f, patch.agent);
+  if (patch.model !== undefined) {
+    const effort = patch.effort ?? f.effort.value;
+    return {
+      ...f,
+      model: { value: patch.model, mine: patch.model !== "" },
+      effort: { value: effort, mine: f.effort.mine && effort === f.effort.value },
+    };
+  }
+  if (patch.effort !== undefined) return typed(f, "effort", patch.effort);
+  return f;
+}
+
+export function dirty(f: Fields, base: Fields): boolean {
+  return KEYS.some((k) => f[k].value !== base[k].value);
+}
+
+// Effort is skipped when the agent and model in the form do not offer it.
+export function apply(
+  f: Fields,
+  draft: ExpertDraft,
+  offered: (agent: string, model: string) => readonly string[],
+): { fields: Fields; changed: boolean } {
+  let g = f;
+  let changed = false;
+  const put = (k: Key, value: string) => {
+    if (g[k].mine) return;
+    if (g[k].value !== value) changed = true;
+    g = { ...g, [k]: { value, mine: false } };
+  };
+  put("name", draft.name);
+  put("description", draft.description);
+  put("instructions", draft.instructions);
+  put("agent", draft.agent);
+  put("model", draft.model ?? "");
+  const effort = draft.effort ?? "";
+  if (effort === "" || offered(g.agent.value, g.model.value).includes(effort))
+    put("effort", effort);
+  return { fields: g, changed };
+}
+
+export function payload(f: Fields): {
+  name: string;
+  description: string;
+  instructions: string;
+  agent: RoleAgent;
+} {
+  return {
+    name: f.name.value,
+    description: f.description.value,
+    instructions: f.instructions.value,
+    agent: {
+      agent: f.agent.value,
+      model: f.model.value || null,
+      effort: (f.effort.value || null) as Effort | null,
+    },
+  };
+}

@@ -1610,3 +1610,40 @@ fn experts_add_edit_remove_survive_reopen() {
         Err(CoreError::NoEntry("expert"))
     ));
 }
+
+/// experts R1.2, R1.7 (D10): an edit by another actor changes `by` and `at`, and keeps who
+/// added the expert and why.
+#[test]
+fn expert_added_survives_edit_by_another_actor() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let repos = [("pernix", main.as_path())];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let add = ProjectCommand::AddExpert {
+        name: "PostgreSQL DBA".into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: Some("design needs a DBA".into()),
+    };
+    let dba = h(&mut core, "x1", add);
+    env.tick();
+    let edit = ProjectCommand::EditExpert {
+        expert: dba.id,
+        name: None,
+        description: Some("Indexes".into()),
+        instructions: None,
+        agent: None,
+        reason: Some("query plans too".into()),
+    };
+    write(&mut core, "proj", "x2", edit, &fm(), Channel::CliTerminal).unwrap();
+    let e = v(&core);
+    let x = &e["experts"][0];
+    assert_eq!(x["by"]["agent"]["foreman"], true);
+    assert_eq!(x["at"], 1_001_000);
+    assert_eq!(x["reason"], "query plans too");
+    assert_eq!(x["added"]["by"], "human");
+    assert_eq!(x["added"]["at"], 1_000_000);
+    assert_eq!(x["added"]["reason"], "design needs a DBA");
+}

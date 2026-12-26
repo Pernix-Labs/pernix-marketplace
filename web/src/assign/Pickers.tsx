@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { FieldState } from "../form/MainPanel";
 import { fieldKeyLabel, NO_EFFORT, RETRY } from "../form/text";
+import { logoFor } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select, type SelectOption } from "../ui/Select";
@@ -35,6 +36,7 @@ export function MatrixPickers({
   children,
   aim = false,
   asGiven = false,
+  only,
 }: {
   values: Saved;
   saved: Saved;
@@ -45,6 +47,8 @@ export function MatrixPickers({
   /** Focus the Agent field once its list is read, and keep it in view above the Save bar; "focus" does not scroll. */
   aim?: boolean | "focus";
   asGiven?: boolean;
+  /** Agents offered in the list; all of Orca's when absent. */
+  only?: readonly string[];
 }) {
   const { m, failed, retry } = useMatrix();
   const agentField = useRef<HTMLDivElement>(null);
@@ -105,10 +109,12 @@ export function MatrixPickers({
       <div data-field="agent" ref={agentField}>
         <Select
           label={fieldKeyLabel("agent")}
-          options={l ? l.agents : one(v.agent)}
+          options={
+            l ? (only ? l.agents.filter((o) => only.includes(o.value)) : l.agents) : one(v.agent)
+          }
           empty={NO_AGENTS}
           value={v.agent || null}
-          avatar={v.agent || undefined}
+          avatar={v.agent ? logoFor(v.agent) : undefined}
           size={size}
           {...ro("agent")}
           onChange={(a) => a !== v.agent && onChange(agentChange(a))}

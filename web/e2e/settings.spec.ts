@@ -311,7 +311,10 @@ test.describe("phone", () => {
       ).ok(),
     ).toBe(true);
     await page.goto("/settings");
-    await page.getByRole("button", { name: "Applies to" }).click();
+    await page
+      .getByRole("region", { name: "Default agents" })
+      .getByRole("button", { name: "Applies to" })
+      .click();
     await page.getByRole("menuitemradio", { name }).click();
     await expect(page.locator("[data-role]").first()).toContainText("From all of Pernix");
     await page.getByRole("button", { name: "Add an address" }).click();

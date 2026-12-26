@@ -222,7 +222,7 @@ mod tests {
                 actor,
                 channel: Channel::CliTerminal,
             };
-            let v = pernix_engine::project::expert_view(ev.id, &ev, reveal_instructions(&who));
+            let v = pernix_engine::project::expert_view(&ev, &ev, reveal_instructions(&who));
             let v = serde_json::to_value(v.unwrap()).unwrap();
             let want = if shown {
                 serde_json::json!("You are a DBA.")

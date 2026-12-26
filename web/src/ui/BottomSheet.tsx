@@ -13,10 +13,12 @@ export function BottomSheet({
   closeOnOutside,
   opener,
   heading,
+  contentHeight,
+  initialFocus,
 }: ModalProps & { full?: boolean; opener?: HTMLElement | null; heading?: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
-  useModal(ref, onClose, opener);
+  useModal(ref, onClose, opener, initialFocus);
   return (
     // A press on the scrim stops there: a popup inside would close the sheet before the click, and the tap would land on the page below.
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
@@ -27,7 +29,7 @@ export function BottomSheet({
     >
       <div
         ref={ref}
-        class={full ? "px-sheet px-sheet--full" : "px-sheet"}
+        class={`px-sheet${full ? " px-sheet--full" : ""}${contentHeight ? " px-sheet--content" : ""}`}
         role="dialog"
         aria-modal="true"
         {...(heading ? { "aria-label": title } : { "aria-labelledby": id })}

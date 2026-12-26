@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 pernix-model = { path = "../pernix-model" }
 pernix-engine = { path = "../pernix-engine" }
+pernix-store = { path = "../pernix-store" } # assist run (expert-settings D5): spawning stays in the store
 axum = { workspace = true }
 bytes = { workspace = true }
 getrandom = { workspace = true }

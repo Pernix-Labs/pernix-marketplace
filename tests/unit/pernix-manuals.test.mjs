@@ -1187,6 +1187,7 @@ function transitions() {
 // that text names no Role (an independence check), and the stage guard (`stage`, its Status names).
 const GUARDS = {
   'expert add': { path: 'src/pernix/agents/pernix-foreman.src.md', who: /pernix expert add/, grants: ['FM'] },
+  'expert edit': { path: 'src/pernix/agents/pernix-foreman.src.md', who: /pernix expert edit/, grants: ['FM'] },
   'doc upload': { file: 'docs.rs', who: /let author = [^\n]*/ },
   'doc submit': { file: 'docs.rs', who: /let author = [^\n]*/ },
   'doc approve <x> <x> --via verbal': { file: 'docs.rs', who: /\(false, true, Via::Verbal\) => Approver::Human/, grants: ['FM'] },
@@ -1239,7 +1240,7 @@ const GUARDS = {
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
   'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set',
   'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history', 'project pause', 'project resume',
-  'expert show']
+  'expert show', 'expert draft']
 
 const ROLE_TABLE = [
   // Foreman
@@ -1290,6 +1291,7 @@ const ROLE_TABLE = [
   ['F', 'FM', 'project context add', '-'],
   ['F', 'FM', 'project context rm', '-'],
   ['F', 'FM', 'expert add <x> --about "" --persona-file <x> --reason ""', '-'],
+  ['F', 'FM', 'expert edit <x> --name <x>', '-'],
   ['F', '!FM', 'project charter edit', '-'],
   ['F', '!FM', 'project ruling retire', '-'],
   ['F', '!FM', 'migrate', '-'],

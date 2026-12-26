@@ -1,12 +1,11 @@
 import "./roles.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AgentRole, Effort, RoleAgent, RoleAgentLevel } from "../api";
-import { logoFor } from "../board/Card";
 import { EffortIcon, LEVELS } from "../board/glyphs";
 import { loader } from "../pages/lazy";
 import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
-import { Avatar } from "../ui/Avatar";
+import { Avatar, logoFor } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { toast } from "../ui/toasts";

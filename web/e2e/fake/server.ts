@@ -21,6 +21,7 @@ import type {
   DocState,
   Effort,
   EventView,
+  ExpertView,
   Flag,
   FlagReason,
   ItemView,
@@ -58,6 +59,13 @@ import * as fx from "./fixtures";
 
 /** "destroy" drops the socket without a reply (network failure). */
 export type CommandReply = { status: number; body?: unknown } | "destroy";
+
+export type DraftRun = {
+  started: Promise<void>;
+  closed: Promise<void>;
+  /** Writes `line` as the last JSON line, or nothing (connection lost), and ends the body. */
+  end(line?: unknown): void;
+};
 
 export type Mutation = {
   method: string;
@@ -136,6 +144,12 @@ export type Fake = {
   setProject(name: string, view: ProjectView, events?: ProjectEventView[]): void;
   /** `POST /api/project/commands` reply; undefined falls through to the stateful default. */
   onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
+  /** `GET /api/experts/availability`: the agents' states; default every agent `ok`. */
+  onExpertAvailability(fn: () => CommandReply): void;
+  /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
+  onExpertDraft(fn: () => CommandReply | undefined): void;
+  /** The next draft run sends one blank line and waits for `end`; default `{draft: fx.expertDraft}`. */
+  holdDraft(): DraftRun;
   emitProject(name: string): void;
   setMessages(m: Partial<Messages>): void;
   onMessage(
@@ -209,6 +223,18 @@ const badRequest = (field: string): Refused => ({
   status: 400,
   body: { kind: "bad-request", detail: { "bad-request": { field } }, message: "bad request" },
 });
+const nameTaken = (): Refused => ({
+  status: 400,
+  body: {
+    kind: "bad-request",
+    detail: {
+      "bad-request": { field: "name", reason: "Another expert already has this name." },
+    },
+    message: "bad request",
+  },
+});
+const takenName = (v: { experts?: ExpertView[] }, name: string, self?: string): boolean =>
+  (v.experts ?? []).some((x) => x.id !== self && x.name.toLowerCase() === name.toLowerCase());
 // Engine project.rs `summary` (D5 step 6).
 const savedIn = (held: number, repos: number) =>
   held === repos
@@ -718,9 +744,17 @@ export async function startFake(opts: {
         events: [],
       },
     ]),
+    // The project of the Settings fixture (systemHealthy) reads as an Orca project too.
+    ...fx.systemHealthy.projects.map(({ name }): [string, { view: ProjectView; events: [] }] => [
+      name,
+      { view: fx.projectView({ project: name, repos: 1 }), events: [] },
+    ]),
   ]);
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
+  let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
+  let onExpertDraft = (): CommandReply | undefined => undefined;
+  const draftHolds: ((res: ServerResponse) => void)[] = [];
   const project = (
     url: URL,
   ): Refused | { name: string; view: ProjectView; events: ProjectEventView[] } => {
@@ -813,10 +847,55 @@ export async function startFake(opts: {
         ev = { id, kind: "role-agent-set", by, at, roleAgent };
         break;
       }
-      case "add-expert":
-      case "edit-expert":
-      case "rm-expert":
-        throw new Error("not in the fake");
+      case "add-expert": {
+        if (takenName(v, b.name)) return nameTaken();
+        const expert: ExpertView = {
+          id,
+          rev: id,
+          name: b.name,
+          description: b.description,
+          instructions: b.instructions,
+          instructionsHidden: false,
+          agent: b.agent?.agent ?? "claude",
+          model: b.agent?.model ?? null,
+          effort: b.agent?.effort ?? null,
+          by,
+          at,
+          reason: b.reason,
+          added: { by, at, reason: b.reason },
+        };
+        next = { ...v, experts: [...(v.experts ?? []), expert] };
+        ev = { id, kind: "expert-added", by, at, expert };
+        break;
+      }
+      case "edit-expert": {
+        const cur = (v.experts ?? []).find((x) => x.id === b.expert);
+        if (!cur) return missing("expert");
+        if (b.name !== undefined && takenName(v, b.name, cur.id)) return nameTaken();
+        const expert: ExpertView = {
+          ...cur,
+          rev: id,
+          name: b.name ?? cur.name,
+          description: b.description ?? cur.description,
+          instructions: b.instructions ?? cur.instructions,
+          agent: b.agent?.agent ?? cur.agent,
+          model: b.agent ? b.agent.model : cur.model,
+          effort: b.agent ? b.agent.effort : cur.effort,
+          by,
+          at,
+          reason: b.reason,
+        };
+        next = { ...v, experts: (v.experts ?? []).map((x) => (x === cur ? expert : x)) };
+        ev = { id, kind: "expert-edited", by, at, expert };
+        break;
+      }
+      case "rm-expert": {
+        const cur = (v.experts ?? []).find((x) => x.id === b.expert);
+        if (!cur) return missing("expert");
+        next = { ...v, experts: (v.experts ?? []).filter((x) => x !== cur) };
+        ev = { id, kind: "expert-removed", by, at, expert: cur };
+        break;
+      }
     }
     s.view = next;
     s.events.unshift(ev);
@@ -1383,6 +1462,20 @@ export async function startFake(opts: {
       setTimeout(() => emitProject(s.name), 0); // the daemon emits on every fold change (project-store D13)
       return send(res, 200, w);
     }
+    if (r === "GET /api/experts/availability") return reply(onExpertAvailability());
+    if (r === "POST /api/experts/draft") {
+      const o = onExpertDraft();
+      if (o) return reply(o);
+      res.writeHead(200, {
+        ...SECURITY,
+        "Cache-Control": "no-store",
+        "Content-Type": "application/x-ndjson",
+      });
+      const held = draftHolds.shift();
+      if (!held) return res.end(`\n${JSON.stringify({ draft: fx.expertDraft })}\n`);
+      res.write("\n");
+      return held(res);
+    }
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
@@ -1668,8 +1761,34 @@ export async function startFake(opts: {
     setProject(name, view, events = []) {
       projects.set(name, { view, events: [...events] });
     },
+    onExpertAvailability(fn) {
+      onExpertAvailability = fn;
+    },
     onProjectCommand(fn) {
       onProjectCommand = fn;
+    },
+    onExpertDraft(fn) {
+      onExpertDraft = fn;
+    },
+    holdDraft() {
+      let started = () => {};
+      let closed = () => {};
+      let out: ServerResponse | null = null;
+      let ended = false;
+      draftHolds.push((res) => {
+        out = res;
+        res.on("close", () => ended || closed());
+        started();
+      });
+      return {
+        started: new Promise<void>((ok) => (started = ok)),
+        closed: new Promise<void>((ok) => (closed = ok)),
+        end(line) {
+          if (!out) throw new Error("holdDraft: no request yet");
+          ended = true;
+          out.end(line === undefined ? undefined : `${JSON.stringify(line)}\n`);
+        },
+      };
     },
     emitProject,
     setMessages(m) {

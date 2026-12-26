@@ -24,7 +24,7 @@ import {
   typeLabel,
 } from "../text/labels";
 import { age } from "../time";
-import { Avatar } from "../ui/Avatar";
+import { Avatar, logoFor } from "../ui/Avatar";
 import { Copyable } from "../ui/Copyable";
 import { FlagChip, waitHref } from "../ui/FlagChip";
 import { StatusChip } from "../ui/StatusChip";
@@ -92,7 +92,6 @@ type Who = {
 };
 
 const open = (e: BoardEntry) => e.status !== "done" && e.status !== "abandoned";
-export const logoFor = (agent: string) => (agent === "agy" ? "antigravity" : agent);
 const gateWord = (g: DocGate) => (g === "pending-review" ? "Waiting for approval" : gateLabel(g));
 
 function whoOf(e: BoardEntry): Who | null {

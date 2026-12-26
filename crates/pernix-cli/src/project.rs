@@ -392,6 +392,39 @@ impl Daemon {
         }))
     }
 
+    /// A `POST` whose answer streams (`expert draft`, expert-settings D3): no read timeout, the answer
+    /// read to its end. A JSON error answer comes back as its status and body, as `answer` reads it.
+    pub(crate) fn stream(
+        &self,
+        path: &str,
+        body: &[u8],
+        err: &mut dyn Write,
+    ) -> Result<(Head, Vec<u8>), u8> {
+        let r = self.stream_once(path, body, err);
+        r.map_err(|l| self.lost(err, l))
+    }
+
+    fn stream_once(
+        &self,
+        path: &str,
+        body: &[u8],
+        err: &mut dyn Write,
+    ) -> Result<(Head, Vec<u8>), Local> {
+        let mut c = conn::connect(&self.listener, self.timeout).map_err(|_| Local::Unreachable)?;
+        let h = Headers {
+            token: &self.token,
+            terminal: self.terminal.as_deref(),
+            agent: self.agent.as_deref(),
+            key: None,
+        };
+        if let Some(r) = http::healthz(&mut c, &h, err)? {
+            return Ok(r);
+        }
+        let head = http::request(&mut c, Method::Post, path, &h, Body::Json(body))?;
+        let b = http::read_all(&mut c, &head)?;
+        Ok((head, b))
+    }
+
     /// The daemon's version from `/healthz`; `unknown` when it does not answer.
     fn version(&self) -> String {
         let v = self
@@ -404,7 +437,7 @@ impl Daemon {
             .to_owned()
     }
 
-    fn lost(&self, err: &mut dyn Write, l: Local) -> u8 {
+    pub(crate) fn lost(&self, err: &mut dyn Write, l: Local) -> u8 {
         conn::lost(err, l, &self.data, &self.listener)
     }
 }

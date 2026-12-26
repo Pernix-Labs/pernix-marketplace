@@ -324,8 +324,6 @@ impl Consults {
         })
     }
 
-    /// `terminal.close` of `handle` succeeded: no watch asks for it again. A failed close
-    /// stays unrecorded, so the next publish retries it.
     /// `item` is being sealed: its watched turns are no longer open and their terminals close
     /// on each publish until closed (review R2-1).
     pub fn seal(&mut self, item: ItemId) {
@@ -335,6 +333,8 @@ impl Consults {
         self.set_open();
     }
 
+    /// `terminal.close` of `handle` succeeded: no watch asks for it again. A failed close
+    /// stays unrecorded, so the next publish retries it.
     pub fn closed(&mut self, handle: Handle) {
         self.closed.insert(handle);
     }

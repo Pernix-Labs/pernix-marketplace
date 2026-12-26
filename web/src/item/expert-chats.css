@@ -105,17 +105,6 @@
   font: var(--type-label-13);
 }
 
-/* Wide dialog at content height, full sheet with a strip of scrim to tap outside, as in the approved pictures. */
-.px-dialog--lg:has(.px-xc__talk) {
-  height: auto;
-}
-.px-sheet--full:has(.px-xc__talk) {
-  height: calc(100% - 64px);
-}
-.px-sheet--full:has(.px-xc__talk) .px-sheet__body {
-  flex: 1;
-}
-
 @media (max-width: 639.98px) {
   .px-xc__row {
     min-height: 44px;

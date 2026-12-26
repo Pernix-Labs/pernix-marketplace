@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 56433,
+  entry: 57176,
 
   "src/form/FormPage.tsx": 32204,
 
@@ -84,6 +84,10 @@ export const SIZES = {
   "src/item/ExpertChats.tsx": 3987,
 
   "src/system/RoleDefaults.tsx": 15974,
+
+  "src/system/Experts.tsx": 28991,
+
+  "src/system/ExpertForm.tsx": 36574,
 
   "src/pause/PauseDialog.tsx": 4049,
 };
@@ -241,9 +245,11 @@ export const ENTRY_PRELOADS = [
   "submit.js",
   "swipe.js",
   "text.js",
+  "rolldown-runtime.js",
   "tips.js",
   "title.js",
   "useItem.js",
+  "useProject.js",
 ];
 
 /**
@@ -334,6 +340,9 @@ export const LAZY_IMPORTS = [
 
   "src/system/RepoState.tsx > src/item/ConfirmDialog.tsx",
 
+  "src/system/Experts.tsx > src/system/ExpertForm.tsx",
+
+  "src/system/SettingsPage.tsx > src/system/Experts.tsx",
   "src/system/SettingsPage.tsx > src/system/RoleDefaults.tsx",
 
   "src/threads/Composer.tsx > src/attach/upload.tsx",

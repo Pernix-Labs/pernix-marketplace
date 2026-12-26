@@ -346,6 +346,9 @@
   max-width: 90vw;
   max-height: 90vh;
 }
+.px-dialog--content {
+  height: auto;
+}
 .px-dialog__head {
   display: flex;
   gap: var(--space-3);
@@ -394,6 +397,9 @@
 .px-sheet--full {
   height: 100%;
 }
+.px-sheet--content {
+  height: calc(100% - 64px);
+}
 .px-sheet__grip {
   flex: none;
   width: 36px;
@@ -427,6 +433,9 @@
 }
 .px-sheet__foot .px-btn {
   width: 100%;
+}
+.px-sheet--content .px-sheet__body {
+  flex: 1;
 }
 
 .px-toasts {

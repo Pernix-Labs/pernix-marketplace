@@ -284,7 +284,9 @@ pub enum Expert {
     /// Add an expert
     Add(ExpertWrite),
     /// Change an expert
-    Edit(ExpertWrite),
+    Edit(ExpertEdit),
+    /// Fill in an expert from a description
+    Draft(ExpertDraftArgs),
     /// Remove an expert. Past chats stay
     Rm(ExpertRm),
     /// Show one expert in full
@@ -347,6 +349,23 @@ pub struct ExpertStop {
     /// The chat (`cs_...`).
     #[arg(value_parser = de::<pernix_model::ConsultId>)]
     pub session: pernix_model::ConsultId,
+}
+
+/// `pernix expert edit <name> [--name <new>] [fields]`: `ExpertWrite`'s fields, and the rename.
+#[derive(Debug, Args)]
+pub struct ExpertEdit {
+    #[command(flatten)]
+    pub write: ExpertWrite,
+    /// New name: 1-60 characters, letters, digits, space, `.`, `-`, `_`.
+    #[arg(long = "name", value_name = "new")]
+    pub rename: Option<String>,
+}
+
+/// `pernix expert draft "<prompt>" [--json]`: `-` reads the prompt from stdin.
+#[derive(Debug, Args)]
+pub struct ExpertDraftArgs {
+    /// What the expert is for; `-` reads stdin.
+    pub prompt: String,
 }
 
 /// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).

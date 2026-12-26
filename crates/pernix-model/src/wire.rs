@@ -2649,6 +2649,10 @@ pub enum ErrorKind {
     NotFound,
     TooLarge,
     Unavailable,
+    /// A prompt-box run is open for another form (expert-settings D4).
+    DraftBusy,
+    /// `claude` is not found on this computer (expert-settings D2).
+    ClaudeMissing,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2956,6 +2960,19 @@ pub enum ConsultLive {
     Stopping,
 }
 
+/// Who added an expert and why, from its add event. Edits keep it (expert-settings D10).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ExpertAdded<'a> {
+    pub by: ActorView<'a>,
+    pub at: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub reason: Option<Cow<'a, str>>,
+}
+
 /// One project expert. `instructions` is null, and `instructionsHidden` true, for every reader
 /// but the human and the foreman (experts D7a).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2981,6 +2998,36 @@ pub struct ExpertView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub reason: Option<Cow<'a, str>>,
+    /// Who added the expert, kept by its edits (expert-settings D10).
+    pub added: ExpertAdded<'a>,
+}
+
+/// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpertDraft {
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub effort: Option<crate::item::Effort>,
+}
+
+/// Whether an expert's agent can run on this computer (expert-settings D9, R4).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExpertAvailability {
+    Ok,
+    NotInstalled,
+    SignedOut,
+    Unknown,
 }
 
 /// `POST /api/items/{id}/expert-start`: what `pernix expert ask` needs to start the expert

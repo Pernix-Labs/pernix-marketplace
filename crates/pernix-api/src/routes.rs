@@ -107,6 +107,8 @@ pub struct App {
     pub listen: Arc<Listen>,
     /// `Core::paused_lines`: the `Pernix-Paused` header of a CLI caller (pause-agents C6).
     pub paused_lines: pernix_engine::core::PausedLines,
+    /// Run slot of the draft route (expert-settings D4).
+    pub assist: Arc<crate::assist::Assist>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -246,6 +248,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/project/history", On::Both),
     r("POST", "/api/project/commands", On::Both),
     r("POST", "/api/project/migrate", On::Cli),
+    r("POST", "/api/experts/draft", On::Both),
+    r("GET", "/api/experts/availability", On::Both),
     r("POST", "/api/pauses", On::Both),
     r("POST", "/api/pauses/resume", On::Both),
     r("GET", "/api/settings/listen", On::Both),
@@ -349,6 +353,11 @@ pub fn router() -> Router<Conn> {
         .route("/api/project/history", get(crate::project::history))
         .route("/api/project/commands", post(crate::project::commands))
         .route("/api/project/migrate", post(crate::project::migrate))
+        .route("/api/experts/draft", post(crate::assist::draft))
+        .route(
+            "/api/experts/availability",
+            get(crate::assist::availability),
+        )
         .route("/api/pauses", post(pause))
         .route("/api/pauses/resume", post(resume))
         .route(
@@ -2145,7 +2154,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 68);
+        assert_eq!(ROUTES.len(), 70);
     }
 
     #[test]

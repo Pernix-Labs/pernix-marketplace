@@ -37,7 +37,8 @@ input.px-select {
   color: var(--ink-disabled);
   cursor: default;
 }
-.px-select__avatar {
+.px-select__avatar,
+.px-menu__avatar {
   display: inline-flex;
   flex: none;
 }

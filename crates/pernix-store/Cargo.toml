@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-fake = [] # fake-credential-helper, fake-gh and fake-upload-pack bins, for tests (P5, ci-recorder, fetch-off-core-lock)
+fake = [] # fake-claude, fake-credential-helper, fake-gh and fake-upload-pack bins, for tests (P5, ci-recorder, fetch-off-core-lock, expert-settings)
 seams = [] # test seam: `seam_short_busy_ladder` shortens the git busy ladder (faster-tests A11)
 
 [dependencies]
@@ -20,10 +20,20 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true } # process group kill of the assist run (expert-settings D5)
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_JobObjects"] } # job object of the assist run (expert-settings D5)
+
 [dev-dependencies]
 proptest = { workspace = true }
 pernix-rules = { path = "../pernix-rules" } # dev only, ruled D18
 pernix-store = { path = ".", features = ["fake"] } # builds the fake bins for integration tests
+
+[[bin]]
+name = "fake-claude"
+required-features = ["fake"]
 
 [[bin]]
 name = "fake-credential-helper"

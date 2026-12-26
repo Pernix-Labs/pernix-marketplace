@@ -58,9 +58,9 @@ describe("lists", () => {
   test("agents and models in Orca order, labels from Orca", () => {
     const l = lists(m, "claude", "", none);
     expect(l.agents).toEqual([
-      { value: "codex", label: "Codex" },
-      { value: "agy", label: "Antigravity" },
-      { value: "claude", label: "Claude" },
+      { value: "codex", label: "Codex", avatar: "codex" },
+      { value: "agy", label: "Antigravity", avatar: "antigravity" },
+      { value: "claude", label: "Claude", avatar: "claude" },
     ]);
     expect(values(l.models)).toEqual(["sonnet", "opus"]);
     expect(values(lists(m, "codex", "", none).models)).toEqual(["gpt-5", "mini"]);

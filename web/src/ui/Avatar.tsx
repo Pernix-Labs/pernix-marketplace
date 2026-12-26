@@ -1,5 +1,7 @@
 /** Agents with a logo in /agents/ (03.2); any other agent gets its initial. */
 export const LOGOS = new Set(["claude", "opencode", "antigravity"]);
+/** The logo name of an agent: Orca calls Antigravity `agy`. */
+export const logoFor = (agent: string) => (agent === "agy" ? "antigravity" : agent);
 
 export function Avatar({
   name,

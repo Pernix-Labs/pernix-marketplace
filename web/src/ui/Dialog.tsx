@@ -34,8 +34,10 @@ export function restoreTarget(opener: HTMLElement | null): HTMLElement | null {
 }
 
 /** What a modal focuses on open; nothing when a child (a Menu) already focused itself inside it. */
-export function startTarget(root: HTMLElement): HTMLElement | null {
+export function startTarget(root: HTMLElement, initial?: "close"): HTMLElement | null {
   if (root.contains(document.activeElement)) return null;
+  if (initial === "close")
+    return root.querySelector<HTMLElement>('[class*=__head] [aria-label="Close"]');
   // Footer primary only: a primary inside the body (Docs Approve) must not take focus on open.
   // Nor may the copy button of an id in the heading: Enter would overwrite the clipboard.
   return (
@@ -52,6 +54,7 @@ export function useModal(
   ref: RefObject<HTMLElement | null>,
   onClose: () => void,
   from?: HTMLElement | null,
+  initial?: "close",
 ) {
   const close = useRef(onClose);
   close.current = onClose;
@@ -65,7 +68,7 @@ export function useModal(
     const inerted = inertOutside(root);
     open.push(root);
     const list = () => [...root.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    startTarget(root)?.focus();
+    startTarget(root, initial)?.focus();
 
     const onKey = (e: KeyboardEvent) => {
       // A popup that answered this Escape may already be gone from `open`.
@@ -108,6 +111,8 @@ export type ModalProps = {
   footer?: ComponentChildren;
   onClose: () => void;
   closeOnOutside?: boolean;
+  contentHeight?: boolean;
+  initialFocus?: "close";
 };
 
 export function Dialog({
@@ -119,6 +124,8 @@ export function Dialog({
   footer,
   onClose,
   closeOnOutside,
+  contentHeight,
+  initialFocus,
   animate,
 }: ModalProps & { size?: DialogSize; animate?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -130,7 +137,7 @@ export function Dialog({
       return onClose();
     setClosing(true);
   };
-  useModal(ref, close);
+  useModal(ref, close, undefined, initialFocus);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
     <div
@@ -140,7 +147,7 @@ export function Dialog({
     >
       <div
         ref={ref}
-        class={`px-dialog px-dialog--${size}`}
+        class={`px-dialog px-dialog--${size}${contentHeight ? " px-dialog--content" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

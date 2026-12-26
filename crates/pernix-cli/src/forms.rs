@@ -70,6 +70,8 @@ pub const CONSULTATIONS: (&str, &str) = ("GET", "/api/items/{id}/consultations")
 pub const CONSULT_POST: (&str, &str) = ("POST", "/api/items/{id}/consultations");
 pub const CONSULT_STOP: (&str, &str) = ("POST", "/api/items/{id}/consultations/{cs}/stop");
 pub const EXPERT_START: (&str, &str) = ("POST", "/api/items/{id}/expert-start");
+pub const EXPERT_DRAFT: (&str, &str) = ("POST", "/api/experts/draft");
+pub const EXPERT_AVAILABILITY: (&str, &str) = ("GET", "/api/experts/availability");
 pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
 pub const PAUSES_RESUME: (&str, &str) = ("POST", "/api/pauses/resume");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
@@ -271,6 +273,9 @@ pub const FORMS: &[Form] = &[
     p(&["expert", "rm"], "rm-expert"),
     f(&["expert", "show"], PROJECT),
     f(&["expert", "list"], PROJECT),
+    // expert-settings D9: `show` reads availability too; the route needs a row, and `list` is its own.
+    f(&["expert", "list"], EXPERT_AVAILABILITY),
+    f(&["expert", "draft"], EXPERT_DRAFT),
     f(&["expert", "log"], CONSULTATIONS),
     f(&["expert", "verify"], CONSULTATIONS),
     // experts D2, D6a: `ask` reads the expert's start (the one route that hands out its
