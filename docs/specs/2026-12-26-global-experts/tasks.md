@@ -75,7 +75,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: store: event round trip. `settings.rs`: bad entry survives a later write; no array refuses the write and stays. `tests/project.rs`: global add, edit, remove, still there after core reopen, name taken only among global experts.
   - Gate: Rust gate, `pernix-store` (`--test project`), `pernix-engine` (`--test settings --test project`).
 
-- [ ] 3 Routes: read and change experts, computer name on chats
+- [x] 3 Routes: read and change experts, computer name on chats
   - Deps: 1, 2
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-api/src/project.rs, crates/pernix-api/src/routes.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-daemon/tests/project.rs, web/src/api/ConsultSessionView.ts
   - Agent: claude:claude-haiku-5-5:high
