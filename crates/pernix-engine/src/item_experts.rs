@@ -6,12 +6,13 @@
 use pernix_model::{
     Actor, AgentRole, AssignedExpert, Assignee, Channel, ConsultLine, ExpertAsked,
     ExpertAssignLine, ExpertAssignPost, ExpertChoice, ExpertRef, ExpertRowState, Handle, IdemKey,
-    Item, ItemExperts, ItemId, ProjectEventId, RuleError,
+    Item, ItemExperts, ItemId, ItemPart, ProjectEventId, RuleError,
 };
 use pernix_rules::expert_assign::{Candidate, Row, check, fold, parts_of, suggest};
 use pernix_rules::project::ExpertState;
 
 use crate::core::{Core, CoreError, open_repo_mut, save_error};
+use crate::prompt::expert_lines;
 
 /// The state of an assigned expert's row (D5). The one place that decides it; task 7 adds the
 /// shared lookup here.
@@ -20,6 +21,18 @@ pub fn row_state(experts: &[ExpertState<'_>], expert: ProjectEventId) -> ExpertR
         ExpertRowState::Here
     } else {
         ExpertRowState::RemovedProject
+    }
+}
+
+/// The part a role's start lines name (design "Texts"): the coordinator has none, only the
+/// whole-item lines.
+pub fn role_part(role: AgentRole) -> Option<ItemPart> {
+    match role {
+        AgentRole::Product => Some(ItemPart::Requirements),
+        AgentRole::Architect => Some(ItemPart::Design),
+        AgentRole::Qa => Some(ItemPart::TestCases),
+        AgentRole::Teamlead => Some(ItemPart::Tasks),
+        AgentRole::Coordinator => None,
     }
 }
 
@@ -291,6 +304,23 @@ impl Core {
     pub fn item_experts(&mut self, id: ItemId) -> Result<ItemExperts, CoreError> {
         let (_, item, lines, consults) = self.experts_of(id)?;
         Ok(self.experts_view(&item, &lines, &consults))
+    }
+
+    /// Start lines of `id` (R5.1, R5.2): the `here` experts of the whole item and of `part`. An
+    /// unreadable `experts.jsonl` gives no lines and `true`, so the start goes on (design "Error
+    /// handling").
+    pub fn start_lines(
+        &mut self,
+        id: ItemId,
+        part: Option<ItemPart>,
+    ) -> Result<(Vec<Box<str>>, bool), CoreError> {
+        let (slot, item, consults) = self.consult_lines(id)?;
+        let (lines, unread) = match open_repo_mut(&mut self.repos[slot])?.expert_assigns(id) {
+            Ok(l) => (l, false),
+            Err(_) => (Vec::new(), true),
+        };
+        let view = self.experts_view(&item, &lines, &consults);
+        Ok((expert_lines(id, &view.assigned, part), unread))
     }
 
     /// `POST /api/items/{id}/experts`: rights, item state and the write's own checks (D11,
