@@ -7,6 +7,9 @@ import type {
   AgentMatrixView,
   AgentRole,
   AgentSeen,
+  AiHelpSet,
+  AiHelpState,
+  AiHelpView,
   AnswerMessage,
   Error as ApiError,
   AssignedExpert,
@@ -47,11 +50,13 @@ import type {
   ReadMark,
   Rendered,
   ResumeRequest,
+  RoleAgent,
   RoleAgentSet,
   RoleAgents,
   RoleAgentView,
   RuleError,
   SearchHits,
+  SetAiHelp,
   SetRoleAgent,
   Staged,
   Status,
@@ -112,6 +117,16 @@ export type Fake = {
   onItem(fn: (id: string) => CommandReply): void;
   /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
   onAgents(fn: () => CommandReply): void;
+  /** AI help setting as another client: sets the entry (`null` clears it) and emits resync. */
+  setAiHelp(entry: RoleAgent | null): void;
+  /** Sign-in and install state per AI help agent; agents not listed are `ok`. */
+  aiHelpStates(states: Partial<Record<string, AiHelpState["state"]>>): void;
+  /** `GET /api/settings/ai-help`: a failure, or undefined to answer normally. */
+  onAiHelpRead(fn: () => CommandReply | undefined): void;
+  /** `GET /api/settings/ai-help/state`: a failure, or undefined to answer normally. */
+  onAiHelpStateRead(fn: () => CommandReply | undefined): void;
+  /** `PUT /api/settings/ai-help`: a refusal, or undefined to save. */
+  onAiHelpSave(fn: (body: SetAiHelp) => CommandReply | undefined): void;
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
   onLogin(fn: (body: LoginRequest) => CommandReply): void;
   onAutoMergeDefault(fn: (method: string, body: unknown) => CommandReply): void;
@@ -156,6 +171,8 @@ export type Fake = {
   onItemExperts(fn: (id: string, method: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
   onExpertDraft(fn: () => CommandReply | undefined): void;
+  /** The reply line a draft run without a hold ends with: an error, or null for the draft (default). */
+  setDraftLine(line: { error: string; agent: string } | null): void;
   /** The next draft run sends one blank line and waits for `end`; default `{draft: fx.expertDraft}`. */
   holdDraft(): DraftRun;
   emitProject(name: string): void;
@@ -315,6 +332,18 @@ export async function startFake(opts: {
   let amDefault: AutoMergeDefault = fx.autoMergeDefault;
   let aaDefault: AutoApproveDefault = fx.autoApproveDefault;
   const roleSets: RoleAgentSet[] = [];
+  const aiSets: AiHelpSet[] = [];
+  const aiStates: Partial<Record<string, AiHelpState["state"]>> = {};
+  let onAiRead = (): CommandReply | undefined => undefined;
+  let onAiStateRead = (): CommandReply | undefined => undefined;
+  let onAiSave = (_b: SetAiHelp): CommandReply | undefined => undefined;
+  const aiEntry = (): RoleAgent | null => aiSets.at(-1)?.entry ?? null;
+  const aiView = (): AiHelpView => ({
+    entry: aiEntry(),
+    builtIn: fx.AI_HELP_BUILT_IN,
+    agents: ["claude", "codex"],
+    history: aiSets,
+  });
   const lastSet = (r: AgentRole) => roleSets.filter((s) => s.role === r).at(-1);
   const roleAgents = (): RoleAgents => ({
     roleAgents: fx.ROLES.flatMap((r) => lastSet(r) ?? []),
@@ -829,6 +858,7 @@ export async function startFake(opts: {
   }
   let onExpertDraft = (): CommandReply | undefined => undefined;
   const draftHolds: ((res: ServerResponse) => void)[] = [];
+  let draftLine: { error: string; agent: string } | null = null;
   const project = (
     url: URL,
   ): Refused | { name: string; view: ProjectView; events: ProjectEventView[] } => {
@@ -1546,6 +1576,22 @@ export async function startFake(opts: {
       for (const res of open) res.write("event: resync\ndata: {}\n\n");
       return send(res, 200, roleAgents());
     }
+    if (r === "GET /api/settings/ai-help" || r === "PUT /api/settings/ai-help") {
+      const o = r === "GET /api/settings/ai-help" ? onAiRead() : onAiSave(parsed as SetAiHelp);
+      if (o) return reply(o);
+      if (r === "PUT /api/settings/ai-help") {
+        const b = parsed as SetAiHelp;
+        aiSets.push({ entry: b.entry, at: Date.now(), by: "human", quote: b.quote ?? null });
+        for (const res of open) res.write("event: resync\ndata: {}\n\n");
+      }
+      return send(res, 200, aiView());
+    }
+    if (r === "GET /api/settings/ai-help/state") {
+      const o = onAiStateRead();
+      if (o) return reply(o);
+      const agent = aiEntry()?.agent ?? fx.AI_HELP_BUILT_IN.agent;
+      return send(res, 200, { agent, state: aiStates[agent] ?? "ok" });
+    }
     if (r === "GET /api/settings/cards-per-column")
       return send(res, 200, { cardsPerColumn: cards });
     if (r === "PUT /api/settings/cards-per-column") return reply(setCards(parsed));
@@ -1617,7 +1663,7 @@ export async function startFake(opts: {
         "Content-Type": "application/x-ndjson",
       });
       const held = draftHolds.shift();
-      if (!held) return res.end(`\n${JSON.stringify({ draft: fx.expertDraft })}\n`);
+      if (!held) return res.end(`\n${JSON.stringify(draftLine ?? { draft: fx.expertDraft })}\n`);
       res.write("\n");
       return held(res);
     }
@@ -1819,6 +1865,23 @@ export async function startFake(opts: {
     onAgents(fn) {
       onAgents = fn;
     },
+    setAiHelp(entry) {
+      aiSets.push({ entry, at: Date.now(), by: "human", quote: null });
+      for (const res of open) res.write("event: resync\ndata: {}\n\n");
+    },
+    aiHelpStates(states) {
+      for (const k of Object.keys(aiStates)) delete aiStates[k];
+      Object.assign(aiStates, states);
+    },
+    onAiHelpRead(fn) {
+      onAiRead = fn;
+    },
+    onAiHelpStateRead(fn) {
+      onAiStateRead = fn;
+    },
+    onAiHelpSave(fn) {
+      onAiSave = fn;
+    },
     focusTerminal(ok) {
       focusOk = ok;
     },
@@ -1925,6 +1988,9 @@ export async function startFake(opts: {
     },
     onExpertDraft(fn) {
       onExpertDraft = fn;
+    },
+    setDraftLine(line) {
+      draftLine = line;
     },
     holdDraft() {
       let started = () => {};

@@ -859,6 +859,28 @@ pub enum Settings {
     /// Set or unset the global agent for a role (human, or foreman with --quote).
     /// PUT /api/settings/role-agents
     RoleAgent(RoleAgentArgs),
+    /// Agent for Pernix's own AI help, such as filling in a new expert.
+    AiHelp(AiHelpArgs),
+}
+
+/// AI help's entry: agent, model and effort as one unit, or `--unset`.
+#[derive(Debug, Args)]
+pub struct AiHelpArgs {
+    /// `claude` or `codex`.
+    #[arg(long, value_parser = de::<AgentName>, conflicts_with = "unset")]
+    pub agent: Option<AgentName>,
+    /// Absent: the agent's own default model.
+    #[arg(long, value_parser = de::<ModelName>, requires = "agent")]
+    pub model: Option<ModelName>,
+    /// Absent: the agent's own default effort.
+    #[arg(long, value_parser = de::<Effort>, requires = "agent")]
+    pub effort: Option<Effort>,
+    /// Back to the built-in default: claude, haiku, low.
+    #[arg(long)]
+    pub unset: bool,
+    /// The human's words, verbatim: needed by the foreman, with --agent or --unset.
+    #[arg(long)]
+    pub quote: Option<String>,
 }
 
 #[derive(Debug, Args)]

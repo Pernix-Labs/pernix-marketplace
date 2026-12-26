@@ -92,6 +92,7 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
   - One start: `pernix item start <id> --use-agent <agent>`, or the Coordinator's `pernix role start <id> <role> --spec-file <file> --use-agent <agent>` for the four roles below it, with `--use-model` (required where Orca lists models, such as `claude`) and `--use-effort` when wanted. The item keeps its own entry.
 - An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
 - A change applies to the next start: a running worker keeps its agent. History keeps actor, time and quote.
+- Pernix's own AI help (filling in a new expert) runs on one agent, `claude` or `codex`. Read and set: the `settings ai-help` form of `pernix`, with `--agent <agent>` or `--unset`; the foreman adds `--quote "<verbatim>"` with the human's word.
 
 ## Gates
 

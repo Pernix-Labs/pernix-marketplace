@@ -60,6 +60,9 @@
   color: var(--ink);
   font: var(--type-label-13-strong);
 }
+.px-set__role:has(> .px-set__ainote) {
+  row-gap: 0;
+}
 .px-set__mark {
   flex: none;
   color: var(--ink-2);
@@ -273,7 +276,8 @@
   grid-column: -2;
   justify-self: end;
 }
-.px-set__role + .px-set__role {
+.px-set__role + .px-set__role,
+.px-set__role[data-ai-help] {
   border-top: 1px solid var(--hairline);
 }
 .px-set__role--own {
@@ -329,6 +333,37 @@
 .px-set__role .px-set__act {
   margin-left: 0;
 }
+/* AI help: its line and mark sit under the row, across the columns before the button. */
+.px-set__ainote {
+  grid-column: 1 / -2;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 0 4px;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-set__ai-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--r-full);
+  background: var(--flag-waiting-wash);
+  color: var(--flag-waiting-ink);
+  font: var(--type-caption-12);
+  font-weight: 500;
+}
+.px-set__ai-mark::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .px-set [role="dialog"] .px-confirm__error {
   color: var(--negative-600);
 }
@@ -373,5 +408,10 @@
     grid-column: 3;
     grid-row: 1 / span 3;
     justify-self: end;
+  }
+  .px-set__ainote {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    padding: 0;
   }
 }

@@ -2663,8 +2663,10 @@ pub enum ErrorKind {
     Unavailable,
     /// A prompt-box run is open for another form (expert-settings D4).
     DraftBusy,
-    /// `claude` is not found on this computer (expert-settings D2).
-    ClaudeMissing,
+    /// The agent is not found on this computer (expert-settings D2, assist-agent D4).
+    AgentMissing,
+    /// The AI help agent is not in the list any more (assist-agent D7).
+    AiHelpAgent,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -3070,6 +3072,54 @@ pub enum ExpertAvailability {
     NotInstalled,
     SignedOut,
     Unknown,
+}
+
+/// Whether the AI help's agent can run on this computer (assist-agent D8, R3.4). `not-offered`:
+/// the agent is not in `AI_HELP_AGENTS`.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiHelpAvailability {
+    Ok,
+    NotInstalled,
+    SignedOut,
+    Unknown,
+    NotOffered,
+}
+
+/// `GET /api/settings/ai-help/state`: the AI help agent's state (assist-agent D8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHelpState {
+    pub agent: Box<str>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub state: AiHelpAvailability,
+}
+
+/// `GET /api/settings/ai-help`: the AI help setting (assist-agent D5). `entry` None = default.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHelpView {
+    pub entry: Option<crate::role_agent::RoleAgent>,
+    pub built_in: crate::role_agent::RoleAgent,
+    /// The agents AI help can run on, `AI_HELP_AGENTS`.
+    pub agents: Vec<Box<str>>,
+    /// Oldest first, the current entry included.
+    pub history: Vec<crate::role_agent::AiHelpSet>,
+}
+
+/// `PUT /api/settings/ai-help`: the AI help entry; `entry` null unsets it. The human, or the
+/// foreman with the human's `quote` (assist-agent D6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetAiHelp {
+    pub entry: Option<crate::role_agent::RoleAgent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<Box<str>>,
 }
 
 /// `POST /api/items/{id}/expert-start`: what `pernix expert ask` needs to start the expert

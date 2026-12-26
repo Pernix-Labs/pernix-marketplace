@@ -626,10 +626,22 @@ fn pick<'a, 'b>(
 
 // ---- draft ----
 
-const SIGNED_OUT: &str = "Claude is signed out on this computer. Sign in and try again.";
-const BAD_REPLY: &str = "Claude's reply didn't fit the form. Try again or fill it in yourself.";
 const BUSY: &str = "Another fill-in is running. Try again when it ends.";
-const CLAUDE_MISSING: &str = "Pernix can't find Claude. Run `pernix daemon install` again.";
+
+/// An agent's name as its texts show it: `claude` is `Claude` (assist-agent R6.4).
+fn display(agent: &str) -> String {
+    let mut c = agent.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// The agent a refusal names: `detail.unavailable.reason` (assist-agent D4, D7).
+fn refused_agent(v: Option<&Value>) -> String {
+    v.and_then(|v| v["detail"]["unavailable"]["reason"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
 
 /// `expert draft "<prompt>"` (expert-settings D3, D4, D7): the reply as text or `--json`. Saves nothing.
 fn draft(
@@ -681,9 +693,28 @@ fn draft(
         let _ = writeln!(s, "Instructions: {}", f.instructions.trim());
         return write_out(out, &s);
     }
+    // The agent named is the one that ran (assist-agent D11), not the setting's.
+    let agent = display(v["agent"].as_str().unwrap_or_default());
+    let unavailable = exit::code(ErrorKind::Unavailable);
     let (code, msg) = match v["error"].as_str() {
-        Some("signed-out") => (exit::code(ErrorKind::Auth), SIGNED_OUT),
-        Some("bad-reply") => (exit::code(ErrorKind::Unavailable), BAD_REPLY),
+        Some("signed-out") => (
+            exit::code(ErrorKind::Auth),
+            format!("{agent} is signed out on this computer. Sign in and try again."),
+        ),
+        Some("bad-reply") => (
+            unavailable,
+            format!("{agent}'s reply didn't fit the form. Try again or fill it in yourself."),
+        ),
+        Some("too-old") => (
+            unavailable,
+            format!("{agent} is too old for AI help. Update {agent} and try again."),
+        ),
+        Some("failed") => (
+            unavailable,
+            format!(
+                "{agent} couldn't fill in the form. Try again or check `pernix settings ai-help`."
+            ),
+        ),
         _ => return Err(project::internal(err)),
     };
     let _ = writeln!(err, "{msg}");
@@ -708,9 +739,21 @@ fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
             let _ = writeln!(err, "{BUSY}");
             exit::code(ErrorKind::DraftBusy)
         }
-        Some("claude-missing") => {
-            let _ = writeln!(err, "{CLAUDE_MISSING}");
-            exit::code(ErrorKind::ClaudeMissing)
+        Some("agent-missing") => {
+            let agent = display(&refused_agent(v.as_ref()));
+            let _ = writeln!(
+                err,
+                "Pernix can't find {agent}. If it is installed, run `pernix daemon install` again."
+            );
+            exit::code(ErrorKind::AgentMissing)
+        }
+        Some("ai-help-agent") => {
+            let agent = display(&refused_agent(v.as_ref()));
+            let _ = writeln!(
+                err,
+                "AI help no longer works with {agent}. Choose another with `pernix settings ai-help --agent`."
+            );
+            exit::code(ErrorKind::AiHelpAgent)
         }
         _ => out::error(err, body).unwrap_or_else(|l| {
             let _ = writeln!(err, "internal: undecodable error body from pernixd");

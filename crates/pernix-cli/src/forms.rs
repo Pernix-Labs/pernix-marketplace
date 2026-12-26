@@ -36,6 +36,9 @@ pub const CARDS_PER_COLUMN: (&str, &str) = ("GET", "/api/settings/cards-per-colu
 pub const CARDS_PER_COLUMN_SET: (&str, &str) = ("PUT", "/api/settings/cards-per-column");
 pub const ROLE_AGENTS: (&str, &str) = ("GET", "/api/settings/role-agents");
 pub const ROLE_AGENTS_SET: (&str, &str) = ("PUT", "/api/settings/role-agents");
+pub const AI_HELP: (&str, &str) = ("GET", "/api/settings/ai-help");
+pub const AI_HELP_SET: (&str, &str) = ("PUT", "/api/settings/ai-help");
+pub const AI_HELP_STATE: (&str, &str) = ("GET", "/api/settings/ai-help/state");
 pub const LISTEN: (&str, &str) = ("GET", "/api/settings/listen");
 pub const LISTEN_ADD: (&str, &str) = ("POST", "/api/settings/listen");
 pub const LISTEN_REMOVE: (&str, &str) = ("DELETE", "/api/settings/listen");
@@ -252,6 +255,22 @@ pub const FORMS: &[Form] = &[
     },
     f(&["settings", "role-agents"], ROLE_AGENTS),
     f(&["settings", "role-agent"], ROLE_AGENTS_SET),
+    // AI help reads both GET routes; `group` tells the state row apart (assist-agent D8).
+    f(&["settings", "ai-help"], AI_HELP),
+    Form {
+        words: &["settings", "ai-help"],
+        route: Some(AI_HELP_STATE),
+        tag: None,
+        group: Some("state"),
+        svc: false,
+    },
+    Form {
+        words: &["settings", "ai-help"],
+        route: Some(AI_HELP_SET),
+        tag: None,
+        group: Some("set"),
+        svc: false,
+    },
     f(&["settings", "listen"], LISTEN),
     f(&["settings", "listen", "add"], LISTEN_ADD),
     f(&["settings", "listen", "remove"], LISTEN_REMOVE),
