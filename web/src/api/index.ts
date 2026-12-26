@@ -87,6 +87,8 @@ export type * from "./ExpertAsked";
 export type * from "./ExpertAvailability";
 export type * from "./ExpertChoice";
 export type * from "./ExpertDraft";
+export type * from "./ExpertElsewhere";
+export type * from "./ExpertLookup";
 export type * from "./ExpertRowState";
 export type * from "./ExpertView";
 export type * from "./FailClass";

@@ -974,6 +974,24 @@ fn auto_approve_default_off_when_file_unreadable() {
     }
 }
 
+/// Global-experts D2: a `settings.json` that exists but cannot be read is never saved over, so
+/// the global experts only it holds stay.
+#[cfg(unix)]
+#[test]
+fn unreadable_file_is_never_saved_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new();
+    let bytes = r#"{"inProgressLimit":3,"experts":[]}"#;
+    env.write_settings(bytes);
+    let path = env.data().join("settings.json");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+    let mut core = env.core();
+    assert!(core.set_limit(4, &Actor::Human).is_err(), "save refused");
+    drop(core);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(env.settings().as_deref(), Some(bytes), "bytes kept");
+}
+
 /// R2.5, DF9: when the Off marker cannot be written the bad file stays, so restarts keep
 /// reading Off, and a human set then saves (Off included).
 #[test]
@@ -1767,4 +1785,69 @@ fn project_pauses_round_trip_drops_bad_entry_keeps_other_keys() {
             ]
         })
     );
+}
+
+// ---- global experts (global experts D2) ----
+
+fn add_global(
+    core: &mut Core,
+    k: &str,
+) -> Result<pernix_model::wire::ProjectWriteResult, CoreError> {
+    let c = pernix_model::wire::ProjectCommand::AddExpert {
+        name: "PostgreSQL DBA".into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    core.global_expert_command(&c, parse_idem_key(k).unwrap(), &Actor::Human, Channel::Ui)
+}
+
+/// global experts R1.7 (D2): an unreadable `experts` entry is left out, and a later write
+/// keeps it in the file.
+#[test]
+fn global_expert_bad_entry_survives_write() {
+    let env = Env::new();
+    env.write_settings(r#"{"experts":[{"bogus":true}]}"#);
+    let mut core = env.core();
+    add_global(&mut core, "g1").unwrap();
+    let f = file(&env);
+    let list = f["experts"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{f}");
+    assert_eq!(list[0], serde_json::json!({"bogus": true}));
+    assert_eq!(list[1]["name"], "PostgreSQL DBA");
+    assert_eq!(list[1]["project"], settings::GLOBAL);
+    assert_eq!(
+        settings::load(&DataDir(env.data()), Millis(0))
+            .experts
+            .len(),
+        1
+    );
+    // An entry of another project (a pasted `experts.jsonl` line) is unreadable too.
+    let mut other = list[1].clone();
+    other["project"] = "api".into();
+    env.write_settings(&serde_json::json!({ "experts": [list[1].clone(), other] }).to_string());
+    assert_eq!(
+        settings::load(&DataDir(env.data()), Millis(0))
+            .experts
+            .len(),
+        1
+    );
+}
+
+/// global experts D2: `experts` that is no array: no global experts, writes refused, the value
+/// stays.
+#[test]
+fn global_experts_no_array_refuses_write() {
+    let env = Env::new();
+    let bad = r#"{"experts":{"x":1}}"#;
+    env.write_settings(bad);
+    let mut core = env.core();
+    assert!(matches!(
+        add_global(&mut core, "g1"),
+        Err(CoreError::Unavailable("experts"))
+    ));
+    assert_eq!(env.settings().as_deref(), Some(bad), "file unchanged");
+    let s = settings::load(&DataDir(env.data()), Millis(0));
+    assert!(s.experts.is_empty() && s.experts_bad);
 }

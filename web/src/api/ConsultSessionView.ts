@@ -25,4 +25,8 @@ live: ConsultLive | null,
 /**
  * The expert's terminal handle, only on its own machine while it is open.
  */
-terminal?: string, };
+terminal?: string, 
+/**
+ * Computer of a global expert's chat when it is not this one (global experts D12).
+ */
+from?: string, };

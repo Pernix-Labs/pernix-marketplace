@@ -5,6 +5,7 @@ import {
   projectRow,
   projectView,
   settingsExperts,
+  settingsGlobalExperts,
   systemHealthy,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -397,4 +398,140 @@ test("the form has no accessibility violations while filling in", async ({ fake,
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   run.end({ draft: expertDraft });
+});
+
+const chooseAll = async (page: Page) => {
+  await group(page).getByRole("button", { name: "Applies to" }).click();
+  await page
+    .getByRole("menuitemradio", { name: "All projects on this computer", exact: true })
+    .click();
+};
+const globalCommands = (fake: Fake) =>
+  fake
+    .mutations()
+    .filter((m) => m.path === "/api/experts/commands")
+    .map((m) => m.body);
+
+test("All projects on this computer lists global experts, and New expert saves one there", async ({
+  fake,
+  page,
+}) => {
+  seed(fake);
+  fake.setGlobalExperts(settingsGlobalExperts());
+  await open(page, fake);
+  await chooseAll(page);
+  await expect(row(page, "Mongo DBA")).toContainText("Added by the foreman");
+  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+  const dialog = dialogNamed(page, "New expert");
+  await expect(dialog).toContainText("For all projects on this computer.");
+  await dialog.getByLabel("Name", { exact: true }).fill("Redis Notes");
+  await dialog.getByLabel("Ask it about").fill("Ask it about Redis");
+  await dialog.getByLabel("Instructions", { exact: true }).fill("You explain Redis.");
+  await dialog.getByRole("button", { name: "Create expert", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(globalCommands(fake)).toEqual([
+    {
+      kind: "add-expert",
+      name: "Redis Notes",
+      description: "Ask it about Redis",
+      instructions: "You explain Redis.",
+      agent: { agent: "claude", model: "opus", effort: "medium" },
+    },
+  ]);
+  expect(sent(fake)).toEqual([]);
+  await expect(row(page, "Redis Notes")).toBeVisible();
+});
+
+test("with no project, global experts are listed and New expert opens", async ({ fake, page }) => {
+  fake.setSystem({ ...systemHealthy, projects: [] });
+  fake.setGlobalExperts(settingsGlobalExperts());
+  await open(page, fake);
+  await expect(row(page, "Mongo DBA")).toBeVisible();
+  await expect(
+    row(page, "Mongo DBA").getByRole("button", { name: "Copy to project", exact: true }),
+  ).toHaveCount(0);
+  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+  await expect(dialogNamed(page, "New expert")).toBeVisible();
+});
+
+test("Copy adds the expert to the chosen project and keeps the global one", async ({
+  fake,
+  page,
+}) => {
+  seed(fake, []);
+  fake.setGlobalExperts(settingsGlobalExperts());
+  await open(page, fake);
+  await chooseAll(page);
+  await row(page, "Mongo DBA")
+    .getByRole("button", { name: "Copy to project", exact: true })
+    .click();
+  const dialog = dialogNamed(page, "Copy Mongo DBA to a project");
+  await expect(dialog).toContainText(
+    "The copy belongs to the project, also on your other computers. The original stays.",
+  );
+  await dialog.getByRole("button", { name: "Copy to project", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent(fake)).toEqual([
+    {
+      kind: "add-expert",
+      name: "Mongo DBA",
+      description: "Ask it about document models",
+      instructions: "You are a MongoDB DBA. Answer with the document shape to use.",
+      agent: { agent: "claude", model: "opus", effort: null },
+    },
+  ]);
+  await expect(row(page, "Mongo DBA")).toBeVisible();
+});
+
+test.describe("copy refused", () => {
+  test.use({ allowed: [/status of 400 /] });
+
+  test("a name the project already has is refused in the window", async ({ fake, page }) => {
+    seed(fake);
+    fake.setGlobalExperts(settingsGlobalExperts());
+    await open(page, fake);
+    await chooseAll(page);
+    await row(page, "PostgreSQL DBA")
+      .getByRole("button", { name: "Copy to project", exact: true })
+      .click();
+    const dialog = dialogNamed(page, "Copy PostgreSQL DBA to a project");
+    await dialog.getByRole("button", { name: "Copy to project", exact: true }).click();
+    await expect(dialog).toContainText("Another expert already has this name.");
+    await expect(dialog).toBeVisible();
+  });
+});
+
+test("the open list reads global experts again after a resync", async ({ fake, page }) => {
+  seed(fake);
+  fake.setGlobalExperts(settingsGlobalExperts());
+  await open(page, fake);
+  await chooseAll(page);
+  await expect(row(page, "Mongo DBA")).toBeVisible();
+  fake.setGlobalExperts(settingsGlobalExperts().filter((e) => e.name !== "Mongo DBA"));
+  fake.resync();
+  await expect(row(page, "Mongo DBA")).toHaveCount(0);
+  await expect(row(page, "PostgreSQL DBA")).toBeVisible();
+});
+
+test("the All projects list has no accessibility violations", async ({ fake, page }) => {
+  seed(fake);
+  fake.setGlobalExperts(settingsGlobalExperts());
+  await open(page, fake);
+  await chooseAll(page);
+  await expect(row(page, "Mongo DBA")).toBeVisible();
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+});
+
+test("the Copy window has no accessibility violations", async ({ fake, page }) => {
+  seed(fake, []);
+  fake.setGlobalExperts(settingsGlobalExperts());
+  await open(page, fake);
+  await chooseAll(page);
+  await row(page, "Mongo DBA")
+    .getByRole("button", { name: "Copy to project", exact: true })
+    .click();
+  await expect(dialogNamed(page, "Copy Mongo DBA to a project")).toBeVisible();
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
 });

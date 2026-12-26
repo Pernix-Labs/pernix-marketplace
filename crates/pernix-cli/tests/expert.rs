@@ -399,6 +399,7 @@ fn list_marks_an_expert_that_cannot_run() {
         ]),
         0,
     );
+    // `list --item` reads the item's record, so the item must exist (global-experts D8).
     let item = common::planned_in(
         &d,
         &fakes,
@@ -410,13 +411,7 @@ fn list_marks_an_expert_that_cannot_run() {
         KEY,
     );
     install(&mut d, &fakes, &[]);
-    let text = expect(
-        &d,
-        &fakes,
-        &[],
-        &ex(&["expert", "list", "--item", &item]),
-        0,
-    );
+    let text = expect(&d, &fakes, &[], &["expert", "list", "--item", &item], 0);
     assert_eq!(
         text,
         format!(
@@ -476,13 +471,7 @@ fn item_experts_assign_change_unassign_and_list() {
         assign,
         format!("Assigned \"PostgreSQL DBA\" to whole item on {item}\n")
     );
-    let list = expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["expert", "list", "--item", &item]),
-        0,
-    );
+    let list = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
     assert_eq!(
         list,
         format!(
@@ -511,13 +500,7 @@ fn item_experts_assign_change_unassign_and_list() {
         change,
         format!("Changed \"PostgreSQL DBA\" to \"Index DBA\" for whole item on {item}\n")
     );
-    let list = expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["expert", "list", "--item", &item]),
-        0,
-    );
+    let list = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
     assert_eq!(
         list,
         format!(
@@ -565,13 +548,7 @@ fn item_experts_assign_change_unassign_and_list() {
         &ex(&["expert", "rm", "PostgreSQL DBA"]),
         0,
     );
-    let text = expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["expert", "list", "--item", &item]),
-        0,
-    );
+    let text = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
     assert_eq!(
         text,
         format!(
@@ -583,7 +560,7 @@ fn item_experts_assign_change_unassign_and_list() {
         &d,
         &fakes,
         &env,
-        &ex(&["--json", "expert", "list", "--item", &item]),
+        &["--json", "expert", "list", "--item", &item],
         0,
     ))
     .expect("json");
@@ -834,18 +811,18 @@ fn post_line(d: &Daemon, item: &str, key: &str, line: &Value) -> Value {
     r.json()
 }
 
-/// One answered session on `item` by expert `pe`: started, sent and ended. Returns its id.
-fn seed_session(d: &Daemon, item: &str, pe: &str, answer: &str) -> String {
+/// One answered session on `item` by the expert `expert` names (the `expert` and `rev` fields
+/// of the started line): started, sent and ended. Returns its id.
+fn seed_session(d: &Daemon, item: &str, expert: &Value, answer: &str) -> String {
     let handle = common::support::world::handle(WORKER);
-    let started = post_line(
-        d,
-        item,
-        "seed-started-1",
-        &json!({
-            "line": "started", "id": "cs_3f9a12bc04", "turn": 1, "at": 1_767_225_600_100u64,
-            "expert": {"project": pe}, "terminal": handle, "q": "Which index?", "files": [],
-        }),
-    );
+    let mut line = json!({
+        "line": "started", "id": "cs_3f9a12bc04", "turn": 1, "at": 1_767_225_600_100u64,
+        "terminal": handle, "q": "Which index?", "files": [],
+    });
+    for (k, v) in expert.as_object().expect("expert fields") {
+        line[k] = v.clone();
+    }
+    let started = post_line(d, item, "seed-started-1", &line);
     let cs = started["id"].as_str().expect("session id").to_owned();
     post_line(
         d,
@@ -908,7 +885,7 @@ fn seeded(tag: &str) -> (Daemon, PathBuf, String, String) {
         "high",
         KEY,
     );
-    let cs = seed_session(&d, &item, &pe, ANSWER);
+    let cs = seed_session(&d, &item, &json!({"expert": {"project": pe}}), ANSWER);
     (d, fakes, item, cs)
 }
 
@@ -1242,4 +1219,468 @@ fn list_and_show_mark_a_signed_out_expert() {
         json!({"state": "ok", "reason": null}),
         "{v}"
     );
+}
+
+/// `--global` works on add, edit, rm, list and show with no repo and no project (R6.2). A name
+/// only global is changed with the flag, and the refusal names it (R6.3).
+#[test]
+fn global_verbs_need_no_project() {
+    let (d, fakes) = world("expert-global-verbs");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    assert_eq!(
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &[
+                "expert",
+                "add",
+                "Files",
+                "--global",
+                "--about",
+                "Files.",
+                "--persona",
+                "You know files.",
+                "--reason",
+                "first one",
+            ],
+            0,
+        ),
+        "Saved.\n"
+    );
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "Files", "--global"],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(shown["scope"], "global");
+    assert_eq!(shown["name"], "Files");
+    let text = expect(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "show", "Files", "--global"],
+        0,
+    );
+    assert!(
+        text.contains("For: all projects on this computer\n"),
+        "{text}"
+    );
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--global"],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
+    assert_eq!(rows[0]["scope"], "global");
+    assert_eq!(
+        refused(
+            &d,
+            &fakes,
+            &env,
+            &ex(&["expert", "edit", "Files", "--about", "x"]),
+            2
+        ),
+        "\"Files\" is for all projects on this computer. Add --global to change it.\n"
+    );
+    assert_eq!(
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &[
+                "expert",
+                "edit",
+                "Files",
+                "--global",
+                "--about",
+                "All files."
+            ],
+            0,
+        ),
+        "Saved.\n"
+    );
+    assert_eq!(
+        expect(&d, &fakes, &env, &["expert", "rm", "Files", "--global"], 0),
+        "Saved.\n"
+    );
+    let empty = expect(&d, &fakes, &env, &["expert", "list", "--global"], 0);
+    assert!(
+        empty.ends_with(
+            "No experts for all projects on this computer. Only the human or the foreman can add one.\n"
+        ),
+        "{empty}"
+    );
+}
+
+/// `--global` with `--project` is a usage error, exit 2, for list and add alike.
+#[test]
+fn global_with_project_is_refused() {
+    let (d, fakes) = world("expert-global-project");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let list: &[&str] = &["expert", "list", "--global", "--project", KEY];
+    let add: &[&str] = &[
+        "expert",
+        "add",
+        "Files",
+        "--global",
+        "--project",
+        KEY,
+        "--about",
+        "a",
+        "--persona",
+        "b",
+    ];
+    for args in [list, add] {
+        let text = refused(&d, &fakes, &env, args, 2);
+        assert!(
+            text.contains("'--global' cannot be used with '--project"),
+            "{text}"
+        );
+    }
+    // `--project` before the verb escapes clap's check: still exit 2, and nothing is removed.
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Files",
+            "--global",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+        ],
+        0,
+    );
+    let text = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "--project", KEY, "rm", "Files", "--global"],
+        2,
+    );
+    assert_eq!(text, "--global cannot be used with --project.\n");
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--global"],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
+    // `--item` names the item's project: another `--project` is refused (API-3).
+    let text = refused(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "list",
+            "--item",
+            "it_0123456789",
+            "--project",
+            KEY,
+        ],
+        2,
+    );
+    assert_eq!(text, "--item cannot be used with --project.\n");
+}
+
+/// `copy` adds the expert for all projects to the project with its fields, and the original stays
+/// (R5.1, R5.4). A worker can't copy: its reader has no instructions, so nothing is sent (D9).
+#[test]
+fn copy_adds_the_expert_to_the_project() {
+    let (d, fakes) = world("expert-copy");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--global",
+            "--about",
+            "Schema design",
+            "--persona",
+            "You are a DBA.",
+            "--model",
+            "sonnet-5.5",
+            "--effort",
+            "low",
+        ],
+        0,
+    );
+    assert_eq!(
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
+            0,
+        ),
+        "Saved.\n"
+    );
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
+    assert_eq!(rows[0]["scope"], "project");
+    assert_eq!(rows[0]["description"], "Schema design");
+    assert_eq!(rows[0]["instructions"], "You are a DBA.");
+    assert_eq!(rows[0]["agent"], "claude");
+    assert_eq!(rows[0]["model"], "sonnet-5.5");
+    assert_eq!(rows[0]["effort"], "low");
+    let original: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "PostgreSQL DBA", "--global"],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(original["scope"], "global");
+    assert_eq!(original["description"], "Schema design");
+    let w = worker();
+    let w = env_ref(&w);
+    let err = refused(
+        &d,
+        &fakes,
+        &w,
+        &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
+        10,
+    );
+    assert_eq!(
+        err,
+        "Only the human or the foreman can change experts. Ask the foreman.\n"
+    );
+}
+
+/// `copy` refuses a name the project already has, with the reason, and changes nothing (R5.5).
+#[test]
+fn copy_refused_for_a_taken_name() {
+    let (d, fakes) = world("expert-copy-taken");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    add_postgres(&d, &fakes);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--global",
+            "--about",
+            "Schema design",
+            "--persona",
+            "You are a DBA.",
+        ],
+        0,
+    );
+    let err = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
+        15,
+    );
+    assert!(
+        err.ends_with("Another expert already has this name.\n"),
+        "{err}"
+    );
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
+    assert_eq!(rows[0]["scope"], "project");
+}
+
+/// An item whose record holds one answered chat with "Mongo DBA" for all projects from another
+/// computer (global-experts D6): asked here, then this computer loses its global experts and
+/// gets a new machine name. Returns the daemon, fakes, item and the other computer's name.
+fn elsewhere(tag: &str) -> (Daemon, PathBuf, String, String) {
+    let (mut d, fakes, _orca, main) = start_world_with(tag, |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Mongo DBA",
+            "--global",
+            "--about",
+            "Documents",
+            "--persona",
+            "You are a Mongo DBA.",
+        ],
+        0,
+    );
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "Mongo DBA", "--global"],
+        0,
+    ))
+    .expect("json");
+    let rev = shown["rev"].as_str().expect("rev").to_owned();
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    seed_session(&d, &item, &json!({"expert": "global", "rev": rev}), ANSWER);
+    let log: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "log", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let machine = log[0]["machine"].as_str().expect("machine").to_owned();
+    d.stop();
+    let path = d.data.join("settings.json");
+    let mut settings: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("settings")).expect("json");
+    settings["experts"] = json!([]);
+    std::fs::write(&path, settings.to_string()).expect("settings");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.machine", "mac-b7c1"]);
+    d.start();
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    (d, fakes, item, machine)
+}
+
+/// Global-experts R4.6: `list --item` shows an expert only on another computer with the
+/// computer, in text and `--json`.
+#[test]
+fn list_item_shows_an_expert_elsewhere() {
+    let (d, fakes, item, machine) = elsewhere("expert-list-elsewhere");
+    let text = expect(&d, &fakes, &[], &["expert", "list", "--item", &item], 0);
+    assert!(
+        text.contains(&format!("Mongo DBA (only on {machine})")),
+        "{text}"
+    );
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let row = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|r| r["name"] == "Mongo DBA")
+        .expect("Mongo DBA row");
+    assert_eq!(row["scope"], "elsewhere", "{rows}");
+    assert_eq!(row["machine"], machine.as_str(), "{rows}");
+}
+
+/// Global-experts R4.6: `show --item` of an expert only on another computer names the computer,
+/// in text and `--json`, and gives no instructions.
+#[test]
+fn show_item_of_an_expert_elsewhere() {
+    let (d, fakes, item, machine) = elsewhere("expert-show-elsewhere");
+    let text = expect(
+        &d,
+        &fakes,
+        &[],
+        &["expert", "show", "Mongo DBA", "--item", &item],
+        0,
+    );
+    assert!(
+        text.contains(&format!("Mongo DBA lives only on {machine}.")),
+        "{text}"
+    );
+    assert!(!text.contains("You are a Mongo DBA."), "{text}");
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "show", "Mongo DBA", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(shown["scope"], "elsewhere", "{shown}");
+    assert_eq!(shown["machine"], machine.as_str(), "{shown}");
+}
+
+/// `copy --item` of an expert only on another computer gives the rule exit of `ask` (R5.6).
+#[test]
+fn copy_of_an_expert_elsewhere_is_a_rule_refusal() {
+    let (d, fakes, item, machine) = elsewhere("expert-copy-elsewhere");
+    let text = refused(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["expert", "copy", "Mongo DBA", "--item", &item]),
+        10,
+    );
+    assert_eq!(
+        text,
+        format!("Mongo DBA lives only on {machine}. Run the copy there.\n")
+    );
+}
+
+/// Global-experts R4.3: `log` names the computer of a global expert's chat from another
+/// computer, in text and `--json` `from`.
+#[test]
+fn log_names_the_computer_of_a_chat_from_elsewhere() {
+    let (d, fakes, item, machine) = elsewhere("expert-log-from");
+    let text = expect(&d, &fakes, &[], &["expert", "log", "--item", &item], 0);
+    assert!(
+        text.contains(&format!("Mongo DBA (from {machine})")),
+        "{text}"
+    );
+    assert!(text.contains(ANSWER), "{text}");
+    let log: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "log", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(log[0]["from"], machine.as_str(), "{log}");
 }

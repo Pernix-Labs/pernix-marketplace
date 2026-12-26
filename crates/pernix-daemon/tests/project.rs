@@ -210,3 +210,52 @@ async fn retired_bad_value_names_retired() {
             .await);
     }
 }
+
+/// Experts R6.1, D10: an item agent reads the lookup of its item with no instructions, the
+/// human reads them.
+#[tokio::test(flavor = "current_thread")]
+async fn expert_lookup_hides_instructions_from_agents() {
+    let (d, session) = world("expert-read").await;
+    let h = human(&d, &session);
+    let add = json!({"kind": "add-expert", "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA."});
+    ok(&idem(&h, "e1").post_json(&commands(KEY), &add).await);
+    let mut item = new_item("task", "Item");
+    item["project"] = json!(KEY);
+    let id = ok(&idem(&h, "i1").post_json("/api/items", &item).await)["item"].clone();
+    let path = format!("/api/experts?item={}", id.as_str().expect("item id"));
+    let a = ok(&agent(&d, "a1").get(&path).await);
+    assert_eq!(
+        (a[0]["scope"].clone(), a[0]["instructions"].clone()),
+        (json!("project"), Value::Null),
+        "{a}"
+    );
+    assert_eq!(a[0]["instructionsHidden"], true, "{a}");
+    let v = ok(&h.get(&path).await);
+    assert_eq!(v[0]["instructions"], "You are a DBA.", "{v}");
+}
+
+/// Experts D4, R6.1: an item agent's write to global experts is refused, and any other command
+/// kind on that route is `bad-request`.
+#[tokio::test(flavor = "current_thread")]
+async fn expert_commands_refuse_agents_and_other_kinds() {
+    let (d, session) = world("expert-write").await;
+    let h = human(&d, &session);
+    let add = json!({"kind": "add-expert", "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA."});
+    let e = err(
+        &idem(&agent(&d, "a1"), "w1")
+            .post_json("/api/experts/commands", &add)
+            .await,
+        403,
+    );
+    assert_eq!(e["detail"]["rule"], "experts-who", "{e}");
+    let save = json!({"kind": "save-charter", "base": null, "text": "Goal"});
+    let e = err(
+        &idem(&h, "w2")
+            .post_json("/api/experts/commands", &save)
+            .await,
+        400,
+    );
+    assert_eq!(e["detail"]["bad-request"]["field"], "command", "{e}");
+}

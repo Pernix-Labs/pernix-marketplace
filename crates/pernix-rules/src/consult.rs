@@ -1,9 +1,12 @@
 //! Consultation rules (experts D6a, D11): which line may be recorded, when a turn ended, and
 //! what an open turn is doing. Pure, no clock.
 
-use pernix_model::{Actor, ConsultId, ConsultLine, ExpertRef, Item, Millis, ORCA_ANSWER_CAP};
+use pernix_model::{
+    Actor, ConsultId, ConsultLine, ExpertRef, Item, Millis, ORCA_ANSWER_CAP, ProjectEventId,
+    ProjectOp,
+};
 
-use crate::project::ExpertState;
+use crate::project::{ExpertState, Fold};
 
 /// Why a consultation line is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +23,8 @@ pub enum Refusal {
     NoOpenTurn,
     /// `stop` by someone other than the turn's asker, the foreman or the human.
     StopWho,
+    /// `started` of a later turn with another expert than the session's (global-experts D7).
+    OtherExpert,
 }
 
 /// What to do with an accepted line.
@@ -31,12 +36,13 @@ pub enum Accept<'l> {
 }
 
 /// Checks `line` against the item and its recorded `lines` (file order). `experts` is the
-/// project's expert fold; a global expert is refused until global experts exist.
+/// project's expert fold, `global` this computer's global experts fold.
 pub fn check<'l>(
     line: &ConsultLine,
     item: &Item,
     lines: &'l [ConsultLine],
     experts: &[ExpertState<'_>],
+    global: &Fold<'_>,
 ) -> Result<Accept<'l>, Refusal> {
     if item.status.is_terminal() {
         return Err(Refusal::Sealed);
@@ -45,16 +51,21 @@ pub fn check<'l>(
     let open = started(lines, id, turn);
     let end = ended(lines, id, turn);
     match line {
-        ConsultLine::Started { expert, .. } => {
-            // Global experts come with it_987ccdc321: refused until it adds their lookup.
+        ConsultLine::Started { expert, rev, .. } => {
             let live = match expert {
                 ExpertRef::Project(pe) => experts.iter().any(|x| x.id() == *pe && x.live()),
-                ExpertRef::Global => false,
+                ExpertRef::Global => rev
+                    .and_then(|r| global_expert(r, global))
+                    .is_some_and(|x| x.live()),
             };
             if !live {
                 return Err(Refusal::ExpertGone);
             }
-            let last = last_started(lines, id).map(ConsultLine::turn);
+            let prev = last_started(lines, id);
+            if prev.is_some_and(|p| expert_of(p, global) != expert_of(line, global)) {
+                return Err(Refusal::OtherExpert);
+            }
+            let last = prev.map(ConsultLine::turn);
             if turn != last.unwrap_or(0) + 1 {
                 return Err(Refusal::TurnOrder);
             }
@@ -82,6 +93,42 @@ pub fn check<'l>(
             }
             Ok(Accept::Append)
         }
+    }
+}
+
+/// The global expert whose add or edit event is `rev` (global-experts D5): found after a
+/// rename, edit or removal, as the global history keeps every event.
+pub fn global_expert<'f, 'a>(
+    rev: ProjectEventId,
+    global: &'f Fold<'a>,
+) -> Option<&'f ExpertState<'a>> {
+    let ev = global.history.iter().find(|e| e.id == rev)?;
+    let added = match ev.op {
+        ProjectOp::Expert { expert: None, .. } => ev.id,
+        ProjectOp::Expert {
+            expert: Some(x), ..
+        } => x,
+        _ => return None,
+    };
+    global.experts.iter().find(|x| x.id() == added)
+}
+
+/// Which expert a `started` line asked: its scope and add event id. None for a global line
+/// whose `rev` leads to no expert here.
+pub fn expert_of(line: &ConsultLine, global: &Fold<'_>) -> Option<(ExpertRef, ProjectEventId)> {
+    match line {
+        ConsultLine::Started {
+            expert: ExpertRef::Project(pe),
+            ..
+        } => Some((ExpertRef::Project(*pe), *pe)),
+        ConsultLine::Started {
+            expert: ExpertRef::Global,
+            rev,
+            ..
+        } => rev
+            .and_then(|r| global_expert(r, global))
+            .map(|x| (ExpertRef::Global, x.id())),
+        _ => None,
     }
 }
 

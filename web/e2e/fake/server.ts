@@ -147,6 +147,8 @@ export type Fake = {
   setProject(name: string, view: ProjectView, events?: ProjectEventView[]): void;
   /** `POST /api/project/commands` reply; undefined falls through to the stateful default. */
   onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
+  /** Global experts (global-experts D4): read by `GET /api/experts?scope=global`, written by `POST /api/experts/commands`. */
+  setGlobalExperts(list: ExpertView[]): void;
   /** `GET /api/experts/availability`: the agents' states; default every agent `ok`. */
   onExpertAvailability(fn: () => CommandReply): void;
   /** `GET` and `POST /api/items/{id}/experts`: the stored view (default none), and a reply that overrides it, undefined to fall through. */
@@ -758,6 +760,7 @@ export async function startFake(opts: {
   ]);
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
+  let globalExperts: ExpertView[] = [];
   let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
   const experts = new Map<string, ItemExperts>();
   let onItemExperts = (_id: string, _method: string, _body: unknown): CommandReply | undefined =>
@@ -971,6 +974,64 @@ export async function startFake(opts: {
     s.view = next;
     s.events.unshift(ev);
     return { id, held: v.repos, repos: v.repos, summary: savedIn(v.repos, v.repos) };
+  };
+  const globalWrite = (b: ProjectCommand): Refused | ProjectWriteResult => {
+    const id = `pe_${randomBytes(5).toString("hex")}`;
+    const at = Date.now();
+    const by = "human" as const;
+    switch (b.kind) {
+      case "add-expert": {
+        if (takenName({ experts: globalExperts }, b.name)) return nameTaken();
+        const expert: ExpertView = {
+          id,
+          rev: id,
+          name: b.name,
+          description: b.description,
+          instructions: b.instructions,
+          instructionsHidden: false,
+          agent: b.agent?.agent ?? "claude",
+          model: b.agent?.model ?? null,
+          effort: b.agent?.effort ?? null,
+          by,
+          at,
+          reason: b.reason,
+          added: { by, at, reason: b.reason },
+        };
+        globalExperts = [...globalExperts, expert];
+        break;
+      }
+      case "edit-expert": {
+        const cur = globalExperts.find((x) => x.id === b.expert);
+        if (!cur) return missing("expert");
+        if (b.name !== undefined && takenName({ experts: globalExperts }, b.name, cur.id))
+          return nameTaken();
+        const expert: ExpertView = {
+          ...cur,
+          rev: id,
+          name: b.name ?? cur.name,
+          description: b.description ?? cur.description,
+          instructions: b.instructions ?? cur.instructions,
+          agent: b.agent?.agent ?? cur.agent,
+          model: b.agent ? b.agent.model : cur.model,
+          effort: b.agent ? b.agent.effort : cur.effort,
+          by,
+          at,
+          reason: b.reason,
+        };
+        globalExperts = globalExperts.map((x) => (x === cur ? expert : x));
+        break;
+      }
+      case "rm-expert": {
+        const cur = globalExperts.find((x) => x.id === b.expert);
+        if (!cur) return missing("expert");
+        globalExperts = globalExperts.filter((x) => x !== cur);
+        break;
+      }
+      default:
+        return badRequest("kind");
+    }
+    setTimeout(resyncOpen, 0);
+    return { id, held: 0, repos: 0, summary: savedIn(0, 0) };
   };
   let onCreate = (_body: unknown, _key: string | null): CommandReply => {
     const id = `it_${randomBytes(5).toString("hex")}`;
@@ -1449,6 +1510,7 @@ export async function startFake(opts: {
       r === "POST /api/project/commands" ||
       r === "POST /api/messages" ||
       /^POST \/api\/messages\/[^/]+\/answer$/.test(r) ||
+      r === "POST /api/experts/commands" ||
       /^POST \/api\/items\/[^/]+\/commands$/.test(r);
     if (isMutation && !k) {
       return send(res, 400, {
@@ -1532,6 +1594,18 @@ export async function startFake(opts: {
       projectDone.set(dk, { body: parsed, result: w });
       setTimeout(() => emitProject(s.name), 0); // the daemon emits on every fold change (project-store D13)
       return send(res, 200, w);
+    }
+    if (r === "GET /api/experts" && url.searchParams.get("scope") === "global")
+      return send(
+        res,
+        200,
+        globalExperts.map((x) => ({ scope: "global", ...x })),
+      );
+    if (r === "POST /api/experts/commands") {
+      if (!parsed || typeof parsed !== "object" || !("kind" in parsed))
+        return reply(badRequest("body"));
+      const w = globalWrite(parsed as ProjectCommand);
+      return isReply(w) ? reply(w) : send(res, 200, w);
     }
     if (r === "GET /api/experts/availability") return reply(onExpertAvailability());
     if (r === "POST /api/experts/draft") {
@@ -1904,6 +1978,9 @@ export async function startFake(opts: {
     resync() {
       for (const res of open) res.end("event: resync\ndata: {}\n\n");
       open.clear();
+    },
+    setGlobalExperts(list) {
+      globalExperts = list;
     },
     // Restarted daemon: open streams die; old cursors resync on reconnect; later ids carry the new boot.
     newBoot() {

@@ -1520,3 +1520,143 @@ fn a_running_ask_keeps_its_unrecorded_terminal() {
     std::fs::write(&chats, format!("{head} 999999999\n")).expect("chats");
     assert!(ok(&w), "{:#?}", w.calls());
 }
+
+/// The foreman adds "Mongo DBA" for all projects on this computer; returns its `rev`.
+fn add_global(w: &W) -> String {
+    let o = w.run(
+        &w.foreman(),
+        &[
+            "expert",
+            "add",
+            "Mongo DBA",
+            "--global",
+            "--about",
+            "Documents",
+            "--persona",
+            "You are a Mongo DBA.",
+            "--model",
+            "opus-5.5",
+            "--effort",
+            "medium",
+        ],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let o = w.run(
+        &w.foreman(),
+        &["--json", "expert", "show", "Mongo DBA", "--global"],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    advice(&o)["rev"].as_str().expect("rev").to_owned()
+}
+
+/// [`turn`] for the terminal of "Mongo DBA".
+fn turn_global(w: &W, rows: &[Value], lists: &[Value]) -> String {
+    turn(w, rows, lists).replace("--title Expert PostgreSQL DBA", "--title Expert Mongo DBA")
+}
+
+/// `ask "Mongo DBA" --item <item> <extra> <q>` as the worker.
+fn ask_global(w: &W, extra: &[&str], q: &str) -> Output {
+    let mut a = vec!["expert", "ask", "Mongo DBA", "--item", &w.item];
+    a.extend(extra);
+    a.push(q);
+    w.run(&w.asker(), &a)
+}
+
+/// The item's recorded `consultations.jsonl` lines, found under the scratch root.
+fn record(w: &W) -> Vec<Value> {
+    fn find(dir: &Path, tail: &Path) -> Option<PathBuf> {
+        for e in std::fs::read_dir(dir).ok()?.flatten() {
+            let p = e.path();
+            if p.ends_with(tail) {
+                return Some(p);
+            }
+            if p.is_dir()
+                && !p.is_symlink()
+                && let Some(hit) = find(&p, tail)
+            {
+                return Some(hit);
+            }
+        }
+        None
+    }
+    let tail = Path::new(&w.item).join("consultations.jsonl");
+    let p = find(&w.d.scratch.root, &tail).expect("consultations.jsonl");
+    std::fs::read_to_string(p)
+        .expect("record")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("line"))
+        .collect()
+}
+
+/// Global-experts R3.1, R4.1, D5: an ask of an expert for all projects records `global` and the
+/// `rev` of its last add or edit.
+#[cfg(unix)]
+#[test]
+fn ask_of_a_global_expert_records_global_and_rev() {
+    let w = world("ask-global");
+    let rev = add_global(&w);
+    w.script(&turn_global(
+        &w,
+        &[ps("done", SENT + 100, "Use a compound index.")],
+        &[list(true)],
+    ));
+    let o = ask_global(&w, &[], "Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let prompt = agents_json(&w.calls()[0])["pernix-expert"]["prompt"]
+        .as_str()
+        .expect("prompt")
+        .to_owned();
+    assert!(prompt.ends_with("\nYou are a Mongo DBA."), "{prompt}");
+    let started: Vec<Value> = record(&w)
+        .into_iter()
+        .filter(|l| l["line"] == "started")
+        .collect();
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(started[0]["expert"], "global");
+    assert_eq!(started[0]["rev"], rev.as_str());
+    assert_eq!(started[0]["name"], "Mongo DBA");
+}
+
+/// Global-experts R3.7, D7: once a project expert takes the name, a follow-up of the global
+/// expert's chat is refused before any terminal opens; nothing is recorded.
+#[cfg(unix)]
+#[test]
+fn follow_up_whose_name_means_another_expert_is_refused() {
+    let w = world("ask-other-expert");
+    add_global(&w);
+    w.script(&turn_global(
+        &w,
+        &[ps("done", SENT + 100, "First.")],
+        &[list(true)],
+    ));
+    let o = ask_global(&w, &[], "Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    let o = w.run(
+        &w.foreman(),
+        &[
+            "expert",
+            "add",
+            "Mongo DBA",
+            "--about",
+            "Our documents",
+            "--persona",
+            "You are our Mongo DBA.",
+            "--model",
+            "opus-5.5",
+            "--project",
+            KEY,
+        ],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    w.script(&turn_global(&w, &[], &[]));
+    let o = ask_global(&w, &["--session", &cs], "And the order?");
+    assert_eq!(code(&o), Some(10), "{}", dump(&o));
+    assert_eq!(
+        text(&o.stderr),
+        "rule: This chat was with another expert. Leave out --session to start a new one.\n"
+    );
+    assert!(w.calls().is_empty(), "{:#?}", w.calls());
+    let turns = &w.sessions()[0]["turns"];
+    assert_eq!(turns.as_array().map(Vec::len), Some(1), "{turns}");
+}
