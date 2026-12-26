@@ -100,7 +100,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
 
 ## Tasks
 
-- [ ] 1 Orca reader: keep agentWait reason and since, map the kind
+- [x] 1 Orca reader: keep agentWait reason and since, map the kind
   - Files: crates/pernix-orca/src/schema.rs, crates/pernix-orca/src/snapshot.rs, crates/pernix-orca/src/lib.rs, crates/pernix-orca/tests/reader.rs
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
