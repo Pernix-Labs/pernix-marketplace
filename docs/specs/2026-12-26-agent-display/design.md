@@ -1,7 +1,7 @@
 ---
-status: draft
+status: pending-review
 createdAt: 2026-12-26T17:30:00Z
-updatedAt: 2026-12-26T17:30:00Z
+updatedAt: 2026-12-26T19:10:00Z
 approvedAt: null
 ---
 
@@ -19,14 +19,14 @@ approvedAt: null
 5. Point at a logo for its name. On the phone, the item page writes the agent's name under the model.
 6. The foreman shows as "Foreman" with its agent's logo. Posts no longer pass the foreman off as a plain Claude.
 7. Goes away: three copies of the role row, three ways to show effort, raw ids like "claude-opus-5-5", "codex · gpt-5", "Closed by the foreman" for agents that are not the foreman.
-8. Plain text stays in long lines: history, attachments, rulings, notes, "by …" lines, notices. A logo there would crowd the line. They use the same names: "Codex · GPT-5 · codex-1".
+8. Plain text stays in long lines: history, attachments, rulings, notes, "by …" lines, notices. A logo there would crowd the line. They use the same names: "Codex · GPT-5 · term_b82e6f14-…".
 9. Nothing new to choose, no new data, no command line change.
 
 ## Overview
 
 E1 `AgentTag` (in `web/src/ui/Assignee.tsx`) replaces `Assignee`'s body, the card's `px-who` block and the three role row copies. E2 is `MatrixPickers` as it is, with R4 names in its options and E1 in its option rows. One text helper `agentModel` gives the names for text places. Codex logo joins `LOGOS`. Display only.
 
-Read state: `main` `0b5aa6574` (no `web/` change since `5da35cf6b`). it_4dffe2cdb3: branch `avataraps/it_4dffe2cdb3-1` head `2e64201d7` (web unchanged since `d8d70baf6`), approved design `docs/specs/2026-12-26-expert-agents/design.md` (D10, D11, D11a). Design builds on that head: `data-locked`, `s.expertAgent`, `only` from Orca's `expert` flag.
+Read state (re-checked 2026-12-26 19:00Z): `main` `0b5aa6574` (no `web/` change since `5da35cf6b`). it_4dffe2cdb3: branch `avataraps/it_4dffe2cdb3-1` head `2e64201d7` (web unchanged since `d8d70baf6`), approved design `docs/specs/2026-12-26-expert-agents/design.md` (D10, D11, D11a). Design builds on that head: `data-locked`, `s.expertAgent`, `only` from Orca's `expert` flag.
 
 ```mermaid
 graph LR
@@ -41,7 +41,7 @@ graph LR
 
 ## Pictures
 
-Real renders: headless Chromium, repo fake server (`web/e2e/fake`), scratch HOME, `main` build (before) and an uncommitted prototype of this design (after). Data: names and models as Orca gives them (`claude-opus-5-5`, `gpt-5`, `opencode`, `agy`, an unknown `aider · deepseek-r1`).
+Real renders: headless Chromium, repo fake server (`web/e2e/fake`), scratch HOME, `main` build (before) and an uncommitted prototype of this design (after). Data: names, models and terminal handles as Orca gives them (`claude-opus-5-5`, `gpt-5`, `opencode`, `agy`, an unknown `aider · deepseek-r1`, handles `term_` plus a uuid). Prototype base: it_4dffe2cdb3 head `2e64201d7`.
 
 The 10 for the human:
 
@@ -50,15 +50,15 @@ The 10 for the human:
 | 1 | [E1 states](images/d1-e1-states.png) | E1 sm and md, every agent, foreman, human, no agent, not started, 4 liveness states, loading; light and dark |
 | 2 | [E2 states](images/d2-e2-states.png) | E2 with Claude, Codex, OpenCode (locked, stacked), unlisted saved model, no agent, loading; light and dark |
 | 3 | [Codex logo](images/d3-codex-logo.png) | `codex.png` beside the other logos, sm and md, light and dark |
-| 4 | [K26 card and item page](images/d4-k26-card-item.png) | Logo + model on a card, the same agent on the item page with its name |
+| 4 | [K26 card and item page](images/d4-k26-card-item.png) | Logo + model on a card; the same agent in item Details and on the phone, name under the model |
 | 5 | [Board](images/d5-board-before-after.png) | before / after |
-| 6 | [Item overview](images/d6-item-before-after.png) | before / after |
+| 6 | [Item overview](images/d6-item-before-after.png) | Recent history, Details, Agents panel: before / after |
 | 7 | [Settings](images/d7-settings-before-after.png) | before / after |
 | 8 | [Thread](images/d8-thread-before-after.png) | before / after |
 | 9 | [Item edit form](images/d9-edit-before-after.png) | before / after, agent list open |
 | 10 | [Phone](images/d10-phone-board-item.png) | board and item page after |
 
-Dark versions of 5-9 (after): [board](images/after-board-dark.png), [item](images/after-item-dark.png), [settings](images/after-settings-dark.png), [thread](images/after-thread-dark.png), [edit](images/after-edit-dark.png).
+Dark (after, not posted): [board and item page](images/after-dark-board-item.png). E1, E2 and the Codex logo show dark in 1-3.
 
 ### Which picture stands for which place (R1.3)
 
@@ -68,7 +68,7 @@ Dark versions of 5-9 (after): [board](images/after-board-dark.png), [item](image
 | 2 | P4, P6, P10, P21, P22, P32 | E2 |
 | 2, 9 | P11, P13 | Select option row with E1 tile |
 | 5 | P1 | card |
-| 6 | P2, P3, P5, P17 (Recent history), P25, P33 | Details, Agents panel |
+| 4, 6, 10 | P2, P3, P5, P17 (Recent history), P33 | Details, Agents panel, history lines |
 | 7 | P7, P8, P9, P11 | Settings rows |
 | 8 | P15, P16, P38 | post head, thread lines |
 | 9 | P21, P22, P32 | form pickers |
@@ -123,7 +123,7 @@ Dark versions of 5-9 (after): [board](images/after-board-dark.png), [item](image
 | # | Uses | After | Reason when not E1/E2 |
 |---|---|---|---|
 | P1 | E1 sm, effort, state | Logo + "Opus 5.5" + "▮▮▯ medium", dot | |
-| P2 | E1 md, state, handle | "Opus 5.5" / "Claude · term-7f3a" | |
+| P2 | E1 md, state, handle | "Opus 5.5" / "Claude" / `term_3f1c9a2e-…` | |
 | P3 | E1 md, effort | replaces "claude · claude-opus-5-5 · effort medium"; level ("built-in default") stays beside it | |
 | P4 | E2 | | |
 | P5 | E1 sm, effort | "No agent" for an entry without agent | |
@@ -138,9 +138,9 @@ Dark versions of 5-9 (after): [board](images/after-board-dark.png), [item](image
 | P14 | E1 sm | asker and expert, `logoFor` fixes `agy`; "stopped by the foreman" | |
 | P15 | E1 sm | foreman posts read "Foreman"; human posts unchanged | |
 | P16 | text | "Claude's turn", "New post from Codex · GPT-5", "opened by" `actorText` | sentence in a list line |
-| P17 | text | "Codex · GPT-5 · codex-1", "Foreman · fm-1", "Assigned Claude · Opus", "Product agent: Codex · GPT-5 · high", "Assignment of Codex finished" | long lines (foreman lean) |
+| P17 | text | "Codex · GPT-5 · term_b82e6f14-…", "Foreman · term_4375a187-…", "Assigned Claude · Opus", "Product agent: Codex · GPT-5 · high", "Assignment of Codex finished" | long lines (foreman lean) |
 | P18 | text | `actorText` | long line |
-| P19 | E1 sm (round reviewer), text ("Reviewed by Codex · GPT-5 · codex-1") | | "by" lines are sentences |
+| P19 | E1 sm (round reviewer), text ("Reviewed by Codex · GPT-5 · term_b82e6f14-…") | | "by" lines are sentences |
 | P20 | E1 md (current), sm (table) | | |
 | P21 | E2 + E1 sm (locked assignee) | | |
 | P22 | E2 | | |
@@ -154,8 +154,8 @@ Dark versions of 5-9 (after): [board](images/after-board-dark.png), [item](image
 | P30 | text | `whoText` copy follows `actorText`; "QA agent: Codex · GPT-5 · high" | long lines |
 | P31 | text | "An assignee: Codex · GPT-5" | refusal sentence |
 | P32 | E1 tile in option rows | | |
-| P33-P38, P40 | text | `actorText` / `refText`: "by Codex · GPT-5 · codex-1" | key-value lines with handle link and time |
-| P39 | text | "Closed by Codex · GPT-5 · codex-1" (real actor) | notice sentence |
+| P33-P38, P40 | text | `actorText` / `refText`: "by Codex · GPT-5 · term_b82e6f14-…" | key-value lines with handle link and time |
+| P39 | text | "Closed by Codex · GPT-5 · term_b82e6f14-…" (real actor) | notice sentence |
 | P41 | text | "Changed to Opus 5.5", "Changed to Claude" | field note |
 
 ## Code reuse
@@ -218,3 +218,4 @@ None for the human. Points for the foreman:
 ## Changelog
 
 - 2026-12-26: first draft.
+- 2026-12-26: d4, d6, d10 and the dark board and item picture rendered; d1, d8 redone with real `term_<uuid>` handles; dark links that pointed to missing files replaced by one picture. Submitted for review.
