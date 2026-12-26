@@ -163,7 +163,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: `expertForm.test.ts`: untouched preset written, typed field kept, second fill-in, nothing to write, picked model gets no impossible effort. Playwright: create, edit with rename, name taken, discard, axe.
   - Gate: Web gate (vitest `src/system/expertForm.test.ts`; Playwright `experts.spec.ts`).
 
-- [ ] 9 Web: prompt box, then compare every design picture
+- [x] 9 Web: prompt box, then compare every design picture
   - Deps: 3, 8
   - Files: web/src/system/ExpertForm.tsx, web/src/system/expertForm.ts, web/src/system/expertForm.test.ts, web/src/system/Experts.tsx, web/src/system/experts.css, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/experts.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
