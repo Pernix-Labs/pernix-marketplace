@@ -2898,6 +2898,7 @@ pub struct ConsultSessionView<'a> {
     /// Expert name as its first turn recorded it.
     pub expert_name: Cow<'a, str>,
     /// Agent of the expert as its first turn recorded it (`claude`, `antigravity`).
+    #[serde(default)]
     pub expert_agent: Cow<'a, str>,
     /// Machine whose terminal runs the expert: that of the last turn's `started` line.
     pub machine: &'a str,

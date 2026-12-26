@@ -2,8 +2,8 @@
 //! what an open turn is doing. Pure, no clock.
 
 use pernix_model::{
-    Actor, ConsultId, ConsultLine, ExpertRef, Item, Millis, ORCA_ANSWER_CAP, ProjectEventId,
-    ProjectOp,
+    Actor, ConsultId, ConsultLine, ExpertRef, FailReason, Item, Millis, ORCA_ANSWER_CAP,
+    ProjectEventId, ProjectOp, TurnOutcome,
 };
 
 use crate::project::{ExpertState, Fold};
@@ -233,16 +233,31 @@ pub struct End<'a> {
     pub cut: bool,
 }
 
-/// How a turn ended: its answer, or none when the text is blank (design D8).
+/// How a turn ended: its answer, or none when the text is blank (expert-agents D8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended<'a> {
     Answered(End<'a>),
     NoAnswer,
 }
 
+/// The recorded outcome of an end: one mapping for the CLI and pernixd, which race to record it.
+impl From<Ended<'_>> for TurnOutcome {
+    fn from(e: Ended<'_>) -> Self {
+        match e {
+            Ended::Answered(end) => TurnOutcome::Answered {
+                a: end.a.into(),
+                cut: end.cut,
+            },
+            Ended::NoAnswer => TurnOutcome::Failed {
+                reason: FailReason::NoAnswer,
+            },
+        }
+    }
+}
+
 /// D6a 1: `row` ends the turn sent to `terminal` at `sent_at` when it is that terminal's row,
 /// `done`, and its turn started after the send. An older `done` is the previous turn. Blank
-/// text after trim is no answer (D8), for every agent.
+/// text after trim is no answer (expert-agents D8), for every agent.
 pub fn turn_end<'a>(row: &AgentRow<'a>, terminal: &str, sent_at: Millis) -> Option<Ended<'a>> {
     (row.address == terminal && row.state == RowState::Done && row.state_started_at > sent_at).then(
         || {

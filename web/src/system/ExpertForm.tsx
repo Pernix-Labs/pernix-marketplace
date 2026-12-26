@@ -120,7 +120,8 @@ export function ExpertForm({
   const form = useRef(newKey());
   const runRow = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
-  const { m } = useMatrix();
+  const matrix = useMatrix();
+  const { m } = matrix;
   // The default agent must be one Orca's matrix marks `expert` (EXPERT_AGENTS in pernix-model).
   useEffect(() => {
     if (!isNew || !m) return;
@@ -354,6 +355,7 @@ export function ExpertForm({
             }}
             size={size}
             only={m?.agents.filter((a) => a.expert).map((a) => a.name)}
+            matrix={matrix}
             onChange={(patch) => update((x) => pick(x, patch))}
           />
         </div>

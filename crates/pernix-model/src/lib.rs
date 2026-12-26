@@ -45,6 +45,7 @@ pub mod docs;
 pub mod error;
 pub mod expert;
 pub mod expert_assign;
+pub mod expert_run;
 pub mod flag;
 pub mod history;
 pub mod id;

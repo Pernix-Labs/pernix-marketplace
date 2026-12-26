@@ -430,7 +430,7 @@ pub struct ExpertWrite {
     /// The expert's instructions (flag names stay); `-` reads stdin
     #[arg(long, value_name = "path", conflicts_with = "persona")]
     pub persona_file: Option<PathBuf>,
-    /// Agent of the expert (only claude in this version)
+    /// Agent of the expert: claude, codex, opencode or antigravity (agy)
     #[arg(long, value_parser = de::<AgentName>)]
     pub agent: Option<AgentName>,
     /// Model of the agent

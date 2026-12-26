@@ -95,6 +95,10 @@ fn no_reply(_: &Out) -> Reply {
     Reply::Failed
 }
 
+/// Every agent with a spec: the programs `find` looks up, and the sign-in checks pernixd keeps
+/// one lane each for.
+pub static SPECS: [&Spec; 3] = [&CLAUDE, &CODEX, &AGY];
+
 /// The agent a run starts.
 #[derive(Clone, Debug)]
 pub struct Agent {
@@ -109,9 +113,7 @@ pub struct Agent {
 /// each call, never cached (assist-agent D4). Only the agents with a spec: others have no program
 /// here.
 pub fn find(name: &str) -> Option<Agent> {
-    let spec = [&CLAUDE, &CODEX, &AGY]
-        .into_iter()
-        .find(|s| s.name == name)?;
+    let spec = SPECS.into_iter().find(|s| s.name == name)?;
     let file = format!("{}{}", spec.exe, std::env::consts::EXE_SUFFIX);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("bin"));

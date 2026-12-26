@@ -313,6 +313,8 @@ pub const NAME_TAKEN: &str = "Another expert already has this name.";
 pub const DESCRIPTION_LONG: &str = "Keep it under 200 characters.";
 pub const DESCRIPTION_LINE: &str = "Keep it on one line.";
 pub const PERSONA_BIG: &str = "The instructions are over 100 KB. Shorten them.";
+/// expert-agents D2, the CLI's role text.
+pub const EFFORT_WITHOUT_MODEL: &str = "opencode takes an effort only with a model";
 
 /// Refusals of a note's fields, each naming the field and its limit (`check_note_*`).
 const NOTE_TITLE_LIMIT: Refusal = Refusal::BadValue {
@@ -618,6 +620,16 @@ fn expert_shape(
     }
     if !EXPERT_AGENTS.contains(&agent.agent.as_str()) {
         return Err(Refusal::BadRequest("agent"));
+    }
+    if pernix_model::expert::effort_without_model(
+        agent.agent.as_str(),
+        agent.model.is_some(),
+        agent.effort.is_some(),
+    ) {
+        return Err(Refusal::BadValue {
+            field: "effort",
+            reason: EFFORT_WITHOUT_MODEL,
+        });
     }
     if reason.is_some_and(|r| check_reason(r).is_err()) {
         return Err(Refusal::BadRequest("reason"));

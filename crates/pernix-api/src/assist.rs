@@ -14,8 +14,9 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
 use axum::http::HeaderValue;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::Response;
@@ -43,8 +44,8 @@ pub const KEEPALIVE: Duration = Duration::from_secs(1);
 const SYSTEM: &str = "You write one Pernix expert from the person's request: an agent other \
     agents consult. name: 1-60 letters, digits, spaces, '.', '-' or '_'. description: what to \
     ask it about, one line of at most 200 characters. instructions: who the expert is and how \
-    it answers. model and effort: null unless the person asks for one. Reply only with the \
-    structured output.";
+    it answers. agent: claude unless the person asks for another or claude is not offered. model \
+    and effort: null unless the person asks for one. Reply only with the structured output.";
 
 /// Test seam (`Running::assist_hook`): the fake agents a run may start, each with its env, and
 /// the run limit. An agent not listed is not found. Each run's temp dir goes to `done` once it
@@ -240,9 +241,9 @@ impl Avail {
         Avail {
             clock,
             probe,
-            lanes: [run::CLAUDE.name, run::CODEX.name, run::AGY.name]
+            lanes: run::SPECS
                 .into_iter()
-                .map(|a| (a, Lane::default()))
+                .map(|s| (s.name, Lane::default()))
                 .collect(),
         }
     }
@@ -307,48 +308,73 @@ impl Avail {
         rx.await.ok().flatten()
     }
 
-    /// D9 state of each expert agent. The matrix decides `not-installed` and `unknown`. `found`
-    /// gives the agent's program: `None` when it has no check (opencode) or is not found, then
-    /// `unknown`. The agent's own sign-in decides the rest.
+    /// D9 state of each expert agent, the sign-in checks at the same time.
     pub(crate) async fn states(
         &self,
         m: &Matrix,
         found: impl Fn(&str) -> Option<Agent>,
     ) -> BTreeMap<&'static str, ExpertAvailability> {
-        let mut out = BTreeMap::new();
-        for agent in EXPERT_AGENTS {
-            let state = match (m.source, m.agent(agent)) {
-                (MatrixSource::Stale | MatrixSource::Unavailable, _) => ExpertAvailability::Unknown,
-                (_, None) => ExpertAvailability::NotInstalled,
-                (_, Some(_)) => match found(agent) {
+        // A new name in `EXPERT_AGENTS` fails to compile here until it gets its own state.
+        let [a, b, c, d] = EXPERT_AGENTS.map(|agent| self.state(m, agent, &found));
+        let states = tokio::join!(a, b, c, d);
+        EXPERT_AGENTS
+            .into_iter()
+            .zip([states.0, states.1, states.2, states.3])
+            .collect()
+    }
+
+    /// D9 state of `agent`. The matrix decides `not-installed` and `unknown`. `found` gives the
+    /// agent's program: `None` when it has no check (opencode) or is not found, then `unknown`.
+    /// The agent's own sign-in decides the rest.
+    pub(crate) async fn state(
+        &self,
+        m: &Matrix,
+        agent: &str,
+        found: impl Fn(&str) -> Option<Agent>,
+    ) -> ExpertAvailability {
+        match (m.source, m.agent(agent)) {
+            (MatrixSource::Stale | MatrixSource::Unavailable, _) => ExpertAvailability::Unknown,
+            (_, None) => ExpertAvailability::NotInstalled,
+            (_, Some(_)) => match found(agent) {
+                None => ExpertAvailability::Unknown,
+                Some(c) => match self.signed_in(&c).await {
+                    Some(true) => ExpertAvailability::Ok,
+                    Some(false) => ExpertAvailability::SignedOut,
                     None => ExpertAvailability::Unknown,
-                    Some(c) => match self.signed_in(&c).await {
-                        Some(true) => ExpertAvailability::Ok,
-                        Some(false) => ExpertAvailability::SignedOut,
-                        None => ExpertAvailability::Unknown,
-                    },
                 },
-            };
-            out.insert(agent, state);
+            },
         }
-        out
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct AvailabilityQuery {
+    agent: Option<String>,
+}
+
 /// `GET /api/experts/availability` (D9): read when asked, never by `GET /api/project`.
+/// `?agent=<name>`: only that agent, its check alone (`pernix expert ask`).
 pub(crate) async fn availability(
     _g: Gate,
     State(c): State<Conn>,
     _who: Who,
+    q: Result<Query<AvailabilityQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
     let assist = Arc::clone(&c.app.assist);
     let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-    let found: Vec<Agent> = EXPERT_AGENTS
-        .into_iter()
-        .filter_map(|n| assist.agent(n).map(|p| p.agent))
-        .collect();
-    let found = |n: &str| found.iter().find(|a| a.spec.name == n).cloned();
-    Ok(to_json(&assist.avail.states(&matrix, found).await))
+    let found = |n: &str| assist.agent(n).map(|p| p.agent);
+    match q.agent {
+        Some(a) => {
+            let agent = EXPERT_AGENTS
+                .into_iter()
+                .find(|x| *x == a)
+                .ok_or(ApiError::BadRequest("agent"))?;
+            let state = assist.avail.state(&matrix, agent, found).await;
+            Ok(to_json(&BTreeMap::from([(agent, state)])))
+        }
+        None => Ok(to_json(&assist.avail.states(&matrix, found).await)),
+    }
 }
 
 /// `GET /api/settings/ai-help` (assist-agent D5): the entry, the built-in default and the history.
@@ -437,6 +463,10 @@ pub(crate) async fn draft(
         .ok_or_else(|| ApiError::AgentMissing(name.as_str().into()))?;
     let model = entry.model.as_ref().map(|m| m.as_str().to_owned());
     let effort = entry.effort.as_ref().map(|e| e.as_str().to_owned());
+    // No expert agent in Orca's list: the schema's agent enum would be empty, no reply meets it.
+    if offered_agents(&matrix).is_empty() {
+        return Err(ApiError::Unavailable("expert-agents"));
+    }
     let schema = schema(&matrix, &name);
     let cancel = assist.take(&req.form).await?;
     let mut held = Held {
@@ -520,7 +550,7 @@ fn error_line(kind: &str, agent: &str) -> Value {
 
 /// The expert agents Fill in may pick: those in Orca's list, `claude` alone when that list is
 /// unread (expert-agents D12).
-fn offered(m: &Matrix) -> Vec<&'static str> {
+fn offered_agents(m: &Matrix) -> Vec<&'static str> {
     if matches!(m.source, MatrixSource::Stale | MatrixSource::Unavailable) {
         return vec!["claude"];
     }
@@ -533,7 +563,7 @@ fn offered(m: &Matrix) -> Vec<&'static str> {
 /// D13 schema for the run of `agent`: every field required. model and effort come from the
 /// matrix and are left out when no models are known; null is "not set".
 fn schema(m: &Matrix, agent: &str) -> String {
-    let offered = offered(m);
+    let offered = offered_agents(m);
     let mut props = json!({
         "name": {"type": "string"},
         "description": {"type": "string"},
@@ -612,7 +642,10 @@ fn check(v: serde_json::Value, m: &Matrix) -> Option<ExpertDraft> {
     ExpertName::parse(&r.name).ok()?;
     check_description(&r.description).ok()?;
     check_persona(&r.instructions).ok()?;
-    if !offered(m).iter().any(|a| *a == r.agent) {
+    if !offered_agents(m).iter().any(|a| *a == r.agent) {
+        return None;
+    }
+    if pernix_model::expert::effort_without_model(&r.agent, r.model.is_some(), r.effort.is_some()) {
         return None;
     }
     let offered = models(m, &r.agent);

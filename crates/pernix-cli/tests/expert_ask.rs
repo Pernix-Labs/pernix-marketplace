@@ -2089,6 +2089,53 @@ fn antigravity_file_is_private_and_gone_before_the_question() {
     assert!(!dir.exists(), "{}", dir.display());
 }
 
+/// A relative `--data-dir`, asked from a folder below the worktree root: agy's `--add-dir` is
+/// absolute, so its terminal, which runs in the root, finds the file (review DATA-2).
+#[cfg(unix)]
+#[test]
+fn antigravity_folder_is_absolute_with_a_relative_data_dir() {
+    let mut w = world("ask-agy-rel");
+    catalog(
+        &mut w.d,
+        &w.fakes,
+        &["claude", "antigravity"],
+        &["opus-5.5", "sonnet-5.5"],
+    );
+    set_agent(&w, "antigravity");
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 900, "Use a partial index.")],
+        &[list(true)],
+    ));
+    let sub = w.main.join("sub");
+    std::fs::create_dir_all(&sub).expect("sub");
+    let (a, b): (Vec<_>, Vec<_>) = (sub.components().collect(), w.d.data.components().collect());
+    let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let mut rel: PathBuf = (same..a.len()).map(|_| "..").collect();
+    rel.extend(&b[same..]);
+    let home = w.d.scratch.root.join("home");
+    std::fs::create_dir_all(&home).expect("home");
+    let o = Command::new(env!("CARGO_BIN_EXE_pernix"))
+        .arg("--data-dir")
+        .arg(&rel)
+        .args(["expert", "ask", NAME, "--item", &w.item, "Which index?"])
+        .current_dir(&sub)
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", &w.fakes)
+        .envs(w.asker().iter().map(|(k, v)| (*k, v.as_str())))
+        .stdin(Stdio::null())
+        .output()
+        .expect("ask");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let calls = w.calls();
+    let create = calls
+        .iter()
+        .find(|c| c.starts_with(CREATE))
+        .expect("create");
+    assert!(add_dir(create).is_absolute(), "{create}");
+}
+
 /// An agy ask killed while its idle wait is held leaves its folder on disk. pernixd deletes it once
 /// its ask is gone and the terminal is not in Orca's list (experts D3).
 #[cfg(unix)]

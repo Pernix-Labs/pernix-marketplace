@@ -3,44 +3,55 @@
 //! it is done; this sweep deletes what a crash or a gone ask left behind.
 
 use std::collections::HashSet;
+use std::io;
 use std::path::Path;
 
-use pernix_model::ConsultId;
+use pernix_model::expert_run::{CHATS_FILE, Opened, RUN_DIR, parse_run_name};
 
 /// Deletes each `<cs>.<pid>` folder of `<data>/expert-run` whose pid no longer runs and whose chat
 /// notes no live terminal in `<data>/expert-chats`. A live terminal is one `listed` names. Other
-/// names stay. No clock: the caller runs it on each good terminal list.
+/// names stay. No clock: the caller runs it on each good terminal list. `expert-chats` is read
+/// only when a folder has a dead pid, and an unreadable one deletes nothing.
 pub fn sweep(data: &Path, listed: &dyn Fn(&str) -> bool, running: &dyn Fn(u32) -> bool) {
-    let live = live_chats(data, listed);
-    let Ok(dir) = std::fs::read_dir(data.join("expert-run")) else {
+    let Ok(dir) = std::fs::read_dir(data.join(RUN_DIR)) else {
         return;
     };
-    for e in dir.flatten() {
-        let name = e.file_name();
-        let Some((cs, pid)) = name.to_str().and_then(|n| n.rsplit_once('.')) else {
-            continue;
-        };
-        let (Ok(_), Ok(pid)) = (ConsultId::parse(cs), pid.parse::<u32>()) else {
-            continue;
-        };
-        if !running(pid) && !live.contains(cs) {
-            let _ = std::fs::remove_dir_all(e.path());
+    let dead: Vec<_> = dir
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            let (cs, pid) = parse_run_name(name.to_str()?)?;
+            (!running(pid)).then(|| (cs.to_owned(), e.path()))
+        })
+        .collect();
+    if dead.is_empty() {
+        return;
+    }
+    let Some(live) = live_chats(data, listed) else {
+        return;
+    };
+    for (cs, path) in dead {
+        if !live.contains(&cs) {
+            let _ = std::fs::remove_dir_all(path);
         }
     }
 }
 
-/// The chats with a terminal `listed` names: `<cs> <it> <terminal> ...` lines of expert-chats.
-fn live_chats(data: &Path, listed: &dyn Fn(&str) -> bool) -> HashSet<String> {
-    let Ok(text) = std::fs::read_to_string(data.join("expert-chats")) else {
-        return HashSet::new();
+/// The chats with a terminal `listed` names; empty when expert-chats is missing, None when it
+/// can't be read.
+fn live_chats(data: &Path, listed: &dyn Fn(&str) -> bool) -> Option<HashSet<String>> {
+    let text = match std::fs::read_to_string(data.join(CHATS_FILE)) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(HashSet::new()),
+        Err(_) => return None,
     };
-    text.lines()
-        .filter_map(|l| {
-            let w: Vec<&str> = l.split(' ').collect();
-            let (cs, terminal) = (*w.first()?, *w.get(2)?);
-            listed(terminal).then(|| cs.to_owned())
-        })
-        .collect()
+    Some(
+        text.lines()
+            .filter_map(Opened::parse)
+            .filter(|o| listed(o.terminal))
+            .map(|o| o.cs.to_owned())
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -86,5 +97,15 @@ mod tests {
         // A dead pid whose chat still has a live terminal stays.
         sweep(&data, &|t| t == "term_a", &|_| false);
         assert!(kept(&data, &format!("{CS}.42")), "live terminal is kept");
+    }
+
+    #[test]
+    fn unreadable_chats_file_deletes_nothing() {
+        let data = Scratch::new("run-unreadable");
+        run_dir(&data, &format!("{CS}.42"));
+        // A folder in place of the file: it exists and can't be read.
+        std::fs::create_dir(data.join("expert-chats")).expect("chats dir");
+        sweep(&data, &|_| false, &|_| false);
+        assert!(kept(&data, &format!("{CS}.42")));
     }
 }

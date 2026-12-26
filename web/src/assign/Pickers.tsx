@@ -37,6 +37,7 @@ export function MatrixPickers({
   aim = false,
   asGiven = false,
   only,
+  matrix,
 }: {
   values: Saved;
   saved: Saved;
@@ -49,8 +50,11 @@ export function MatrixPickers({
   asGiven?: boolean;
   /** Agents offered in the list; all of Orca's when absent. */
   only?: readonly string[];
+  /** The parent's `useMatrix()`, so its Retry refreshes the parent too; own read when absent. */
+  matrix?: ReturnType<typeof useMatrix>;
 }) {
-  const { m, failed, retry } = useMatrix();
+  const own = useMatrix(!matrix);
+  const { m, failed, retry } = matrix ?? own;
   const agentField = useRef<HTMLDivElement>(null);
   const aimed = useRef(false);
   useEffect(() => {

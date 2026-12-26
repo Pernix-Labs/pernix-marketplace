@@ -342,11 +342,12 @@ pub struct ExpertLaunch<'a> {
     pub agent: &'a str,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
-    /// The folder of the agent's own file (D3), `<data>/expert-run/<cs>.<ask pid>`.
+    /// The folder of the agent's own file (expert-agents D3), `<data>/expert-run/<cs>.<ask pid>`.
     pub dir: &'a str,
 }
 
-/// What `ask` types into the terminal, and the agent's file it writes first (D3): agy only.
+/// What `ask` types into the terminal, and the agent's file it writes first (expert-agents D3):
+/// agy only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Start {
     pub command: String,
@@ -354,51 +355,66 @@ pub struct Start {
     pub file: Option<String>,
 }
 
-/// One agent experts run on (D1): all that differs between agents.
+/// Where `ask` learns whether an expert agent is signed in (expert-agents D6).
+pub enum SignIn {
+    /// The agent's own check, run in the asker's shell environment.
+    Shell(fn(&Path, &Env) -> bool),
+    /// pernixd's `GET /api/experts/availability?agent=<name>`.
+    Daemon,
+    /// No check: unknown, `ask` goes on.
+    None,
+}
+
+/// One agent experts run on (expert-agents D1): all that differs between agents.
 pub struct ExpertAgent {
     /// The stored name, Orca's id.
     pub name: &'static str,
+    /// The name people read (design "Texts").
+    pub label: &'static str,
     /// The words between `PERNIX_EXPERT_RUN=<cs>` and `; exit`, with the human's permission choice.
     pub start: fn(&ExpertLaunch<'_>, Option<Permission>) -> Result<Start, RoleError>,
-    /// The agent's own sign-in check, run in the asker's shell environment; `None`: pernixd's
-    /// `GET /api/experts/availability` tells.
-    pub signed_in: Option<fn(&Path, &Env) -> bool>,
-    /// The model `ask` checks when the expert has none (D5).
+    pub sign_in: SignIn,
+    /// The model `ask` checks when the expert has none (expert-agents D5).
     pub model_fallback: Option<&'static str>,
-    /// The pause `ask` keeps after the new terminal is idle, before the first question (D9a).
+    /// The pause `ask` keeps after the new terminal is idle, before the first question
+    /// (expert-agents D9a).
     /// No signal says the input box takes text: opencode reports idle and its boot row before
     /// its box is ready, and a question sent then is lost.
     pub settle: Duration,
 }
 
-/// D1: one entry per name of `EXPERT_AGENTS`.
+/// expert-agents D1: one entry per name of `EXPERT_AGENTS`.
 pub const EXPERT_LAUNCH: [ExpertAgent; 4] = [
     ExpertAgent {
         name: "claude",
+        label: "Claude",
         start: claude_start,
-        signed_in: Some(claude_signed_in),
-        // `RoleAgent::builtin`'s model, as before D5.
+        sign_in: SignIn::Shell(claude_signed_in),
+        // `RoleAgent::builtin`'s model, as before expert-agents D5.
         model_fallback: Some("opus"),
         settle: Duration::ZERO,
     },
     ExpertAgent {
         name: "codex",
+        label: "Codex",
         start: codex_start,
-        signed_in: None,
+        sign_in: SignIn::Daemon,
         model_fallback: None,
         settle: Duration::ZERO,
     },
     ExpertAgent {
         name: "opencode",
+        label: "OpenCode",
         start: opencode_start,
-        signed_in: None,
+        sign_in: SignIn::None,
         model_fallback: None,
         settle: Duration::from_secs(2),
     },
     ExpertAgent {
         name: "antigravity",
+        label: "Antigravity",
         start: agy_start,
-        signed_in: None,
+        sign_in: SignIn::Daemon,
         model_fallback: None,
         settle: Duration::ZERO,
     },
@@ -478,7 +494,7 @@ fn claude_signed_in(cwd: &Path, env: &Env) -> bool {
         .is_some_and(|v| v["loggedIn"] == true)
 }
 
-/// codex takes the instructions as a config value (D2): a TOML string, through `word`. `-m` and
+/// codex takes the instructions as a config value (expert-agents D2): a TOML string, through `word`. `-m` and
 /// the reasoning effort only when set.
 fn codex_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
     check_values(l.model, l.effort)?;
@@ -517,7 +533,7 @@ fn opencode_start(l: &ExpertLaunch<'_>, _: Option<Permission>) -> Result<Start, 
     })
 }
 
-/// agy takes its instructions only from a file (D3): the persona goes only into its body, so the
+/// agy takes its instructions only from a file (expert-agents D3): the persona goes only into its body, so the
 /// header needs no quoting.
 fn agy_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
     let mut command = format!(
@@ -710,7 +726,7 @@ mod tests {
         }
     }
 
-    /// Experts D5: without a model or effort, claude's command has neither flag, per permission choice.
+    /// expert-agents D5: without a model or effort, claude's command has neither flag, per permission choice.
     #[test]
     fn expert_command_claude_without_model_or_effort() {
         use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
@@ -737,7 +753,7 @@ mod tests {
         }
     }
 
-    /// Experts D2: codex's command with model and effort, per permission choice; the
+    /// expert-agents D2: codex's command with model and effort, per permission choice; the
     /// instructions are one TOML string, `; exit` last.
     #[test]
     fn expert_command_codex_per_permission_choice() {
@@ -771,7 +787,7 @@ mod tests {
         }
     }
 
-    /// Experts D2: without a model or effort, codex's command has neither `-m` nor the effort.
+    /// expert-agents D2: without a model or effort, codex's command has neither `-m` nor the effort.
     #[test]
     fn expert_command_codex_without_model_or_effort() {
         let l = ExpertLaunch {
@@ -852,7 +868,7 @@ mod tests {
         );
     }
 
-    /// D1: every name experts can run on has its start.
+    /// expert-agents D1: every name experts can run on has its start.
     #[test]
     fn every_expert_agent_has_an_entry() {
         for name in pernix_model::EXPERT_AGENTS {
@@ -870,7 +886,7 @@ mod tests {
         );
     }
 
-    /// D3: agy's file gives the shell (`run_command`) from the built role files' list.
+    /// expert-agents D3: agy's file gives the shell (`run_command`) from the built role files' list.
     #[test]
     fn agy_tools_line() {
         let t = agy_tools();
@@ -878,7 +894,7 @@ mod tests {
         assert!(t.contains("run_command"), "{t}");
     }
 
-    /// D2: opencode's command per model and effort; Orca has no permission flag for it.
+    /// expert-agents D2: opencode's command per model and effort; Orca has no permission flag for it.
     #[test]
     fn expert_command_opencode() {
         use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
@@ -937,7 +953,7 @@ mod tests {
         );
     }
 
-    /// D2, D3: agy's command per model, effort and permission choice, and its file.
+    /// expert-agents D2, D3: agy's command per model, effort and permission choice, and its file.
     #[test]
     fn expert_command_agy() {
         use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};

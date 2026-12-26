@@ -4,7 +4,7 @@
 use crate::role_agent::RoleAgent;
 use crate::text::{TextError, TextField};
 
-/// Agents with an expert start command (experts D2).
+/// Agents with an expert start command (experts D2, expert-agents D1).
 pub const EXPERT_AGENTS: [&str; 4] = ["claude", "codex", "opencode", "antigravity"];
 /// Characters of a name.
 pub const NAME_MAX: usize = 60;
@@ -12,6 +12,12 @@ pub const NAME_MAX: usize = 60;
 pub const DESCRIPTION_MAX: usize = 200;
 /// Bytes of the instructions: they ride in the start command (D6, D17 Q7).
 pub const PERSONA_MAX: usize = 100 * 1024;
+
+/// expert-agents D2: opencode takes an effort only as `<model>#<effort>`, so an effort without a
+/// model can't start.
+pub fn effort_without_model(agent: &str, model: bool, effort: bool) -> bool {
+    agent == "opencode" && effort && !model
+}
 
 /// 1-60 chars: letters, digits, space, `.`, `-`, `_`, no space at either end. Compared
 /// case-insensitively (`same`).

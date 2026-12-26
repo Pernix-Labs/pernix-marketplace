@@ -14,7 +14,7 @@ use pernix_model::{
     ItemId, MachineName, Millis, RuleError, TurnOutcome,
 };
 use pernix_orca::Snapshot;
-use pernix_rules::consult::{AgentRow, Ended, Live, RowState, live, turn_end};
+use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
 use pernix_rules::expert::from_elsewhere;
 use pernix_rules::project::Fold;
 
@@ -108,17 +108,9 @@ fn listed(snap: &Snapshot, handle: &str) -> bool {
 }
 
 /// The `ended` line `row` gives a turn sent at `sent_at`, if it ended it (D6a 1): its answer, or
-/// `failed: no-answer` when the text is blank (D8).
+/// `failed: no-answer` when the text is blank (expert-agents D8).
 fn answered(id: ConsultId, turn: u32, row: &AgentRow<'_>, sent_at: Millis) -> Option<ConsultLine> {
-    let outcome = match turn_end(row, row.address, sent_at)? {
-        Ended::Answered(end) => TurnOutcome::Answered {
-            a: end.a.into(),
-            cut: end.cut,
-        },
-        Ended::NoAnswer => TurnOutcome::Failed {
-            reason: FailReason::NoAnswer,
-        },
-    };
+    let outcome = turn_end(row, row.address, sent_at)?.into();
     Some(ConsultLine::Ended {
         id,
         turn,
@@ -629,7 +621,7 @@ impl crate::core::Core {
                     self.log.consultation(id, cs, now);
                 }
                 crate::consult::Act::Sweep => {
-                    let listed = |h: &str| snap.terminals.rows.iter().any(|t| &*t.handle == h);
+                    let listed = |h: &str| listed(snap, h);
                     crate::expert_run::sweep(&self.cfg.data.0, &listed, &*self.pid_alive);
                 }
             }

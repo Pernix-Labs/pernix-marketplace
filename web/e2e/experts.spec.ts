@@ -678,3 +678,35 @@ test("Codex is saved without a model, and its locked fields stack and fit", asyn
     },
   ]);
 });
+
+test.describe("a failed first agent list read", () => {
+  test.use({ allowed: [/status of 503 /] });
+  test("Retry fills the form too: only expert agents, with the default model", async ({
+    fake,
+    page,
+  }) => {
+    let ok = false;
+    const other = { name: "gemini", label: "Gemini", isDefault: false, expert: false, models: [] };
+    fake.onAgents(() =>
+      ok
+        ? { status: 200, body: { ...expertMatrix(), agents: [...expertMatrix().agents, other] } }
+        : { status: 503, body: { error: "unavailable" } },
+    );
+    seed(fake, []);
+    await open(page, fake);
+    await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+    const dialog = dialogNamed(page, "New expert");
+    const retry = dialog.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    ok = true;
+    await retry.click();
+    await expect(dialog.getByLabel("Model", { exact: true })).toContainText("Opus");
+    await dialog.getByLabel("Agent", { exact: true }).click();
+    await expect(page.getByRole("menuitemradio")).toHaveText([
+      "Claude",
+      "Codex",
+      "OpenCode",
+      "Antigravity",
+    ]);
+  });
+});

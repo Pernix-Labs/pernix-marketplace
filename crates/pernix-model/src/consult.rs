@@ -58,10 +58,10 @@ pub enum FailReason {
     Closed,
     Stopped,
     /// The question did not reach the expert. After a failed `terminal send` a live terminal
-    /// stays for the next question (review R2-4); after a lost question (design D9a) it is
+    /// stays for the next question (review R2-4); after a lost question (expert-agents D9a) it is
     /// closed.
     NotSent,
-    /// Orca's row ended the turn with no text (design D8); the terminal stays open.
+    /// Orca's row ended the turn with no text (expert-agents D8); the terminal stays open.
     NoAnswer,
 }
 

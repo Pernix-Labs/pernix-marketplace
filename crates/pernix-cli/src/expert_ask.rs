@@ -1,7 +1,9 @@
 //! `pernix expert ask`, `wait` and `stop` (experts D2, D3, D6a, D8, D16, D18): the CLI starts the
 //! expert's Orca terminal and types each question; pernixd records every line and saves an end
 //! no CLI saw. The expert's instructions come from `POST /api/items/{id}/expert-start` and go
-//! only into the `orca terminal create` argv: never printed, logged or written.
+//! only into the `orca terminal create` argv: never printed or logged, and written only to
+//! Antigravity's private file (folder 0700, file 0600, expert-agents D3), deleted before the
+//! first question.
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -9,6 +11,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use pernix_model::expert_run::{CHATS_FILE, Opened, RUN_DIR, run_name};
 use pernix_model::text::{ContentHash, parse_handle};
 use pernix_model::wire::{
     ActorView, ConsultSessionView, ConsultTurnView, ExpertStartView, ExpertView,
@@ -17,7 +20,7 @@ use pernix_model::{
     ConsultFile, ConsultId, ConsultLine, ConsultPost, FailReason, GitFile, GitSnapshot, ItemId,
     Millis, QUESTION_MAX, TurnOutcome,
 };
-use pernix_rules::consult::{Ended, Live, live, turn_end};
+use pernix_rules::consult::{Live, live, turn_end};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -25,7 +28,10 @@ use sha2::{Digest as _, Sha256};
 use crate::cli::{ExpertAsk, ExpertStop, ExpertWait, Global};
 use crate::exit::{self, Expert as Code, Local};
 use crate::http::Method;
-use crate::orca_write::{self, CallError, ORCA_CALL_KILL, old_done, ps_row};
+use crate::orca_write::{
+    self, CallError, IDLE_KILL_MARGIN, IDLE_MIN_MS, IDLE_MS, Lost, ORCA_CALL_KILL, lost, old_done,
+    ps_row,
+};
 use crate::project::{self, Daemon};
 use crate::role::{self, ExpertLaunch};
 use crate::spawn::{self, Prog};
@@ -35,14 +41,6 @@ use crate::{Env, conn, sig};
 const WAIT_DEFAULT: u64 = 100;
 /// One Orca read a second while `ask` or `wait` waits (D6a 3).
 const POLL: Duration = Duration::from_secs(1);
-/// Orca's own wait for the expert's idle prompt, and our kill after it.
-const IDLE_MS: u128 = 60_000;
-/// The shortest bounded idle wait near `--wait` (review R2-6).
-const IDLE_MIN_MS: u128 = 5_000;
-/// D9a: a turn not begun this long after the send may be a lost question.
-const LOST_AFTER_MS: i64 = 10_000;
-/// The kill of a `terminal wait` call: its own timeout plus this.
-const IDLE_KILL_MARGIN: Duration = Duration::from_secs(10);
 /// Bytes a `sent` line's git snapshot may take: above it `git` is null, so the line always fits
 /// the route's body cap (a path plus its hash and the JSON around them per file).
 const SNAPSHOT_MAX: usize = 1 << 20;
@@ -123,7 +121,8 @@ pub(crate) fn ask(
     let lv = crate::expert::lookup_value(d, &format!("item={}", a.item), err)?;
     let experts = crate::expert::rows_of(&lv, err)?;
     let e: &ExpertView<'_> = crate::expert::named(&experts, &a.name, err)?;
-    // D18 6: agent installed, model in its catalog; no model and no fallback: none checked (D5).
+    // D18 6: agent installed, model in its catalog; no model and no fallback: none checked
+    // (expert-agents D5).
     let av = get(d, "/api/agents", err)?;
     let entry = role::expert_agent(e.agent);
     let model = e
@@ -131,10 +130,12 @@ pub(crate) fn ask(
         .or_else(|| entry.and_then(|x| x.model_fallback))
         .map(str::to_owned);
     crate::expert::check_agent(&av, e.agent, model, err).map_err(|_| Code::Unavailable.code())?;
-    // D18 7: signed in, by the agent's own check, else pernixd's; unknown goes on (D6).
-    let signed_out = match entry.and_then(|x| x.signed_in) {
-        Some(check) => !check(&cwd, env),
-        None => signed_out(d, e.agent),
+    // D18 7: signed in, by the agent's own check, else pernixd's; unknown goes on
+    // (expert-agents D6).
+    let signed_out = match entry.map(|x| &x.sign_in) {
+        Some(role::SignIn::Shell(check)) => !check(&cwd, env),
+        Some(role::SignIn::Daemon) => signed_out(d, e.agent),
+        Some(role::SignIn::None) | None => false,
     };
     if signed_out {
         let _ = writeln!(
@@ -208,11 +209,7 @@ pub(crate) fn ask(
         // records; a follow-up reads only its own chat.
         close_unrecorded(&exe, f, a.item, me, &sessions, a.session);
     }
-    remember(
-        chats.as_deref(),
-        &[&cs.to_string(), &a.item.to_string()],
-        err,
-    );
+    remember(chats.as_deref(), &format!("{cs} {}", a.item), err);
     let mut text = q.clone();
     if !files.is_empty() {
         let list: Vec<String> = files
@@ -375,8 +372,8 @@ fn open_terminal(
     let item_text = o.item.to_string();
     let model = s.agent.model.map(|m| m.as_str().to_owned());
     let effort = s.agent.effort.map(|e| crate::out::name(&e));
-    let pid = crate::spawn::own_pid().to_string();
-    let dir = o.chats.map(|c| run_dir(c, &cs_text, &pid));
+    let pid = crate::spawn::own_pid();
+    let dir = o.chats.map(|c| run_dir(c, &cs_text, pid));
     let l = ExpertLaunch {
         consult: &cs_text,
         item: &item_text,
@@ -387,7 +384,8 @@ fn open_terminal(
         effort: effort.as_deref(),
         dir: dir.as_deref().and_then(Path::to_str).unwrap_or_default(),
     };
-    // Tests never read the live Orca's settings. D7: the expert's own agent's choice.
+    // Tests never read the live Orca's settings. expert-agents D7: the expert's own agent's
+    // choice.
     let orca = (!cfg!(feature = "fake")).then(pernix_orca::Config::from_env);
     let permission = orca
         .as_ref()
@@ -396,7 +394,8 @@ fn open_terminal(
         let _ = writeln!(err, "{e}");
         Code::Unavailable.code()
     })?;
-    // D3: the agent's file before its terminal; gone once the agent is idle or the terminal is.
+    // expert-agents D3: the agent's file before its terminal; gone once the agent is idle or the
+    // terminal is.
     let dir = match (&start.file, &dir) {
         (None, _) => None,
         (Some(text), Some(dir)) if !l.dir.is_empty() => {
@@ -431,12 +430,15 @@ fn open_terminal(
         })?;
     let h = h.as_str().to_owned();
     // Review R2-3: the pid tells a later ask that this one still runs.
-    let turn = o.turn.to_string();
-    remember(
-        o.chats,
-        &[&cs_text, &item_text, &h, o.asker, &turn, &pid],
-        err,
-    );
+    let opened = Opened {
+        cs: &cs_text,
+        item: &item_text,
+        terminal: &h,
+        asker: o.asker,
+        turn: o.turn,
+        pid,
+    };
+    remember(o.chats, &opened.line(), err);
     let mut told = None;
     loop {
         if caller.is_gone() {
@@ -452,12 +454,9 @@ fn open_terminal(
         match orca_write::terminal_wait(exe, &h, ms, kill) {
             Ok(None) => {
                 drop_file();
-                // D9a: the pause before the first question.
-                let until = Instant::now() + orca_write::settle(l.agent);
-                while Instant::now() < until {
-                    if caller.sleep() {
-                        return Err(Code::Running.code());
-                    }
+                // expert-agents D9a: the pause before the first question.
+                if orca_write::pause(l.agent, || caller.sleep()) {
+                    return Err(Code::Running.code());
                 }
                 return Ok(h);
             }
@@ -514,18 +513,13 @@ fn close_unrecorded(
             .iter()
             .any(|s| s.id.to_string() == cs && s.turns.iter().any(|t| t.turn == turn))
     };
-    let noted: Vec<(&str, &str, u32)> = text
+    let noted: Vec<Opened<'_>> = text
         .lines()
-        .filter_map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
-            [cs, i, h, a, turn, pid] if i == item && a == me => {
-                Some((cs, h, turn.parse().ok()?, pid.parse().ok()?))
-            }
-            _ => None,
+        .filter_map(Opened::parse)
+        .filter(|o| o.item == item && o.asker == me)
+        .filter(|o| {
+            only.is_none_or(|x| x.to_string() == o.cs) && !recorded(o.cs, o.turn) && !running(o.pid)
         })
-        .filter(|&(cs, _, turn, pid)| {
-            only.is_none_or(|o| o.to_string() == cs) && !recorded(cs, turn) && !running(pid)
-        })
-        .map(|(cs, h, _, pid)| (cs, h, pid))
         .collect();
     if noted.is_empty() {
         return;
@@ -533,23 +527,25 @@ fn close_unrecorded(
     let Some(live) = crate::orca_worker::terminal_read(exe) else {
         return;
     };
-    for (cs, h, pid) in noted {
-        if live.handles.contains(h) {
-            close_expert_terminal(exe, h);
+    for o in noted {
+        let listed = live.handles.contains(o.terminal);
+        if listed {
+            close_expert_terminal(exe, o.terminal);
+        } else if live.truncated {
+            // Maybe open past the cut: its file stays, the sweep removes it once it is gone.
+            continue;
         }
-        // D3: a file an ask left for a prompt goes with its terminal.
-        let _ = std::fs::remove_dir_all(run_dir(chats, cs, &pid.to_string()));
+        // expert-agents D3: a file an ask left for a prompt goes with its terminal.
+        let _ = std::fs::remove_dir_all(run_dir(chats, o.cs, o.pid));
     }
 }
 
-/// D3: `<data>/expert-run/<cs>.<ask pid>`, next to `<data>/expert-chats`.
-fn run_dir(chats: &Path, cs: &str, pid: &str) -> PathBuf {
-    chats
-        .with_file_name("expert-run")
-        .join(format!("{cs}.{pid}"))
+/// expert-agents D3: `<data>/expert-run/<cs>.<ask pid>`, next to `<data>/expert-chats`.
+fn run_dir(chats: &Path, cs: &str, pid: u32) -> PathBuf {
+    chats.with_file_name(RUN_DIR).join(run_name(cs, pid))
 }
 
-/// D3: `<dir>/.agents/agents/pernix-expert.md`, folders 0700, file 0600.
+/// expert-agents D3: `<dir>/.agents/agents/pernix-expert.md`, folders 0700, file 0600.
 fn write_run_file(dir: &Path, text: &str) -> io::Result<()> {
     let agents = dir.join(".agents/agents");
     let mut b = std::fs::DirBuilder::new();
@@ -565,11 +561,12 @@ fn write_run_file(dir: &Path, text: &str) -> io::Result<()> {
         .write_all(text.as_bytes())
 }
 
-/// D6: pernixd knows `agent` is signed out; a failed read, a missing agent or `unknown` go on.
+/// expert-agents D6: pernixd knows `agent` is signed out; a failed read, a missing agent or
+/// `unknown` go on. Only that agent's check runs.
 fn signed_out(d: &Daemon, agent: &str) -> bool {
     d.answer(
         Method::Get,
-        "/api/experts/availability",
+        &format!("/api/experts/availability?agent={agent}"),
         &[],
         None,
         &mut io::sink(),
@@ -910,16 +907,7 @@ fn follow(
             if let Some(row) = ps_row(exe, h) {
                 let r = row.rule();
                 if let Some(e) = turn_end(&r, h, sent_at) {
-                    let outcome = match e {
-                        Ended::Answered(e) => TurnOutcome::Answered {
-                            a: e.a.into(),
-                            cut: e.cut,
-                        },
-                        Ended::NoAnswer => TurnOutcome::Failed {
-                            reason: FailReason::NoAnswer,
-                        },
-                    };
-                    return end_turn(d, t, outcome, top, env, out, err);
+                    return end_turn(d, t, e.into(), top, env, out, err);
                 }
                 waiting = match live(&r) {
                     Live::Waiting(kind, msg) => Some((
@@ -929,9 +917,10 @@ fn follow(
                     Live::Answering => None,
                 };
                 if old_done(&row, sent_at) {
-                    match lost(exe, h, sent_at, until) {
+                    match lost(exe, h, sent_at, now(), until) {
                         Lost::Yes => {
-                            // D9a: recorded first, so pernixd doesn't record `closed`.
+                            // expert-agents D9a: recorded first, so pernixd doesn't record
+                            // `closed`.
                             let outcome = TurnOutcome::Failed {
                                 reason: FailReason::NotSent,
                             };
@@ -964,34 +953,6 @@ fn follow(
         if caller.sleep() {
             return Err(Code::Running.code());
         }
-    }
-}
-
-enum Lost {
-    Yes,
-    /// The idle wait names a `blockedReason`: `waiting` as D9.
-    Waiting(String),
-    No,
-}
-
-/// D9a: the question sent at `sent_at` got lost when, in this order, more than 10 s have
-/// passed, Orca says the agent is idle and nothing blocks it, and its row read again is still
-/// an old `done`. Anything unread or unclear goes on.
-fn lost(exe: &Path, h: &str, sent_at: Millis, until: Instant) -> Lost {
-    if now().0 - sent_at.0 <= LOST_AFTER_MS {
-        return Lost::No;
-    }
-    let left = until.saturating_duration_since(Instant::now()).as_millis();
-    let ms = left.clamp(IDLE_MIN_MS, IDLE_MS);
-    let kill = Duration::from_millis(u64::try_from(ms).unwrap_or(u64::MAX)) + IDLE_KILL_MARGIN;
-    match orca_write::terminal_wait(exe, h, ms, kill) {
-        Ok(None) => {}
-        Ok(Some(why)) => return Lost::Waiting(why.into()),
-        Err(_) => return Lost::No,
-    }
-    match ps_row(exe, h) {
-        Some(row) if old_done(&row, sent_at) => Lost::Yes,
-        _ => Lost::No,
     }
 }
 
@@ -1127,23 +1088,10 @@ fn ended_of(t: &Turn<'_>, r: &ConsultTurnView<'_>) -> ConsultLine {
     }
 }
 
-/// The agent's name as people read it (design "Texts"); None for a key it does not know.
-fn agent_shown(agent: &str) -> Option<&'static str> {
-    [
-        ("claude", "Claude"),
-        ("codex", "Codex"),
-        ("opencode", "OpenCode"),
-        ("antigravity", "Antigravity"),
-    ]
-    .into_iter()
-    .find(|(key, _)| *key == agent)
-    .map(|(_, shown)| shown)
-}
-
 /// The text of a turn that ended without an answer: names the agent when `agent` is known.
 fn no_answer_text(agent: &str) -> String {
-    match agent_shown(agent) {
-        Some(shown) => format!("{shown} ended without an answer. Look at its terminal."),
+    match role::expert_agent(agent) {
+        Some(a) => format!("{} ended without an answer. Look at its terminal.", a.label),
         None => "The expert ended without an answer. Look at its terminal.".to_owned(),
     }
 }
@@ -1545,16 +1493,19 @@ fn new_cs(err: &mut dyn Write) -> Result<ConsultId, u8> {
 /// chat only), and each expert terminal `ask` opened. Written by `ask`: a `cs_… it_…` line per
 /// chat, a `cs_… it_… <terminal> <asker> <turn> <ask pid>` line per opened terminal.
 fn chats_file(global: &Global, env: &Env) -> Option<PathBuf> {
-    conn::data_dir(global.data_dir.as_deref(), env).map(|d| d.join("expert-chats"))
+    // Absolute, as the service install takes `--data-dir`: agy's `--add-dir` runs in another
+    // directory (expert-agents D3).
+    conn::data_dir(global.data_dir.as_deref(), env)
+        .and_then(|d| std::path::absolute(d.join(CHATS_FILE)).ok())
 }
 
-/// Appends one line of `words` unless the same line is there; a failed write warns (review
-/// DATA-11): `wait` and `stop` depend on it.
-fn remember(f: Option<&Path>, words: &[&str], err: &mut dyn Write) {
+/// Appends `line` unless the same line is there; a failed write warns (review DATA-11): `wait`
+/// and `stop` depend on it.
+fn remember(f: Option<&Path>, line: &str, err: &mut dyn Write) {
     let Some(f) = f else {
         return;
     };
-    let line = words.join(" ");
+    let mut words = line.split(' ');
     if std::fs::read_to_string(f).is_ok_and(|t| t.lines().any(|l| l == line)) {
         return;
     }
@@ -1567,8 +1518,8 @@ fn remember(f: Option<&Path>, words: &[&str], err: &mut dyn Write) {
         let _ = writeln!(
             err,
             "warning: could not note chat {} of {} on this computer: {e}. pernix expert wait and stop may not find it.",
-            words[0],
-            words.get(1).copied().unwrap_or_default()
+            words.next().unwrap_or_default(),
+            words.next().unwrap_or_default()
         );
     }
 }
@@ -1588,7 +1539,7 @@ fn recall(global: &Global, env: &Env, cs: ConsultId, err: &mut dyn Write) -> Res
         .ok_or_else(|| project::usage(err, &format!("No chat {cs} on this computer.")))
 }
 
-fn now() -> Millis {
+pub(crate) fn now() -> Millis {
     let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));

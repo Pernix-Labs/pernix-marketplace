@@ -571,7 +571,7 @@ fn log(
             .map_or_else(String::new, |t| actor(&t.asker));
         // The computer of an expert from another one (global-experts R4.3).
         let from = c.from.map_or_else(String::new, |m| format!(" (from {m})"));
-        // The agent and its model; no model set = the agent only (experts D10).
+        // The agent and its model; no model set = the agent only (expert-agents D10).
         let model = c
             .expert_model
             .as_deref()
@@ -1025,7 +1025,7 @@ fn persona(w: &ExpertWrite, err: &mut dyn Write) -> Result<Option<String>, u8> {
 }
 
 /// The stored name of an agent typed on the command line: `agy` is Orca's `antigravity`
-/// (experts D4).
+/// (expert-agents D4).
 fn stored_agent(a: AgentName) -> AgentName {
     if a.as_str() == "agy" {
         AgentName::new("antigravity").unwrap_or(a)
@@ -1043,7 +1043,7 @@ fn agent_list() -> String {
     }
 }
 
-/// The model and effort an agent would misread, refused before any write (experts D2): the same
+/// The model and effort an agent would misread, refused before any write (expert-agents D2): the same
 /// value checks `ask` runs on the start command. The command itself is dropped.
 fn check_choice(
     agent: &AgentName,
@@ -1331,7 +1331,7 @@ mod tests {
         assert!(text.contains(&format!("{}  Changed by ", b.id)), "{text}");
     }
 
-    /// Orca lists no models for the agent: any model passes (experts D5).
+    /// Orca lists no models for the agent: any model passes (expert-agents D5).
     #[test]
     fn check_agent_takes_any_model_when_none_is_listed() {
         let av = json!({"source": "orca", "readAt": 1, "reason": null, "agents": [
