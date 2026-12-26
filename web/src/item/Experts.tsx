@@ -166,10 +166,9 @@ export function Experts({ view }: PartProps) {
                       </span>
                     </span>
                     <span class="px-ex__meta">{PART[a.part]}</span>
-                    {a.state === "removed-project" ? (
-                      <span class="px-ex__meta">Removed from the project</span>
-                    ) : (
-                      <span class="px-ex__meta">{askedText(a)}</span>
+                    <span class="px-ex__meta">{askedText(a)}</span>
+                    {a.state === "removed-project" && (
+                      <span class="px-ex__mark">Removed from the project</span>
                     )}
                     {mark && <span class="px-ex__mark">{mark}</span>}
                   </div>
