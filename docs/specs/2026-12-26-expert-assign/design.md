@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-26T05:44:00Z
-updatedAt: 2026-12-26T05:48:13Z
-approvedAt: 2026-12-26T05:49:24Z
+updatedAt: 2026-12-26T10:18:57Z
+approvedAt: 2026-12-26T10:19:34Z
 ---
 
 <!--
@@ -41,7 +41,7 @@ flowchart LR
   - **Older pernixd (foreman point 3): skips it and keeps it.** Item load opens named files only (`crates/pernix-store/src/item_io.rs:67-76`), scan flags only files git calls changed (`crates/pernix-store/src/repo.rs:1413-1432`), merge unions any `.jsonl` (`crates/pernix-store/src/merge.rs:283`), seal hashes every file (`crates/pernix-store/src/seal.rs:58`). Item loads there as before, without assignments.
   - **Rejected: new op in `history.jsonl`.** An older pernixd refuses the whole item: `OpDto` is a closed list (`crates/pernix-store/src/lines.rs`), item turns `Corrupt` for good (`docs/architecture/store.md:117`).
 - **D2. Lines.** `assigned {expert, part}`, `changed {from, expert, part}`, `unassigned {expert}`, each with idempotency key, time, author, channel. Read leniently, as `load_consults` (`item_io.rs:870`): a line this version can't decode is skipped. Fold in order (time, key), one row per expert, last line wins. So two computers that assign at once still give one row (R1.3).
-- **D3. Id, not name (R2.3).** Record stores expert's id. Expert added again with same name is a new expert: old row stays "Removed from the project", new one shows under Suggested or can be assigned.
+- **D3. Id, not name (R2.3).** Record stores expert's id. Expert added again with same name is a new expert: old row stays "Removed from the project", new one shows under Suggested or can be assigned. Live project expert with same name stands in for an assigned global expert that is here or only on another computer (removed rows stay as above), and Unassign and Change on such a row write one line for every id folded into it.
 - **D4. Stored with the id.** Name and agent unit at assignment, plus computer name for a global expert. Another computer can't look those up. A live expert always shows its current name (R2.1).
 - **D5. Row state,** from shared lookup, first that fits:
 
@@ -182,3 +182,4 @@ Not rendered: load error, save refusal, closed item, "No experts yet".
 ## Changelog
 
 - 2026-12-26: first draft.
+- 2026-12-26: foreman rulings msg_26a47eb019cc, msg_fd33553624ce: project expert stands in for same-name global one (D3).
