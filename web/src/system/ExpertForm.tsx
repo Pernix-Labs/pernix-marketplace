@@ -41,7 +41,7 @@ const PROMPT_HELP = "AI fills in the form. You can change anything before you sa
 const NOTHING = "Nothing changed. What you entered stays.";
 const LOST = "Lost the connection to Pernix. Try again.";
 const NO_EXPERT_AGENT =
-  "No expert agent is installed on this computer. Install claude, codex, opencode or antigravity.";
+  "No expert agent is installed on this computer. Install Claude, Codex, OpenCode or Antigravity.";
 const FILL_FAILED = "Couldn't fill in the form. Try again or fill it in yourself.";
 // Each text names the agent the reply line carries, which is the agent that ran (assist-agent D11).
 const REPLY_ERRORS: Record<string, (agent: string) => string> = {

@@ -194,6 +194,15 @@ fn stop_by_asker_foreman_or_human_only() {
     }
 }
 
+/// F1: a stop of an answered chat checks who stops first: another agent is refused, the asker
+/// gets `NoOpenTurn`.
+#[test]
+fn stop_of_answered_chat_checks_who_first() {
+    let answered = [started(1, as_()), sent(1), ended(1, "a")];
+    assert_eq!(ok(&stop(1, rv()), &answered), Err(Refusal::StopWho));
+    assert_eq!(ok(&stop(1, as_()), &answered), Err(Refusal::NoOpenTurn));
+}
+
 #[test]
 fn one_open_turn_per_session() {
     let lines = [started(1, as_()), sent(1)];

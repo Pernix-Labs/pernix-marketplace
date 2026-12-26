@@ -743,7 +743,7 @@ fn form_id(err: &mut dyn Write) -> Result<String, u8> {
 
 /// A draft refused before any run: the approved text of its kind, else the daemon's own line.
 /// Review round 2 API-1: the draft's 503 when Orca lists no expert agent.
-const NO_EXPERT_AGENT: &str = "No expert agent is installed on this computer. Install claude, codex, opencode or antigravity.";
+const NO_EXPERT_AGENT: &str = "No expert agent is installed on this computer. Install Claude, Codex, OpenCode or Antigravity.";
 
 fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
     let v: Option<Value> = serde_json::from_slice(body).ok();
@@ -1089,10 +1089,11 @@ pub(crate) fn check_agent(
     }
     let m = AgentMatrixView::deserialize(av).map_err(|_| project::internal(err))?;
     let Some(entry) = m.agents.iter().find(|a| a.name == agent) else {
+        let label = role::expert_agent(agent).map_or(agent, |a| a.label);
         return Err(project::usage(
             err,
             &format!(
-                "{agent} is not installed on this computer. Ask another expert or tell the human."
+                "{label} is not installed on this computer. Ask another expert or tell the human."
             ),
         ));
     };

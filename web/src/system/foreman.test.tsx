@@ -114,7 +114,9 @@ describe("card states", () => {
     H.m = matrix([agent("codex", "Codex")]);
     const html = render();
     expect(html).toContain("No agent here can be a foreman");
-    expect(html).toContain("Install Claude, OpenCode or Antigravity, then open this page again.");
+    expect(html).toContain(
+      "Install Claude, Codex, OpenCode or Antigravity, then open this page again.",
+    );
   });
 
   test("an older list shows its list with the last-read note", () => {

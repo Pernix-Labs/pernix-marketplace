@@ -1,7 +1,7 @@
 import type { Effort, ExpertDraft, RoleAgent } from "../api";
 import type { Fail } from "../client/http";
 import { refusal } from "../project/text";
-import { segsText } from "../text/labels";
+import { agentLabel, segsText } from "../text/labels";
 
 export const KEYS = ["name", "description", "instructions", "agent", "model", "effort"] as const;
 export type Key = (typeof KEYS)[number];
@@ -99,7 +99,7 @@ export function refused(f: Fail, agent?: string): { key?: Key; text: string } {
     const b = f.error.detail["bad-request"];
     const key = KEYS.find((k) => k === b.field);
     if (key === "agent" && !b.reason && agent)
-      return { key, text: `${agent} is not installed on this computer.` };
+      return { key, text: `${agentLabel(agent)} is not installed on this computer.` };
     if (key) return { key, text: b.reason ?? segsText(refusal(f).text) };
   }
   if (

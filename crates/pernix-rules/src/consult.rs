@@ -86,6 +86,13 @@ pub fn check<'l>(
         ConsultLine::Sent { .. } | ConsultLine::Stop { .. } => {
             let Some(ConsultLine::Started { by: asker, .. }) = open.filter(|_| end.is_none())
             else {
+                // F1: a stop of an answered chat checks who stops before the missing turn.
+                if let ConsultLine::Stop { by, .. } = line
+                    && let Some(ConsultLine::Started { by: last, .. }) = last_started(lines, id)
+                    && !may_stop(by, last)
+                {
+                    return Err(Refusal::StopWho);
+                }
                 return Err(Refusal::NoOpenTurn);
             };
             if let ConsultLine::Stop { by, .. } = line

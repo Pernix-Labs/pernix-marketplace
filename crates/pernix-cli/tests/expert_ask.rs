@@ -883,6 +883,12 @@ fn stop_by_asker_foreman_and_another_agent() {
         .find(|x| x["id"] == cs.as_str())
         .expect("session");
     assert_eq!(t["turns"][0]["answer"], "Late.", "{t}");
+    // F1: another agent stops the answered chat: refused, its terminal stays open.
+    let before = w.calls().iter().filter(|c| **c == close_key()).count();
+    let o = w.run(&other, &["expert", "stop", &cs]);
+    assert_eq!(code(&o), Some(10), "{}", dump(&o));
+    let after = w.calls().iter().filter(|c| **c == close_key()).count();
+    assert_eq!(after, before, "{:#?}", w.calls());
 }
 
 /// F1: stop after an answered turn closes the idle chat's terminal and exits 0.
@@ -1032,7 +1038,7 @@ fn start_checks_refuse_before_any_terminal() {
         &w,
         o,
         53,
-        "claude is not installed on this computer. Ask another expert or tell the human.",
+        "Claude is not installed on this computer. Ask another expert or tell the human.",
     );
     catalog(&mut w.d, &w.fakes, &["claude"], &["opus-5.5", "sonnet-5.5"]);
     // A paused project: refused as every agent start.
