@@ -6,7 +6,7 @@ import { Copyable } from "../ui/Copyable";
 import { Kv } from "./Details";
 import { Panel } from "./HistoryList";
 import { Panel as Part, stages } from "./panels";
-import { prView } from "./pr";
+import { ciWaiting, prView } from "./pr";
 
 const short = (sha: string) => sha.slice(0, 7);
 const ago = (ms: number, now: number) => {
@@ -29,7 +29,7 @@ function lastPushAt(v: ItemView): number | null {
   return null;
 }
 
-type Res = "PASS" | "FAIL" | "Running";
+type Res = "PASS" | "FAIL" | "Running" | "Waiting";
 const Result = ({ r }: { r: Res }) => (
   <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
 );
@@ -99,7 +99,9 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
     : typeof pr.ci === "object"
       ? "CI failed"
       : pr.ci === "pending"
-        ? "CI running"
+        ? ciWaiting(v)
+          ? "CI waiting"
+          : "CI running"
         : "Ready to merge";
   return (
     <>

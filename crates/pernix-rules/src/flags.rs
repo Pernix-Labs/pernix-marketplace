@@ -1,13 +1,13 @@
 //! Derived flags (R13, design "Flags"). Pure, no heap allocation (design D7).
 
 use pernix_model::{
-    CaseOutcome, Ci, DispatchHealth, DocGate, DocKind, FailClass, Flag, FlagKind, FlagReason,
-    FlagSet, Item, ItemType, Liveness, Millis, Observations, Op, PrVerdict, SealCheck, Stage,
-    Status, ThreadState, Until,
+    CaseOutcome, DispatchHealth, DocGate, DocKind, FailClass, Flag, FlagKind, FlagReason, FlagSet,
+    Item, ItemType, Liveness, Millis, Observations, Op, PrVerdict, SealCheck, Stage, Status,
+    ThreadState, Until,
 };
 
 use crate::board::Board;
-use crate::deps::{EdgeState, edge_state};
+use crate::deps::{EdgeState, ci_counts_green, edge_state};
 use crate::table::{linked_pr, live_pr, open_assignment};
 use crate::threads::{Turn, turn_at};
 
@@ -124,7 +124,7 @@ pub fn flags<B: Board>(
         raise(K::Attention, R::CiStalled, at);
     }
     if let Some(pr) = live_pr(item)
-        && pr.ci == Ci::Green
+        && ci_counts_green(item, pr, board)
     {
         // Review F3: an approval on another head counts as pending, as for `VerdictOnHead`.
         let on_head = pr.verdict_head == Some(pr.head) && item.head == Some(pr.head);

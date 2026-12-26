@@ -320,10 +320,25 @@ pub fn clear_leftover(data: &Path, start_of: &dyn Fn(u32) -> io::Result<u64>) {
         let _ = same;
         // Only our own temp dirs: the file is ours, but a damaged one must not delete elsewhere.
         if is_run_dir(&l.dir) {
-            let _ = std::fs::remove_dir_all(&l.dir);
+            remove_run_dir(&l.dir);
         }
     }
     let _ = std::fs::remove_file(&file);
+}
+
+const REMOVE_TRIES: u32 = 40;
+const REMOVE_WAIT: Duration = Duration::from_millis(50);
+
+/// Deletes a run's temp dir. A process that has just ended can still hold it (Windows), so it
+/// retries for up to about 2 s. `true` when the dir is gone; a missing dir counts as removed.
+fn remove_run_dir(dir: &Path) -> bool {
+    for _ in 0..REMOVE_TRIES {
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => std::thread::sleep(REMOVE_WAIT),
+            _ => return true,
+        }
+    }
+    !dir.exists()
 }
 
 fn is_run_dir(dir: &Path) -> bool {
@@ -376,6 +391,8 @@ impl Run {
         let Some(pid) = self.pid() else {
             return Ok(());
         };
+        // Before the overwrite: an earlier run's dir that stayed would lose its record here.
+        clear_leftover(data, start_of);
         let l = Leftover {
             pid,
             start: start_of(pid).ok(),
@@ -412,8 +429,10 @@ impl Drop for Run {
         if let Some(s) = self.spawned.take() {
             let _ = s.wait(Duration::ZERO, None);
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
-        if let Some(f) = &self.record {
+        // Record kept when the dir stays: clear_leftover removes it at the next start.
+        if remove_run_dir(&self.dir)
+            && let Some(f) = &self.record
+        {
             let _ = std::fs::remove_file(f);
         }
     }

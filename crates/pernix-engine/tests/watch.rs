@@ -981,6 +981,7 @@ fn auto_watch_q1_targets() {
     let board = IndexBoard {
         index: &index,
         matrix: &matrix,
+        ci: &pernix_engine::ci::Recorder::default(),
         in_progress: 0,
         auto_merge_default: false,
         auto_approve_default: true,
@@ -1754,6 +1755,7 @@ fn long_item_replay_linear() {
         let board = IndexBoard {
             index: &index,
             matrix: &matrix,
+            ci: &pernix_engine::ci::Recorder::default(),
             in_progress: 0,
             auto_merge_default: false,
             auto_approve_default: true,
@@ -2007,6 +2009,7 @@ fn merge_into_complete_cost_new_only() {
     let board = IndexBoard {
         index: &index,
         matrix: &matrix,
+        ci: &pernix_engine::ci::Recorder::default(),
         in_progress: 0,
         auto_merge_default: false,
         auto_approve_default: true,

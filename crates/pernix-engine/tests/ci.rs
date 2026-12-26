@@ -728,6 +728,7 @@ fn billing_all_fail_is_red_not_merge_ready() {
     let board = IndexBoard {
         index: core.index(),
         matrix: core.matrix(),
+        ci: &pernix_engine::ci::Recorder::default(),
         in_progress: core.in_progress(),
         auto_merge_default: false,
         auto_approve_default: true,
@@ -947,7 +948,7 @@ fn ready(w: &World, remote: Option<&str>, auto: bool) -> (Core, ItemId) {
         &mut core,
         id,
         "m1",
-        json!({"kind": "record-ci", "head": HEAD, "ci": "green"}),
+        json!({"kind": "record-ci", "head": HEAD, "ci": "green", "checks": [{"name": "build", "state": "pass", "at": 0}]}),
     );
     let v = json!({"kind": "record-verdict", "verdict": "approved"});
     try_cmd(&mut core, id, "m2", &foreman(), v).unwrap();
@@ -1100,7 +1101,7 @@ fn refusal_flags_and_waits_for_an_input() {
         &mut core,
         id,
         "m5",
-        json!({"kind": "record-ci", "head": HEAD, "ci": "green"}),
+        json!({"kind": "record-ci", "head": HEAD, "ci": "green", "checks": [{"name": "build", "state": "pass", "at": 0}]}),
     );
     assert_eq!(refused(&core, id), None);
     let ok = Ok(pr_round("OPEN", HEAD));
@@ -1292,7 +1293,7 @@ fn repo_sync_reads_ci_now() {
 fn default_on_queues_merge_at_once() {
     let w = World::new();
     let (mut core, id) = w.pr(Some("github.com/o/r"));
-    let green = json!({"kind": "record-ci", "head": HEAD, "ci": "green"});
+    let green = json!({"kind": "record-ci", "head": HEAD, "ci": "green", "checks": [{"name": "build", "state": "pass", "at": 0}]});
     sys(&mut core, id, "m1", green);
     let v = json!({"kind": "record-verdict", "verdict": "approved"});
     try_cmd(&mut core, id, "m2", &foreman(), v).unwrap();
@@ -1342,7 +1343,7 @@ fn merge_edge_target_merged_queues_dependent() {
     for (n, (by, kind)) in steps.into_iter().enumerate() {
         try_cmd(&mut core, a, &format!("a{n}"), by, kind).unwrap_or_else(|e| panic!("a{n}: {e}"));
     }
-    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green"});
+    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green", "checks": [{"name": "build", "state": "pass", "at": 0}]});
     sys(&mut core, a, "a9", green);
     let v = json!({"kind": "record-verdict", "verdict": "approved"});
     try_cmd(&mut core, a, "a10", &foreman(), v).unwrap();
@@ -1371,7 +1372,7 @@ fn stale_verdict_no_merge() {
     let w = World::new();
     let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
     push(HEAD_B).run(&mut core, id, 90);
-    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green"});
+    let green = json!({"kind": "record-ci", "head": HEAD_B, "ci": "green", "checks": [{"name": "build", "state": "pass", "at": 0}]});
     sys(&mut core, id, "m4", green);
     request(&mut core, id, "m5");
     assert!(core.merge_job(w.now()).is_none(), "verdict on H1, head H2");

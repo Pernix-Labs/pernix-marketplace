@@ -1139,6 +1139,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                ci: &self.ci,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
@@ -1424,6 +1425,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                ci: &self.ci,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
@@ -1605,6 +1607,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                ci: &self.ci,
                 in_progress: self.in_progress_for(Some(id)),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
@@ -1734,6 +1737,7 @@ impl Core {
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            ci: &self.ci,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
@@ -1876,6 +1880,7 @@ impl Core {
             let board = IndexBoard {
                 index: &self.index,
                 matrix: &self.matrix,
+                ci: &self.ci,
                 in_progress: self.in_progress_for(None),
                 auto_merge_default: self.auto_merge_default(),
                 auto_approve_default: self.auto_approve_default(),
@@ -2289,6 +2294,7 @@ impl Core {
                 &IndexBoard {
                     index: &self.index,
                     matrix: &self.matrix,
+                    ci: &self.ci,
                     in_progress: self.in_progress_for(None),
                     auto_merge_default: self.auto_merge_default(),
                     auto_approve_default: self.auto_approve_default(),
@@ -2456,6 +2462,7 @@ impl Core {
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            ci: &self.ci,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
@@ -2994,6 +3001,7 @@ impl Core {
         IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            ci: &self.ci,
             in_progress: 0,
             auto_merge_default: false,
             auto_approve_default: false,
@@ -4200,6 +4208,7 @@ impl Core {
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            ci: &self.ci,
             in_progress: self.in_progress_for(Some(id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
@@ -4632,6 +4641,7 @@ impl Core {
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
+            ci: &self.ci,
             in_progress: self.in_progress_for(Some(item.id)),
             auto_merge_default: self.auto_merge_default(),
             auto_approve_default: self.auto_approve_default(),
