@@ -254,7 +254,10 @@ impl Core {
         let Some(repo) = self.repos[slot].repo.as_mut() else {
             return false;
         };
-        let lines = repo.expert_assigns(id).unwrap_or_default();
+        // An unreadable file keeps the cached lines and reports no change, as `expert_lines` does.
+        let Ok(lines) = repo.expert_assigns(id) else {
+            return false;
+        };
         let before = self.expert_lines.get(&id).map_or(0, Vec::len);
         let changed = lines.len() != before;
         self.expert_lines.insert(id, lines);
