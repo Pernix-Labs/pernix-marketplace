@@ -102,7 +102,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: `pernix-api`: stale matrix gives `unknown`; `signed-out` is read again; `ok` kept until clock passes 5 min.
   - Gate: Rust gate, `pernix-store` (`--test assist`), `pernix-api` (`--lib`), `pernix-daemon` (`--test assist --test nospawn`), `pernix-cli` (`--test parity`).
 
-- [ ] 5 CLI: rename, draft, availability in list and show
+- [x] 5 CLI: rename, draft, availability in list and show
   - Deps: 4
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/http.rs, crates/pernix-cli/src/project.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/assist.rs, crates/pernix-daemon/tests/assist.rs
   - Agent: claude:claude-haiku-5-5:high
