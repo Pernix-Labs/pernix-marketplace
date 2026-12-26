@@ -7,4 +7,4 @@ export type EventDetail = { "op": Op } | { "changes-requested": { op: Op,
 /**
  * None: notes on the item description (`file` is `description`).
  */
-attachment?: string, file: string, submission: string, notes: number, read: string, } } | { "report": StoreErrorView } | { "attention": { reason: FlagReason, dispatch: string, } } | { "consultation": { consultation: string, } };
+attachment?: string, file: string, submission: string, notes: number, read: string, } } | { "report": StoreErrorView } | { "attention": { reason: FlagReason, dispatch: string, } } | { "consultation": { consultation: string, } } | { "item-experts": { item: string, } };

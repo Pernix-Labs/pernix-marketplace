@@ -656,6 +656,20 @@ pub fn run_role(
         let _ = writeln!(err, "orca not found: install Orca or put orca on PATH");
         return Local::Local.code();
     };
+    // The experts' lines end the coordinator's text (R5.1); an unreadable file adds none (R5.4).
+    if plan.experts_unread {
+        let _ = writeln!(
+            err,
+            "experts of {} can't be read: started without expert lines",
+            s.id
+        );
+    }
+    if !plan.experts.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for line in &plan.experts {
+        text.push_str(line);
+    }
     let agent = plan.entry.agent.as_str();
     let model = plan.entry.model.as_ref().map(|m| m.as_str());
     let effort = plan.entry.effort.map(|e| out::name(&e));

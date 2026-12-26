@@ -10,6 +10,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
+use pernix_engine::item_experts;
 use pernix_engine::lease::LeaseRef;
 use pernix_engine::orca::Published;
 use pernix_engine::prompt::start_prompt;
@@ -73,6 +74,7 @@ pub async fn start(
                 let (placement, base_branch) = placement(&p, caller.handle.as_str(), &r.repo);
                 let from = current(&p, caller.handle.as_str());
                 let standards = core.standards(id);
+                let (experts, _) = core.start_lines(id, None)?;
                 Ok(to_json(&plan(
                     core.matrix(),
                     standards.as_deref(),
@@ -83,6 +85,7 @@ pub async fn start(
                     placement,
                     base_branch,
                     from,
+                    &experts,
                 )))
             })
             .await
@@ -148,8 +151,10 @@ pub async fn role_start(
     let id = item_id(&id)?;
     let req: RoleStartRequest = parse(body, JSON_MAX)?;
     let actor = who.actor;
-    let entry = with_core(&c.app, move |core, _| {
-        Ok(core.role_start_check(id, &req, &actor)?)
+    let part = item_experts::role_part(req.role);
+    let (entry, (experts, experts_unread)) = with_core(&c.app, move |core, _| {
+        let entry = core.role_start_check(id, &req, &actor)?;
+        Ok((entry, core.start_lines(id, part)?))
     })
     .await?;
     // Only an agent passes the check: the Coordinator, verified by its Orca terminal.
@@ -163,6 +168,8 @@ pub async fn role_start(
         worktree,
         worktree_path,
         from: parse_handle(&handle).ok(),
+        experts,
+        experts_unread,
     }))
 }
 
@@ -193,6 +200,7 @@ fn plan(
     placement: Placement,
     base_branch: Option<Box<str>>,
     from: Option<Handle>,
+    experts: &[Box<str>],
 ) -> StartPlan {
     let entry = chosen.entry;
     let agent = entry.agent.as_str();
@@ -221,7 +229,7 @@ fn plan(
         from,
         name: format!("{}-{}", item.id, item.assignments.len() + 1).into(),
         task_title: format!("{} {}", item.id, item.title).into(),
-        prompt: start_prompt(item, standards).into(),
+        prompt: start_prompt(item, standards, experts).into(),
         // A Spec's or Task's assignee is its Coordinator; a Spike's has no role.
         role: (item.ty != ItemType::Spike).then(|| "coordinator".into()),
     }

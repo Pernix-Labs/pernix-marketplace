@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use common::support::Daemon;
 #[cfg(not(unix))]
 use common::support::outside_peer;
-use common::support::world::handle;
+use common::support::world::{REPO, fixture, handle};
 #[cfg(unix)]
 use common::support::{Chain, Hop, chain};
 use common::{
-    WORKER, claim_env, env_ref, fakes, fm_env, pernix, planned_as, prompt_files, receipt_fixture,
-    role_text, show, start_world_procs, start_world_with,
+    WORKER, claim_env, env_ref, expect, fakes, fm_env, pernix, planned_as, planned_in,
+    prompt_files, receipt_fixture, role_text, show, start_world_procs, start_world_with, until,
 };
 #[cfg(unix)]
 use pernix_api::peer::{ExecEnv, ProcInfo};
@@ -51,13 +51,27 @@ struct Rig {
     brief: PathBuf,
 }
 
+/// The Orca project the expert tests serve. Other rigs plan their item in `proj`.
+const KEY: &str = "project-1";
+
 fn rig(tag: &str) -> Rig {
+    rig_in(tag, "proj")
+}
+
+/// [`rig`] with the item in `project`. `KEY` is served from the Orca fixture, so experts can be
+/// added to it.
+fn rig_in(tag: &str, project: &str) -> Rig {
     let mut own = PathBuf::new();
     let (d, bin, orca, _) = start_world_with(tag, |d, _| {
         own = d.scratch.root.join("own");
         std::fs::create_dir_all(&own).unwrap();
         worktree_of_c(d, &own);
         enable_opencode(d);
+        if project == KEY {
+            let mut p = fixture("project.list.json");
+            p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+            std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).unwrap();
+        }
     });
     let dir = orca.parent().unwrap().to_path_buf();
     fakes(&bin, &["claude", "opencode", "agy"]);
@@ -90,7 +104,16 @@ fn rig(tag: &str) -> Rig {
     coordinator.retain(|(k, _)| *k != "ORCA_WORKTREE_ID");
     coordinator.push(("ORCA_WORKTREE_ID", wt.clone()));
     coordinator.extend(fm.iter().skip(claim_env("00").len()).cloned());
-    let id = planned_as(&d, &bin, "spec", "A", "claude", "opus-5.5", "high");
+    let id = planned_in(&d, &bin, "spec", "A", "claude", "opus-5.5", "high", project);
+    if project == KEY {
+        expect(&d, &bin, &[], &["orca", "read-now"], 0);
+        until("project served", || {
+            pernix(&d, &bin, &["project", "show", "--project", KEY], &[])
+                .status
+                .code()
+                == Some(0)
+        });
+    }
     let brief = d.scratch.root.join("brief.md");
     std::fs::write(&brief, "Write the spec.\n").unwrap();
     let link = [
@@ -824,4 +847,78 @@ fn replaced_role_is_refused_before_anything_starts() {
     assert_eq!(code, 20, "{err}");
     assert!(err.contains(".agents/agents/pernix-qa.md"), "{err}");
     assert!(steps(&r.dir).is_empty(), "{:?}", steps(&r.dir));
+}
+
+/// Project expert `name` with `about`; returns its id.
+fn add_expert(r: &Rig, name: &str, about: &str) -> String {
+    let (code, _, err) = run(
+        &r.d,
+        &r.bin,
+        &r.fm,
+        &[
+            "expert",
+            "add",
+            name,
+            "--about",
+            about,
+            "--persona",
+            "You are a DBA.",
+            "--project",
+            KEY,
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let shown = ["--json", "expert", "show", name, "--project", KEY];
+    let (code, out, err) = run(&r.d, &r.bin, &r.fm, &shown);
+    assert_eq!(code, 0, "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    v["id"].as_str().unwrap().to_owned()
+}
+
+/// Assigns expert `expert` to `part` of the rig's item, through the daemon's CLI listener.
+fn assign(r: &Rig, expert: &str, part: &str) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let path = format!("/api/items/{}/experts", r.id);
+    let body = json!({"op": "assign", "expert": expert, "part": part});
+    let reply = rt.block_on(
+        r.d.cli()
+            .header("idempotency-key", &format!("assign-{part}"))
+            .post_json(&path, &body),
+    );
+    assert_eq!(
+        reply.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+}
+
+/// R5.1, R5.2: the product's prompt holds the line of the requirements expert and not the line
+/// of the design expert.
+#[test]
+fn role_prompt_holds_the_line_of_its_part() {
+    let r = rig_in("role-expert-lines", KEY);
+    let dba = add_expert(&r, "PostgreSQL DBA", "Schema design");
+    let mongo = add_expert(&r, "Mongo DBA", "Document models");
+    assign(&r, &dba, "requirements");
+    assign(&r, &mongo, "design");
+    let dir = r.dir.clone();
+    let wt = r.wt.clone();
+    let ready = receipt_fixture("ready.json");
+    let product =
+        "claude --agent pernix:pernix-product --model opus --effort medium --permission-mode auto";
+    rules(&dir, &wt, &handle(WORKER), product, true, &ready, 0);
+    let coordinator = r.coordinator.clone();
+    let (code, _, err) = start(&r, &coordinator, "product", &["--json"]);
+    assert_eq!(code, 0, "{err}");
+    let prompt = std::fs::read_to_string(dir.join("fake-orca.spec")).unwrap();
+    let line = format!(
+        "Expert \"PostgreSQL DBA\" is assigned to this part. Ask it when it can help. Ask it about: Schema design Run: pernix expert ask \"PostgreSQL DBA\" --item {} \"<question>\"\n",
+        r.id
+    );
+    assert_eq!(prompt, format!("Write the spec.\n{line}"));
+    assert!(!prompt.contains("Mongo DBA"), "{prompt}");
 }

@@ -7,7 +7,8 @@ use crate::assignment::EndReason;
 use crate::dag::DagChange;
 use crate::docs::{Approval, DocKind, DocSet, DocState};
 use crate::error::Field;
-use crate::id::{AttachmentId, NoteId, PostId, SubmissionId, ThreadId};
+use crate::expert_assign::ItemPart;
+use crate::id::{AttachmentId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId};
 use crate::item::{Assignee, Dependency, Effort, Outcome, SpikeAccept};
 use crate::note::Note;
 use crate::pr::{Check, Ci, MergeRefusal, PrVerdict};
@@ -259,6 +260,25 @@ pub enum Op {
     /// The linked PR closed without a merge (`true`) or open again (`false`). Written by the
     /// CI loop only; no command or view names it (it_a420aa4cb8).
     PrClosed(bool),
+    /// Expert assignment, shown in the item History (it_6ecb454421 D7). Built from
+    /// `experts.jsonl` by the item view; the `history.jsonl` writer refuses these three.
+    ExpertAssigned {
+        expert: ProjectEventId,
+        name: Box<str>,
+        part: ItemPart,
+    },
+    /// `from` is the expert the row held before.
+    ExpertChanged {
+        from: ProjectEventId,
+        from_name: Box<str>,
+        expert: ProjectEventId,
+        name: Box<str>,
+        part: ItemPart,
+    },
+    ExpertUnassigned {
+        expert: ProjectEventId,
+        name: Box<str>,
+    },
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

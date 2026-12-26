@@ -1,5 +1,12 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Board, ConsultSessionView, EventKind, EventView, SystemStatus } from "./api";
+import type {
+  Board,
+  ConsultSessionView,
+  EventKind,
+  EventView,
+  ItemExperts,
+  SystemStatus,
+} from "./api";
 import { call, configureClient } from "./client/http";
 import * as client from "./client/routes";
 import { openStream } from "./client/stream";
@@ -330,4 +337,39 @@ export function useConsultations(id: string, enabled = true): ConsultSessionView
     };
   }, [id, enabled]);
   return list;
+}
+
+// A failed reread keeps the last view.
+export function useItemExperts(id: string) {
+  const [s, setS] = useState<{ v: ItemExperts | null; failed: boolean }>({
+    v: null,
+    failed: false,
+  });
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    // Only the latest read counts.
+    let gen = 0;
+    const load = () => {
+      const at = ++gen;
+      return call<ItemExperts>("GET", `/api/items/${id}/experts`).then(
+        (r) =>
+          alive &&
+          at === gen &&
+          setS((p) => (r.ok ? { v: r.value, failed: false } : { v: p.v, failed: p.v === null })),
+      );
+    };
+    void load();
+    const off = subscribe((e) => e.id.item === id && void load());
+    const offResync = onResync(() => void load());
+    const onProject = () => void load();
+    addEventListener("px-project", onProject);
+    return () => {
+      alive = false;
+      off();
+      offResync();
+      removeEventListener("px-project", onProject);
+    };
+  }, [id, reads]);
+  return { ...s, reload: () => setReads((n) => n + 1) };
 }

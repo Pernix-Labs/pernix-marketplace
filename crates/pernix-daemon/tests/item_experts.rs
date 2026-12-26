@@ -1,0 +1,472 @@
+//! Experts of an item over the listeners (it_6ecb454421 task 2): `GET` and `POST
+//! /api/items/{id}/experts`, History lines, rights, closed items and suggestions.
+
+mod support;
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use support::world::*;
+use support::{Client, Daemon, Reply};
+
+const KEY: &str = "project-1";
+
+/// Daemon over `r1` in Orca project `KEY`; returns once `KEY` is served.
+async fn world(tag: &str) -> (Daemon, String) {
+    let (d, session, _) = world_at(tag).await;
+    (d, session)
+}
+
+/// [`world`] plus the repo's main worktree, for lines written by hand.
+async fn world_at(tag: &str) -> (Daemon, String, std::path::PathBuf) {
+    let mut d = Daemon::new(tag);
+    // Claim-less CLI callers are `Human` (outside any Orca terminal).
+    d.procs = Some(support::outside_peer());
+    let main = one_repo(&d, "alice", &["a1"]);
+    let mut p = fixture("project.list.json");
+    p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+    std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    let session = seed_session(&d);
+    d.start();
+    served(&d, &session).await;
+    (d, session, main)
+}
+
+/// Returns once `KEY` is served.
+async fn served(d: &Daemon, session: &str) {
+    let h = human(d, session);
+    for _ in 0..100 {
+        if h.get(&format!("/api/project?project={KEY}")).await.status == 200 {
+            return;
+        }
+        h.post_json("/api/orca/read-now", &json!({})).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("project {KEY} never served");
+}
+
+/// A project expert; returns its id.
+async fn add_expert(h: &Client, k: &str, name: &str, about: &str) -> String {
+    let body = json!({"kind": "add-expert", "name": name, "description": about,
+        "instructions": "Secret persona text."});
+    let r = idem(h, k)
+        .post_json(&format!("/api/project/commands?project={KEY}"), &body)
+        .await;
+    ok(&r)["id"].as_str().expect("id").to_owned()
+}
+
+/// A Spec item of project `KEY`; returns its id.
+async fn spec(h: &Client, k: &str, title: &str) -> String {
+    let mut body = new_item("spec", title);
+    body["project"] = json!(KEY);
+    let r = idem(h, k).post_json("/api/items", &body).await;
+    ok(&r)["item"].as_str().expect("item id").to_owned()
+}
+
+async fn view(c: &Client, id: &str) -> Value {
+    ok(&c.get(&format!("/api/items/{id}/experts")).await)
+}
+
+async fn post(c: &Client, id: &str, k: &str, body: &Value) -> Reply {
+    idem(c, k)
+        .post_json(&format!("/api/items/{id}/experts"), body)
+        .await
+}
+
+/// History summaries of the expert lines, in shown order.
+async fn history(h: &Client, id: &str) -> Vec<Value> {
+    item(h, id).await["history"]
+        .as_array()
+        .expect("history")
+        .iter()
+        .map(|e| e["op"].clone())
+        .filter(|op| {
+            op.as_object()
+                .is_some_and(|o| o.keys().any(|k| k.starts_with("expert-")))
+        })
+        .collect()
+}
+
+/// R1.1, R1.4, R1.5, R1.9: assign, change part, replace and unassign, each in History; the UI
+/// stream gets `item-experts` after an append. No answer holds the instructions.
+#[tokio::test(flavor = "current_thread")]
+async fn assign_change_unassign_with_history() {
+    let (d, session) = world("ie-flow").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let mongo = add_expert(&h, "e2", "Mongo DBA", "Documents").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let mut sse = Sse::open(&d, &session, None).await;
+
+    let v = ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": dba, "part": "design"}),
+    )
+    .await);
+    assert_eq!(v["assigned"][0]["expert"], json!(dba), "{v}");
+    assert_eq!(v["assigned"][0]["part"], "design");
+    assert_eq!(v["assigned"][0]["state"], "here");
+    assert_eq!(v["assigned"][0]["asked"]["count"], 0);
+    assert_eq!(
+        v["choices"],
+        json!([{"expert": mongo, "name": "Mongo DBA", "agent": "claude", "model": "opus"}])
+    );
+    assert_eq!(
+        v["parts"],
+        json!(["whole", "requirements", "design", "test-cases", "tasks"])
+    );
+    assert!(!v.to_string().contains("Secret persona"), "{v}");
+    let frame = loop {
+        let f = sse
+            .next(Duration::from_secs(5))
+            .await
+            .expect("item-experts frame");
+        if f.contains("\"item-experts\"") {
+            break f;
+        }
+    };
+    assert!(frame.contains(&id), "{frame}");
+
+    let change = json!({"op": "change", "from": dba, "to": dba, "part": "whole"});
+    ok(&post(&h, &id, "a2", &change).await);
+    let replace = json!({"op": "change", "from": dba, "to": mongo, "part": "whole"});
+    let v = ok(&post(&h, &id, "a3", &replace).await);
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(v["assigned"][0]["name"], "Mongo DBA");
+    assert_eq!(v["assigned"][0]["model"], "opus");
+    let v = ok(&post(&h, &id, "a4", &json!({"op": "unassign", "expert": mongo})).await);
+    assert_eq!(v["assigned"], json!([]), "{v}");
+
+    assert_eq!(
+        history(&h, &id).await,
+        [
+            json!({"expert-assigned": {"expert": dba, "name": "PostgreSQL DBA", "part": "design"}}),
+            json!({"expert-changed": {"from": dba, "fromName": "PostgreSQL DBA", "expert": dba,
+                "name": "PostgreSQL DBA", "part": "whole"}}),
+            json!({"expert-changed": {"from": dba, "fromName": "PostgreSQL DBA", "expert": mongo,
+                "name": "Mongo DBA", "part": "whole"}}),
+            json!({"expert-unassigned": {"expert": mongo, "name": "Mongo DBA"}}),
+        ]
+    );
+}
+
+/// R2.1, R2.2: a renamed expert shows its new name; a removed one keeps its row with the
+/// stored name and state `removed-project`, and can still be unassigned.
+#[tokio::test(flavor = "current_thread")]
+async fn row_after_project_expert_is_removed() {
+    let (d, session) = world("ie-removed").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": dba, "part": "whole"}),
+    )
+    .await);
+    let edit = json!({"kind": "edit-expert", "expert": dba, "name": "Postgres DBA"});
+    ok(&idem(&h, "e2")
+        .post_json(&format!("/api/project/commands?project={KEY}"), &edit)
+        .await);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"][0]["name"], "Postgres DBA");
+    let model = v["assigned"][0]["model"].clone();
+    assert!(model.is_string(), "{v}");
+
+    let rm = json!({"kind": "rm-expert", "expert": dba});
+    ok(&idem(&h, "e3")
+        .post_json(&format!("/api/project/commands?project={KEY}"), &rm)
+        .await);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"][0]["state"], "removed-project", "{v}");
+    // The line stored the model (F2).
+    assert_eq!(v["assigned"][0]["model"], model, "{v}");
+    assert_eq!(v["assigned"][0]["name"], "PostgreSQL DBA");
+    assert_eq!(v["choices"], json!([]));
+    let e = err(
+        &post(
+            &h,
+            &id,
+            "a2",
+            &json!({"op": "change", "from": dba, "to": dba, "part": "design"}),
+        )
+        .await,
+        409,
+    );
+    assert!(text_of(&e).contains("This expert was removed."), "{e}");
+    let v = ok(&post(&h, &id, "a3", &json!({"op": "unassign", "expert": dba})).await);
+    assert_eq!(v["assigned"], json!([]), "{v}");
+}
+
+/// D2: the same key and body twice answer the same and write one line; another body under the
+/// key is refused.
+#[tokio::test(flavor = "current_thread")]
+async fn same_key_twice_writes_one_line() {
+    let (d, session) = world("ie-idem").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let body = json!({"op": "assign", "expert": dba, "part": "design"});
+    let first = ok(&post(&h, &id, "k1", &body).await);
+    let again = ok(&post(&h, &id, "k1", &body).await);
+    assert_eq!(first, again);
+    assert_eq!(history(&h, &id).await.len(), 1);
+    let other = json!({"op": "assign", "expert": dba, "part": "whole"});
+    err(&post(&h, &id, "k1", &other).await, 409);
+    assert_eq!(history(&h, &id).await.len(), 1);
+}
+
+/// R1.6, D11: an agent that is not the foreman is refused with 403 and the design text; the
+/// foreman may assign.
+#[tokio::test(flavor = "current_thread")]
+async fn other_agent_refused() {
+    let (d, session) = world("ie-who").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let body = json!({"op": "assign", "expert": dba, "part": "design"});
+    let e = err(&post(&agent(&d, "a1"), &id, "a1", &body).await, 403);
+    assert!(
+        text_of(&e).contains("Only the human or the foreman can assign experts. Ask the foreman."),
+        "{e}"
+    );
+    assert_eq!(view(&h, &id).await["assigned"], json!([]));
+}
+
+/// R1.8: a Done or Abandoned item refuses writes, keeps its rows and suggests nothing.
+#[tokio::test(flavor = "current_thread")]
+async fn closed_item_refused() {
+    let (d, session) = world("ie-closed").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    add_expert(&h, "e2", "Cache expert", "Redis").await;
+    let id = spec(&h, "i1", "Cache plan").await;
+    ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": dba, "part": "design"}),
+    )
+    .await);
+    assert_eq!(
+        view(&h, &id).await["suggested"].as_array().map(Vec::len),
+        Some(1)
+    );
+    ok(&cmd(&h, &id, "gone", &mv_reason("abandoned", "dropped")).await);
+    let v = view(&h, &id).await;
+    assert_eq!(v["suggested"], json!([]), "{v}");
+    assert_eq!(v["assigned"][0]["expert"], json!(dba));
+    let e = err(
+        &post(&h, &id, "a2", &json!({"op": "unassign", "expert": dba})).await,
+        409,
+    );
+    assert!(
+        text_of(&e).contains("This item is closed. Its experts can't be changed."),
+        "{e}"
+    );
+}
+
+/// R4.1, R4.3, R4.5: a suggestion follows a title edit, names the word and where it is.
+#[tokio::test(flavor = "current_thread")]
+async fn suggestion_follows_title_edit() {
+    let (d, session) = world("ie-suggest").await;
+    let h = human(&d, &session);
+    let mongo = add_expert(&h, "e1", "Mongo DBA", "MongoDB documents").await;
+    let id = spec(&h, "i1", "Plan the work").await;
+    assert_eq!(view(&h, &id).await["suggested"], json!([]));
+    ok(&cmd(
+        &h,
+        &id,
+        "t1",
+        &json!({"kind": "edit-title", "title": "Move to MongoDB"}),
+    )
+    .await);
+    let v = view(&h, &id).await;
+    assert_eq!(
+        v["suggested"],
+        json!([{"expert": mongo, "name": "Mongo DBA", "agent": "claude",
+            "reason": {"word": "MongoDB", "in": "title"}}]),
+        "{v}"
+    );
+}
+
+/// A global expert (global-experts D4); returns its id.
+async fn add_global(h: &Client, k: &str, name: &str, about: &str) -> String {
+    let body = json!({"kind": "add-expert", "name": name, "description": about,
+        "instructions": "Secret persona text."});
+    let r = idem(h, k).post_json("/api/experts/commands", &body).await;
+    ok(&r)["id"].as_str().expect("id").to_owned()
+}
+
+/// Task 7 (D4, D5, TC9 steps 4, 5): a global expert's line stores this computer; it is a choice
+/// and a normal row while it lives here, "removed-computer" after this computer removes it. A
+/// line whose id no history here knows, never asked on the item, is "only-on" with the stored
+/// computer, and Change keeps it.
+#[tokio::test(flavor = "current_thread")]
+async fn global_expert_rows_here_removed_and_only_on() {
+    let (mut d, session, main) = world_at("ie-global").await;
+    let h = human(&d, &session);
+    let helper = add_global(&h, "g1", "Release helper", "Release notes").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let v = view(&h, &id).await;
+    assert_eq!(
+        v["choices"],
+        json!([{"expert": helper, "name": "Release helper", "agent": "claude", "model": "opus"}]),
+        "{v}"
+    );
+    let v = ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": helper, "part": "whole"}),
+    )
+    .await);
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    assert!(v["assigned"][0].get("computer").is_none(), "{v}");
+
+    let rm = json!({"kind": "rm-expert", "expert": helper});
+    ok(&idem(&h, "g2").post_json("/api/experts/commands", &rm).await);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"][0]["state"], "removed-computer", "{v}");
+    assert_eq!(v["assigned"][0]["name"], "Release helper");
+    assert_eq!(v["choices"], json!([]));
+    d.stop();
+
+    // The line on disk names this computer; a second line takes an id no history here knows.
+    let dir = find_dir(&main, &id).expect("item dir");
+    let file = dir.join("experts.jsonl");
+    let text = std::fs::read_to_string(&file).expect("experts.jsonl");
+    let mut line: Value = serde_json::from_str(text.lines().next().expect("line")).expect("json");
+    assert!(
+        line["computer"].as_str().is_some_and(|c| !c.is_empty()),
+        "{line}"
+    );
+    let far = format!("{}f", &helper[..helper.len() - 1]);
+    let far = if far == helper {
+        format!("{}e", &helper[..helper.len() - 1])
+    } else {
+        far
+    };
+    // Written on a computer whose clock is far ahead: a later write here still folds after it
+    // (F11).
+    line["at"] = json!(4_102_444_800_000u64);
+    line["key"] = json!("a0-far");
+    line["expert"] = json!(far);
+    line["name"] = json!("Mongo DBA");
+    line["computer"] = json!("mac-7f3a");
+    std::fs::write(&file, format!("{text}{line}\n")).expect("write");
+    // A worker asked it on its own computer after an edit there: the rev is unknown here, the
+    // name and computer of the line still find the row (F12). An agent's ask names the agent
+    // and no role (F1).
+    let rev = format!("{}d", &far[..far.len() - 1]);
+    let rev = if rev == far || rev == helper {
+        format!("{}c", &far[..far.len() - 1])
+    } else {
+        rev
+    };
+    let worker = json!({"agent": {"handle": handle("07"), "agent": "claude", "model": null,
+        "foreman": false}});
+    let started = json!({"line": "started", "id": "cs_3f9a12bc04", "turn": 1,
+        "at": 1_767_225_600_100u64, "by": worker, "expert": "global", "rev": rev,
+        "name": "Mongo DBA", "agent": {"agent": "claude"}, "machine": "mac-7f3a",
+        "terminal": handle("07"), "q": "Which index?", "files": []});
+    std::fs::write(dir.join("consultations.jsonl"), format!("{started}\n")).expect("consults");
+    d.scratch.ok(&dir, &["add", "-A", "."]);
+    let who = [
+        "-c",
+        "user.name=Scratch",
+        "-c",
+        "user.email=scratch@example.invalid",
+    ];
+    d.scratch.ok(
+        &dir,
+        &[&who[..], &["commit", "-q", "-m", "far line"]].concat(),
+    );
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+    let v = view(&h, &id).await;
+    let row = v["assigned"]
+        .as_array()
+        .expect("assigned")
+        .iter()
+        .find(|r| r["expert"] == json!(far))
+        .cloned()
+        .expect("far row");
+    assert_eq!(row["state"], "only-on", "{v}");
+    assert_eq!(row["computer"], "mac-7f3a", "{v}");
+    assert_eq!(row["name"], "Mongo DBA");
+    assert_eq!(
+        row["asked"],
+        json!({"count": 1, "lastBy": worker, "lastRole": null, "lastAt": 1_767_225_600_100u64}),
+        "{v}"
+    );
+    let v = ok(&post(
+        &h,
+        &id,
+        "a2",
+        &json!({"op": "change", "from": far, "to": far, "part": "design"}),
+    )
+    .await);
+    let row = v["assigned"]
+        .as_array()
+        .expect("assigned")
+        .iter()
+        .find(|r| r["expert"] == json!(far))
+        .cloned()
+        .expect("far row");
+    assert_eq!(row["part"], "design", "{v}");
+    assert_eq!(row["computer"], "mac-7f3a", "{v}");
+    let v = ok(&post(&h, &id, "a3", &json!({"op": "unassign", "expert": far})).await);
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
+}
+
+/// The refusal text of an error body, wherever the detail puts it.
+fn text_of(e: &Value) -> String {
+    e.to_string()
+}
+
+/// Foreman ruling msg_fd33553624ce (F3, F5): a live project expert with the name of an assigned
+/// global one stands in for it: one row, its id and "Ask it about", Change of the part alone
+/// accepted. Unassign leaves no line behind that could bring the global row back.
+#[tokio::test(flavor = "current_thread")]
+async fn project_expert_stands_in_for_a_global_one() {
+    let (d, session) = world("ie-stand-in").await;
+    let h = human(&d, &session);
+    let g = add_global(&h, "g1", "Mongo DBA", "Documents").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let other = spec(&h, "i2", "Other plan").await;
+    let assign = json!({"op": "assign", "expert": g, "part": "whole"});
+    ok(&post(&h, &id, "a1", &assign).await);
+    ok(&post(&h, &other, "b1", &assign).await);
+    let p = add_expert(&h, "e1", "Mongo DBA", "Indexes on documents").await;
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(v["assigned"][0]["expert"], json!(p), "{v}");
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    assert_eq!(
+        v["assigned"][0]["description"], "Indexes on documents",
+        "{v}"
+    );
+    let change = json!({"op": "change", "from": p, "to": p, "part": "design"});
+    let v = ok(&post(&h, &id, "a2", &change).await);
+    assert_eq!(v["assigned"][0]["part"], "design", "{v}");
+    let un = json!({"op": "unassign", "expert": p});
+    assert_eq!(
+        ok(&post(&h, &other, "b2", &un).await)["assigned"],
+        json!([])
+    );
+    // The same key again answers the same.
+    assert_eq!(
+        ok(&post(&h, &other, "b2", &un).await)["assigned"],
+        json!([])
+    );
+    let rm = json!({"kind": "rm-expert", "expert": p});
+    ok(&idem(&h, "e2")
+        .post_json(&format!("/api/project/commands?project={KEY}"), &rm)
+        .await);
+    assert_eq!(view(&h, &other).await["assigned"], json!([]));
+}

@@ -585,6 +585,10 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Size { .. } => 60,
         Op::Category { .. } => 61,
         Op::PrClosed(_) => 62,
+        // Never in `history.jsonl` (the writer refuses them): their names are not in `OP_NAMES`.
+        Op::ExpertAssigned { .. } => return "expert-assigned",
+        Op::ExpertChanged { .. } => return "expert-changed",
+        Op::ExpertUnassigned { .. } => return "expert-unassigned",
     };
     OP_NAMES[i]
 }

@@ -7,6 +7,7 @@ pub mod conn;
 pub mod exit;
 pub mod expert;
 pub mod expert_ask;
+pub mod expert_assign;
 pub mod forms;
 pub mod http;
 pub mod line;

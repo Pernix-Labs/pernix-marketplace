@@ -386,6 +386,14 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "Only a start for you takes a quote.";
       case "experts-who":
         return "Only the human or the foreman can change experts. Ask the foreman.";
+      case "expert-assign-who":
+        return "Only the human or the foreman can assign experts. Ask the foreman.";
+      case "expert-removed":
+        return "This expert was removed. Pick another one.";
+      case "expert-item-closed":
+        return "This item is closed. Its experts can't be changed.";
+      case "part-not-on-item":
+        return "This item has no such part. Pick another one.";
       case "category-required":
         return "The foreman names a category: Feature, Bug, NFR or Chore.";
       case "line-count-required":
@@ -429,6 +437,10 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         : "Only the human, or the foreman on the human's word, can close an item without a pull request.";
     return `${cap(roleText(v.role))} may not ${actionText(v.action)}.`;
   }
+  if ("expert-already-assigned" in e)
+    return `"${e["expert-already-assigned"].name}" is already assigned to this item. Change it instead.`;
+  if ("expert-not-assigned" in e)
+    return `"${e["expert-not-assigned"].name}" is not assigned to this item any more.`;
   if ("human-only" in e) return `Only you may ${actionText(e["human-only"].action)}.`;
   if ("field-locked" in e) {
     const { field, status } = e["field-locked"];

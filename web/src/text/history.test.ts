@@ -126,6 +126,17 @@ const ops = variants<Op>()(
     },
   },
   { "pr-closed": true },
+  { "expert-assigned": { expert: "pe_1", name: "PostgreSQL DBA", part: "design" } },
+  {
+    "expert-changed": {
+      from: "pe_1",
+      fromName: "PostgreSQL DBA",
+      expert: "pe_2",
+      name: "Mongo DBA",
+      part: "whole",
+    },
+  },
+  { "expert-unassigned": { expert: "pe_1", name: "PostgreSQL DBA" } },
   { priority: { from: "medium", to: "high", quote: "customer ask" } },
   { size: { from: "small", to: "large" } },
   { category: { from: "bug", to: "chore" } },

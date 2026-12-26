@@ -1000,6 +1000,10 @@ fn op_dto<'e>(
         },
         Op::PrConflict(x) => D::PrConflict { conflict: *x },
         Op::PrClosed(x) => D::PrClosed { closed: *x },
+        // The item view builds these from `experts.jsonl`; `history.jsonl` never carries them (D7).
+        Op::ExpertAssigned { .. } | Op::ExpertChanged { .. } | Op::ExpertUnassigned { .. } => {
+            return Err(Corruption::Name);
+        }
         Op::PrVerdict(x) => D::PrVerdict {
             verdict: b(pr_verdict_name(*x)),
         },

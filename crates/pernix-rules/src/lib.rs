@@ -19,6 +19,7 @@ pub mod dag;
 mod deps;
 mod docs;
 pub mod expert;
+pub mod expert_assign;
 mod fields;
 mod flags;
 mod idem;
