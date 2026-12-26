@@ -209,7 +209,11 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
     let (loaded_tx, loaded) = tokio::sync::watch::channel(false);
-    let assist = Arc::new(assist::Assist::new(data.0.clone(), start_of(procs.clone())));
+    let assist = Arc::new(assist::Assist::new(
+        data.0.clone(),
+        start_of(procs.clone()),
+        Arc::clone(&clock),
+    ));
     let parts = Parts {
         core: Arc::clone(&core),
         shared: Arc::clone(&shared),
