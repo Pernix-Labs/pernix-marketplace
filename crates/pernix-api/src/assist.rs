@@ -5,6 +5,7 @@
 //! tree ends, is reaped, its temp dir deleted, and only then is the slot free. No clock ends a
 //! run. pernixd stop cancels and reaps it before exit.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,11 +21,11 @@ use axum::http::header::CONTENT_TYPE;
 use axum::response::Response;
 use bytes::Bytes;
 use hyper::body::{Body as HttpBody, Frame};
-use pernix_engine::CoreError;
 use pernix_engine::identity::StartOf;
-use pernix_engine::rules::matrix::{Matrix, ModelEntry};
+use pernix_engine::rules::matrix::{Matrix, MatrixSource, ModelEntry};
+use pernix_engine::{Clock, CoreError};
 use pernix_model::expert::{check_description, check_persona};
-use pernix_model::wire::ExpertDraft;
+use pernix_model::wire::{ExpertAvailability, ExpertDraft};
 use pernix_model::{EXPERT_AGENTS, Effort, ExpertName, RuleError};
 use pernix_store::assist::{self as run, Claude, Reply, Run};
 use pernix_store::child::Out;
@@ -35,7 +36,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::errors::ApiError;
 use crate::listen::Listener;
 use crate::project::reveal_instructions;
-use crate::routes::{Conn, Gate, JSON_MAX, Who, only, parse, with_core};
+use crate::routes::{Conn, Gate, JSON_MAX, Who, only, parse, to_json, with_core};
 
 /// Blank line spacing: a write is how a closed connection is noticed, so this bounds how long
 /// a run outlives its closed request.
@@ -60,6 +61,7 @@ pub struct Assist {
     slot: watch::Sender<Slot>,
     data: PathBuf,
     start_of: StartOf,
+    pub(crate) avail: Avail,
 }
 
 impl std::fmt::Debug for Assist {
@@ -82,13 +84,14 @@ struct Open {
 
 impl Assist {
     /// Ends a run a hard kill left behind, before any new one can start.
-    pub(crate) fn new(data: PathBuf, start_of: StartOf) -> Assist {
+    pub(crate) fn new(data: PathBuf, start_of: StartOf, clock: Arc<dyn Clock>) -> Assist {
         run::clear_leftover(&data, &*start_of);
         Assist {
             hook: Mutex::new(None),
             slot: watch::Sender::new(Slot::default()),
             data,
             start_of,
+            avail: Avail::new(clock),
         }
     }
 
@@ -160,6 +163,138 @@ impl Assist {
     }
 }
 
+/// How long a fresh `ok` is kept (D9).
+const FRESH_MS: u64 = 5 * 60 * 1000;
+
+/// Claude's sign-in read: `Some(loggedIn)`, `None` when unreadable (D9).
+type Probe = dyn Fn(&Claude) -> Option<bool> + Send + Sync;
+
+fn signed_probe(c: &Claude) -> Option<bool> {
+    run::signed_in(c, &AtomicBool::new(false))
+}
+
+/// What the cache knows: when `ok` was seen, and the result of the last finished probe.
+#[derive(Default)]
+struct Seen {
+    ok_at: Option<u64>,
+    /// Finished probes, so a reader that waited can tell one ended while it waited.
+    done: u64,
+    last: Option<bool>,
+}
+
+/// Expert availability (D9). One probe runs at a time; a reader that waited for it takes its
+/// result, so parallel reads share one process. Only `ok` is kept.
+pub struct Avail {
+    clock: Arc<dyn Clock>,
+    probe: Arc<Probe>,
+    seen: Mutex<Seen>,
+    gate: tokio::sync::Mutex<()>,
+}
+
+impl Avail {
+    fn new(clock: Arc<dyn Clock>) -> Avail {
+        Avail::with(clock, Arc::new(signed_probe))
+    }
+
+    fn with(clock: Arc<dyn Clock>, probe: Arc<Probe>) -> Avail {
+        Avail {
+            clock,
+            probe,
+            seen: Mutex::new(Seen::default()),
+            gate: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// A finished draft: `{"draft"}` stores `ok`, `signed-out` drops it. Other lines change nothing.
+    fn note(&self, line: &serde_json::Value) {
+        let ok = if line.get("draft").is_some() {
+            true
+        } else if line.get("error").and_then(serde_json::Value::as_str) == Some("signed-out") {
+            false
+        } else {
+            return;
+        };
+        let now = self.clock.mono_ms();
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ok_at = ok.then_some(now);
+    }
+
+    /// Claude's sign-in. A fresh `ok` answers without a probe. Otherwise a reader probes, unless
+    /// a probe ended while it waited: then it takes that result.
+    async fn signed_in(&self, claude: &Claude) -> Option<bool> {
+        let before = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .done;
+        let _gate = self.gate.lock().await;
+        {
+            let s = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            let now = self.clock.mono_ms();
+            if s.ok_at.is_some_and(|t| now.saturating_sub(t) <= FRESH_MS) {
+                return Some(true);
+            }
+            if s.done != before {
+                return s.last;
+            }
+        }
+        let (tx, rx) = oneshot::channel();
+        let (c, probe) = (claude.clone(), Arc::clone(&self.probe));
+        std::thread::Builder::new()
+            .name("pernix-signed-in".into())
+            .spawn(move || {
+                let _ = tx.send(probe(&c));
+            })
+            .ok()?;
+        let r = rx.await.ok().flatten();
+        let now = self.clock.mono_ms();
+        let mut s = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        s.done += 1;
+        s.last = r;
+        s.ok_at = (r == Some(true)).then_some(now);
+        r
+    }
+
+    /// D9 state of each expert agent. The matrix decides `not-installed` and `unknown`; the
+    /// sign-in decides the rest.
+    pub(crate) async fn states(
+        &self,
+        m: &Matrix,
+        claude: Option<Claude>,
+    ) -> BTreeMap<&'static str, ExpertAvailability> {
+        let mut out = BTreeMap::new();
+        for agent in EXPERT_AGENTS {
+            let state = match (m.source, claude.as_ref()) {
+                (MatrixSource::Stale | MatrixSource::Unavailable, _) => ExpertAvailability::Unknown,
+                _ if m.agent(agent).is_none() => ExpertAvailability::NotInstalled,
+                (_, None) => ExpertAvailability::Unknown,
+                (_, Some(c)) => match self.signed_in(c).await {
+                    Some(true) => ExpertAvailability::Ok,
+                    Some(false) => ExpertAvailability::SignedOut,
+                    None => ExpertAvailability::Unknown,
+                },
+            };
+            out.insert(agent, state);
+        }
+        out
+    }
+}
+
+/// `GET /api/experts/availability` (D9): read when asked, never by `GET /api/project`.
+pub(crate) async fn availability(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Ui)?;
+    let assist = Arc::clone(&c.app.assist);
+    let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+    let claude = assist.claude().map(|(claude, _)| claude);
+    Ok(to_json(&assist.avail.states(&matrix, claude).await))
+}
+
 /// The slot and the run in it: dropped, the run ends and is reaped, then the slot is free.
 struct Held {
     run: Option<Run>,
@@ -222,6 +357,9 @@ pub(crate) async fn draft(
                 Ok(None) => None,
                 Err(_) => Some(json!({ "error": "bad-reply" })),
             };
+            if let Some(l) = &l {
+                held.assist.avail.note(l);
+            }
             drop(held);
             if let Some(done) = done {
                 let _ = done.send(dir);
@@ -397,5 +535,96 @@ impl HttpBody for Lines {
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
         self.rx.poll_recv(cx).map(|f| f.map(|b| Ok(Frame::data(b))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, AtomicUsize};
+
+    use pernix_model::Millis;
+
+    use super::*;
+
+    /// Monotonic time the test moves by hand.
+    struct Ticks(AtomicU64);
+
+    impl Clock for Ticks {
+        fn now(&self) -> Millis {
+            Millis(0)
+        }
+        fn mono_ms(&self) -> u64 {
+            self.0.load(Ordering::Acquire)
+        }
+    }
+
+    /// Avail whose probe answers `answer` and counts its calls.
+    fn fixture(answer: Option<bool>) -> (Arc<Ticks>, Arc<AtomicUsize>, Avail) {
+        let clock = Arc::new(Ticks(AtomicU64::new(0)));
+        let probes = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&probes);
+        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+            n.fetch_add(1, Ordering::AcqRel);
+            answer
+        });
+        (Arc::clone(&clock), probes, Avail::with(clock, probe))
+    }
+
+    fn claude() -> Option<Claude> {
+        Some(Claude {
+            exe: PathBuf::from("claude"),
+            env: Vec::new(),
+        })
+    }
+
+    fn stale() -> Matrix {
+        let mut m = Matrix::placeholder();
+        m.source = MatrixSource::Stale;
+        m
+    }
+
+    #[tokio::test]
+    async fn stale_matrix_gives_unknown() {
+        let (_, probes, avail) = fixture(Some(true));
+        let s = avail.states(&stale(), claude()).await;
+        assert_eq!(s["claude"], ExpertAvailability::Unknown);
+        assert_eq!(probes.load(Ordering::Acquire), 0);
+    }
+
+    #[tokio::test]
+    async fn signed_out_is_read_again() {
+        let (_, probes, avail) = fixture(Some(false));
+        let m = Matrix::placeholder();
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::SignedOut
+        );
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::SignedOut
+        );
+        assert_eq!(probes.load(Ordering::Acquire), 2);
+    }
+
+    #[tokio::test]
+    async fn ok_kept_until_clock_passes_five_minutes() {
+        let (clock, probes, avail) = fixture(Some(true));
+        let m = Matrix::placeholder();
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::Ok
+        );
+        clock.0.store(FRESH_MS, Ordering::Release);
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::Ok
+        );
+        assert_eq!(probes.load(Ordering::Acquire), 1);
+        clock.0.store(FRESH_MS + 1, Ordering::Release);
+        assert_eq!(
+            avail.states(&m, claude()).await["claude"],
+            ExpertAvailability::Ok
+        );
+        assert_eq!(probes.load(Ordering::Acquire), 2);
     }
 }

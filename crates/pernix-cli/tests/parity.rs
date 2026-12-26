@@ -8,7 +8,7 @@ use pernix_cli::forms::FORMS;
 use pernix_model::wire::CmdTag;
 
 /// UI-only routes and why (R4.3).
-const UI_ONLY: [(&str, &str, &str); 8] = [
+const UI_ONLY: [(&str, &str, &str); 9] = [
     ("POST", "/api/session", "UI-only token exchange (P5 R5.7)"),
     (
         "POST",
@@ -44,6 +44,11 @@ const UI_ONLY: [(&str, &str, &str); 8] = [
         "POST",
         "/api/experts/draft",
         "UI-only until `pernix expert draft` (expert-settings task 5)",
+    ),
+    (
+        "GET",
+        "/api/experts/availability",
+        "UI-only until `pernix expert list` shows availability (expert-settings task 5)",
     ),
 ];
 
@@ -107,7 +112,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 69);
+    assert_eq!(ROUTES.len(), 70);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
