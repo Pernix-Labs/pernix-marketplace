@@ -446,6 +446,9 @@ mod tests {
             last_assistant_message: Some("Yes.".into()),
             program_kind: None,
             program_message: None,
+            wait_source: None,
+            wait_reason: None,
+            wait_since: None,
         }]);
         let end = stop_in(&mut w.core, w.id, w.cs, &Actor::Human, Some(&snap)).unwrap();
         assert!(

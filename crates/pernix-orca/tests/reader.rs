@@ -10,6 +10,7 @@ use std::time::Duration;
 use pernix_orca::fake::{FakeRuntime, Script};
 use pernix_orca::{
     BlockedSource, CliEnv, Config, Method, OrcaState, Path, Reader, Reason, Sections, Timeouts,
+    WaitKind, wait_kind,
 };
 
 const H1: &str = "term_00000000-0000-4000-8000-000000000001";
@@ -1046,4 +1047,38 @@ fn runtime_change_mid_incremental_run_list_finishes_a_full_read() {
     r.tick(2 * S);
     // Read to the end (run_2 deleted in Orca), not replaced by page 1 alone.
     assert_eq!(run_ids(&r), ["run_3", "run_1"]);
+}
+
+#[test]
+fn wait_kind_maps_each_d4_row_and_unknown_codes() {
+    let k = wait_kind;
+    assert_eq!(
+        k(None, Some("agent-trust-workspace"), false),
+        WaitKind::Trust
+    );
+    assert_eq!(
+        k(None, Some("codex-trust-workspace"), false),
+        WaitKind::Trust
+    );
+    assert_eq!(
+        k(None, Some("agent-approval-prompt"), false),
+        WaitKind::Permission
+    );
+    assert_eq!(
+        k(None, Some("agent-interactive-prompt"), false),
+        WaitKind::Permission
+    );
+    assert_eq!(
+        k(None, Some("codex-interactive-prompt"), false),
+        WaitKind::Permission
+    );
+    assert_eq!(k(Some("hook"), None, false), WaitKind::Permission);
+    assert_eq!(k(Some("title"), None, false), WaitKind::Permission);
+    assert_eq!(k(Some("prompt-text"), None, true), WaitKind::Permission);
+    assert_eq!(
+        k(None, Some("agent-sign-in-prompt"), false),
+        WaitKind::SignIn
+    );
+    assert_eq!(k(None, Some("agent-future-prompt"), false), WaitKind::Other);
+    assert_eq!(k(None, None, false), WaitKind::Other);
 }

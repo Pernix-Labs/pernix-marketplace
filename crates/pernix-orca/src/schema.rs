@@ -298,6 +298,8 @@ enum Ty {
     AnyStr(u32),
     /// Nested object; its fields' slots belong to the enclosing row.
     Obj(&'static [F]),
+    /// Object whose kept fields are walked, marked `Present` at the slot; other shapes as `Any`.
+    Wait(&'static [F]),
     /// Array of strings; non-string elements dropped.
     Strs(u32),
     /// Array kept as its length.
@@ -314,7 +316,7 @@ impl Ty {
             Ty::Num => JsonType::Num,
             Ty::Bool => JsonType::Bool,
             Ty::Any | Ty::AnyStr(_) => JsonType::Any,
-            Ty::Obj(_) => JsonType::Obj,
+            Ty::Obj(_) | Ty::Wait(_) => JsonType::Obj,
             Ty::Strs(_) | Ty::Count | Ty::Ids | Ty::Rows(_) => JsonType::Arr,
         }
     }
@@ -433,7 +435,15 @@ const AGENT: Table = Table {
         req("state", Ty::Str(ID), 1),
         opt("parentPaneKey", Ty::StrN(PATH), 2),
         opt("agentType", Ty::StrN(ID), 3),
-        opt("agentWait", Ty::Any, 4),
+        opt(
+            "agentWait",
+            Ty::Wait(&[
+                opt("source", Ty::StrN(ID), 10),
+                opt("reason", Ty::StrN(ID), 11),
+                opt("since", Ty::Num, 12),
+            ]),
+            4,
+        ),
         opt(
             "programStatus",
             Ty::Obj(&[
@@ -640,7 +650,7 @@ fn fields(method: Method, path: Path) -> &'static [F] {
 // ---- walker ----
 
 /// Kept values of one object (row or top level), indexed by `F::slot`.
-const N: usize = 12;
+const N: usize = 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum V {
@@ -954,6 +964,10 @@ impl Walk<'_, '_> {
     fn field(&mut self, f: &F, vals: &mut [V; N]) -> Result<Option<Bad>, Stop> {
         let tok = self.sc.next_token()?.ok_or(BAD)?;
         let got = match (f.ty, tok) {
+            (Ty::Wait(sub), Token::ObjStart) => {
+                set(vals, f.slot, V::Present);
+                return self.obj(sub, vals);
+            }
             (Ty::Obj(sub), Token::ObjStart) => return self.obj(sub, vals),
             (Ty::Rows(t), Token::ArrStart) => return self.rows(t, f.slot, vals),
             (Ty::Strs(cap), Token::ArrStart) => return self.strs(cap, f.slot, vals),
@@ -974,11 +988,11 @@ impl Walk<'_, '_> {
                 set(vals, f.slot, V::Str(s));
                 return Ok(None);
             }
-            (Ty::StrN(_) | Ty::Any | Ty::AnyStr(_), Token::Null) => {
+            (Ty::StrN(_) | Ty::Any | Ty::Wait(_) | Ty::AnyStr(_), Token::Null) => {
                 set(vals, f.slot, V::Null);
                 return Ok(None);
             }
-            (Ty::Any | Ty::AnyStr(_), t) => {
+            (Ty::Any | Ty::Wait(_) | Ty::AnyStr(_), t) => {
                 self.skip_rest(t)?;
                 set(vals, f.slot, V::Present);
                 return Ok(None);
@@ -1302,6 +1316,9 @@ impl Walk<'_, '_> {
                     last_assistant_message: o(r[8])?,
                     program_kind: o(r[5])?,
                     program_message: o(r[9])?,
+                    wait_source: o(r[10])?,
+                    wait_reason: o(r[11])?,
+                    wait_since: num(r[12]),
                 });
             }
             Kind::Worker => out.workers.push(Worker {
@@ -1885,6 +1902,41 @@ mod tests {
       {"agents":[{"paneKey":"t2:l1","state":"idle","programStatus":{"kind":"permission","message":"m"}},{"paneKey":"t2:l2","state":"idle"}],"worktreeId":"r1::/h/u/b","repoId":"r1","path":"/h/u/b","parentWorktreeId":null}]}"#;
 
     #[test]
+    fn ps_agent_wait_keeps_source_reason_and_since() {
+        let j = r#"{"worktrees":[{"worktreeId":"w","repoId":"r","path":"/p","agents":[
+            {"paneKey":"a","state":"waiting","agentWait":{"source":"prompt-text","reason":"agent-trust-workspace","since":42}},
+            {"paneKey":"b","state":"working","agentWait":null},
+            {"paneKey":"c","state":"waiting","agentWait":"odd"}]}]}"#;
+        let Built::Ps { agents, .. } = built(Method::WorktreePs, j) else {
+            panic!()
+        };
+        let got: Vec<_> = agents
+            .iter()
+            .map(|a| {
+                (
+                    a.blocked,
+                    a.wait_source.as_deref(),
+                    a.wait_reason.as_deref(),
+                    a.wait_since,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    Some(true),
+                    Some("prompt-text"),
+                    Some("agent-trust-workspace"),
+                    Some(42)
+                ),
+                (Some(false), None, None, None),
+                (Some(true), None, None, None),
+            ]
+        );
+    }
+
+    #[test]
     fn ps_builds_worktrees_and_agents_with_blocked_flag() {
         let (c, s) = chk(Method::WorktreePs, PS_J);
         assert_eq!(c.changed, Sections::WORKTREES | Sections::AGENTS);
@@ -2009,12 +2061,14 @@ mod tests {
         let swapped = PS_J.replace("r1::/h/u/a", "r1::/h/u/z");
         let y = chk(Method::WorktreePs, &swapped).1;
         assert_ne!(x.b, y.b);
-        // Ignored: displayName, preview, agentWait contents.
+        // Ignored: displayName, preview.
         let noisy = PS_J
             .replace(r#""displayName":"a""#, r#""displayName":"b""#)
-            .replace(r#""preview":"p""#, r#""preview":"q""#)
-            .replace(r#"{"since":5}"#, r#"{"since":6}"#);
+            .replace(r#""preview":"p""#, r#""preview":"q""#);
         assert!(same(Method::WorktreePs, PS_J, &noisy));
+        // Kept: a new wait `since` publishes a change (D1).
+        let waited = PS_J.replace(r#"{"since":5}"#, r#"{"since":6}"#);
+        assert!(!same(Method::WorktreePs, PS_J, &waited));
         // Kept: the permission text an expert turn shows (experts D6a 5).
         let asked = PS_J.replace(r#""message":"m""#, r#""message":"n""#);
         assert!(!same(Method::WorktreePs, PS_J, &asked));

@@ -698,6 +698,9 @@ pub(crate) mod tests {
             last_assistant_message: None,
             program_kind: None,
             program_message: None,
+            wait_source: None,
+            wait_reason: None,
+            wait_since: None,
         }
     }
 
