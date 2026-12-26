@@ -1,32 +1,37 @@
 ---
 status: pending-review
 createdAt: 2026-12-26T17:30:00Z
-updatedAt: 2026-12-26T19:45:00Z
+updatedAt: 2026-12-26T21:40:00Z
 approvedAt: null
 ---
 
 # Design: Agents look the same everywhere in Pernix
 
 **Spec ID:** 2026-12-26-agent-display
-**Requirements:** [requirements.md](./requirements.md)
+**Requirements:** [requirements.md](./requirements.md) (amended, approved `8fb8bb772`)
 
-## For the human (thread text)
+## For the human (round 2: what changed since your answer)
 
-1. Every agent shows the same way: its logo, then the model ("Opus 5.5"), then effort as bars and a word ("▮▮▮ high").
-2. One element shows an agent (E1) and one chooses agent, model and effort (E2). Same look on cards, item page, Settings, threads and forms.
-3. Codex gets its real logo on a white tile. The green "C" goes.
-4. Names are the same everywhere: Claude, Codex, OpenCode, Antigravity, and short model names ("GPT-5", not "gpt-5").
-5. Point at a logo for its name. On the phone, the item page writes the agent's name under the model.
-6. The foreman shows as "Foreman" with its agent's logo. Posts no longer pass the foreman off as a plain Claude.
-7. Goes away: three copies of the role row, three ways to show effort, raw ids like "claude-opus-5-5", "codex · gpt-5", "Closed by the foreman" for agents that are not the foreman.
-8. Plain text stays in long lines: history, attachments, rulings, notes, "by …" lines, notices. A logo there would crowd the line. They use the same names: "Codex · GPT-5 · term_b82e6f14-…".
-9. Nothing new to choose, no new data, no command line change.
+1. Effort shows as bars only, no "high" word. Point at the bars for the value; screen readers still say it.
+2. The bars sit on the text line, not below it.
+3. "No agent" and loading tiles are rounded squares, like the logos.
+4. Terminal handles are shortened to one line, "term_3f1c9a2e…". The copy icon always shows next to them. Click the handle to open the terminal, click the icon to copy the full handle.
+5. Point at a handle for the full text. Other ids (dispatch, task, worktree path) and handles typed into posts and docs stay whole.
+6. Agent, Model and Effort stand side by side for every agent. An agent without models shows "None offered" in both fields and one line below: "Orca lists no models for OpenCode."
+7. The role agent dialog is wider, so its three fields stand side by side too. The item edit and new item side panels keep their column.
+8. Item Details "Created": "by Codex · GPT-5 · 26 Dec 19:07" on line 1, the handle on line 2.
 
 ## Overview
 
-E1 `AgentTag` (in `web/src/ui/Assignee.tsx`) replaces `Assignee`'s body, the card's `px-who` block and the three role row copies. E2 is `MatrixPickers` as it is, with R4 names in its options and E1 in its option rows. One text helper `agentModel` gives the names for text places. Codex logo joins `LOGOS`. Display only.
+Three shared elements:
 
-Read state (re-checked 2026-12-26 19:00Z): `main` `0b5aa6574` (no `web/` change since `5da35cf6b`). it_4dffe2cdb3: branch `avataraps/it_4dffe2cdb3-1` head `2e64201d7` (web unchanged since `d8d70baf6`), approved design `docs/specs/2026-12-26-expert-agents/design.md` (D10, D11, D11a). Design builds on that head: `data-locked`, `s.expertAgent`, `only` from Orca's `expert` flag.
+- E1 `AgentTag` (in `web/src/ui/Assignee.tsx`) shows an agent. It replaces `Assignee`'s body, the card's `px-who` block and the three role row copies.
+- E2 `MatrixPickers` chooses agent, model and effort. It uses R4 names and E1 tiles in its option rows, and the same layout for every agent.
+- E3 `TermLink` shows a terminal handle: short text, always-visible copy icon. Every `Who`, `Segs` and E1 md handle goes through it.
+
+One text helper `agentModel` gives the names for text places. The Codex logo joins `LOGOS`. Display only.
+
+Read state (re-checked 2026-12-26 21:00Z): `main` `c4560e7eb`. it_4dffe2cdb3: branch `avataraps/it_4dffe2cdb3-1` head `8770cfa0a` (contains `main` `c4560e7eb`; web since round 1 changed only `item/pr.ts`, `StageCard.tsx`, `item.css`), approved design `docs/specs/2026-12-26-expert-agents/design.md` (D10, D11, D11a). The design builds on that head: `data-locked`, `s.expertAgent`, `only` from Orca's `expert` flag.
 
 ```mermaid
 graph LR
@@ -35,43 +40,49 @@ graph LR
   E1 --> Opt["Select / Menu option row"]
   Opt --> E2["E2 MatrixPickers: P4 P6 P10 P21 P22"]
   Opt --> One["Agent-only selects: P11 P13"]
+  Copyable --> E3["E3 TermLink"]
+  E3 --> Who["Who: H2 H7-H24"]
+  E3 --> Segs["Segs: H25"]
+  E3 --> MD["E1 md line 3: H1 H5; rows H4 H6"]
   Names["agentLabel + modelLabel + agentModel"] --> E1
   Names --> Text["Text places: P16-P18 P23-P25 P27 P28 P30 P31 P33-P41"]
 ```
 
 ## Pictures
 
-Real renders: headless Chromium, repo fake server (`web/e2e/fake`), scratch HOME, `main` build (before) and an uncommitted prototype of this design (after). Data: names, models and terminal handles as Orca gives them (`claude-opus-5-5`, `gpt-5`, `opencode`, `agy`, an unknown `aider · deepseek-r1`, handles `term_` plus a uuid). Prototype base: it_4dffe2cdb3 head `2e64201d7`.
+Real renders: headless Chromium, repo fake server (`web/e2e/fake`), scratch HOME. Before: it_4dffe2cdb3 head `8770cfa0a` as built. After: an uncommitted prototype of this design on that head. Data as Orca gives it: `claude-opus-5-5`, `gpt-5`, `opencode`, `agy`, an unknown `aider · deepseek-r1`, handles `term_` plus a uuid (41 chars).
 
-The 10 for the human:
+The 10 for the human (round 2):
 
 | # | Picture | Shows |
 |---|---|---|
-| 1 | [E1 states](images/d1-e1-states.png) | E1 sm and md, every agent, foreman, human, no agent, not started, 4 liveness states, loading; light and dark |
-| 2 | [E2 states](images/d2-e2-states.png) | E2 with Claude, Codex, OpenCode (locked, stacked), unlisted saved model, no agent, loading; light and dark |
-| 3 | [Codex logo](images/d3-codex-logo.png) | `codex.png` beside the other logos, sm and md, light and dark |
-| 4 | [K26 card and item page](images/d4-k26-card-item.png) | Logo + model on a card; the same agent in item Details and on the phone, name under the model |
-| 5 | [Board](images/d5-board-before-after.png) | before / after |
-| 6 | [Item overview](images/d6-item-before-after.png) | Recent history, Details, Agents panel: before / after |
-| 7 | [Settings](images/d7-settings-before-after.png) | before / after |
-| 8 | [Thread](images/d8-thread-before-after.png) | before / after |
-| 9 | [Item edit form](images/d9-edit-before-after.png) | before / after, agent list open |
-| 10 | [Phone](images/d10-phone-board-item.png) | board and item page after |
+| 1 | [E2 side by side](images/r2-e2-side-by-side.png) | Expert form with OpenCode before and after, with Claude after, on the phone; role agent dialog with Antigravity before and after |
+| 2 | [E1 states](images/r2-e1-states.png) | E1 sm and md: every agent, effort outside the bars, foreman, human, no agent, not started, 4 liveness states, loading; E3 on md line 3; light and dark |
+| 3 | [E3 states](images/r2-e3-states.png) | full handle, short handle (whole), hover, keyboard focus, copied; light, dark, phone |
+| 4 | [Dense list, desktop](images/r2-dense-history-desktop.png) | item History before and after, E3 and its icon on every line |
+| 5 | [Dense list, phone](images/r2-dense-history-phone.png) | the same on the phone |
+| 6 | [H2 in Details](images/r2-h2-details.png) | Details before and after: Assignee (H1), Agent and model bars, Created on two lines (H2) |
+| 7 | [Thread](images/r2-thread.png) | post heads before and after (H6), foreman named |
+| 8 | [Card and Agents panel](images/r2-card-agents.png) | card and item Agents panel before and after, bars only |
+| 9 | [Settings](images/r2-settings.png) | Default agents and AI help rows before and after, effort column gone |
+| 10 | [Phone](images/r2-phone-board-item.png) | board and item page after; Current assignment without a second handle |
 
-Dark (after, not posted): [board and item page](images/after-dark-board-item.png). E1, E2 and the Codex logo show dark in 1-3.
+Round 1 pictures (`d1`-`d10`, `after-dark-board-item.png`) stay in `images/` as history. They show effort words, round "No agent" tiles, full handles or stacked fields, and no longer stand for the design.
 
 ### Which picture stands for which place (R1.3)
 
 | Picture | Places | Same element, same change |
 |---|---|---|
-| 1 | P1, P2, P5, P7, P8, P9, P12, P14, P15, P19, P20, P26, P29 | E1 sm or md |
-| 2 | P4, P6, P10, P21, P22, P32 | E2 |
-| 2, 9 | P11, P13 | Select option row with E1 tile |
-| 5 | P1 | card |
-| 4, 6, 10 | P2, P3, P5, P17 (Recent history), P33 | Details, Agents panel, history lines |
-| 7 | P7, P8, P9, P11 | Settings rows |
-| 8 | P15, P16, P38 | post head, thread lines |
-| 9 | P21, P22, P32 | form pickers |
+| 1 | P4, P6, P10, P21, P22, P32 | E2 layout, locked text, helper line |
+| 2 | P1, P2, P5, P7, P8, P9, P12, P14, P15, P19, P20, P26, P29 | E1 sm or md |
+| 2 | P11, P13 | option row with E1 tile (same `Avatar` call) |
+| 3 | H1-H25 | E3 |
+| 4, 5 | P17, H9, H23 (same `HistoryList` / `Who`) | dense list |
+| 6 | P2, P3, P33, H1, H2 | Details |
+| 7 | P15, P16, P38, H6, H7, H8 | thread |
+| 8 | P1, P5 | card, Agents panel |
+| 9 | P7, P8 | Settings rows |
+| 10 | P1, P20, H4 | phone |
 | Text table below | P16-P18, P23-P28, P30, P31, P33-P41 | R4 names in text, no element |
 
 ## Decisions
@@ -81,8 +92,8 @@ Dark (after, not posted): [board and item page](images/after-dark-board-item.png
 - **D1. Props.** `who: Who`, `size?: "sm" | "md"` (default `sm`), `effort?: string | null`, `state?: AgentState`, `handle?: ComponentChildren`.
   - `Who = { agent: string; model?: string | null; foreman?: boolean } | "human" | null`. `ActorView`'s agent object and `AssigneeView`'s fit as is.
   - `AgentState = LivenessState | "planned" | "loading"`. One input (R7.2): it_3288ccb3b7 adds a value, not an element.
-  - Variants: size, effort shown or not, state. Nothing else (foreman rule 3). `handle` is data: md shows it when given.
-- **D2. Tile.** `Avatar` with `logoFor(agent)` inside E1, so `agy` gets the Antigravity logo everywhere (R6.3). Logo agents: PNG or OpenCode mask. Others: letter tile, same size, radius and border (R6.1). Human: "You" letter tile, as today. No agent: dashed empty tile.
+  - Variants: size, effort shown or not, state. Nothing else (foreman rule 3). `handle` is data: md shows it as E3 when given (R2.13).
+- **D2. Tile.** `Avatar` with `logoFor(agent)` inside E1, so `agy` gets the Antigravity logo everywhere (R6.3). Logo agents: PNG or OpenCode mask. Others: letter tile, same size, radius and border (R6.1). Human: "You" letter tile, as today. No agent: dashed empty tile. Loading: grey tile. Both have the logo tile's rounded square, 5 px radius in sm and 7 px in md (R2.11).
 - **D3. Visible text (K26, R8).**
   | who | text |
   |---|---|
@@ -92,97 +103,158 @@ Dark (after, not posted): [board and item page](images/after-dark-board-item.png
   | foreman | "Foreman" (R2.8) |
   | human | "You" |
   | null | "No agent" (R6.2; replaces "Unassigned", "None"; human-owned items still read "You"; coordinator, decided) |
-- **D4. md lines.** Line 1: visible text (D3) and effort. Line 2: `agentLabel`, only when line 1 is not already that name (logo agent without model: one line "OpenCode"); foreman keeps "Foreman" / "Claude". Line 3: the handle link, only when the caller passes `handle` (Orca handles are long `term_<uuid>`, they wrap on their own line).
-  - Pass `handle`: P2 item Details Assignee (`item/Details.tsx`), P26 drop dialog (`move/dialogs.tsx`). Neither has its own Handle row.
-  - No `handle`: P20 Assignments tab current assignment (`assign/AssignTab.tsx`, also the phone overview): its own Handle row below. "You hold this item" panel: human, no handle. Every sm use: no line 3.
+- **D4. md lines.**
+  - Line 1: visible text (D3) and effort.
+  - Line 2: `agentLabel`, only when line 1 is not already that name (logo agent without model: one line "OpenCode"). The foreman keeps "Foreman" / "Claude".
+  - Line 3: E3, only when the caller passes `handle`.
+  - Pass `handle`: P2/H1 item Details Assignee (`item/Details.tsx`), P26/H5 drop dialog (`move/dialogs.tsx`). Neither has its own Handle row.
+  - No `handle`: P20/H3 Assignments tab current assignment (`assign/AssignTab.tsx`, also the phone overview), because the Handle row H4 below shows it. "You hold this item" panel: human, no handle. Every sm use: no line 3.
   - The item page, Assignments tab and drop dialog write the name under the model. This is where a phone reader reads the name (R8.5).
-- **D5. Name for hover and screen readers (R2.5).** `title` and `data-tip` (card tips) and a `px-sr-only` span: "Foreman, Claude, Opus 5.5, effort high, working". Visible parts are `aria-hidden`.
-- **D6. Effort, one way (R2.6).** Bars (`EffortIcon`) + word ("▮▮▮ high") after the text, in every place with effort: card, Details, Agents panel, Settings rows. Bars alone fail on the phone (no hover); the word alone loses the scale. Efforts outside `LEVELS` ("minimal") show the word only. "effort medium" text (`assign/model.ts:82`) goes.
-- **D7. States.** `planned`: tile at 55 % with dashed outline, grey text (card today). Liveness dot on the tile: working green, idle hollow ring, blocked amber, gone red, unknown none. Blocked is amber everywhere (cards red today, `Assignee` amber), so blocked and gone differ (coordinator, decided). `loading`: grey tile + grey bar 56 px, same height as a loaded E1 (R2.9).
+- **D5. Name for hover and screen readers (R2.5).** `title` and `data-tip` (card tips) and a `px-sr-only` span: "Foreman, Claude, Opus 5.5, effort high, working". Line 1 and line 2 are `aria-hidden`. Line 3 (E3) stays in the accessibility tree: it is a control.
+- **D6. Effort, bars only (R2.6, R2.12; replaces round 1 D6).**
+  - `EffortIcon` bars after the visible text, no word, in every place with effort: card, Details, Agents panel, Settings rows.
+  - The bars carry `title` and `data-tip` "Effort high" (card tips use `data-tip`, as `px-glyph--effort` today, F17). The spoken value is in D5's `px-sr-only` text.
+  - An effort outside `LEVELS` ("minimal") shows its word in place of the bars.
+  - The bars are 18 × 10 px. Line 1 is `align-items: baseline`, so the bars' foot sits on the text baseline and their top near the cap height (R2.12).
+  - The E2 effort picker keeps its words. "effort medium" text (`assign/model.ts:82`) goes.
+- **D7. States.**
+  - `planned`: tile at 55 % with a dashed outline, grey text (card today).
+  - Liveness dot on the tile: working green, idle hollow ring, blocked amber, gone red, unknown none. Blocked is amber everywhere (cards red today, `Assignee` amber), so blocked and gone differ (coordinator, decided).
+  - `loading`: grey tile plus one grey bar of 56 px (md: two bars), the same height as a loaded E1 (R2.9).
 - **D8. Foreman.** Its agent's logo, text "Foreman". Data: `ActorView.agent.foreman` (posts, history). `AssigneeView` carries no foreman flag: Assignee places show the agent as today (NG1).
 
 ### Codex logo
 
 - **D9.** `web/public/agents/codex.png` = [assets/codex.png](assets/codex.png): 512×512 RGB no alpha, black mark from `at_1906db2449` drawn at 66 % of the tile on opaque white (R5.1, R5.2). `LOGOS` adds `codex`. `.px-avatar--codex` and `--agent-codex` go (R5.3). `openai-light.png` does not ship (R5.6).
-- **D10. Tile edge (R5.4, R5.5).** Every logo tile gets the 1 px `--border` edge OpenCode has today (`.px-avatar--agent`, `box-sizing: border-box`). Light: white tile edge visible on card, panel, select and dialog. Dark: white tile stands out, edge barely shows. Claude and Antigravity tiles keep their look; the edge sits on their own colour.
+- **D10. Tile edge (R5.4, R5.5).** Every logo tile gets the 1 px `--border` edge OpenCode has today (`.px-avatar--agent`, `box-sizing: border-box`). Light: the white tile's edge shows on card, panel, select and dialog. Dark: the white tile stands out and the edge barely shows. Claude and Antigravity tiles keep their look; the edge sits on their own colour.
 
 ### E2 `MatrixPickers`
 
-- **D11. Kept:** fields, choices, defaults, refusals, notices, `only`, `asGiven`, read-only held values while Orca's list loads (R3.6), `data-locked` stacking from it_4dffe2cdb3 (R3.5).
-- **D12. Names.** Agent options `agentLabel(name)`, model options `modelLabel(agent, id)`, held values the same (`matrix.ts:98`, `:108-109`, `Pickers.tsx` `one()`). Orca's `label` is no longer shown. A saved model Orca does not list shows its id as given with today's helper (R7.1).
-- **D13. Option rows (R3.3, R3.4, P32).** `Select` and `Menu` draw the agent part of an option and of the field value with E1's tile (`Avatar` + `logoFor`, as today), the option label beside it. P11 foreman card: same rows, labels from `agentLabel`, Codex still disabled with its helper (NG2). P13 expert select: E1 tile + expert name, model helper via `modelLabel`.
+- **D11. Kept:** fields, choices, defaults, refusals, notices, `only`, `asGiven`, read-only held values while Orca's list loads (R3.6), `data-locked` on locked fields.
+- **D12. Names.** Agent options use `agentLabel(name)` and model options use `modelLabel(agent, id)`. Held values use the same (`matrix.ts:98`, `:108-109`, `Pickers.tsx` `one()`). Orca's `label` is no longer shown. A saved model Orca does not list shows its id as given, with today's helper (R7.1).
+- **D13. Option rows (R3.3, R3.4, P32).** `Select` and `Menu` draw the agent part of an option and of the field value with E1's tile (`Avatar` + `logoFor`, as today), the option label beside it. P11 foreman card: same rows, labels from `agentLabel`, Codex still disabled with its helper (NG2). P13 expert select: E1 tile and expert name, model helper via `modelLabel`.
+- **D14. Locked fields (R3.5).**
+  - For an agent without models (`l.agentOnly`), Model and Effort show `NONE_OFFERED` "None offered". It is the existing text for a model without effort levels, about 85 px wide, and fits the narrowest field (≈150 px) with its lock icon.
+  - One helper line below all fields: `noModels(agentLabel(agent))` "Orca lists no models for OpenCode." (R4 name).
+  - It is a `p.px-pickers__helper` after the Effort field, spanning every grid column. The fields themselves get no helper.
+  - `AGENT_ONLY` ("Agent only, no model/effort choice") goes.
+- **D15. One layout for every agent (R3.5).**
+  - Remove `.px-exp-form__picks:has([data-locked])` (`system/experts.css:101-104`). The Expert form (P10) stays three columns for every agent. On the phone it stays as today: Agent on its own row, Model and Effort in two columns.
+  - Role agent dialog (P6): `.px-roles__pickers` (`assign/roles.css:53-57`) becomes the same grid as the Expert form, with the same phone rule. `Confirm` (`item/ConfirmDialog.tsx`) gets a `size?: DialogSize` prop (default `sm`). `AgentDialog` passes `md` (560 px), so three fields fit with the agent name whole.
+  - Side panels P4 (Details inline editor), P21, P22 keep their single column for every agent, with the same locked text and helper line.
+
+### E3 `TermLink` (Requirement 10)
+
+- **D16. Props.** `handle: string`. No variants, no size: one look everywhere. It lives in `web/src/ui/TermLink.tsx` and keeps its name and its callers (`Who`, `Segs`, `AssignTab`, `Post`, E1 md).
+  - Visible text `shortHandle(handle)`: `term_` + 8 chars + "…" (13 chars + ellipsis). A handle of 13 chars or fewer shows whole, without ellipsis (R10.2).
+  - Click on the text: `focusOrCopy` as today (R10.3). Accessible name "Focus terminal `<full handle>`". `title` is the full handle (R10.5).
+  - Copy icon: `Copyable` with two new props, `label` ("Copy handle") and `shown` (true). `shown` adds `.px-copyable--shown`, which keeps `.px-copy` at opacity 1. Colour stays `--ink-2`, hover `--ink`. Touch keeps the 24 px rule (R10.4). Every other `Copyable` keeps hover/focus showing (F14). The icon copies the full handle.
+  - `.px-copyable--shown` and the button get `white-space: nowrap`. `.px-copyable` is already `inline-flex`, so E3 never breaks inside and its icon never wraps away. A line may break before E3 (R10.6). Width is the same with or without the icon (R10.11).
+  - States: rest, hover (link underline, icon `--ink`), keyboard focus (focus ring on the link or the icon), copied (icon turns to the green check for `HOLD_MS`, as today), touch (24 px icon). Short handle: whole text.
+- **D17. Places (R10.7).** Every H1-H25 place gets E3 without its own code:
+  - Through `Who`: H2, H7-H24.
+  - Through `Segs`: H25.
+  - As E1 md line 3: H1, H5.
+  - Directly: H4 (Assignments tab Handle row) and H6 (post head, desktop; the phone still shows no handle).
+  - H3: no handle (D4), so it is not shown twice.
+  - Text before E3 keeps R4 names: "Codex · GPT-5 · `term_b82e6f14…`".
+- **D18. Not E3.** H26, H31, H32 (typed markdown) stay as typed via `upgradeHandles` (R10.8). H27 stays a button (R10.9). H28-H30 dispatch and task ids and H33 the worktree path stay whole with `Copyable` / `PathLink`, hover icon (R10.12).
+- **D19. H2, Details Created row.** `createdText` (`item/Details.tsx:60-67`) renders two lines in a `px-kv__by` column:
+  - Line 1: "by Codex · GPT-5 · 26 Dec 19:07" (`actorText` without the handle, then the time).
+  - Line 2: E3 alone.
+  - A human creator keeps one line, "by you · 26 Dec 19:07". The row stays desktop only (`!mobile`), as today.
+- **D20. Phone lines (R10.6).** H8-H11, H14, H18, H19 and H22-H24 wrap before E3 on the phone, and E3 stays whole on its own line end. Picture 5 shows it for H9.
 
 ### Text
 
-- **D14. `agentModel(agent, model)`** in `web/src/text/labels.ts`: `agentLabel` · `modelLabel`, model left out when none or `default` ("Codex · GPT-5", "OpenCode"). All text places use it or `agentLabel` (R4.1, R4.3). Foreman: "Foreman" at the start of a line, "the foreman" inside a sentence (R4.4).
-- **D15. Real actor (R4.4).** P39 "Closed by …" names the actor through `Who`, like "Abandoned by"; the foreman reads "the foreman". P27 `approverText("foreman")` reads "the foreman".
+- **D21. `agentModel(agent, model)`** in `web/src/text/labels.ts`: `agentLabel` · `modelLabel`, model left out when none or `default` ("Codex · GPT-5", "OpenCode"). All text places use it or `agentLabel` (R4.1, R4.3). Foreman: "Foreman" at the start of a line, "the foreman" inside a sentence (R4.4).
+- **D22. Real actor (R4.4).** P39 "Closed by …" names the actor through `Who`, like "Abandoned by". The foreman reads "the foreman". P27 `approverText("foreman")` reads "the foreman".
 
 ### Card
 
-- **D16.** Card foot = E1 sm with effort and state. The missing state keeps the card's own hint ("Orca does not list Codex. Choose another agent on the item page.") as the card's tip on a wrapper span: card text, not an E1 variant. `px-who` rules stay for `IconSheet` only (F12).
+- **D23.** Card foot = E1 sm with effort and state. The missing state keeps the card's own hint ("Orca does not list Codex. Choose another agent on the item page.") as the card's tip on a wrapper span. It is card text, not an E1 variant. `px-who` rules stay for `IconSheet` only (F12).
 
 ## Places
 
 | # | Uses | After | Reason when not E1/E2 |
 |---|---|---|---|
-| P1 | E1 sm, effort, state | Logo + "Opus 5.5" + "▮▮▯ medium", dot | |
-| P2 | E1 md, state, handle | "Opus 5.5" / "Claude" / `term_3f1c9a2e-…` | |
-| P3 | E1 md, effort | replaces "claude · claude-opus-5-5 · effort medium"; level ("built-in default") stays beside it | |
-| P4 | E2 | | |
+| P1 | E1 sm, effort, state | Logo + "Opus 5.5" + bars, dot | |
+| P2 | E1 md, state, handle (E3) | "Opus 5.5" / "Claude" / `term_3f1c9a2e…` | |
+| P3 | E1 sm, effort | replaces "claude · claude-opus-5-5 · effort medium"; level ("built-in default") stays beside it | |
+| P4 | E2 (column) | | |
 | P5 | E1 sm, effort | "No agent" for an entry without agent | |
-| P6 | E2 | | |
+| P6 | E2 (3 columns, dialog `md`) | | |
 | P7 | E1 sm, effort | `px-set__effort` column goes; "Default: Opus 5.5, medium" via `modelLabel` | |
 | P8 | E1 sm, effort | as P7 | |
 | P9 | E1 sm | marks and "Added by …" text as today | |
-| P10 | E2 | fill-in texts already `agentLabel` | |
+| P10 | E2 (3 columns) | fill-in texts already `agentLabel` | |
 | P11 | Select, E1 tile rows | | chooses an agent only (R3.3) |
 | P12 | E1 sm | suggested rows show E1 too (R2.10): their `agent` is in the data; "last by the foreman" | |
 | P13 | Select, E1 tile rows | | chooses an expert, agent is its part (R3.3) |
 | P14 | E1 sm | asker and expert, `logoFor` fixes `agy`; "stopped by the foreman" | |
-| P15 | E1 sm | foreman posts read "Foreman"; human posts unchanged | |
-| P16 | text | "Claude's turn", "New post from Codex · GPT-5", "opened by" `actorText` | sentence in a list line |
-| P17 | text | "Codex · GPT-5 · term_b82e6f14-…", "Foreman · term_4375a187-…", "Assigned Claude · Opus", "Product agent: Codex · GPT-5 · high", "Assignment of Codex finished" | long lines (foreman lean) |
-| P18 | text | `actorText` | long line |
-| P19 | E1 sm (round reviewer), text ("Reviewed by Codex · GPT-5 · term_b82e6f14-…") | | "by" lines are sentences |
-| P20 | E1 md (current, no `handle`: own Handle row), sm (table) | | |
-| P21 | E2 + E1 sm (locked assignee) | | |
-| P22 | E2 | | |
+| P15 | E1 sm, E3 (H6) | foreman posts read "Foreman"; human posts unchanged | |
+| P16 | text + E3 (H7) | "Claude's turn", "New post from Codex · GPT-5", "opened by" `actorText` | sentence in a list line |
+| P17 | text + E3 (H9) | "Codex · GPT-5 · `term_b82e6f14…`", "Foreman · `term_4375a187…`", "Assigned Claude · Opus", "Product agent: Codex · GPT-5 · high", "Assignment of Codex finished" | long lines (foreman lean) |
+| P18 | text + E3 (H10, H11) | `actorText` | long line |
+| P19 | E1 sm (round reviewer), text + E3 (H12-H14) | "Reviewed by Codex · GPT-5 · `term_b82e6f14…`" | "by" lines are sentences |
+| P20 | E1 md (current, no `handle`: own Handle row H4 with E3), sm (table) | | |
+| P21 | E2 (column) + E1 sm (locked assignee) | | |
+| P22 | E2 (column) | | |
 | P23 | text | "Assigned to Claude" | banner sentence |
 | P24 | text | "Claude's terminal is gone", "start Claude · Opus" | notice sentence |
 | P25 | text | "other than Claude" | sentence |
-| P26 | E1 md with `handle` + text | "Claude's assignment ends …" | |
+| P26 | E1 md with `handle` (E3, H5) + text | "Claude's assignment ends …" | |
 | P27 | text | "Approved by the foreman", "by Codex", empty doc names `agentLabel` | record line |
-| P28 | text | `actorText` | long line |
+| P28 | text + E3 (H20, H21) | `actorText` | long line |
 | P29 | E1 sm, state | | |
-| P30 | text | `whoText` copy follows `actorText`; "QA agent: Codex · GPT-5 · high" | long lines |
+| P30 | text + E3 (H22-H24) | `whoText` copy follows `actorText`; "QA agent: Codex · GPT-5 · high" | long lines |
 | P31 | text | "An assignee: Codex · GPT-5" | refusal sentence |
 | P32 | E1 tile in option rows | | |
-| P33-P38, P40 | text | `actorText` / `refText`: "by Codex · GPT-5 · term_b82e6f14-…" | key-value lines with handle link and time |
-| P39 | text | "Closed by Codex · GPT-5 · term_b82e6f14-…" (real actor) | notice sentence |
+| P33 | text + E3 (H2) | two lines, D19 | key-value line |
+| P34-P38, P40 | text + E3 (H15-H17, H8, H24) | `actorText` / `refText`: "by Codex · GPT-5 · `term_b82e6f14…`" (`refText` P34: no handle) | key-value lines with time |
+| P39 | text + E3 (H18, H19) | "Closed by Codex · GPT-5 · `term_b82e6f14…`" (real actor) | notice sentence |
 | P41 | text | "Changed to Opus 5.5", "Changed to Claude" | field note |
+
+## Handles
+
+| # | Uses | Through |
+|---|---|---|
+| H1 | E3 | E1 md line 3 (`item/Details.tsx`) |
+| H2 | E3 on line 2 | `createdText`, D19 |
+| H3 | none | D4: Handle row H4 shows it |
+| H4 | E3 | `TermLink` in `assign/AssignTab.tsx` |
+| H5 | E3 | E1 md line 3 (`move/dialogs.tsx`) |
+| H6 | E3 (desktop) | `TermLink` in `threads/Post.tsx`; phone: no handle, as today |
+| H7-H24 | E3 | `Who` |
+| H25 | E3 | `Segs` |
+| H26, H31, H32 | as typed | `upgradeHandles` (R10.8) |
+| H27 | button | no handle (R10.9) |
+| H28-H30 | `Copyable` whole | ids, not handles (R10.12) |
+| H33 | `PathLink` whole | path (R10.12) |
 
 ## Code reuse
 
 - **`Avatar`, `LOGOS`, `logoFor`** (`web/src/ui/Avatar.tsx`): E1's tile, unchanged API.
-- **`Assignee`** (`web/src/ui/Assignee.tsx`): file holds E1; `Assignee` stays as a 10-line adapter `AssigneeView` → E1; it passes `handle` only when the caller gives `term`. Callers keep their code, except `AssignTab` current assignment drops `term` (D4).
+- **`Assignee`** (`web/src/ui/Assignee.tsx`): the file holds E1. `Assignee` stays as a 10-line adapter `AssigneeView` → E1 and passes `handle` only when the caller gives `term`. Callers keep their code, except the `AssignTab` current assignment, which drops `term` (D4).
+- **`TermLink`, `Copyable`, `Who`, `Segs`** (`web/src/ui/TermLink.tsx`, `Copyable.tsx`, `Who.tsx`): E3 is `TermLink` with `shortHandle`. `Copyable` gets `label` and `shown`. `Who` and `Segs` are unchanged.
 - **`agentLabel`, `modelLabel`** (`web/src/text/labels.ts:176-208`): the only name functions.
-- **`EffortIcon`, `LEVELS`** (`web/src/board/glyphs.tsx:70-80`): moved to `web/src/ui/EffortIcon.tsx` so `ui/` does not import `board/`; `board/glyphs.tsx` re-imports them.
-- **`MatrixPickers`, `lists`** (`web/src/assign/Pickers.tsx`, `matrix.ts`): E2.
-- **`Who`** (`web/src/ui/Who.tsx`): handle links in text lines, unchanged.
+- **`EffortIcon`, `LEVELS`** (`web/src/board/glyphs.tsx:70-80`): moved to `web/src/ui/EffortIcon.tsx` so `ui/` does not import `board/`. `board/glyphs.tsx` re-imports them.
+- **`MatrixPickers`, `lists`, `NONE_OFFERED`, `noModels`** (`web/src/assign/Pickers.tsx`, `matrix.ts`): E2.
 
 ## Components and interfaces
 
 Files that change (web only):
 
-- `ui/Assignee.tsx` (E1 `AgentTag`, `whoVisible`, `whoTip`, `Assignee` adapter), `ui/atoms.css` (`px-agent*`; `px-assignee*`, `.px-avatar--codex` go; tile edge), `ui/tokens.css` (`--agent-codex` goes), `ui/Avatar.tsx` (`LOGOS` + codex), `ui/EffortIcon.tsx` (new, moved), `ui/Select.tsx`, `ui/Menu.tsx` (tile from E1's `Avatar` call), `public/agents/codex.png` (new).
+- `ui/Assignee.tsx` (E1 `AgentTag`, `whoVisible`, `whoTip`, `Assignee` adapter), `ui/atoms.css` (`px-agent*`; `px-assignee*` and `.px-avatar--codex` go; tile edge; square empty and loading tiles), `ui/tokens.css` (`--agent-codex` goes), `ui/Avatar.tsx` (`LOGOS` + codex), `ui/EffortIcon.tsx` (new, moved), `ui/Select.tsx`, `ui/Menu.tsx` (tile from E1's `Avatar` call), `public/agents/codex.png` (new).
+- `ui/TermLink.tsx` (`shortHandle`, E3), `ui/Copyable.tsx` (`label`, `shown`), `ui/link.css` (`.px-copyable--shown`).
 - `board/Card.tsx`, `board/board.css`, `board/glyphs.tsx`.
-- `assign/RoleRows.tsx`, `assign/AssignTab.tsx` (no `term`), `assign/Pickers.tsx`, `assign/matrix.ts`, `assign/model.ts` (`agentLine` goes).
-- `item/Details.tsx`, `item/Experts.tsx`, `item/ExpertChats.tsx`, `item/ExpertAssign.tsx`, `item/Notice.tsx`, `item/StageCard.tsx`.
-- `system/RoleDefaults.tsx`, `system/AiHelp.tsx`, `system/Experts.tsx`, `system/foreman.ts`, `system/system.css` (effort column).
+- `assign/RoleRows.tsx` (`AgentDialog` size `md`), `assign/roles.css` (grid), `assign/AssignTab.tsx` (no `term`), `assign/Pickers.tsx` (locked text, helper line), `assign/pickers.css` (`.px-pickers__helper`), `assign/matrix.ts` (`AGENT_ONLY` goes, names), `assign/model.ts` (`agentLine` goes).
+- `item/ConfirmDialog.tsx` (`size` prop), `item/Details.tsx` (`createdText` two lines, agent row), `item/Experts.tsx`, `item/ExpertChats.tsx`, `item/ExpertAssign.tsx`, `item/Notice.tsx`, `item/StageCard.tsx`.
+- `system/RoleDefaults.tsx`, `system/AiHelp.tsx`, `system/Experts.tsx`, `system/experts.css` (stacking rule goes), `system/foreman.ts`, `system/system.css` (effort column goes).
 - `threads/Post.tsx`, `threads/text.ts`.
 - `text/labels.ts` (`agentModel`), `text/history.ts`, `text/roles.ts`, `text/pre.ts`, `text/review.ts`, `docs/model.ts`, `form/text.ts`, `form/note.ts`, `project/text.ts`, `reports/ReportsTab.tsx`, `move/dialogs.tsx`.
 
-Size: `text/labels.ts` and `Avatar` are already on the entry (card). `EffortIcon` moves within the entry graph. No new entry import or preload path; implementation checks `web/scripts/size-limits.mjs` and asks with numbers if a line needs raising.
+Size: `text/labels.ts`, `Avatar`, `TermLink` and `Copyable` are already on the entry (card, `Who`). `EffortIcon` moves within the entry graph. No new entry import or preload path. The implementation checks `web/scripts/size-limits.mjs` and asks with numbers if a line needs raising.
 
 ## Data and wire changes
 
@@ -197,18 +269,23 @@ None. No API, CLI, store or protocol change (NG1, NG3).
 | `codex.png` fails to load | `img` alt text "Codex", tile keeps its size |
 | Orca's list not read yet | E2 held values read-only with names, height kept (R3.6) |
 | Agent data not loaded | E1 `state="loading"` keeps size (R2.9) |
+| Handle shorter than the cut | E3 shows it whole, no ellipsis (R10.2) |
+| Terminal focus fails | `focusOrCopy` copies the full handle with the tooltip, as today |
 
 ## Unit tests
 
-Few, per ruling "do not add more tests than necessary":
+Few, per the ruling "do not add more tests than necessary":
 
-- `web/src/ui/atoms.test.tsx`: `whoVisible` and `whoTip` table (logo agent, no model, unknown agent, foreman, human, null, `agy`).
+- `web/src/ui/atoms.test.tsx`: `whoVisible` and `whoTip` table (logo agent, no model, unknown agent, foreman, human, null, `agy`); E1 effort renders bars with `title` "Effort high", the word for "minimal".
+- `web/src/ui` link tests: `shortHandle` (41-char handle cut to 13 + "…", short handle whole); E3 copy button named "Copy handle" with `px-copyable--shown`; a plain `Copyable` keeps "Copy `<text>`" without it.
 - `web/src/text/labels` tests: `agentModel` ("Codex · GPT-5", "OpenCode", default model).
-- Update existing text tests whose strings change (`history`, `threads/text`, `pre`, `review`, `roles`, card tips).
+- Update existing text tests whose strings change (`history`, `threads/text`, `pre`, `review`, `roles`, card tips, `AGENT_ONLY` uses).
 
 ## Integration tests
 
-- Existing Playwright specs that read agent text or `px-who` (`card-tips`, `board`, `item`, `assign`, `ai-help`, `experts`, `foreman`, `choose-agent`) move to E1 selectors and new strings.
+- Existing Playwright specs that read agent text, `px-who`, full handle text or `AGENT_ONLY` (`card-tips`, `board`, `item`, `assign`, `ai-help`, `experts`, `foreman`, `choose-agent`, `copy`, `threads`) move to E1/E3 selectors and new strings.
+- `experts.spec.ts` "Codex is saved without a model, and its locked fields stack and fit" changes to "… stay side by side and fit": three fields on one row, helper line below, the same on the phone.
+- One check that E3's copy icon is visible without hover (desktop) and that a dispatch id's icon is not.
 - `axe.spec.ts` stays green on every changed page.
 
 ## Open questions
@@ -220,3 +297,9 @@ None.
 - 2026-12-26: first draft.
 - 2026-12-26: d4, d6, d10 and the dark board and item picture rendered; d1, d8 redone with real `term_<uuid>` handles; dark links that pointed to missing files replaced by one picture. Submitted for review.
 - 2026-12-26: coordinator review: E1 md line 2 only when line 1 is not the agent name; `handle` only where the page has no Handle row (D4 lists places); Q1 ("No agent") and Q2 (blocked amber) moved to D3 and D7. Re-rendered d1, d4, d10.
+- 2026-12-26: round 2 after the human's answer (th_7be6771deb) and the amended requirements (`8fb8bb772`). Changes:
+  - Effort bars only (D6), aligned to the text, and square "No agent" and loading tiles (D2, D7).
+  - E3 `TermLink` with short handle and always-visible "Copy handle" icon (D16-D20), with a Handles table.
+  - E2 side by side for every agent, with "None offered" and one helper line; stacking rule removed; role dialog `md` (D14, D15).
+  - H2 on two lines (D19).
+  - Read state moved to `8770cfa0a`. 10 new `r2-` pictures replace the round 1 list. Thread text replaced by round 2 changes.
