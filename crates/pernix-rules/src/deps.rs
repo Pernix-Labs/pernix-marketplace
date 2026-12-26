@@ -2,7 +2,7 @@
 //! readiness (R7, R11.5, requirements D1, D8, design D10).
 
 use pernix_model::{
-    Action, Ci, Dependency, Field, Item, ItemId, Op, PrVerdict, Pre, PreFailure,
+    Action, Ci, Dependency, Field, Item, ItemId, Op, PrState, PrVerdict, Pre, PreFailure,
     PreconditionReport, Role, RowId, RuleError, Status, Until,
 };
 
@@ -238,9 +238,15 @@ fn path<B: Board>(item: ItemId, v: u32, parent: &[u32], board: &B) -> Box<[ItemI
     chain.into_boxed_slice()
 }
 
+/// The green that approve, grant-merge, merge and the verdict flags accept: checks passed, or
+/// no checks in a repo known to have no CI (it_80e0f27af1).
+pub fn ci_counts_green<B: Board>(item: &Item, pr: &PrState, board: &B) -> bool {
+    pr.ci == Ci::Green && (pr.checks.is_some() || board.known_no_ci(item.id))
+}
+
 /// Merge readiness (R11.5, R8.4): ci green, no conflict, verdict approved on the
 /// current head, permission (Auto Merge or H grant), merge requested, no unresolved
-/// `merge` edge. Reported against T14.
+/// `merge` edge. Reported against T14. Green as [`ci_counts_green`].
 pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionReport> {
     use PreFailure as F;
     let pr = item.pr.as_ref();
@@ -248,7 +254,10 @@ pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionR
     let checks = [
         (
             Pre::CiGreen,
-            pass(pr.is_some_and(|p| p.ci == Ci::Green), F::CiNotGreen),
+            pass(
+                pr.is_some_and(|p| ci_counts_green(item, p, board)),
+                F::CiNotGreen,
+            ),
         ),
         (
             Pre::NoConflict,

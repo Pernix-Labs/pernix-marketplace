@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -556,4 +557,64 @@ fn unbound_run_names_run_create_and_run_use() {
         )),
         "{err}"
     );
+}
+
+/// `n` tasks under an `## All tasks` section of about `all` bytes, the repo standards file at
+/// `std` bytes; returns the Spec item id.
+fn big_plan(d: &Daemon, fakes: &Path, main: &Path, n: usize, all: usize, std: usize) -> String {
+    let line = |w: &str| format!("{}\n", w.repeat(99 / w.len()));
+    let dir = main.join(".claude").join("orca-spec");
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = line("std ").repeat(std / 90);
+    std::fs::write(dir.join("standards.md"), &s[..std]).unwrap();
+    let mut t = format!(
+        "# Tasks\n\n## All tasks\n\n{}\n",
+        line("rule ").repeat(all / 96)
+    );
+    for i in 1..=n {
+        let _ = writeln!(t, "- [ ] {i} Task {i}\n  - Files: f{i}.rs\n  Do {i}.");
+    }
+    spec_item(d, fakes, &t)
+}
+
+/// it_088b21836c: 40 tasks, a full 64 KiB standards file and a 24 KiB `## All tasks` section
+/// (a plan of about 3.6 MB) load.
+#[test]
+fn large_plan_loads() {
+    let (d, fakes, orca, main) = start_world("spec-mat-large");
+    let id = big_plan(&d, &fakes, &main, 40, 24 << 10, 64 << 10);
+    orca_cfg(&orca, "");
+    let (code, out, err) = fm_run(
+        &d,
+        &fakes,
+        &orca,
+        &["spec", "materialize", &id, "--dry-run"],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.ends_with(
+            "materialize: 40 created, 0 replaced, 0 orphaned, 0 unchanged, 0 warning(s).\n"
+        ),
+        "{out}"
+    );
+}
+
+/// it_088b21836c: a plan over the bound is refused before any Orca call, naming its size, the
+/// bound and the two parts every task repeats.
+#[test]
+fn too_large_plan_names_parts() {
+    let (d, fakes, orca, main) = start_world("spec-mat-too-large");
+    let id = big_plan(&d, &fakes, &main, 40, 300 << 10, 64 << 10);
+    orca_cfg(&orca, "");
+    let before = history_len(&d, &fakes, &id);
+    let (code, out, err) = fm_run(&d, &fakes, &orca, &["spec", "materialize", &id]);
+    assert_eq!(code, 17, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    assert!(err.starts_with("too-large: plan of "), "{err}");
+    assert!(err.contains(", over the limit of 10485760 bytes"), "{err}");
+    assert!(err.contains("`## All tasks` of tasks.md"), "{err}");
+    assert!(err.contains("`.claude/orca-spec/standards.md`"), "{err}");
+    assert!(orca_calls(&orca).is_empty());
+    assert_eq!(history_len(&d, &fakes, &id), before);
+    assert!(show(&d, &fakes, &id)["dag"].is_null());
 }

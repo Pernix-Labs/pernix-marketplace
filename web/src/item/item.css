@@ -258,6 +258,10 @@
   background: var(--info-50);
   color: var(--info-600);
 }
+.px-result--waiting {
+  background: var(--fill-hover);
+  color: var(--ink-2);
+}
 .px-result--blocked {
   background: var(--caution-50);
   color: var(--caution-600);

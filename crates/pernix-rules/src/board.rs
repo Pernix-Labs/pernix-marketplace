@@ -41,6 +41,11 @@ pub trait Board {
     /// Auto Approve default (On = all four docs on a Spec, test cases on a Task) for items set to
     /// Use default (auto-approve-default D6). Required: the initial On is permissive, a missed override must not compile.
     fn auto_approve_default(&self) -> bool;
+    /// The repo of `item` is known to have no CI, so a green without checks counts
+    /// (it_80e0f27af1). Not known by default: such a green does not count.
+    fn known_no_ci(&self, _item: ItemId) -> bool {
+        false
+    }
     /// Project and global entries of `role` (it_59e90fcbf6); none by default.
     fn role_defaults(
         &self,

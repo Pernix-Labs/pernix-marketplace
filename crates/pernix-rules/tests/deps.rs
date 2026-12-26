@@ -313,6 +313,26 @@ fn merge_readiness() {
     );
 }
 
+/// it_80e0f27af1: a green without checks, also one stored before the fix, merges only in a repo
+/// known to have no CI; a green with checks always.
+#[test]
+fn merge_ready_green_without_checks_needs_no_ci() {
+    let mut i = fixture(ItemType::Task, Status::Pr);
+    i.pr.as_mut().unwrap().merged = None;
+    let mut b = board_with(&i, &[]);
+    b.known_no_ci = false;
+    let r = merge_ready(&i, &b).unwrap_err();
+    assert_eq!((r.failed.len(), r.primary), (1, PreFailure::CiNotGreen));
+    let pass = Check {
+        name: "build".into(),
+        state: CheckState::Pass,
+        url: None,
+        at: Millis(1),
+    };
+    i.pr.as_mut().unwrap().checks = Some(Box::new([pass]));
+    assert_eq!(merge_ready(&i, &b), Ok(()));
+}
+
 /// R8.3, R8.4: the verdict must be on the current head and a merge requested; each pre alone.
 #[test]
 fn merge_ready_needs_verdict_on_head_and_request() {

@@ -265,7 +265,7 @@ fn pr_ready(c: &mut Core, k: &str, own: Option<bool>) -> ItemId {
         &ag,
     );
     run(c, id, &key("pr"), mv("pr", Some(7)), &ag);
-    let ci = json!({"kind": "record-ci", "head": head, "ci": "green"});
+    let ci = json!({"kind": "record-ci", "head": head, "ci": "green", "checks": [{"name": "build", "state": "pass", "at": 0}]});
     run(c, id, &key("ci"), ci, &Actor::System);
     let verdict = json!({"kind": "record-verdict", "verdict": "approved"});
     run(c, id, &key("vd"), verdict, &foreman());

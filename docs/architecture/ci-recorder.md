@@ -41,7 +41,9 @@ graph LR
 ## What gets recorded
 
 - Check state: conclusion `success` / `neutral` / `skipped` is `pass`. `failure` / `timed_out` / `cancelled` / `action_required` / `startup_failure` / `stale` is `fail`. Not completed is `running`. Commit status `SUCCESS` is `pass`, `FAILURE` / `ERROR` is `fail`, `PENDING` / `EXPECTED` is `running`.
-- `ci`: any `fail` is `red(own)`, else any `running` is `pending`, else `green`. Every check counts. Zero checks stay `pending` until 10 min after the recorder first saw that head with zero checks, then `green`.
+- `ci`: any `fail` is `red(own)`, else any `running` is `pending`, else `green`. Every check counts. Zero checks (ruling A3, narrowed by it_80e0f27af1) turn `green` only in a repo known to have no CI, on a PR with no conflict, 10 min after the recorder first saw that head with zero checks. Otherwise they stay `pending`: on a conflicting PR GitHub runs no pull request checks, and in a repo with CI a missing check is not a pass.
+- Repo has CI: a check seen on any of its PRs in a round, a check list recorded on a polled PR, or a workflow file on the default branch that names `pull_request`. The workflow files are read once per GitHub owner and repo, in the same GraphQL request (`wf:object(expression:"HEAD:.github/workflows")`), only for a PR already seen with zero checks. The answer is kept in memory per owner and repo, not per slot, so a change of the roots keeps it with its repo; a restart reads it again. A check seen later marks a no-CI repo as having CI. Until the answer comes, zero checks stay `pending`. A `wf` that is null with a GraphQL error on its path is a failed read: still not known, asked again.
+- `pernix_rules::ci_counts_green` is the one green that merge (`merge_ready`), approval, merge permission and the verdict flags accept: a `green` without a check list counts only when the recorder knows the item's repo has no CI (`Board::known_no_ci`). A zero-check `green` stored before this rule is never approved, granted or merged in a repo with CI. The page and `pernix item show` name the case: "No checks", "No check has started", "Checks do not run while the PR conflicts".
 - Head on GitHub differs from `item.head`: record `pending` with no checks, so a stale green is cleared.
 - A record happens only when `ci` changes, a job newly fails, or every check is terminal and the list differs from the stored one. Per-job progress while `ci` is unchanged is not written. Typical run: 1 record (green) or 2 (red).
 - Names are cut at 120 chars, at most 64 checks are kept (by name), invalid URLs are dropped from that check.
@@ -53,7 +55,7 @@ graph LR
 - The watch line is `<id> pr <key>/<group> by=system <title>: merged at <sha7>`.
 - Recording the merge sets `MergedRecorded`. The item still moves Pr -> Done (T14) by SYS or FM, once cleanup is done and the assignment is ended. Dependents resolve when it is Done.
 - A merge seen before the PR stage (In Progress, Code Review, QA) cannot be recorded yet and stops the poll. Entering PR reads the PR again 15 s later and records the merge.
-- A PR closed without merge records nothing: the stored `PrState` stays as last recorded, the poll stops, and the item stays in Pr until a new head or PR number re-enables polling.
+- A PR closed without merge records only that it is closed (`closedAt`, it_a420aa4cb8); the rest of the stored `PrState` stays as last recorded. The poll stops, and the item stays in Pr until a new head or PR number re-enables polling.
 
 ## Merge executor
 

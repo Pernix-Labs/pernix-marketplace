@@ -17,6 +17,10 @@ use crate::errors::ApiError;
 use crate::listen::Listener;
 use crate::routes::{Conn, Gate, JSON_MAX, Who, item_id, json, only, parse, renderer, with_core};
 
+/// Largest plan answer: what the CLI reads back (`pernix-cli` `http::BODY_MAX`). Every task
+/// carries `## All tasks` and the standards file, so a plan outgrows `JSON_MAX` (it_088b21836c).
+const PLAN_MAX: u64 = pernix_model::IMAGE_MAX;
+
 pub async fn dag(
     _g: Gate,
     State(c): State<Conn>,
@@ -42,11 +46,15 @@ pub async fn dag(
             with_core(app, move |core, cache| {
                 let mut out = Vec::new();
                 core.dag_check(id, key, op, &who.actor, &mut renderer(cache), &mut out)?;
-                if out.len() as u64 > JSON_MAX && out.starts_with(br#"{"plan""#) {
+                let size = out.len() as u64;
+                if size > PLAN_MAX && out.starts_with(br#"{"plan""#) {
                     // A plan the CLI could not read back; a plan commits nothing.
-                    eprintln!("pernixd: DAG plan of {id} over {JSON_MAX} bytes");
+                    eprintln!("pernixd: DAG plan of {id} over {PLAN_MAX} bytes");
                     core.dag_abort(id, LeaseRef::Holder(&caller.handle));
-                    return Err(ApiError::TooLarge(JSON_MAX));
+                    return Err(ApiError::PlanTooLarge {
+                        size,
+                        limit: PLAN_MAX,
+                    });
                 }
                 Ok(json(out))
             })

@@ -1,0 +1,29 @@
+{
+  "data": {
+    "rateLimit": {
+      "limit": 5000,
+      "remaining": 4990,
+      "resetAt": "2026-11-25T16:00:00Z"
+    },
+    "i0": {
+      "pullRequest": {
+        "state": "OPEN",
+        "headRefOid": "0909090909090909090909090909090909090909",
+        "mergeable": "MERGEABLE"
+      },
+      "object": {
+        "statusCheckRollup": null
+      },
+      "wf": {
+        "entries": [
+          {
+            "name": "ci.yml",
+            "object": {
+              "text": "on:\n  pull_request:\n"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
