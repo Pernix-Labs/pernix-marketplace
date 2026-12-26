@@ -45,7 +45,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 Lookup: wire types and the one rule
+- [x] 1 Lookup: wire types and the one rule
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/ts.rs, crates/pernix-rules/src/expert.rs, crates/pernix-rules/src/lib.rs, crates/pernix-rules/tests/expert.rs, web/src/api/ExpertLookup.ts, web/src/api/ExpertElsewhere.ts, web/src/api/index.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
