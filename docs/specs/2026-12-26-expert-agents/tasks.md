@@ -128,7 +128,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `pernix-api` `assist.rs`: signed-out agy does not mark claude and the other way round; schema holds only installed agents. `expert_run.rs`: dead pid without terminal deleted, live pid kept, live terminal kept.
   - Gate: Rust gate, `pernix-store` (`--lib --test assist`), `pernix-api` (`--lib`), `pernix-engine` (`--lib`), `pernix-svc` (`--lib`), `pernix-daemon` (`--test assist --test nospawn`).
 
-- [ ] 6 Offer the three agents, runs with the fake Orca, architecture doc
+- [x] 6 Offer the three agents, runs with the fake Orca, architecture doc
   - Deps: 3, 4, 5
   - Files: crates/pernix-model/src/expert.rs, crates/pernix-rules/tests/project.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/expert_ask.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/role.rs, crates/pernix-daemon/tests/assist.rs, crates/pernix-daemon/tests/project.rs, docs/architecture/experts.md
   - Agent: claude:claude-haiku-5-5:high
