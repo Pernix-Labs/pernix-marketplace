@@ -12,15 +12,15 @@ use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::{
     AddListenAddr, AgentMatrixView, AnswerMessage, Applied, AskMessage, AutoApproveDefault,
-    AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, Error, ErrorDetail,
-    EventView, EventsQuery, FinishMessage, FocusTerminal, Health, ItemPath, ItemView, ListenView,
-    LoginBound, LoginRequest, LoginsRequest, MarkRead, MessageEvent, Messages, Notes, OwnLogins,
-    PairLink, PairRequest, PauseRequest, Pauses, ProjectCommand, ProjectEventView, ProjectView,
-    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
-    RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits,
-    SessionExchange, SessionToken, SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn,
-    SetLimit, SetRoleAgent, Staged, SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello,
-    WatchLine,
+    AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, ConsultSessionView,
+    Error, ErrorDetail, EventView, EventsQuery, FinishMessage, FocusTerminal, Health, ItemPath,
+    ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest, MarkRead, MessageEvent,
+    Messages, Notes, OwnLogins, PairLink, PairRequest, PauseRequest, Pauses, ProjectCommand,
+    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
+    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents,
+    SealChanges, SearchHits, SessionExchange, SessionToken, SetAutoApproveDefault,
+    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage,
+    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -98,6 +98,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         AskMessage,
         FinishMessage,
         MessageEvent,
+        ConsultSessionView<'static>,
         PauseRequest,
         ResumeRequest,
         Pauses,
@@ -685,17 +686,20 @@ fn generated_types_additive() {
         ("Op.ts", r#" | { "pr-closed": boolean };"#),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } };"#,
         ),
         ("Action.ts", r#" | "record-closed";"#),
         ("Pre.ts", r#" | "pr-not-linked";"#),
         ("PreFailure.ts", r#" | "pr-linked";"#),
         (
             "FlagReason.ts",
-            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled" | "agent-unreachable";"#,
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled" | "agent-unreachable" | { "expert-waiting": string };"#,
         ),
-        ("EventKind.ts", r#" | "dag";"#),
-        ("CmdTag.ts", r#" | "record-closed";"#),
+        ("EventKind.ts", r#" | "dag" | "consultation";"#),
+        (
+            "CmdTag.ts",
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "record-closed";"#,
+        ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
         assert!(
@@ -718,8 +722,9 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } }"#,
             &[
+                r#"import type { ConsultRefusal } from "./ConsultRefusal";"#,
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
                 r#"import type { MessageRefusal } from "./MessageRefusal";"#,

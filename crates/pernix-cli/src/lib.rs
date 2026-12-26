@@ -5,6 +5,8 @@ pub mod build;
 pub mod cli;
 pub mod conn;
 pub mod exit;
+pub mod expert;
+pub mod expert_ask;
 pub mod forms;
 pub mod http;
 pub mod line;
@@ -57,6 +59,8 @@ pub struct Env {
     pub pernix_test_svc_fast: Option<OsString>,
     /// `pernix migrate` stops as if request n failed; honoured only by fake-feature builds.
     pub pernix_test_migrate_fail_at: Option<OsString>,
+    /// Set in an expert's terminal (experts D9): the CLI refuses board writes.
+    pub pernix_expert_run: Option<OsString>,
 }
 
 impl Env {
@@ -85,6 +89,7 @@ impl Env {
             #[cfg(not(feature = "fake"))]
             pernix_test_svc_fast: None,
             pernix_test_migrate_fail_at: var("PERNIX_TEST_MIGRATE_FAIL_AT"),
+            pernix_expert_run: var("PERNIX_EXPERT_RUN"),
         }
     }
 }
@@ -111,6 +116,7 @@ pub fn run<I>(args: I, env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> u
 where
     I: IntoIterator<Item = OsString>,
 {
+    http::set_expert_run(env.pernix_expert_run.is_some());
     let code = dispatch(args, env, out, err);
     run::paused(err);
     code
@@ -155,6 +161,9 @@ where
     }
     if let cli::Cmd::Project(p) = &cli.cmd {
         return project::run(p, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Expert(e) = &cli.cmd {
+        return expert::run(e, &cli.global, env, out, err);
     }
     if let cli::Cmd::Daemon(d) = &cli.cmd {
         return run::daemon(d, &cli.global, env, out, err);

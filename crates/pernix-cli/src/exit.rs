@@ -18,6 +18,8 @@ pub enum Local {
     Replaced,
     /// Install lock held by another live process.
     Locked,
+    /// A write request from an expert terminal (experts D9): refused before it is sent.
+    ExpertRun,
 }
 
 impl Local {
@@ -30,9 +32,48 @@ impl Local {
             Local::Internal => 1,
             Local::Replaced => 6,
             Local::Locked => 75,
+            // The refusal code of the daemon's rule errors (`ErrorKind::Rule`).
+            Local::ExpertRun => 10,
         }
     }
 }
+
+/// `pernix expert` outcomes (experts "Components and interfaces", exit codes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expert {
+    /// `ask` or `wait`: the answer is not in yet.
+    Running,
+    /// A person must answer in the expert's terminal.
+    Waiting,
+    /// `ask` without `--allow-changes` saw files change while the expert worked.
+    ChangedFiles,
+    /// The expert's agent, terminal or turn is gone: no answer.
+    Unavailable,
+}
+
+impl Expert {
+    pub const fn code(self) -> u8 {
+        match self {
+            Expert::Running => 50,
+            Expert::Waiting => 51,
+            Expert::ChangedFiles => 52,
+            Expert::Unavailable => 53,
+        }
+    }
+}
+
+/// `--help` text of `pernix expert`.
+pub const EXPERT_HELP: &str = "Exit codes:
+  0   done, or every quote verified
+  2   usage
+  3   pernixd unreachable
+  10  daemon or expert refusal (an expert can't change the board, can't ask an expert)
+  13  verify: a quote is not verified
+  50  running: the answer is not in yet; run the command in next
+  51  waiting: a person must answer in the expert's terminal
+  52  expert-changed-files: the expert changed files without --allow-changes
+  53  expert-unavailable: the expert's agent or terminal is gone, the send failed, or the chat
+      stopped";
 
 /// `pernix item start` outcomes after the check phase (D8), and the limit refusal (D17).
 #[allow(clippy::enum_variant_names, reason = "design names (D8)")]
@@ -213,8 +254,18 @@ mod tests {
             (Local::Local, 5),
             (Local::Replaced, 6),
             (Local::Locked, 75),
+            (Local::ExpertRun, 10),
         ] {
             assert_eq!(l.code(), want, "{l:?}");
+        }
+        for (e, want) in [
+            (Expert::Running, 50),
+            (Expert::Waiting, 51),
+            (Expert::ChangedFiles, 52),
+            (Expert::Unavailable, 53),
+        ] {
+            assert_eq!(e.code(), want, "{e:?}");
+            assert!(EXPERT_HELP.contains(&format!("\n  {want}  ")), "{e:?}");
         }
         assert_eq!(Start::StartFailed.code(), 20);
         assert_eq!(Start::StartedNotRecorded.code(), 21);

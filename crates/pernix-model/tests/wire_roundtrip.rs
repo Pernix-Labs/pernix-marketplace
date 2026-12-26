@@ -2302,6 +2302,20 @@ fn project_wire_round_trip() {
             repos: 2,
             unreadable: vec!["r"],
             role_agents: None,
+            experts: Some(vec![ExpertView {
+                id: rev,
+                rev,
+                name: "PostgreSQL DBA",
+                description: Cow::Borrowed("Indexes"),
+                instructions: Some(Cow::Borrowed(TRICKY)),
+                instructions_hidden: false,
+                agent: "claude",
+                model: Some("opus"),
+                effort: None,
+                by: ActorView::Human,
+                at: Millis(6),
+                reason: None,
+            }]),
             pause: None,
         }
     );
@@ -2314,6 +2328,7 @@ fn project_wire_round_trip() {
         repos: 0,
         unreadable: vec![],
         role_agents: None,
+        experts: None,
         pause: None,
     };
     absent(&empty, &["charter", "pause"]);
@@ -2330,6 +2345,7 @@ fn project_wire_round_trip() {
             ruling: Some(ruling),
             context: Some(context),
             role_agent: None,
+            expert: None,
         }
     );
     // An older pernixd sends no `kind`.
@@ -2396,6 +2412,35 @@ fn project_wire_round_trip() {
                 text: "x".into(),
                 machine: Some("m".into()),
                 replaces: Some(rev),
+            },
+        ),
+        // ProjectOp::Expert add, edit, remove (experts task 1).
+        (
+            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","instructions":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r"}"#,
+            ProjectCommand::AddExpert {
+                name: "PostgreSQL DBA".into(),
+                description: "d".into(),
+                instructions: "p".into(),
+                agent: Some(pernix_model::RoleAgent::builtin()),
+                reason: Some("r".into()),
+            },
+        ),
+        (
+            r#"{"kind":"edit-expert","expert":"pe_0102030405","instructions":"p2"}"#,
+            ProjectCommand::EditExpert {
+                expert: rev,
+                name: None,
+                description: None,
+                instructions: Some("p2".into()),
+                agent: None,
+                reason: None,
+            },
+        ),
+        (
+            r#"{"kind":"rm-expert","expert":"pe_0102030405","reason":"r"}"#,
+            ProjectCommand::RmExpert {
+                expert: rev,
+                reason: Some("r".into()),
             },
         ),
     ] {
@@ -2759,6 +2804,147 @@ fn listen_addresses_wire() {
     let json = serde_json::to_string(&d).unwrap();
     assert!(json.ends_with(r#""state":"addr-in-use"}]}"#), "{json}");
     roundtrip!(DaemonInfo, d);
+}
+
+/// experts D11: one line per `ConsultLine` variant.
+#[test]
+fn consult_lines_wire() {
+    let id = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+    let by = Actor::Agent(AgentActor {
+        handle: parse_handle("term_ab").unwrap(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: Some(parse_model_name("opus").unwrap()),
+        foreman: false,
+    });
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Started {
+            id,
+            turn: 1,
+            at: Millis(10),
+            by,
+            expert: ExpertRef::Project(ProjectEventId::from_raw([1; 5])),
+            rev: Some(ProjectEventId::from_raw([2; 5])),
+            name: "PostgreSQL DBA".into(),
+            agent: RoleAgent::builtin(),
+            machine: text::parse_machine_name("mac-7f3a").unwrap(),
+            terminal: parse_handle("term_e1").unwrap(),
+            q: TRICKY.into(),
+            files: vec![ConsultFile {
+                name: "docs/design.md".into(),
+                bytes: 1234,
+                sha256: hash(),
+            }],
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Sent {
+            id,
+            turn: 1,
+            sent_at: Millis(20),
+            git: Some(GitSnapshot {
+                root: "/wt".into(),
+                files: vec![
+                    GitFile {
+                        path: "a.rs".into(),
+                        sha256: Some(hash()),
+                    },
+                    GitFile {
+                        path: "gone.rs".into(),
+                        sha256: None,
+                    },
+                ],
+            }),
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Stop {
+            id,
+            turn: 1,
+            at: Millis(30),
+            by: Actor::Human,
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Ended {
+            id,
+            turn: 1,
+            at: Millis(40),
+            outcome: TurnOutcome::Answered {
+                a: TRICKY.into(),
+                cut: true,
+            },
+            ms: 30,
+            changed_while_working: Some(vec!["a.rs".into()]),
+            whole_wait: true,
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Ended {
+            id,
+            turn: 2,
+            at: Millis(50),
+            outcome: TurnOutcome::Failed {
+                reason: FailReason::Stopped,
+            },
+            ms: 0,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    );
+}
+
+/// Review CTR-4: the posted body carries no server-owned field; one is refused.
+#[test]
+fn consult_post_wire() {
+    let id = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+    let started = ConsultPost::Started {
+        id,
+        turn: 1,
+        at: Millis(10),
+        expert: ExpertRef::Project(ProjectEventId::from_raw([1; 5])),
+        terminal: parse_handle("term_e1").unwrap(),
+        q: TRICKY.into(),
+        files: vec![],
+    };
+    let json = serde_json::to_string(&started).unwrap();
+    roundtrip!(ConsultPost, started);
+    assert!(
+        json.starts_with(r#"{"line":"started","id":"cs_3f9a12bc04""#),
+        "{json}"
+    );
+    let owned = json.replacen('{', r#"{"by":"human","#, 1);
+    assert!(
+        serde_json::from_str::<ConsultPost>(&owned).is_err(),
+        "{owned}"
+    );
+    roundtrip!(
+        ConsultPost,
+        ConsultPost::Sent {
+            id,
+            turn: 1,
+            sent_at: Millis(20),
+            git: None,
+        }
+    );
+    roundtrip!(
+        ConsultPost,
+        ConsultPost::Ended {
+            id,
+            turn: 1,
+            at: Millis(40),
+            outcome: TurnOutcome::Failed {
+                reason: FailReason::Closed,
+            },
+            ms: 0,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    );
 }
 
 #[test]

@@ -21,6 +21,8 @@ pub(crate) const ATTACHMENTS: &str = "attachments.jsonl";
 pub(crate) const ATTACHMENT_DIR: &str = "attachments";
 pub(crate) const THREAD_DIR: &str = "threads";
 pub(crate) const NOTES: &str = "notes.jsonl";
+/// Consultation lines (experts D4, D11): append-only, a file an older pernixd never reads (D10).
+pub(crate) const CONSULTATIONS: &str = "consultations.jsonl";
 pub(crate) const REVIEWS: &str = "reviews.jsonl";
 pub(crate) const QA: &str = "qa.jsonl";
 pub(crate) const SEAL: &str = "seal";
@@ -30,6 +32,9 @@ pub(crate) const QUARANTINE_MANIFEST: &str = "quarantine.jsonl";
 /// `<login>/project/events.jsonl` (project-store D2): no project key in the path (R5.8).
 pub(crate) const PROJECT_DIR: &str = "project";
 pub(crate) const PROJECT_EVENTS: &str = "events.jsonl";
+/// `<login>/project/experts.jsonl` (experts D4): expert events, a file an older pernixd never
+/// reads (D10).
+pub(crate) const PROJECT_EXPERTS: &str = "experts.jsonl";
 
 /// Prefix of store temp files; deleted at open (D16).
 pub(crate) const TMP_PREFIX: &str = ".~px";
@@ -108,6 +113,11 @@ pub(crate) fn quarantine_blob(login: &str, hex: &str) -> String {
 /// `<login>/project/events.jsonl`.
 pub(crate) fn project_events(login: &str) -> String {
     format!("{login}/{PROJECT_DIR}/{PROJECT_EVENTS}")
+}
+
+/// `<login>/project/experts.jsonl`.
+pub(crate) fn project_experts(login: &str) -> String {
+    format!("{login}/{PROJECT_DIR}/{PROJECT_EXPERTS}")
 }
 
 /// `<login>/quarantine.jsonl`.

@@ -16,7 +16,7 @@ const SKILLS = ['pernix/skills/pernix/SKILL.md', 'pernix/opencode/skills/pernix/
 const SKILL = read(SKILLS[0])
 const CLI = 'crates/pernix-cli/src'
 const HELP = read(`${CLI}/watch.rs`).match(/pub const HELP: &str = "\\\n([\s\S]*?)\n";/)[1]
-const SECTIONS = ['Reach', 'Claim', 'Items', 'Spike', 'Docs', 'Threads', 'Project', 'Role agents', 'Gates', 'Doorbell', 'Messages', 'Exit codes', 'Never']
+const SECTIONS = ['Reach', 'Claim', 'Items', 'Spike', 'Docs', 'Threads', 'Project', 'Role agents', 'Gates', 'Doorbell', 'Messages', 'Experts', 'Exit codes', 'Never']
 const FORBIDDEN = /monitor|re-arm|rearm|arm a watch|arm the watch|run_in_background|persistent: true/i
 const fm = (key) => unquote(parseFrontmatter(SKILL).entries.find((e) => e.key === key).raw)
 
@@ -57,7 +57,9 @@ test('skill emitted for claude, opencode and agy', () => {
   for (const rel of SKILLS) assert.equal(read(rel), SKILL, rel)
   assert.ok(existsSync(join(REPO, 'src/pernix/skills/pernix/SKILL.src.md')))
   const overrides = readdirSync(join(REPO, 'src/pernix/skills/pernix')).filter((f) => f !== 'SKILL.src.md')
-  assert.deepEqual(overrides, ['foreman-resume.md'])
+  // experts.md: Experts details beside the skill, for its size cap (foreman ruling msg_9f657296af52).
+  assert.deepEqual(overrides.sort(), ['experts.md', 'foreman-resume.md'])
+  for (const rel of SKILLS) assert.equal(read(rel.replace('SKILL.md', 'experts.md')), read('src/pernix/skills/pernix/experts.md'), rel)
 })
 
 test('build check clean', (t) => {
@@ -142,7 +144,7 @@ test('exit 16 names project entries', () => {
 })
 
 test('pernix and pernixd upgraded together', () => {
-  has(section('Reach'), 'The session bootstrap installs or upgrades `pernix` and `pernixd` together at session start. You do nothing for it.')
+  has(section('Reach'), 'The session bootstrap installs or upgrades `pernix` and `pernixd` together. You do nothing for it.')
   assert.match(section('Exit codes'), /^\| 4 \| protocol \| CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report\. `pernix worker dispose` and `pernix worker rm-worktree`: a live dispatch \|$/m)
   const lines = SKILL.split('\n').filter((l) => /upgrad/i.test(l))
   assert.ok(lines.length >= 2)

@@ -189,6 +189,16 @@ pub struct Agent {
     pub agent_type: Option<Box<str>>,
     pub blocked: Option<bool>,
     pub blocked_source: Option<BlockedSource>,
+    /// Terminal handle of the agent (`address`), absent in older Orca.
+    pub address: Option<Box<str>>,
+    /// Orca wall-clock ms when `state` last changed (`stateStartedAt`).
+    pub state_started_at: Option<i64>,
+    /// The agent's last message (`lastAssistantMessage`), cut by Orca at 8000 characters.
+    pub last_assistant_message: Option<Box<str>>,
+    /// `programStatus.kind`, e.g. `permission`.
+    pub program_kind: Option<Box<str>>,
+    /// `programStatus.message`, e.g. `approve Bash: …`.
+    pub program_message: Option<Box<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

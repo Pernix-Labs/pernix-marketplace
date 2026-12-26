@@ -1247,11 +1247,11 @@ impl World {
         let mut r = |s: &str| Arc::from(s);
         if history {
             self.core
-                .project_history(&key, None, 200, &mut r, &mut out)
+                .project_history(&key, None, 200, true, &mut r, &mut out)
                 .unwrap();
         } else {
             self.core
-                .project_view(&key, retired, &mut r, &mut out)
+                .project_view(&key, retired, true, &mut r, &mut out)
                 .unwrap();
         }
         serde_json::from_slice(&out).unwrap()

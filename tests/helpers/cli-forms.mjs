@@ -8,6 +8,7 @@ export const FORM_WORDS = [...cliText('forms.rs')
   .matchAll(/&\[((?:"[^"]*",?\s*)+)\]/g)]
   .map((m) => [...m[1].matchAll(/"([^"]*)"/g)].map((w) => w[1]))
 
+
 // Longest form whose words lead `words`, or undefined. A positional (`<id>`, ids) may sit between form words only after a
 // two-word lead that a longer form continues, as in `spec event <id> override`; a group word takes no positional.
 export function formOf(words) {

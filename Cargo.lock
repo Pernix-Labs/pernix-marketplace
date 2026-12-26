@@ -395,6 +395,7 @@ dependencies = [
  "libc",
  "pernix-engine",
  "pernix-model",
+ "pernix-orca",
  "pulldown-cmark",
  "qrcodegen",
  "serde",
@@ -425,6 +426,7 @@ dependencies = [
  "pernix-svc",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "windows-sys",
 ]

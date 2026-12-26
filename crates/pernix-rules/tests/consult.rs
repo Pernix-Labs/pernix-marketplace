@@ -1,0 +1,318 @@
+//! Consultation lines, the turn rule and an open turn's state (experts D6a, D11, A.5).
+
+mod support;
+
+use pernix_model::text::{parse_handle, parse_machine_name, parse_project_key};
+use pernix_model::*;
+use pernix_rules::consult::{
+    Accept, AgentRow, End, Live, Refusal, RowState, check, live, turn_end,
+};
+use pernix_rules::project::fold;
+use support::*;
+
+const CS: ConsultId = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+const T: &str = "term_e1";
+
+fn pe(n: u8) -> ProjectEventId {
+    ProjectEventId::from_raw([0, 0, 0, 0, n])
+}
+
+fn expert_ev(n: u8, at: i64, of: Option<u8>, live: bool) -> ProjectEvent {
+    let def = live.then(|| ExpertDef {
+        name: ExpertName::parse("PostgreSQL DBA").unwrap(),
+        description: "Indexes".into(),
+        persona: "You are a DBA.".into(),
+        agent: RoleAgent::builtin(),
+        reason: None,
+    });
+    ProjectEvent {
+        id: pe(n),
+        k: key(&format!("k{n}")),
+        at: Millis(at),
+        by: H,
+        project: parse_project_key("pernix").unwrap(),
+        op: ProjectOp::Expert {
+            expert: of.map(pe),
+            def,
+            reason: None,
+        },
+        origin: None,
+    }
+}
+
+fn started(turn: u32, by: Actor) -> ConsultLine {
+    ConsultLine::Started {
+        id: CS,
+        turn,
+        at: Millis(10),
+        by,
+        expert: ExpertRef::Project(pe(1)),
+        rev: Some(pe(1)),
+        name: "PostgreSQL DBA".into(),
+        agent: RoleAgent::builtin(),
+        machine: parse_machine_name("mac-7f3a").unwrap(),
+        terminal: parse_handle(T).unwrap(),
+        q: "Which index?".into(),
+        files: Vec::new(),
+    }
+}
+
+fn sent(turn: u32) -> ConsultLine {
+    ConsultLine::Sent {
+        id: CS,
+        turn,
+        sent_at: Millis(20),
+        git: None,
+    }
+}
+
+fn stop(turn: u32, by: Actor) -> ConsultLine {
+    ConsultLine::Stop {
+        id: CS,
+        turn,
+        at: Millis(30),
+        by,
+    }
+}
+
+fn ended(turn: u32, a: &str) -> ConsultLine {
+    ConsultLine::Ended {
+        id: CS,
+        turn,
+        at: Millis(40),
+        outcome: TurnOutcome::Answered {
+            a: a.into(),
+            cut: false,
+        },
+        ms: 30,
+        changed_while_working: None,
+        whole_wait: true,
+    }
+}
+
+/// `line` against `lines` with expert pe(1) live, or removed by pe(2).
+fn run<'l>(
+    line: &ConsultLine,
+    status: Status,
+    lines: &'l [ConsultLine],
+    removed: bool,
+) -> Result<Accept<'l>, Refusal> {
+    let mut evs = vec![expert_ev(1, 1, None, true)];
+    if removed {
+        evs.push(expert_ev(2, 2, Some(1), false));
+    }
+    let f = fold(evs.iter(), &parse_project_key("pernix").unwrap());
+    check(line, &fixture(ItemType::Task, status), lines, &f.experts)
+}
+
+fn ok(line: &ConsultLine, lines: &[ConsultLine]) -> Result<(), Refusal> {
+    run(line, Status::InProgress, lines, false).map(|a| assert_eq!(a, Accept::Append))
+}
+
+#[test]
+fn line_order() {
+    let s1 = started(1, as_());
+    assert_eq!(ok(&sent(1), &[]), Err(Refusal::NoOpenTurn));
+    assert_eq!(ok(&ended(1, "a"), &[]), Err(Refusal::NoOpenTurn));
+    assert_eq!(ok(&started(2, as_()), &[]), Err(Refusal::TurnOrder));
+    assert_eq!(ok(&s1, &[]), Ok(()));
+    assert_eq!(ok(&s1, std::slice::from_ref(&s1)), Err(Refusal::TurnOrder));
+    assert_eq!(ok(&sent(1), std::slice::from_ref(&s1)), Ok(()));
+    let done = [s1, sent(1), ended(1, "a")];
+    assert_eq!(ok(&sent(1), &done), Err(Refusal::NoOpenTurn));
+    assert_eq!(ok(&stop(1, H), &done), Err(Refusal::NoOpenTurn));
+    assert_eq!(ok(&started(3, as_()), &done), Err(Refusal::TurnOrder));
+    assert_eq!(ok(&started(2, as_()), &done), Ok(()));
+}
+
+#[test]
+fn sealed_item_refuses_every_line() {
+    let lines = [started(1, as_())];
+    for line in [started(1, as_()), sent(1), stop(1, H), ended(1, "a")] {
+        let got = run(&line, Status::Done, &lines, false);
+        assert_eq!(got, Err(Refusal::Sealed), "{line:?}");
+    }
+}
+
+#[test]
+fn removed_expert_refuses_start_accepts_end() {
+    let lines = [started(1, as_()), sent(1)];
+    assert_eq!(
+        run(&started(1, as_()), Status::InProgress, &[], true),
+        Err(Refusal::ExpertGone)
+    );
+    assert_eq!(
+        run(&ended(1, "a"), Status::InProgress, &lines, true),
+        Ok(Accept::Append)
+    );
+}
+
+#[test]
+fn stop_by_asker_foreman_or_human_only() {
+    let lines = [started(1, as_()), sent(1)];
+    for by in [as_(), fm(), H] {
+        assert_eq!(ok(&stop(1, by), &lines), Ok(()), "{by:?}");
+    }
+    for by in [rv(), ag(), SYS] {
+        assert_eq!(ok(&stop(1, by), &lines), Err(Refusal::StopWho), "{by:?}");
+    }
+}
+
+#[test]
+fn one_open_turn_per_session() {
+    let lines = [started(1, as_()), sent(1)];
+    assert_eq!(ok(&started(2, as_()), &lines), Err(Refusal::TurnOpen));
+}
+
+#[test]
+fn first_ended_wins() {
+    let lines = [started(1, as_()), sent(1), ended(1, "first")];
+    let got = run(&ended(1, "second"), Status::InProgress, &lines, false);
+    assert_eq!(got, Ok(Accept::Recorded(&lines[2])));
+}
+
+fn row(state: RowState, started_at: i64, a: &'static str) -> AgentRow<'static> {
+    AgentRow {
+        address: T,
+        state,
+        state_started_at: Millis(started_at),
+        last_assistant_message: a,
+        program_kind: None,
+        program_message: None,
+    }
+}
+
+/// The first row of `rows` that ends the turn sent at `sent_at`, as a reader sees them in order.
+fn first_end(rows: &[AgentRow<'static>], sent_at: i64) -> Option<End<'static>> {
+    rows.iter().find_map(|r| turn_end(r, T, Millis(sent_at)))
+}
+
+fn answer(a: &'static str) -> Option<End<'static>> {
+    Some(End { a, cut: false })
+}
+
+/// A.5 C2: the boot `done` before the send is no answer.
+#[test]
+fn turn_end_first_question() {
+    let a = "QUILL: The package name is `pernix-cli`.";
+    let rows = [
+        row(RowState::Done, -18_655, ""),
+        row(RowState::Working, 516, ""),
+        row(RowState::Done, 3394, a),
+    ];
+    assert_eq!(first_end(&rows, 0), answer(a));
+    // Another terminal's row never ends this turn.
+    let other = AgentRow {
+        address: "term_e2",
+        ..rows[2]
+    };
+    assert_eq!(turn_end(&other, T, Millis(0)), None);
+}
+
+/// A.5 C3: right after a follow-up the row still says `done` with the old answer.
+#[test]
+fn turn_end_old_done_after_send() {
+    let a = "QUILL: Backwards, the package name is `ilc-xilrep`.";
+    let rows = [
+        row(
+            RowState::Done,
+            -3714,
+            "QUILL: The package name is `pernix-cli`.",
+        ),
+        row(RowState::Working, 403, ""),
+        row(RowState::Done, 1210, a),
+    ];
+    assert_eq!(first_end(&rows[..2], 0), None);
+    assert_eq!(first_end(&rows, 0), answer(a));
+}
+
+/// A.5 C6: a person's message merged into the turn; the first `done` read is recorded.
+#[test]
+fn turn_end_merged_turn() {
+    let rows = [
+        row(RowState::Working, 60, ""),
+        row(RowState::Working, 60, ""),
+        row(RowState::Done, 1889, "QUILL:  1. one 2. two"),
+        row(RowState::Done, 1889, "PERSON"),
+    ];
+    assert_eq!(first_end(&rows, 0), answer("QUILL:  1. one 2. two"));
+}
+
+/// A.5 C9: the boot `done` comes after create; the send after the idle wait skips it.
+#[test]
+fn turn_end_boot_done() {
+    let a = "QUILL: The package name is `pernix-model`.";
+    let rows = [
+        row(RowState::Done, 1134, ""),
+        row(RowState::Working, 2450, ""),
+        row(RowState::Done, 5293, a),
+    ];
+    // Question as a start argument (sent at create): the boot row would answer it empty.
+    assert_eq!(first_end(&rows, 0), answer(""));
+    // Typed after the idle wait.
+    assert_eq!(first_end(&rows, 1500), answer(a));
+}
+
+/// Review CTR-2: a global expert is refused until global experts exist.
+#[test]
+fn global_expert_is_refused() {
+    let mut line = started(1, as_());
+    if let ConsultLine::Started { expert, .. } = &mut line {
+        *expert = ExpertRef::Global;
+    }
+    assert_eq!(
+        run(&line, Status::InProgress, &[], false),
+        Err(Refusal::ExpertGone)
+    );
+}
+
+/// Review CTR-10: Orca's cap counts UTF-16 units: an answer of emoji is cut at 4000 of them.
+#[test]
+fn turn_end_cut_counts_utf16_units() {
+    let emoji: &'static str = "\u{1F600}".repeat(ORCA_ANSWER_CAP / 2).leak();
+    assert!(
+        turn_end(&row(RowState::Done, 5, emoji), T, Millis(0))
+            .unwrap()
+            .cut
+    );
+}
+
+/// Review DRY-2: Orca's state words.
+#[test]
+fn row_state_words() {
+    for (w, s) in [
+        ("working", RowState::Working),
+        ("done", RowState::Done),
+        ("waiting", RowState::Waiting),
+        ("blocked", RowState::Blocked),
+        ("idle", RowState::Other),
+    ] {
+        assert_eq!(RowState::parse(w), s, "{w}");
+    }
+}
+
+#[test]
+fn turn_end_cut_at_orca_cap() {
+    let long: &'static str = "x".repeat(ORCA_ANSWER_CAP).leak();
+    let end = turn_end(&row(RowState::Done, 5, long), T, Millis(0)).unwrap();
+    assert!(end.cut);
+    let short = &long[1..];
+    assert!(
+        !turn_end(&row(RowState::Done, 5, short), T, Millis(0))
+            .unwrap()
+            .cut
+    );
+}
+
+/// A.5 C7: a permission question waits for a person.
+#[test]
+fn live_waiting_permission() {
+    let msg = "approve Bash: touch /tmp/pernix-expert-probe.txt";
+    let w = AgentRow {
+        program_kind: Some("permission"),
+        program_message: Some(msg),
+        ..row(RowState::Waiting, 2700, "")
+    };
+    assert_eq!(live(&w), Live::Waiting(Some("permission"), Some(msg)));
+    assert_eq!(live(&row(RowState::Working, 400, "")), Live::Answering);
+}

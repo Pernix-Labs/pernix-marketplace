@@ -258,8 +258,11 @@ fn clap_parse_largest_form() {
     let (n, c) = counted(|| cli::parse(v));
     assert!(c.is_ok(), "qa run with 8 --case did not parse");
     // clap builds the whole tree per parse, and later items add CLI flags: release measured 1657
-    // before it_f18cf41106 and 1672 with it. Debug stays 1800.
-    let budget = if cfg!(debug_assertions) { 1800 } else { 1700 };
+    // before it_f18cf41106 and 1672 with it. it_5d43fb0b0c adds the expert subcommands, about 85
+    // allocations per parse: release measured 1746 on main and 1831 on that branch, debug 1885.
+    // Release 1875 also covers about 20 more from the merge of main (#255 pause, #256 image dialog).
+    // The expert ask, wait and stop subcommands add about 40 more: debug 1950, release 1925.
+    let budget = if cfg!(debug_assertions) { 1950 } else { 1925 };
     eprintln!(
         "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget {budget})",
         n.0, n.1

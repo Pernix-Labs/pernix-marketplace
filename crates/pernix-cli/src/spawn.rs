@@ -84,6 +84,11 @@ pub const MAX_STDOUT: u64 = 16 << 20;
 /// stderr kept by every run; the rest is drained unread.
 const MAX_STDERR: u64 = 1 << 20;
 
+/// This process's id (expert asks note it beside a terminal, review R2-3).
+pub fn own_pid() -> u32 {
+    std::process::id()
+}
+
 /// Absolute path of `prog` from `PATH` entries only (Windows: `<name>.exe`).
 pub fn which(prog: Prog, env: &Env) -> Option<PathBuf> {
     let file = if cfg!(windows) {

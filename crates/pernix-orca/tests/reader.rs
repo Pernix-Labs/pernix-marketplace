@@ -290,6 +290,53 @@ fn set_watched_bands() {
 }
 
 #[test]
+fn expert_rows_parse_and_set_consults_open_keeps_t1_at_10s() {
+    let env = Env::new("rd-expert", false);
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/worktree-ps-expert.json"
+    );
+    env.set("worktree.ps", &fs::read_to_string(fixture).unwrap());
+    let mut r = env.reader();
+    r.tick(0);
+    let a = &r.snapshot().agents.rows;
+    assert_eq!(a[0].address.as_deref(), Some(H1));
+    assert_eq!(a[0].state_started_at, Some(1_766_660_003_394));
+    assert_eq!(
+        a[0].last_assistant_message.as_deref(),
+        Some("QUILL: The package name is `pernix-cli` (line 2).\nNothing was changed.")
+    );
+    assert_eq!(
+        (
+            a[0].program_kind.as_deref(),
+            a[0].program_message.as_deref()
+        ),
+        (None, None)
+    );
+    assert_eq!(
+        (a[1].address.as_deref(), &*a[1].state),
+        (Some(H2), "waiting")
+    );
+    assert_eq!(a[1].program_kind.as_deref(), Some("permission"));
+    assert_eq!(
+        a[1].program_message.as_deref(),
+        Some("approve Bash: touch /tmp/pernix-expert-probe.txt")
+    );
+
+    // Unwatched: T1 every 60 s; an open expert turn moves it to 10 s, T0 stays unwatched.
+    r.tick(10 * S);
+    assert_eq!(env.calls("worktree.ps"), 1);
+    r.set_consults_open(true);
+    assert_eq!(r.next_due(10 * S), 10 * S, "T1 due at 0 + 10 s");
+    r.tick(10 * S);
+    assert_eq!(env.calls("worktree.ps"), 2);
+    assert_eq!(r.next_due(10 * S), 20 * S, "T0 band stays 10 s");
+    r.set_consults_open(false);
+    r.tick(20 * S);
+    assert_eq!(env.calls("worktree.ps"), 2, "back to 60 s");
+}
+
+#[test]
 fn t1_runs_on_t0_change_else_on_cadence() {
     let env = Env::new("rd-gate", false);
     let mut r = env.reader();

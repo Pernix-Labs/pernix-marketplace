@@ -252,16 +252,7 @@ impl Daemon {
 
     /// Prints a transport failure; returns its code.
     fn lost(&self, err: &mut dyn Write, l: Local) -> u8 {
-        match l {
-            Local::Unreachable => {
-                conn::unreachable(err, &self.data, &self.listener, &io::Error::other("lost"));
-            }
-            Local::Protocol => {} // `healthz` printed the mismatch line
-            _ => {
-                let _ = writeln!(err, "internal: unexpected response from pernixd");
-            }
-        }
-        l.code()
+        conn::lost(err, l, &self.data, &self.listener)
     }
 }
 

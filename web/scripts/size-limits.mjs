@@ -81,6 +81,8 @@ export const SIZES = {
 
   "src/item/RoleAgents.tsx": 11782,
 
+  "src/item/ExpertChats.tsx": 3987,
+
   "src/system/RoleDefaults.tsx": 15974,
 
   "src/pause/PauseDialog.tsx": 4049,
@@ -298,6 +300,7 @@ export const LAZY_IMPORTS = [
   "src/item/panels.tsx > src/docs/DocsTab.tsx",
 
   "src/item/panels.tsx > src/item/RoleAgents.tsx",
+  "src/item/panels.tsx > src/item/ExpertChats.tsx",
 
   "src/item/panels.tsx > src/item/changes.tsx",
 

@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::Env;
+use crate::exit::Local;
 
 /// Equals `pernix_api::PROTOCOL` (test).
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 
 /// Response head buffer (`http.rs`); bytes read past the head stay here for the body.
 pub(crate) const HEAD_MAX: usize = 4096;
@@ -327,6 +328,22 @@ impl Watchdog {
             }
         }
     }
+}
+
+/// Prints a transport failure of any command; returns its code. Every `Local` a request can
+/// end with is handled here once.
+pub(crate) fn lost(err: &mut dyn io::Write, l: Local, data: &Path, listener: &Path) -> u8 {
+    match l {
+        Local::Unreachable => unreachable(err, data, listener, &io::Error::other("lost")),
+        Local::Protocol => {} // `healthz` printed the mismatch line
+        Local::ExpertRun => {
+            let _ = writeln!(err, "{}", crate::http::EXPERT_RUN_REFUSED);
+        }
+        _ => {
+            let _ = writeln!(err, "internal: unexpected response from pernixd");
+        }
+    }
+    l.code()
 }
 
 #[cfg(test)]

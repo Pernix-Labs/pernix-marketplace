@@ -18,7 +18,8 @@ use crate::error::{GitOp, StoreError};
 use crate::git::Git;
 use crate::item_io;
 use crate::layout::{
-    ITEM_MD, SEAL, STATE_JSON, project_events, quarantine_blob, quarantine_manifest,
+    ITEM_MD, SEAL, STATE_JSON, project_events, project_experts, quarantine_blob,
+    quarantine_manifest,
 };
 use crate::merge::{self, Ent, Quar, Side, Tree, item_dir, stamp};
 use crate::project;
@@ -457,7 +458,9 @@ fn adopt(
             let (o, t) = (ours.get(p), theirs.get(p));
             (o != t || o.is_none())
                 && fs::read(&full).is_ok_and(|b| {
-                    if *p == project_events(&login).into_bytes() {
+                    if *p == project_events(&login).into_bytes()
+                        || *p == project_experts(&login).into_bytes()
+                    {
                         project::read_file(&full, &b).is_ok()
                     } else if *p == quarantine_manifest(&login).into_bytes() {
                         b.ends_with(b"\n")

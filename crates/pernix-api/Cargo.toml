@@ -38,3 +38,4 @@ sha2 = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] } # paused clock for keepalive tests
 hyper = { workspace = true, features = ["client"] }
+pernix-orca = { path = "../pernix-orca", features = ["fake"] } # FakeRuntime for consultation stop tests

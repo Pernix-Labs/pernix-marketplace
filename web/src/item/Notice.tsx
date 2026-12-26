@@ -4,7 +4,7 @@ import type { AttachmentView, Board, EventView, FlagReason, ItemView, Op, Stage 
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
-import { useBoard, useLive } from "../live";
+import { useBoard, useConsultations, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
@@ -78,14 +78,28 @@ function goneNotice(v: ItemView): NoticeData {
   };
 }
 
+const expertWait = (v: ItemView): string | undefined => {
+  for (const { reason: r } of v.flags)
+    if (typeof r === "object" && "expert-waiting" in r) return r["expert-waiting"];
+  return undefined;
+};
+
 /** The one reason the notice explains; the header says the others. */
 export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (sealView(v)) return "seal-mismatch";
   if (isGone(v)) return "terminal-gone";
   if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
   const flag =
-    v.flags.find((f) => f.kind === "attention") ?? v.flags.find((f) => f.kind === "paused");
+    v.flags.find((f) => f.kind === "attention") ??
+    v.flags.find((f) => f.kind === "paused") ??
+    v.flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason);
   return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
+}
+
+function useExpertName(v: ItemView): string | undefined {
+  const wait = expertWait(v);
+  const list = useConsultations(v.id, wait !== undefined);
+  return list?.find((s) => s.id === wait)?.expertName;
 }
 
 export function noticeFor(
@@ -93,6 +107,7 @@ export function noticeFor(
   replacedTitle?: string,
   board?: Board | null,
   now = 0,
+  expert?: string,
 ): NoticeData | null {
   const seal = sealView(v);
   if (seal)
@@ -153,7 +168,11 @@ export function noticeFor(
     };
   }
   if (r)
-    return { tone: "error", title: "Needs attention", body: <Segs segs={flagReasonSegs(r, v)} /> };
+    return {
+      tone: "error",
+      title: "Needs attention",
+      body: <Segs segs={flagReasonSegs(r, { ...v, expert })} />,
+    };
   const lww = lwwNotice(v);
   if (lww)
     return {
@@ -271,8 +290,9 @@ export function Notice({
   const { writable, system } = useLive();
   const board = useBoard();
   const sup = typeof view.outcome === "object" && view.outcome ? view.outcome.superseded : null;
+  const expert = useExpertName(view);
   const now = useNow();
-  const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now);
+  const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now, expert);
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
   const a = n.action;

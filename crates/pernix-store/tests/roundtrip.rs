@@ -2343,3 +2343,120 @@ fn qa_run_case_names_round_trip() {
     );
     assert_eq!(load(&dir).0, item);
 }
+
+/// experts D4: `consultations.jsonl` appends line by line and reloads in order; a sealed item
+/// writes nothing.
+#[test]
+fn consultations_append_and_reload() {
+    use pernix_store::testing::{append_consult, load_consults};
+    let s = Scratch::new();
+    let item = rules::fixture(ItemType::Task, Status::InProgress);
+    let (dir, _) = saved(&s, "cs", &item);
+    let (_, mut p) = load(&dir);
+    let id = ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]);
+    let lines = [
+        ConsultLine::Sent {
+            id,
+            turn: 1,
+            sent_at: Millis(20),
+            git: None,
+        },
+        ConsultLine::Ended {
+            id,
+            turn: 1,
+            at: Millis(40),
+            outcome: TurnOutcome::Answered {
+                a: "Use a partial index.\nOn (project, status).".into(),
+                cut: false,
+            },
+            ms: 20,
+            changed_while_working: Some(Vec::new()),
+            whole_wait: true,
+        },
+    ];
+    let mut buf = Vec::new();
+    assert_eq!(load_consults(&dir, &mut buf).unwrap(), []);
+    for l in &lines {
+        append_consult(&dir, item.id, &mut p, l, &mut buf, None).unwrap();
+    }
+    assert_eq!(load_consults(&dir, &mut buf).unwrap(), lines);
+    assert_eq!(load(&dir).0, item);
+
+    fs::write(dir.join("seal"), b"").unwrap();
+    let before = fs::read(dir.join("consultations.jsonl")).unwrap();
+    let got = append_consult(&dir, item.id, &mut p, &lines[0], &mut buf, None);
+    assert!(matches!(got, Err(StoreError::Sealed { .. })), "{got:?}");
+    assert_eq!(fs::read(dir.join("consultations.jsonl")).unwrap(), before);
+
+    // CTR-11: read leniently: a line kind from a newer pernixd is skipped, a new key ignored.
+    let mut more = before;
+    more.extend_from_slice(b"{\"line\":\"later-kind\",\"id\":\"cs_3f9a12bc04\",\"turn\":1}\n");
+    more.extend_from_slice(
+        b"{\"line\":\"sent\",\"id\":\"cs_3f9a12bc04\",\"turn\":2,\"sentAt\":50,\"git\":null,\"newKey\":1}\n",
+    );
+    fs::write(dir.join("consultations.jsonl"), more).unwrap();
+    let mut want = lines.to_vec();
+    want.push(ConsultLine::Sent {
+        id,
+        turn: 2,
+        sent_at: Millis(50),
+        git: None,
+    });
+    assert_eq!(load_consults(&dir, &mut buf).unwrap(), want);
+}
+
+/// Experts D4: `Repo::append_consult` writes under a save intent and carries the item's hash,
+/// so a later save keeps the line without a hand-edit scan and the commit holds it.
+#[test]
+fn repo_consult_append_survives_save_and_commits() {
+    use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts};
+    struct Never;
+    impl PushPolicy for Never {
+        fn allows(&self, _r: &RemoteInfo<'_>) -> bool {
+            false
+        }
+    }
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let (clear, set) = s.env();
+    let o = RepoOpts {
+        path: &main,
+        login: Some("alice"),
+        own_logins: &[],
+        policy: &Never,
+        git: GitEnv {
+            clear,
+            set,
+            remove: Vec::new(),
+            credential_filter: false,
+        },
+        crash_at: None,
+    };
+    let mut repo = Repo::open(&o, Millis(0)).unwrap().0;
+    let mut item = rules::fixture(ItemType::Task, Status::InProgress);
+    repo.create(&item, Millis(10)).unwrap();
+    let line = ConsultLine::Sent {
+        id: ConsultId::from_raw([0x3f, 0x9a, 0x12, 0xbc, 0x04]),
+        turn: 1,
+        sent_at: Millis(20),
+        git: None,
+    };
+    repo.append_consult(item.id, &line, Millis(20)).unwrap();
+    item.title = "Renamed after the consultation".into();
+    repo.save(&item, Millis(30)).unwrap();
+    assert_eq!(repo.consults(item.id).unwrap(), [line]);
+    let out = repo.commit(Millis(100_000)).unwrap();
+    assert!(out.reports.is_empty(), "{:?}", out.reports);
+    let rel = repo
+        .item_dir(item.id)
+        .unwrap()
+        .join("consultations.jsonl")
+        .strip_prefix(repo.data_dir())
+        .unwrap()
+        .to_owned();
+    let data = repo.data_dir().to_owned();
+    // A git `rev:path` takes `/` on every OS.
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    let committed = s.ok(&data, &["show", &format!("HEAD:{rel}")]);
+    assert!(committed.contains("\"line\":\"sent\""), "{committed}");
+}

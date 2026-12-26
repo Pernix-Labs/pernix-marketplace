@@ -164,13 +164,13 @@ fn history(d: &Daemon, query: &str, err: &mut dyn Write) -> Result<Vec<u8>, u8> 
 
 // ---- local inputs ----
 
-fn usage(err: &mut dyn Write, msg: &str) -> u8 {
+pub(crate) fn usage(err: &mut dyn Write, msg: &str) -> u8 {
     let _ = writeln!(err, "{msg}");
     Local::Usage.code()
 }
 
 /// UTF-8 file text; exit 5 when missing, unreadable or not UTF-8.
-fn read_text(p: &Path, err: &mut dyn Write) -> Result<Box<str>, u8> {
+pub(crate) fn read_text(p: &Path, err: &mut dyn Write) -> Result<Box<str>, u8> {
     let local = |err: &mut dyn Write, e: &dyn std::fmt::Display| {
         let _ = writeln!(err, "{}: {e}", p.display());
         Local::Local.code()
@@ -273,7 +273,7 @@ fn command(verb: &Project, err: &mut dyn Write) -> Result<Option<ProjectCommand>
     }))
 }
 
-fn idem_key(global: &Global) -> Option<Box<str>> {
+pub(crate) fn idem_key(global: &Global) -> Option<Box<str>> {
     if let Some(k) = &global.key {
         return Some(k.as_str().into());
     }
@@ -285,7 +285,7 @@ fn idem_key(global: &Global) -> Option<Box<str>> {
 
 // ---- daemon ----
 
-struct Daemon {
+pub(crate) struct Daemon {
     data: PathBuf,
     listener: PathBuf,
     token: [u8; 64],
@@ -295,7 +295,7 @@ struct Daemon {
 }
 
 impl Daemon {
-    fn open(global: &Global, env: &Env, err: &mut dyn Write) -> Option<Daemon> {
+    pub(crate) fn open(global: &Global, env: &Env, err: &mut dyn Write) -> Option<Daemon> {
         let Some(data) = conn::data_dir(global.data_dir.as_deref(), env) else {
             let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
             return None;
@@ -356,7 +356,7 @@ impl Daemon {
     }
 
     /// The 200 body; anything else printed with its exit code.
-    fn answer(
+    pub(crate) fn answer(
         &self,
         method: Method,
         path: &str,
@@ -405,16 +405,7 @@ impl Daemon {
     }
 
     fn lost(&self, err: &mut dyn Write, l: Local) -> u8 {
-        match l {
-            Local::Unreachable => {
-                conn::unreachable(err, &self.data, &self.listener, &io::Error::other("lost"));
-            }
-            Local::Protocol => {} // `healthz` printed the mismatch line
-            _ => {
-                let _ = writeln!(err, "internal: unexpected response from pernixd");
-            }
-        }
-        l.code()
+        conn::lost(err, l, &self.data, &self.listener)
     }
 }
 
@@ -426,13 +417,13 @@ pub(crate) fn no_route(body: &[u8]) -> bool {
     Error::deserialize(&v).is_ok_and(|e| matches!(e.detail, ErrorDetail::NotFound { id: "route" }))
 }
 
-fn internal(err: &mut dyn Write) -> u8 {
+pub(crate) fn internal(err: &mut dyn Write) -> u8 {
     let _ = writeln!(err, "internal: unexpected response from pernixd");
     Local::Internal.code()
 }
 
 /// `RepoRow.project` of the open repo holding the current directory (D9).
-fn default_key(d: &Daemon, err: &mut dyn Write) -> Result<String, u8> {
+pub(crate) fn default_key(d: &Daemon, err: &mut dyn Write) -> Result<String, u8> {
     let body = d.answer(Method::Get, "/api/system", &[], None, err)?;
     let v: Value = serde_json::from_slice(&body).map_err(|_| internal(err))?;
     let sys = SystemStatus::deserialize(&v).map_err(|_| internal(err))?;

@@ -16,6 +16,7 @@ import type {
   Board,
   CharterView,
   CommandKind,
+  ConsultSessionView,
   DocKind,
   DocState,
   Effort,
@@ -107,6 +108,8 @@ export type Fake = {
   onListen(fn: (method: string, path: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/terminal/focus`: 204, or the daemon's 503 `unavailable` when `ok` is false. */
   focusTerminal(ok: boolean): void;
+  /** `GET /api/items/{item}/consultations` from now on, streamed as a `consultation` event. */
+  setConsults(item: string, sessions: ConsultSessionView[]): void;
   /** The next `"METHOD /path"` request is recorded, then answered with two Content-Length headers: a fetch error Chromium does not resend, as it does a reused socket closed before any byte. */
   dropNext(route: string): void;
   replies(route: string): number;
@@ -269,10 +272,12 @@ export async function startFake(opts: {
       fx.prGranted,
       fx.prUnset,
       fx.prMerged,
+      fx.chatsItem(),
       ...Object.values(fx.ASSIGN),
       ...Object.values(fx.PAUSE_ITEMS),
     ].map((v) => [v.id, v]),
   );
+  const consults = new Map<string, ConsultSessionView[]>([[fx.CHATS, Object.values(fx.chats)]]);
   let amDefault: AutoMergeDefault = fx.autoMergeDefault;
   let aaDefault: AutoApproveDefault = fx.autoApproveDefault;
   const roleSets: RoleAgentSet[] = [];
@@ -808,6 +813,10 @@ export async function startFake(opts: {
         ev = { id, kind: "role-agent-set", by, at, roleAgent };
         break;
       }
+      case "add-expert":
+      case "edit-expert":
+      case "rm-expert":
+        throw new Error("not in the fake");
     }
     s.view = next;
     s.events.unshift(ev);
@@ -1408,6 +1417,18 @@ export async function startFake(opts: {
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
       if (method === "GET" && sub === undefined) return reply(onItem(id));
+      if (method === "GET" && sub === "consultations" && !at)
+        return send(res, 200, consults.get(id) ?? []);
+      if (method === "POST" && sub === "consultations" && leaf === "stop" && seg.length === 6) {
+        // pernixd writes `stop`; the end comes later through `setConsults`.
+        const list = consults.get(id) ?? [];
+        consults.set(
+          id,
+          list.map((c) => (c.id === at ? { ...c, live: "stopping" as const } : c)),
+        );
+        emit(fx.event(id, "consultation"));
+        return send(res, 204, undefined);
+      }
       if (method === "POST" && sub === "commands" && !at) {
         if (k && done.has(k)) return send(res, 200, { ...(done.get(k) as object), replayed: true });
         const x = stamp(onCommand(id, parsed));
@@ -1579,6 +1600,10 @@ export async function startFake(opts: {
     replies: (route) => replied.get(route) ?? 0,
     onItem(fn) {
       onItem = fn;
+    },
+    setConsults(item, sessions) {
+      consults.set(item, sessions);
+      emit(fx.event(item, "consultation"));
     },
     onSearch(fn) {
       onSearch = fn;

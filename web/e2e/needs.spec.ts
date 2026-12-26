@@ -1,7 +1,14 @@
+import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import type { Board, Flag, Outcome } from "../src/api";
 import { advance } from "./clock";
 import {
+  CHATS,
+  CHATS_NOW,
+  chatEnded,
+  chats,
+  chatsBoard,
+  chatsItemEnded,
   entry,
   event,
   message,
@@ -520,4 +527,51 @@ test("11 Repo column: the tables fit at 1440 px; below, they scroll in their fra
       }
     }
   }
+});
+
+test("D6a 5a: a waiting expert shows on Needs you, its card and its item until it ends, no reload", async ({
+  fake,
+  page,
+  context,
+}) => {
+  fake.setBoard(chatsBoard());
+  const board = await context.newPage();
+  const item = await context.newPage();
+  const boardErrors = await collectErrors(board);
+  const itemErrors = await collectErrors(item);
+  for (const p of [page, board, item]) await p.clock.setFixedTime(CHATS_NOW);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+
+  await page.goto("/needs-you");
+  const waits = group(page, "An expert waits for you");
+  await expect(waits.getByText("It waits for your answer in its terminal.")).toBeVisible();
+  await expect(waits.locator(".px-needs__item")).toHaveAttribute("href", `/items/${CHATS}`);
+
+  await board.goto("/board");
+  const card = board.locator(`[data-id="${CHATS}"]`);
+  await expect(card.locator(".px-flag--waiting-human")).toContainText("Waiting on you");
+
+  const release = fake.hold(`/api/items/${CHATS}/consultations`);
+  await item.goto(`/items/${CHATS}`);
+  await expect(
+    item.getByText("An expert waits for you in its terminal.", { exact: true }),
+  ).toBeVisible();
+  release();
+  await expect(
+    item.getByText("PostgreSQL DBA waits for you in its terminal.", { exact: true }),
+  ).toBeVisible();
+  await expect(item.locator('[aria-busy="true"]')).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page: item })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+
+  fake.setBoard(chatsBoard([]));
+  fake.setItem(chatsItemEnded());
+  fake.setConsults(CHATS, [chats.a, chats.b, chats.c, chatEnded()]);
+  fake.emit(event(CHATS));
+  await expect(group(page, "An expert waits for you")).toHaveCount(0);
+  await expect(card.locator(".px-flag--waiting-human")).toHaveCount(0);
+  await expect(item.getByText(/waits for you in its terminal/)).toHaveCount(0);
+  expect([...boardErrors, ...itemErrors], "console errors").toEqual([]);
 });

@@ -69,7 +69,9 @@ export const dayTime = (ms: number) =>
 export const savedText = (c: CharterView) => `Version ${c.version} · saved by ${whoText(c.by)}`;
 export const versionText = (c: CharterView) => `${savedText(c)} · ${dayTime(c.at)}`;
 
-export function eventText(e: Pick<ProjectEventView, "kind" | "charter" | "roleAgent">): string {
+export function eventText(
+  e: Pick<ProjectEventView, "kind" | "charter" | "roleAgent" | "expert">,
+): string {
   switch (e.kind) {
     case "charter-saved":
       return e.charter ? `Charter saved · version ${e.charter.version}` : "Charter saved";
@@ -87,8 +89,16 @@ export function eventText(e: Pick<ProjectEventView, "kind" | "charter" | "roleAg
       return e.roleAgent
         ? roleAgentText(e.roleAgent.role, e.roleAgent.entry)
         : "Role agent changed";
+    case "expert-added":
+      return named("Added expert", e.expert?.name);
+    case "expert-edited":
+      return named("Changed expert", e.expert?.name);
+    case "expert-removed":
+      return named("Removed expert", e.expert?.name);
   }
 }
+
+const named = (verb: string, name: string | undefined) => (name ? `${verb} ${name}` : verb);
 
 export const NO_REPO = "No repo of this project is open on this machine.";
 export const STALE = "The charter changed since you opened it.";

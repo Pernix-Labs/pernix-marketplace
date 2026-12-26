@@ -1,0 +1,13 @@
+# Experts
+
+Experts need Orca and can't change the board.
+
+- Ask: `pernix expert ask <name> --item <id> [--session cs_<id>] "<question>"`. Exit 50 `running` or 51 `waiting`: run the command in `next`.
+- Also: `pernix expert list --item <id>`, `pernix expert wait cs_<id> --turn <n>`, `pernix expert stop cs_<id>`, `pernix expert log --item <id>`, `pernix expert verify --item <id> <file.md>`.
+- Exit 52 `expert-changed-files`: keep or undo the changed files. Exit 53 `expert-unavailable`: no answer; ask again.
+- Quote answers only in a `Consulted` block with the expert name and `cs_<id>#<turn>`:
+
+```markdown
+> **Consulted** PostgreSQL DBA, `cs_3f9a12bc04#2`
+> Quoted answer text.
+```

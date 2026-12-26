@@ -429,6 +429,11 @@ impl Reader {
         self.sched.set_watched(watched);
     }
 
+    /// An open expert turn on this machine: T1 on the 10 s band, also unwatched (experts D6a 3).
+    pub fn set_consults_open(&mut self, open: bool) {
+        self.sched.set_consults_open(open);
+    }
+
     /// Watchdog rung offset (R3.7, R3.8): laddered tiers read `k` rungs slower.
     pub fn set_slow(&mut self, k: u8) {
         self.sched.set_slow(k);

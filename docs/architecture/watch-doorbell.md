@@ -73,11 +73,11 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Orca-write placement
 
-`pernixd` writes two things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` (`crates/pernix-orca/src/focus.rs`) is its only socket write, from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus sends its name through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
+`pernixd` writes three things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` and `terminal.close` (`crates/pernix-orca/src/focus.rs`) are its only socket writes: focus from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)), close for an expert's recorded terminal ([experts](experts.md)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus and close send their names through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
 
 ## Protocol
 
-`PROTOCOL` 11 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 12 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 
@@ -88,6 +88,8 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 9 -> 10 by docs/specs/2026-12-20-foreman-messages: the watch stream has a new frame and line for messages, which an older CLI does not know. The optional `quote` on `PUT /api/settings/cards-per-column` and the optional `history` in its answer are part of the same step.
 
 10 -> 11 by docs/specs/2026-12-25-pause-agents: the watch stream has a new `pause` frame and line, which an older CLI does not know.
+
+11 -> 12 by docs/specs/2026-12-24-experts: items and board reads carry the new `expert-waiting` flag reason, project history the three expert event kinds and project commands the `instructions` field, which an older CLI does not decode.
 
 ## Limits
 

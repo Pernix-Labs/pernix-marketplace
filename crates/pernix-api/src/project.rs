@@ -13,7 +13,7 @@ use pernix_model::wire::{
     HISTORY_PAGE, HISTORY_PAGE_MAX, MigrateStatus, ProjectCommand, ProjectMigrateRequest,
     ProjectQuery,
 };
-use pernix_model::{Action, ItemId, ProjectEventId};
+use pernix_model::{Action, Actor, ItemId, ProjectEventId};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -63,6 +63,16 @@ fn query(q: RawQuery) -> Result<ProjectQuery, ApiError> {
     })
 }
 
+/// Experts D7a, the one filter: the human and the foreman read expert instructions, every other
+/// reader gets `instructions: null, instructionsHidden: true`.
+pub(crate) fn reveal_instructions(who: &Who) -> bool {
+    match who.actor {
+        Actor::Human => true,
+        Actor::Agent(a) => a.foreman,
+        Actor::System => false,
+    }
+}
+
 /// Charter markdown through the item renderer and its sanitizer (R1.7).
 fn charter_html(cache: &Cache) -> impl FnMut(&str) -> Arc<str> + '_ {
     let mut r = renderer(cache);
@@ -73,14 +83,21 @@ fn charter_html(cache: &Cache) -> impl FnMut(&str) -> Arc<str> + '_ {
 pub async fn view(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Who,
     q: RawQuery,
 ) -> Result<Response, ApiError> {
     let q = query(q)?;
+    let reveal = reveal_instructions(&who);
     with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
         let retired = q.retired.unwrap_or(false);
-        core.project_view(&q.project, retired, &mut charter_html(cache), &mut out)?;
+        core.project_view(
+            &q.project,
+            retired,
+            reveal,
+            &mut charter_html(cache),
+            &mut out,
+        )?;
         Ok(json(out))
     })
     .await
@@ -90,10 +107,11 @@ pub async fn view(
 pub async fn history(
     _g: Gate,
     State(c): State<Conn>,
-    _who: Who,
+    who: Who,
     q: RawQuery,
 ) -> Result<Response, ApiError> {
     let q = query(q)?;
+    let reveal = reveal_instructions(&who);
     with_core(&c.app, move |core, cache| {
         let mut out = Vec::new();
         let limit = q.limit.unwrap_or(HISTORY_PAGE) as usize;
@@ -101,6 +119,7 @@ pub async fn history(
             &q.project,
             q.before,
             limit,
+            reveal,
             &mut charter_html(cache),
             &mut out,
         )?;
@@ -151,4 +170,71 @@ pub async fn migrate(
         c.app.wake.notify_one();
     }
     Ok(to_json(&r))
+}
+
+#[cfg(test)]
+mod tests {
+    use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_project_key};
+    use pernix_model::{
+        AgentActor, Channel, ExpertDef, ExpertName, Millis, ProjectEvent, ProjectOp, RoleAgent,
+    };
+
+    use super::*;
+
+    /// experts D7a (foreman ruling msg_768a0e09ba89): the view and history builder, filtered by
+    /// the one function, gives instructions to the human and the foreman only.
+    #[test]
+    fn instructions_only_for_human_and_foreman() {
+        let agent = |foreman| {
+            Actor::Agent(AgentActor {
+                handle: parse_handle("term_a1").unwrap(),
+                agent: parse_agent_name("claude").unwrap(),
+                model: None,
+                foreman,
+            })
+        };
+        let ev = ProjectEvent {
+            id: ProjectEventId::from_raw([1; 5]),
+            k: parse_idem_key("k1").unwrap(),
+            at: Millis(1),
+            by: Actor::Human,
+            project: parse_project_key("p").unwrap(),
+            op: ProjectOp::Expert {
+                expert: None,
+                def: Some(ExpertDef {
+                    name: ExpertName::parse("PostgreSQL DBA").unwrap(),
+                    description: "Indexes".into(),
+                    persona: "You are a DBA.".into(),
+                    agent: RoleAgent::builtin(),
+                    reason: None,
+                }),
+                reason: None,
+            },
+            origin: None,
+        };
+        for (actor, shown) in [
+            (Actor::Human, true),
+            (agent(true), true),
+            (agent(false), false),
+            (Actor::System, false),
+        ] {
+            let who = Who {
+                actor,
+                channel: Channel::CliTerminal,
+            };
+            let v = pernix_engine::project::expert_view(ev.id, &ev, reveal_instructions(&who));
+            let v = serde_json::to_value(v.unwrap()).unwrap();
+            let want = if shown {
+                serde_json::json!("You are a DBA.")
+            } else {
+                serde_json::Value::Null
+            };
+            assert_eq!(
+                (&v["instructions"], &v["instructionsHidden"]),
+                (&want, &(!shown).into()),
+                "{actor:?}"
+            );
+            assert_eq!(v["name"], "PostgreSQL DBA");
+        }
+    }
 }

@@ -39,9 +39,11 @@ pub mod actor;
 pub mod assignment;
 pub mod attachment;
 pub mod command;
+pub mod consult;
 pub mod dag;
 pub mod docs;
 pub mod error;
+pub mod expert;
 pub mod flag;
 pub mod history;
 pub mod id;
@@ -66,15 +68,20 @@ pub use command::{
     AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewDependency,
     NewPost, RestartArgs, StartArgs, StartAssignee,
 };
+pub use consult::{
+    ConsultFile, ConsultLine, ConsultPost, ExpertRef, FailReason, GitFile, GitSnapshot,
+    ORCA_ANSWER_CAP, QUESTION_MAX, TurnOutcome,
+};
 pub use dag::{
     Coord, Dag, DagChange, DagCommand, DagCoord, DagRefusal, DagVerdict, IssueLevel,
     MaterializeResult, Pick, Round, TaskIssue, VerifyMode, parse_coord,
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
-    Action, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure, PreSet,
-    PreconditionReport, RowId, RuleError,
+    Action, ConsultRefusal, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure,
+    PreSet, PreconditionReport, RowId, RuleError,
 };
+pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX, same_name};
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };
@@ -82,8 +89,8 @@ pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
 };
 pub use id::{
-    AttachmentId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId, SubmissionId,
-    ThreadId,
+    AttachmentId, ConsultId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId,
+    SubmissionId, ThreadId,
 };
 pub use item::{
     Assignee, Dependency, Effort, Item, OtherEffort, Outcome, SpikeAccept, SpikeState,

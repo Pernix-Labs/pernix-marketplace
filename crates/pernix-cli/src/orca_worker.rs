@@ -211,9 +211,14 @@ pub fn parse_release(v: &Value) -> Release {
 
 /// Ground truth for liveness. A failed call reads as no live terminal.
 pub fn terminal_list(exe: &Path) -> Live {
+    terminal_read(exe).unwrap_or_default()
+}
+
+/// `terminal list`, None when the call failed.
+pub fn terminal_read(exe: &Path) -> Option<Live> {
     call(exe, &["terminal", "list", "--limit", "500", "--json"])
+        .filter(|v| v["ok"] != false)
         .map(|v| parse_live(&v))
-        .unwrap_or_default()
 }
 
 pub fn parse_live(v: &Value) -> Live {

@@ -102,7 +102,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 64);
+    assert_eq!(ROUTES.len(), 68);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -587,7 +587,10 @@ fn project_forms_map_routes() {
                 "project charter",
                 "project rulings",
                 "project context",
-                "project context show"
+                "project context show",
+                // experts D14: the project's experts, read from the same view.
+                "expert show",
+                "expert list"
             ],
             None
         )
@@ -601,6 +604,9 @@ fn project_forms_map_routes() {
         ("project context rm", "remove-context"),
         ("project context note", "add-note"),
         ("project role-agent", "set-role-agent"),
+        ("expert add", "add-expert"),
+        ("expert edit", "edit-expert"),
+        ("expert rm", "rm-expert"),
     ]
     .map(|(w, g)| (w.to_owned(), Some(g)))
     .to_vec();
@@ -616,6 +622,12 @@ fn project_forms_map_routes() {
             "add-context" => format!(r#"{{"kind":"{kind}","path":"a","why":"x"}}"#),
             "add-note" => format!(r#"{{"kind":"{kind}","title":"t","text":"x"}}"#),
             "set-role-agent" => format!(r#"{{"kind":"{kind}","role":"qa","entry":null}}"#),
+            "add-expert" => {
+                format!(r#"{{"kind":"{kind}","name":"n","description":"d","instructions":"p"}}"#)
+            }
+            "edit-expert" | "rm-expert" => {
+                format!(r#"{{"kind":"{kind}","expert":"pe_0000000000"}}"#)
+            }
             _ => format!(r#"{{"kind":"{kind}","id":"pe_0000000000"}}"#),
         };
         assert!(

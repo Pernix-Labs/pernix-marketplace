@@ -4,6 +4,7 @@ pub mod added;
 pub mod alloc_count;
 pub mod auth;
 mod bell;
+mod consult;
 pub mod dag;
 pub mod errors;
 pub mod headers;
@@ -52,7 +53,7 @@ use crate::markdown::Cache;
 use crate::routes::App;
 
 /// Bumped when a route, field or meaning is removed or changed (R7.2).
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 
 /// How long start waits for Orca's first `repos` section before using `<data>/repos` (R12.2).
 pub const REPOS_WAIT: Duration = Duration::from_secs(2);
@@ -201,6 +202,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     let mut core = Core::new(cfg, boot);
     core.set_assignees(assignees);
     let _ = shared.scans.set(core.scans());
+    let _ = shared.consults_open.set(core.consults_open());
     let core = Arc::new(Mutex::new(core));
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
@@ -407,6 +409,7 @@ fn orca_thread(
                 orca_changed: Notify::new(),
                 meter: Mutex::new(meter.view()),
                 scans: std::sync::OnceLock::new(),
+                consults_open: std::sync::OnceLock::new(),
             });
             if tx.send(Arc::clone(&shared)).is_err() {
                 return;
@@ -1053,8 +1056,8 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_11() {
-        assert_eq!(super::PROTOCOL, 11);
+    fn protocol_is_12() {
+        assert_eq!(super::PROTOCOL, 12);
     }
 
     /// R3.5: one `pernixd: footprint ...` line per transition.
@@ -1103,3 +1106,8 @@ mod tests {
 
 #[cfg(test)]
 mod testutil;
+
+/// Scratch git repos for tests that open a `Core` (`consult.rs`).
+#[cfg(test)]
+#[path = "../../pernix-store/src/testutil.rs"]
+mod store_testutil;

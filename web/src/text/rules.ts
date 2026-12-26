@@ -384,6 +384,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "You set this value: an agent changes it only with your words quoted.";
       case "quote-on-agent-start":
         return "Only a start for you takes a quote.";
+      case "experts-who":
+        return "Only the human or the foreman can change experts. Ask the foreman.";
       case "category-required":
         return "The foreman names a category: Feature, Bug, NFR or Chore.";
       case "line-count-required":
@@ -540,8 +542,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return assertNever(c, fallback);
     }
   }
-  // A listen refusal's daemon message is its text (listen-addresses DD7).
-  if ("dag" in e || "listen" in e) return fallback;
+  // A listen or consult refusal's daemon message is its text (listen-addresses DD7, experts).
+  if ("dag" in e || "listen" in e || "consult" in e) return fallback;
   if ("project-paused" in e || "project-already-paused" in e || "project-not-paused" in e)
     return fallback;
   return assertNever(e, fallback);

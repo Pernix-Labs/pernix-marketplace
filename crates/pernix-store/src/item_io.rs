@@ -9,8 +9,8 @@ use pernix_model::text::{
     parse_project_key, parse_repo_key,
 };
 use pernix_model::{
-    Actor, ActorRef, Assignee, AttachmentId, Dependency, DispatchId, DocKind, DocSet, GitSha,
-    History, Id, IdError, Item, ItemId, ItemType, MachineName, Millis, NoteId, Op, QaState,
+    Actor, ActorRef, Assignee, AttachmentId, ConsultLine, Dependency, DispatchId, DocKind, DocSet,
+    GitSha, History, Id, IdError, Item, ItemId, ItemType, MachineName, Millis, NoteId, Op, QaState,
     ReviewState, Skips, Stage, TextError, Thread, ThreadId, ThreadState,
 };
 
@@ -19,8 +19,8 @@ use crate::crash::{self, CrashPoint};
 use crate::error::{Corruption, StoreError};
 use crate::frontmatter::{self, FM_MAX, FmError, Reader, Value, Writer};
 use crate::layout::{
-    ACTORS, ASSIGNMENTS, ATTACHMENT_DIR, ATTACHMENTS, HISTORY, ITEM_MD, NOTES, QA, REVIEWS, SEAL,
-    STATE_JSON, THREAD_DIR, TMP_PREFIX, media_ext,
+    ACTORS, ASSIGNMENTS, ATTACHMENT_DIR, ATTACHMENTS, CONSULTATIONS, HISTORY, ITEM_MD, NOTES, QA,
+    REVIEWS, SEAL, STATE_JSON, THREAD_DIR, TMP_PREFIX, media_ext,
 };
 use crate::lines::{self, ActorTable, NotesRec, ThreadRec};
 use crate::seal;
@@ -59,11 +59,11 @@ pub struct Persisted {
     notes: Vec<Snap<NoteId>>,
     threads: Vec<ThreadSnap>,
     /// FNV-1a of each `JSONL` file as last read or written; 0 = missing.
-    jsonl: [u64; 7],
+    jsonl: [u64; 8],
 }
 
 /// Append-only files with a hash in `Persisted::jsonl`, in slot order.
-const JSONL: [&str; 7] = [
+const JSONL: [&str; 8] = [
     ACTORS,
     ATTACHMENTS,
     ASSIGNMENTS,
@@ -71,6 +71,7 @@ const JSONL: [&str; 7] = [
     REVIEWS,
     QA,
     HISTORY,
+    CONSULTATIONS,
 ];
 
 impl Persisted {
@@ -607,6 +608,11 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     }
     p.submissions = item.submissions.len();
 
+    // Lines stay out of `Item` (`load_consults`); the hash keeps hand edits visible.
+    if read_opt(&dir.join(CONSULTATIONS), buf)? {
+        *p.h(CONSULTATIONS) = fnv1a(buf);
+    }
+
     let path = dir.join(REVIEWS);
     if read_opt(&path, buf)? {
         *p.h(REVIEWS) = fnv1a(buf);
@@ -856,6 +862,48 @@ fn snap<K: PartialEq + Copy>(
         None => prev.push(s),
     }
     Ok(())
+}
+
+/// Lines of `consultations.jsonl` in file order; none when the file is missing. Read leniently
+/// on purpose (experts D11): a line this version cannot decode, such as a new line kind from a
+/// newer pernixd, is skipped, and unknown keys are ignored, so it never hides the other chats.
+pub fn load_consults(dir: &Path, buf: &mut Vec<u8>) -> Result<Vec<ConsultLine>, StoreError> {
+    let path = dir.join(CONSULTATIONS);
+    let mut out = Vec::new();
+    if read_opt(&path, buf)? {
+        jsonl(&path, buf, |l| {
+            out.extend(serde_json::from_slice(l).ok());
+            Ok(())
+        })?;
+    }
+    Ok(out)
+}
+
+/// Appends `line` to `consultations.jsonl` on the journal path of `notes.jsonl` (copy, append,
+/// rename) and carries `p`'s hash over it. A sealed item writes nothing and returns `Sealed`.
+pub fn append_consult(
+    dir: &Path,
+    item: ItemId,
+    p: &mut Persisted,
+    line: &ConsultLine,
+    buf: &mut Vec<u8>,
+    crash: Option<CrashPoint>,
+) -> Result<Touched, StoreError> {
+    if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
+        return Err(StoreError::Sealed { item });
+    }
+    buf.clear();
+    serde_json::to_writer(&mut *buf, line)
+        .map_err(|_| corrupt(&dir.join(CONSULTATIONS), 0, Corruption::Json))?;
+    buf.push(b'\n');
+    let mut paths = Vec::new();
+    let mut out = Out {
+        dir,
+        crash,
+        touched: &mut paths,
+    };
+    out.append(CONSULTATIONS, buf, p.h(CONSULTATIONS))?;
+    Ok(Touched { paths })
 }
 
 /// Writes what changed since `p` into `dir` and updates `p`. Attachment bytes come from

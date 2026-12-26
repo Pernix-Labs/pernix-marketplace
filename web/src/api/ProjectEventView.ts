@@ -2,15 +2,21 @@
 import type { ActorView } from "./ActorView";
 import type { CharterView } from "./CharterView";
 import type { ContextView } from "./ContextView";
+import type { ExpertView } from "./ExpertView";
 import type { Millis } from "./Millis";
+import type { ProjectEventKind } from "./ProjectEventKind";
 import type { RoleAgentSet } from "./RoleAgentSet";
 import type { RulingView } from "./RulingView";
 
 /**
  * `GET /api/project/history`, newest first (R4.3).
  */
-export type ProjectEventView = { id: string, kind: "charter-saved" | "ruling-added" | "ruling-retired" | "context-added" | "context-removed" | "migrated" | "role-agent-set", by: ActorView, at: Millis, charter?: CharterView, 
+export type ProjectEventView = { id: string, kind: ProjectEventKind, by: ActorView, at: Millis, charter?: CharterView, 
 /**
  * The `base` version of a charter save (DV3).
  */
-previous?: CharterView, ruling?: RulingView, context?: ContextView, roleAgent?: RoleAgentSet, };
+previous?: CharterView, ruling?: RulingView, context?: ContextView, roleAgent?: RoleAgentSet, 
+/**
+ * The expert as this event left it; a removal shows its last definition (experts D7a).
+ */
+expert?: ExpertView, };

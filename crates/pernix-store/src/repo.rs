@@ -12,8 +12,8 @@ use std::time::SystemTime;
 use pernix_model::text::parse_machine_name;
 use pernix_model::wire::{SealChanges, SealPathView};
 use pernix_model::{
-    AttachmentId, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis, ProjectEvent,
-    SealCheck, TextError, TextField,
+    AttachmentId, ConsultLine, ContentHash, GitSha, Item, ItemId, MachineName, MediaType, Millis,
+    ProjectEvent, ProjectOp, SealCheck, TextError, TextField,
 };
 
 use crate::attach::{self, io_err};
@@ -636,6 +636,51 @@ impl Repo {
         Ok(())
     }
 
+    /// Lines of `id`'s `consultations.jsonl`, file order (experts D11).
+    pub fn consults(&mut self, id: ItemId) -> Result<Vec<ConsultLine>, StoreError> {
+        let (_, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        item_io::load_consults(&dir, &mut self.buf)
+    }
+
+    /// Appends one consultation line under a save intent, as `save` writes (experts D4): own
+    /// login, not sealed, the cached hash carried over the append so the next save needs no scan.
+    pub fn append_consult(
+        &mut self,
+        id: ItemId,
+        line: &ConsultLine,
+        now: Millis,
+    ) -> Result<(), StoreError> {
+        self.writable()?;
+        let (login, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
+        if !self.own.contains(&login) {
+            return Err(StoreError::NotOwnItem { login });
+        }
+        if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
+            return Err(StoreError::Sealed { item: id });
+        }
+        self.keep_machine()?;
+        let cached = match self.persisted.remove(&id) {
+            Some((l, p)) if l == login => Some(p),
+            _ => None,
+        };
+        let mut p = match cached {
+            Some(p) if item_io::verify(&dir, &p)? => p,
+            _ => {
+                self.scan(now)?;
+                item_io::load_dir(&dir, &mut self.buf)?.1
+            }
+        };
+        let rel = item_dir(&login, id);
+        let crash = self.crash;
+        self.journal(&[&rel], now, Some(id), |buf, touched| {
+            let t = item_io::append_consult(&dir, id, &mut p, line, buf, crash)?;
+            touched.extend(t.paths);
+            Ok(())
+        })?;
+        self.persisted.insert(id, (login, p));
+        Ok(())
+    }
+
     /// R4.6: the open file, streamed by the caller.
     pub fn open_attachment(&self, item: ItemId, at: AttachmentId) -> Result<File, StoreError> {
         let dir = self
@@ -1119,38 +1164,50 @@ impl Repo {
         self.lock.file.try_clone()
     }
 
-    /// Events of every own-login `project/events.jsonl` in this repo, file by file in file
-    /// order (project-store D2). One bad line fails the repo as `Corrupt` (D16).
+    /// Events of every own-login `project/events.jsonl` and `project/experts.jsonl` in this
+    /// repo, file by file in file order (project-store D2, experts D4). One bad line fails the
+    /// repo as `Corrupt` (D16).
     pub fn project_events(&self) -> Result<Vec<ProjectEvent>, StoreError> {
         let mut out = Vec::new();
         for login in &self.own {
-            let path = self.project_path(login)?;
-            match fs::read(&path) {
-                Ok(b) => out.extend(project::read_file(&path, &b)?),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(io_err(&path)(e)),
+            for rel in [
+                layout::project_events(login),
+                layout::project_experts(login),
+            ] {
+                let path = self.project_path(&rel)?;
+                match fs::read(&path) {
+                    Ok(b) => out.extend(project::read_file(&path, &b)?),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(io_err(&path)(e)),
+                }
             }
         }
         Ok(out)
     }
 
-    /// Appends `evs` to the own login's `project/events.jsonl` in one journal write (D2).
+    /// Appends `evs` to the own login's `project/events.jsonl`, expert events to
+    /// `project/experts.jsonl` (experts D10), in one journal write (D2).
     pub fn append_project(&mut self, evs: &[ProjectEvent], now: Millis) -> Result<(), StoreError> {
         self.writable()?;
         let login = self.login.clone();
-        let rel = layout::project_events(&login);
-        let path = self.project_path(&login)?;
-        let corrupt = |reason| StoreError::Corrupt {
-            path: path.clone(),
-            line: 0,
-            reason,
-        };
-        let mut lines = Vec::new();
+        let rels = [
+            layout::project_events(&login),
+            layout::project_experts(&login),
+        ];
+        let paths = [self.project_path(&rels[0])?, self.project_path(&rels[1])?];
+        let mut lines = [Vec::new(), Vec::new()];
         for ev in evs {
-            let start = lines.len();
-            project::write_event(ev, &mut lines).map_err(corrupt)?;
+            let f = usize::from(matches!(ev.op, ProjectOp::Expert { .. }));
+            let corrupt = |reason| StoreError::Corrupt {
+                path: paths[f].clone(),
+                line: 0,
+                reason,
+            };
+            let out = &mut lines[f];
+            let start = out.len();
+            project::write_event(ev, out).map_err(corrupt)?;
             // A line the reader refuses or reads back differently would fail the whole file (D16).
-            match project::read_event(&lines[start..lines.len() - 1]) {
+            match project::read_event(&out[start..out.len() - 1]) {
                 Ok(back) if back == *ev => {}
                 Ok(_) => {
                     return Err(corrupt(Corruption::Value(TextError::Shape {
@@ -1160,20 +1217,23 @@ impl Repo {
                 Err(reason) => return Err(corrupt(reason)),
             }
         }
-        if lines.is_empty() {
+        let used: Vec<usize> = (0..2).filter(|&f| !lines[f].is_empty()).collect();
+        if used.is_empty() {
             return Ok(());
         }
-        self.journal(&[&rel], now, None, |_, touched| {
-            append_file(&path, &lines)?;
-            touched.push(path.clone());
+        let names: Vec<&str> = used.iter().map(|&f| rels[f].as_str()).collect();
+        self.journal(&names, now, None, |_, touched| {
+            for &f in &used {
+                append_file(&paths[f], &lines[f])?;
+                touched.push(paths[f].clone());
+            }
             Ok(())
         })
     }
 
-    /// Full path of `<login>/project/events.jsonl`; a symlink on the way is `UnsafePath`, so
+    /// Full path of `rel`, a `<login>/project/` file; a symlink on the way is `UnsafePath`, so
     /// reads and writes never leave the data worktree.
-    fn project_path(&self, login: &str) -> Result<PathBuf, StoreError> {
-        let rel = layout::project_events(login);
+    fn project_path(&self, rel: &str) -> Result<PathBuf, StoreError> {
         let mut p = self.paths.data.clone();
         for c in rel.split('/') {
             p.push(c);

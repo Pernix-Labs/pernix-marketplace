@@ -89,6 +89,11 @@ fn agent_row(pane: &str, state: &str, blocked: Option<bool>) -> Agent {
         agent_type: None,
         blocked,
         blocked_source: None,
+        address: None,
+        state_started_at: None,
+        last_assistant_message: None,
+        program_kind: None,
+        program_message: None,
     }
 }
 
@@ -1120,6 +1125,7 @@ fn agents_only_change_runs_the_join() {
             pernix_engine::meter::Meter::new(pernix_engine::meter::MIN_GAP_MS).view(),
         ),
         scans: std::sync::OnceLock::new(),
+        consults_open: std::sync::OnceLock::new(),
     };
     let cur = || Arc::clone(&*shared.cur.read().unwrap());
     // Takes the stored wake-up, if any.

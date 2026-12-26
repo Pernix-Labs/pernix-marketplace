@@ -458,6 +458,11 @@ mod tests {
             agent_type: None,
             blocked: blocked.then_some(true),
             blocked_source: None,
+            address: None,
+            state_started_at: None,
+            last_assistant_message: None,
+            program_kind: None,
+            program_message: None,
         }
     }
 

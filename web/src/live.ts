@@ -1,5 +1,6 @@
-import type { Board, EventKind, EventView, SystemStatus } from "./api";
-import { configureClient } from "./client/http";
+import { useEffect, useState } from "preact/hooks";
+import type { Board, ConsultSessionView, EventKind, EventView, SystemStatus } from "./api";
+import { call, configureClient } from "./client/http";
 import * as client from "./client/routes";
 import { openStream } from "./client/stream";
 import { type Store, store, useStore } from "./store";
@@ -306,3 +307,27 @@ configureClient({ writable: live.writable, onAuth: () => live.sessionEnded() });
 
 export const useLive = (): LiveState => useStore(state);
 export const useBoard = (): Board | null => useStore(state).board;
+
+/** The item's expert chats, reread on each `consultation` event and stream resync; `null`
+ * until the first read and while `enabled` is false. */
+// In the entry: the item page's notice and the lazy Expert chats panel both read it (review DRY-9).
+export function useConsultations(id: string, enabled = true): ConsultSessionView[] | null {
+  const [list, setList] = useState<ConsultSessionView[] | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const load = () =>
+      call<ConsultSessionView[]>("GET", `/api/items/${id}/consultations`).then(
+        (r) => alive && r.ok && setList(r.value),
+      );
+    void load();
+    const off = subscribe((e) => e.id.item === id && void load(), ["consultation"]);
+    const offResync = onResync(() => void load());
+    return () => {
+      alive = false;
+      off();
+      offResync();
+    };
+  }, [id, enabled]);
+  return list;
+}

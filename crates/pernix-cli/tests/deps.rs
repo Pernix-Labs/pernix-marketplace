@@ -1,7 +1,7 @@
 //! R16.4: `pernix` links only the allowed crates (no api, engine, store, axum, hyper, tokio);
 //! `pernix-rules` is allowed since spec-engine (design "Architecture": pure, no I/O).
 
-const ALLOWED: [&str; 8] = [
+const ALLOWED: [&str; 9] = [
     "clap",
     "getrandom",
     "pernix-model",
@@ -10,6 +10,7 @@ const ALLOWED: [&str; 8] = [
     "pernix-svc",
     "serde",
     "serde_json",
+    "sha2",
 ];
 
 /// Keys of the `[dependencies]` table of a Cargo manifest.

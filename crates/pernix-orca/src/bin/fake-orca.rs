@@ -10,12 +10,15 @@
 //! - `worktree-rm-removes`: `worktree rm --worktree id:<repo>::<path> …` removes `<path>` and the
 //!   git admin dir its `.git` file names, as `git worktree remove` does.
 //! - `signal <argv>`: a matching call kills itself with SIGTERM (unix) before answering.
+//! - `seq-prefix <argv prefix>\t<fixture1>,<fixture2>,…\t<exit code>`: as `seq`, for every argv
+//!   that starts with the prefix (a command line or text the caller makes up, as an expert's
+//!   start command with its `cs_` id); counted per prefix.
 //!
 //! A file `fake-orca.hold` beside the executable holds one run: the first to come renames it to
 //! `fake-orca.held` after it logged its call, and answers once a test removes that file. Other
 //! runs are not held.
 //!
-//! Every run first appends `<argv joined by spaces>\t<env var names, sorted, space-joined>` to
+//! Every run first appends `<argv joined by spaces, line ends as \n>\t<env var names, sorted, space-joined>` to
 //! `fake-orca.log`, plus `\t<ORCA_USER_DATA_PATH value>` when it is set, then `\tcwd=<current
 //! dir>` last. Unknown argv exits 2.
 //!
@@ -74,7 +77,8 @@ fn main() -> ExitCode {
             .unwrap_or_default();
         // One write: `writeln!` on a `File` writes per fragment, so a killed run could leave a
         // torn line that the next run's line is glued to.
-        let line = format!("{argv}\t{}{udp}{mode}\tcwd={cwd}\n", names.join(" "));
+        let logged = argv.replace('\n', "\\n");
+        let line = format!("{logged}\t{}{udp}{mode}\tcwd={cwd}\n", names.join(" "));
         let _ = log.write_all(line.as_bytes());
     }
 
@@ -114,7 +118,12 @@ fn main() -> ExitCode {
             && let Some((args, rest)) = rest.split_once('\t')
             && args == key
         {
-            seq = rest.split_once('\t');
+            seq = rest.split_once('\t').map(|r| (args, r));
+        } else if let Some(rest) = line.strip_prefix("seq-prefix ")
+            && let Some((prefix, rest)) = rest.split_once('\t')
+            && key.starts_with(prefix)
+        {
+            seq = rest.split_once('\t').map(|r| (prefix, r));
         } else if let Some(ms) = line.strip_prefix("sleep-ms ") {
             sleep_ms = ms.trim().parse().unwrap_or(0);
         } else if let Some((args, rest)) = line.split_once('\t')
@@ -135,9 +144,9 @@ fn main() -> ExitCode {
         remove_worktree(std::path::Path::new(path));
     }
     let picked = match seq {
-        Some((list, code)) => {
+        Some((counter, (list, code))) => {
             let fixtures: Vec<&str> = list.split(',').collect();
-            let n = bump(&dir, &key).min(fixtures.len());
+            let n = bump(&dir, counter).min(fixtures.len());
             Some((fixtures[n - 1], code))
         }
         None => rule,

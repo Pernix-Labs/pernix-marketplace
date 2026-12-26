@@ -31,6 +31,7 @@ export const stages = part("Stages", () => import("./stages"));
 export const changes = part("Changes", () => import("./changes"));
 export const assign = part("AssignTab", () => import("../assign/AssignTab"));
 export const roleAgents = part("RoleAgents", () => import("./RoleAgents"));
+export const expertChats = part("ExpertChats", () => import("./ExpertChats"));
 export const descriptionNotes = part(
   "DescriptionNotes",
   () => import("../annotate/DescriptionNotes"),

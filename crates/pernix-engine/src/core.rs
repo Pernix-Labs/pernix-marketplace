@@ -340,7 +340,7 @@ fn open_repo(s: &Slot) -> Result<&Repo, CoreError> {
 }
 
 /// The open repo of a slot, else why it is closed.
-fn open_repo_mut(s: &mut Slot) -> Result<&mut Repo, CoreError> {
+pub(crate) fn open_repo_mut(s: &mut Slot) -> Result<&mut Repo, CoreError> {
     let Slot {
         repo,
         orca_id,
@@ -468,6 +468,10 @@ pub struct Core {
     scan_ms: Option<u64>,
     /// Bumped per `Index::scan`; the meter holds after each change (R3.2).
     scans: Arc<AtomicU32>,
+    /// Consultation watch over this machine's expert terminals (experts D6a, D16), memory only.
+    pub(crate) consults: crate::consult::Consults,
+    /// `terminal.close` writer for expert terminals (D16), made on first use.
+    pub(crate) closer: Option<crate::consult::Closer>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
     /// Handles of `open`, shared with every `TermIndex` (R4.6).
@@ -581,7 +585,13 @@ const ENTROPY: usize = 5 * 64;
 
 /// Seal from the index entry; liveness, dispatch and heartbeat of the open record (C5); CI auth
 /// failure of the login reading its PR (R5-1).
-fn obs(e: &Entry, live: &LiveTracker, ci: &Recorder, item: &Item) -> Observations {
+fn obs(
+    e: &Entry,
+    live: &LiveTracker,
+    ci: &Recorder,
+    item: &Item,
+    cs: &crate::consult::Consults,
+) -> Observations {
     let o = open_record(item)
         .map(|r| live.obs(&r.dispatch))
         .unwrap_or_default();
@@ -592,6 +602,7 @@ fn obs(e: &Entry, live: &LiveTracker, ci: &Recorder, item: &Item) -> Observation
         },
         ci_auth: ci.auth_since(item.id),
         ci_stalled: ci.stalled_since(item.id),
+        expert_waiting: cs.waiting(item.id),
         ..o
     }
 }
@@ -813,6 +824,8 @@ impl Core {
             settings,
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
+            consults: crate::consult::Consults::default(),
+            closer: None,
             paused_lines: PausedLines::default(),
             assignees: crate::verify::Assignees::default(),
             orca_pub: None,
@@ -1137,17 +1150,21 @@ impl Core {
                 continue;
             }
             let slot = self.src[usize::from(self.index.source(ix))];
+            let machine = self.repos[slot].machine();
             let Some(repo) = self.repos[slot].repo.as_mut() else {
                 continue;
             };
             let Ok(item) = repo.load(id) else {
                 continue;
             };
+            // Unreadable lines watch nothing; `consultations` reports the error.
+            let lines = repo.consults(id).unwrap_or_default();
+            self.consults.note(&item, machine, &lines);
             note_open(&mut self.open, &item);
             let mut d = derive(
                 &item,
                 &board,
-                &obs(e, &self.live, &self.ci, &item),
+                &obs(e, &self.live, &self.ci, &item, &self.consults),
                 self.limit(),
                 now,
             );
@@ -1626,6 +1643,9 @@ impl Core {
             self.write_applied(slot, &item, range, None, true, actor, channel, render, out);
             return Ok(());
         }
+        if item.status.is_terminal() && !status.is_terminal() {
+            self.consult_seal(id);
+        }
         let repo = open_repo_mut(&mut self.repos[slot])?;
         // R2-10: a round opened after a rebase starts at the merge-base, not the old head.
         let opened = item.history.as_slice()[before..]
@@ -1717,10 +1737,15 @@ impl Core {
                 global: &self.settings.role_agents,
             },
         };
-        let e = self
-            .index
-            .index(item.id)
-            .map(|ix| obs(self.index.get(ix), &self.live, &self.ci, item));
+        let e = self.index.index(item.id).map(|ix| {
+            obs(
+                self.index.get(ix),
+                &self.live,
+                &self.ci,
+                item,
+                &self.consults,
+            )
+        });
         let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
         self.derived.insert(item.id, d);
         self.note_ci(item, false);
@@ -3585,6 +3610,18 @@ impl Core {
                 return;
             };
             let Ok(item) = repo.load(id) else { continue };
+            // Lines a merge brought in (a stop or an end on another computer) reach the watch.
+            let lines = repo.consults(id).unwrap_or_default();
+            let machine = self.repos[slot].machine();
+            if self.consults.note(&item, machine, &lines) {
+                let mut sessions: Vec<pernix_model::ConsultId> = Vec::new();
+                for l in &lines {
+                    if !sessions.contains(&l.id()) {
+                        sessions.push(l.id());
+                        self.log.consultation(id, l.id(), now);
+                    }
+                }
+            }
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
             self.watch.reopen(&item, &fresh);
@@ -3885,6 +3922,7 @@ impl Core {
         self.note_foreman();
         // Every Orca publish passes here: project members follow its repo -> project map.
         self.observe_projects(snap);
+        self.observe_consults(snap);
         self.restart_seen(true);
     }
 
@@ -3963,14 +4001,20 @@ impl Core {
     }
 
     /// Flags of `id` recomputed after its observations changed.
-    fn reflag(&mut self, id: ItemId, now: Millis) {
+    pub(crate) fn reflag(&mut self, id: ItemId, now: Millis) {
         let Ok((_, item)) = self.load(id) else {
             return;
         };
         let Some(ix) = self.index.index(id) else {
             return;
         };
-        let o = obs(self.index.get(ix), &self.live, &self.ci, &item);
+        let o = obs(
+            self.index.get(ix),
+            &self.live,
+            &self.ci,
+            &item,
+            &self.consults,
+        );
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
@@ -4704,7 +4748,7 @@ fn load_from(
     Ok((slot, repo.load(id).map_err(CoreError::Store)?))
 }
 
-fn save_error(e: StoreError) -> CoreError {
+pub(crate) fn save_error(e: StoreError) -> CoreError {
     match &e {
         StoreError::Io {
             path,

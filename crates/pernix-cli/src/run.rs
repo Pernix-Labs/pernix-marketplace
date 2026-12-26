@@ -773,6 +773,7 @@ fn transport(e: Local) -> End {
         Local::Unreachable => End::Lost,
         Local::Local => local(5, "local: file changed while uploading"),
         Local::Protocol => local(4, "protocol mismatch"),
+        Local::ExpertRun => local(Local::ExpertRun.code(), crate::http::EXPERT_RUN_REFUSED),
         Local::Usage | Local::Internal | Local::Replaced | Local::Locked => bad_response(),
     }
 }

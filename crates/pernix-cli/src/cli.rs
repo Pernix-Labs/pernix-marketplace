@@ -264,6 +264,159 @@ pub enum Cmd {
     Migrate(MigrateArgs),
     /// Project charter, standing rulings, context and history.
     Project(ProjectArgs),
+    /// Ask expert agents for advice
+    #[command(after_help = crate::exit::EXPERT_HELP)]
+    Expert(ExpertArgs),
+}
+
+/// `pernix expert`: every verb takes `--project` and the global `--json`, as `pernix project`.
+#[derive(Debug, Args)]
+pub struct ExpertArgs {
+    /// Stored project key (default: the project of the repo at the current directory).
+    #[arg(long, global = true, value_name = "key", value_parser = de::<ProjectKey>)]
+    pub project: Option<ProjectKey>,
+    #[command(subcommand)]
+    pub verb: Expert,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Expert {
+    /// Add an expert
+    Add(ExpertWrite),
+    /// Change an expert
+    Edit(ExpertWrite),
+    /// Remove an expert. Past chats stay
+    Rm(ExpertRm),
+    /// Show one expert in full
+    Show(ExpertShow),
+    /// List experts and how to ask them
+    List(ExpertList),
+    /// Show the messages of expert chats
+    Log(ExpertLog),
+    /// Check that Consulted quotes match the saved answers
+    Verify(ExpertVerify),
+    /// Ask an expert a question
+    Ask(ExpertAsk),
+    /// Get the answer to a question still running
+    Wait(ExpertWait),
+    /// Stop a question still running and close the expert's terminal
+    Stop(ExpertStop),
+}
+
+/// `pernix expert ask <name> --item <id> ... (<question> | -)` (experts D2, D6a).
+#[derive(Debug, Args)]
+pub struct ExpertAsk {
+    /// The expert's name.
+    pub name: String,
+    /// Item the question is about.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// Ask a follow-up in this chat
+    #[arg(long, value_parser = de::<pernix_model::ConsultId>)]
+    pub session: Option<pernix_model::ConsultId>,
+    /// A file the expert should read first
+    #[arg(long, value_name = "path")]
+    pub file: Vec<PathBuf>,
+    /// Let the expert change files
+    #[arg(long)]
+    pub allow_changes: bool,
+    /// Seconds to wait for the answer (default 100)
+    #[arg(long, value_name = "s")]
+    pub wait: Option<u64>,
+    /// The question; `-` reads stdin.
+    pub question: String,
+}
+
+/// `pernix expert wait cs_<id> --turn <n> [--wait <s>]`.
+#[derive(Debug, Args)]
+pub struct ExpertWait {
+    /// The chat (`cs_...`).
+    #[arg(value_parser = de::<pernix_model::ConsultId>)]
+    pub session: pernix_model::ConsultId,
+    /// The question's turn number.
+    #[arg(long)]
+    pub turn: u32,
+    /// Seconds to wait for the answer (default 100)
+    #[arg(long, value_name = "s")]
+    pub wait: Option<u64>,
+}
+
+/// `pernix expert stop cs_<id>`.
+#[derive(Debug, Args)]
+pub struct ExpertStop {
+    /// The chat (`cs_...`).
+    #[arg(value_parser = de::<pernix_model::ConsultId>)]
+    pub session: pernix_model::ConsultId,
+}
+
+/// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).
+#[derive(Debug, Args)]
+pub struct ExpertWrite {
+    /// Name: 1-60 characters, letters, digits, space, `.`, `-`, `_`. For `edit`, the expert's name.
+    pub name: String,
+    /// One line: what to ask it about
+    #[arg(long)]
+    pub about: Option<String>,
+    /// The expert's instructions (flag names stay)
+    #[arg(long, conflicts_with = "persona_file")]
+    pub persona: Option<String>,
+    /// The expert's instructions (flag names stay); `-` reads stdin
+    #[arg(long, value_name = "path", conflicts_with = "persona")]
+    pub persona_file: Option<PathBuf>,
+    /// Agent of the expert (only claude in this version)
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: Option<AgentName>,
+    /// Model of the agent
+    #[arg(long, value_parser = de::<ModelName>)]
+    pub model: Option<ModelName>,
+    /// Effort of the agent
+    #[arg(long, value_parser = de::<Effort>)]
+    pub effort: Option<Effort>,
+    /// Why you add or change it
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertRm {
+    /// The expert's name.
+    pub name: String,
+    /// Why you remove it
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
+/// `pernix expert show <name>`.
+#[derive(Debug, Args)]
+pub struct ExpertShow {
+    /// The expert's name.
+    pub name: String,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertList {
+    /// Item whose header names it (`it_...`).
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: Option<ItemId>,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertLog {
+    /// Item of the chats.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// One chat only (`cs_...`).
+    #[arg(long, value_parser = de::<pernix_model::ConsultId>)]
+    pub session: Option<pernix_model::ConsultId>,
+}
+
+#[derive(Debug, Args)]
+pub struct ExpertVerify {
+    /// Item whose answers the quotes cite.
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// Markdown file with the Consulted quotes.
+    pub file: PathBuf,
 }
 
 /// `pernix migrate` (migrate R1.1, R1.6): no flag beyond these and the global `--json`.

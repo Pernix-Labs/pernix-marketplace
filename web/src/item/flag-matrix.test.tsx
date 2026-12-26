@@ -86,6 +86,7 @@ const RAISED: Record<Name, Raise[]> = {
   "ci-auth": one("attention", WORK, ALL, { live: true }),
   "ci-stalled": one("attention", WORK, ALL, { live: true }),
   "agent-unreachable": one("attention", ACTIVE, ALL),
+  "expert-waiting": one("waiting-human", OPEN, ALL),
 };
 
 type Cell = { name: Name; kind: Flag["kind"]; type: ItemType; status: Status; cond: Cond };
@@ -268,6 +269,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   "agent-unreachable": () => ({
     text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
   }),
+  "expert-waiting": () => ({ text: "An expert waits for you in its terminal." }),
 };
 
 const reasonOf = (name: Name): FlagReason => {
@@ -277,6 +279,7 @@ const reasonOf = (name: Name): FlagReason => {
   if (tag === "doc-approval") return { "doc-approval": arg as "design" };
   if (tag === "round-cap") return { "round-cap": arg as Stage };
   if (tag === "thread-turn") return { "thread-turn": "th_0123456789" };
+  if (tag === "expert-waiting") return { "expert-waiting": "cs_0123456789" };
   return tag as FlagReason;
 };
 const coord = (c: string, removed: boolean): DagCoordView => ({

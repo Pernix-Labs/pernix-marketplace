@@ -1,5 +1,6 @@
-//! `terminal.focus`: the daemon's only Orca socket write (p110 RL4). Outside the read-only
-//! `Method` table; the handle is validated `term_` + UUID before anything is sent.
+//! The daemon's Orca socket writes: `terminal.focus` (p110 RL4) and `terminal.close` (experts
+//! D16). Outside the read-only `Method` table; the handle is validated `term_` + UUID before
+//! anything is sent.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -10,6 +11,7 @@ use crate::discovery::{self, Os};
 use crate::error::ErrorKind;
 
 pub const FOCUS: &str = "terminal.focus";
+pub const CLOSE: &str = "terminal.close";
 const PARAMS: &[u8] = br#"{"navigation":"host"}"#;
 
 pub struct Focus {
@@ -41,12 +43,22 @@ impl Focus {
 
     /// Any `ok:true` reply is success; `ok:false` is `Remote`.
     pub fn focus(&mut self, handle: &str) -> Result<(), ErrorKind> {
+        self.write(FOCUS, PARAMS, handle)
+    }
+
+    /// Closes an expert's terminal (D16); the caller checks a `started` line of this machine
+    /// records `handle`.
+    pub fn close(&mut self, handle: &str) -> Result<(), ErrorKind> {
+        self.write(CLOSE, b"{}", handle)
+    }
+
+    fn write(&mut self, name: &'static str, params: &[u8], handle: &str) -> Result<(), ErrorKind> {
         if !valid_handle(handle) {
             return Err(ErrorKind::NotAllowed);
         }
         let extra = Some((&b"terminal"[..], handle.as_bytes()));
         self.client
-            .write(FOCUS, PARAMS, extra, Instant::now() + self.timeout)
+            .write(name, params, extra, Instant::now() + self.timeout)
             .map(|_| ())
     }
 }
@@ -82,6 +94,19 @@ mod tests {
     }
 
     #[test]
+    fn close_request_line() {
+        let s = serve(vec![ok_reply("{}")]);
+        focus(&s.dir).close(UUID_HANDLE).unwrap();
+        s.thread.join().unwrap();
+        assert_eq!(
+            *s.requests.lock().unwrap(),
+            [format!(
+                r#"{{"id":"p1","authToken":"{TOKEN}","method":"terminal.close","params":{{"terminal":"{UUID_HANDLE}"}}}}"#
+            )]
+        );
+    }
+
+    #[test]
     fn focus_invalid_handle_sends_nothing() {
         let s = serve(vec![]);
         let mut f = focus(&s.dir);
@@ -91,6 +116,7 @@ mod tests {
             "0a1b2c3d-0000-4000-8000-00000000abcd",
         ] {
             assert_eq!(f.focus(bad), Err(ErrorKind::NotAllowed), "{bad}");
+            assert_eq!(f.close(bad), Err(ErrorKind::NotAllowed), "{bad}");
         }
         s.thread.join().unwrap();
         assert!(s.requests.lock().unwrap().is_empty());

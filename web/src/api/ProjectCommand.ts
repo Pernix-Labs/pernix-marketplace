@@ -14,4 +14,4 @@ base: string | null, text: string, resolves?: Array<string>, } | { "kind": "add-
 /**
  * Item id text, checked by the rules (R2.3).
  */
-item?: string, } | { "kind": "retire-ruling", id: string, } | { "kind": "add-context", path?: string, link?: string, why: string, } | { "kind": "remove-context", id: string, } | { "kind": "add-note", title: string, text: string, machine?: string, replaces?: string, } | { "kind": "set-role-agent", role: AgentRole, entry: RoleAgent | null, quote?: string, };
+item?: string, } | { "kind": "retire-ruling", id: string, } | { "kind": "add-context", path?: string, link?: string, why: string, } | { "kind": "remove-context", id: string, } | { "kind": "add-note", title: string, text: string, machine?: string, replaces?: string, } | { "kind": "set-role-agent", role: AgentRole, entry: RoleAgent | null, quote?: string, } | { "kind": "add-expert", name: string, description: string, instructions: string, agent?: RoleAgent, reason?: string, } | { "kind": "edit-expert", expert: string, name?: string, description?: string, instructions?: string, agent?: RoleAgent, reason?: string, } | { "kind": "rm-expert", expert: string, reason?: string, };

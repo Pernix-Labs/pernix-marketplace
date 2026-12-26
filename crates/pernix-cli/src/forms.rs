@@ -66,6 +66,10 @@ pub const PROJECT: (&str, &str) = ("GET", "/api/project");
 pub const PROJECT_HISTORY: (&str, &str) = ("GET", "/api/project/history");
 pub const PROJECT_COMMANDS: (&str, &str) = ("POST", "/api/project/commands");
 pub const PROJECT_MIGRATE: (&str, &str) = ("POST", "/api/project/migrate");
+pub const CONSULTATIONS: (&str, &str) = ("GET", "/api/items/{id}/consultations");
+pub const CONSULT_POST: (&str, &str) = ("POST", "/api/items/{id}/consultations");
+pub const CONSULT_STOP: (&str, &str) = ("POST", "/api/items/{id}/consultations/{cs}/stop");
+pub const EXPERT_START: (&str, &str) = ("POST", "/api/items/{id}/expert-start");
 pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
 pub const PAUSES_RESUME: (&str, &str) = ("POST", "/api/pauses/resume");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
@@ -259,6 +263,28 @@ pub const FORMS: &[Form] = &[
     p(&["project", "context", "rm"], "remove-context"),
     p(&["project", "context", "note"], "add-note"),
     p(&["project", "role-agent"], "set-role-agent"),
+    // experts D7: writes on the project commands route; `show` and `list` read the project.
+    // Add, edit and rm also read the agent matrix and the project before they write: the
+    // routes the table already has, not rows of their own.
+    p(&["expert", "add"], "add-expert"),
+    p(&["expert", "edit"], "edit-expert"),
+    p(&["expert", "rm"], "rm-expert"),
+    f(&["expert", "show"], PROJECT),
+    f(&["expert", "list"], PROJECT),
+    f(&["expert", "log"], CONSULTATIONS),
+    f(&["expert", "verify"], CONSULTATIONS),
+    // experts D2, D6a: `ask` reads the expert's start (the one route that hands out its
+    // instructions) and posts the turn's lines; `wait` posts the end; `stop` the stop route.
+    f(&["expert", "ask"], CONSULT_POST),
+    Form {
+        words: &["expert", "ask"],
+        route: Some(EXPERT_START),
+        tag: None,
+        group: Some("start"),
+        svc: false,
+    },
+    f(&["expert", "wait"], CONSULT_POST),
+    f(&["expert", "stop"], CONSULT_STOP),
     f(&["project", "pause"], PAUSES),
     f(&["project", "resume"], PAUSES_RESUME),
     f(&["orca", "read-now"], READ_NOW),
