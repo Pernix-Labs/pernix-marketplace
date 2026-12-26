@@ -156,5 +156,6 @@ test("read-only keeps the typed number and says once to reconnect (R13.1)", asyn
   await expect(button(page, "Save")).toBeDisabled();
   await expect(field(page)).toBeDisabled();
   await expect(field(page)).toHaveValue("8");
-  await expect(page.locator("main").getByText("Reconnect to save.")).toHaveCount(1);
+  // The settings head holds the one line; Experts shows its own line too without a project.
+  await expect(page.locator(".px-set__head").getByText("Reconnect to save.")).toHaveCount(1);
 });
