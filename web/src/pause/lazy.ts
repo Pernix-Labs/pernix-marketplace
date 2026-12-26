@@ -46,14 +46,20 @@ export function resumeState(board: Board | null): { busy: boolean; label: string
   return { busy, label: resumeBusyName(agentCount(working)) };
 }
 
-/** Orca project names the page shows (R1.2): the board's project filter, an item's or a project page's project. Empty: all projects. */
+/** Orca project names the page shows (R1.2): the board's project filter, else the projects of its repo filter, an item's or a project page's project. Empty: all projects. */
 export function shownProjects(
   { route, params, url }: Match & { url: string },
   board: Board | null,
   system: SystemStatus | null,
 ): string[] {
-  if (route.key === "board")
-    return projectNames(new URLSearchParams(url.split("?")[1]).getAll("project"), system);
+  if (route.key === "board") {
+    const q = new URLSearchParams(url.split("?")[1]);
+    if (q.has("project")) return projectNames(q.getAll("project"), system);
+    // Repo filter only: the projects of those repos; an unknown or project-less repo is dropped.
+    const repos = q.getAll("repo");
+    const names = (system?.repos ?? []).filter((r) => repos.includes(r.repo)).map((r) => r.project);
+    return [...new Set(names.filter((p) => p !== null))];
+  }
   if (params.id) {
     const p = board?.entries.find((e) => e.id === params.id)?.project;
     return p ? [p] : [];

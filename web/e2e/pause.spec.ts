@@ -105,4 +105,9 @@ test("top bar follows the projects on screen without reload", async ({ page, fak
   await expect(bar).toHaveAccessibleName("Resume agents");
   await page.goto(`/items/${PAUSE_ITEMS.G1.id}`);
   await expect(bar).toHaveAccessibleName("Pause agents");
+  // Repo filter only: the repos' projects count, so alpha's repo alone offers Resume.
+  await page.goto("/board?repo=repo-alpha");
+  await expect(bar).toHaveAccessibleName("Resume agents");
+  await page.goto("/board?repo=repo-alpha&repo=repo-gamma");
+  await expect(bar).toHaveAccessibleName("Pause agents");
 });
