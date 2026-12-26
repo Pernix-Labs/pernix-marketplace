@@ -113,7 +113,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `check_agent` unit: no models listed, unknown agent. Engine: session has `expertAgent`. `agy` stored as `antigravity`: task 6, once the name is allowed.
   - Gate: Rust gate, `pernix-model`, `pernix-engine` (`--lib --test consult`), `pernix-cli` (`--lib --test expert --test expert_ask --test agents`). `node scripts/build.mjs --check`. Web: typecheck, lint, vitest `src/system/foreman.test.tsx src/assign/matrix.test.ts`.
 
-- [ ] 5 pernixd: sign-in per agent, Fill in, leftover files of agy
+- [x] 5 pernixd: sign-in per agent, Fill in, leftover files of agy
   - Deps: 3
   - Files: crates/pernix-store/src/assist.rs, crates/pernix-store/src/bin/fake-claude.rs, crates/pernix-api/src/assist.rs, crates/pernix-api/src/lib.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/expert_run.rs, crates/pernix-engine/src/core.rs, crates/pernix-daemon/tests/assist.rs, crates/pernix-svc/src/capture.rs
   - Agent: claude:claude-haiku-5-5:high
