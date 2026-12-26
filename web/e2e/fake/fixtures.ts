@@ -36,6 +36,7 @@ import type {
   Health,
   HistoryView,
   ImageReject,
+  ItemExperts,
   ItemView,
   ListenEntry,
   ListenRefusal,
@@ -1980,6 +1981,49 @@ export const settingsExperts = (): ExpertView[] => {
   } satisfies ExpertView;
   return [dba, notes];
 };
+
+/** Item experts: one assigned, one removed from the project, one suggested, one more to pick. */
+export const EXPERTS = "it_e7e0000001";
+export const itemExperts = (o: Partial<ItemExperts> = {}): ItemExperts => ({
+  assigned: [
+    {
+      expert: peId("x", 1),
+      name: "PostgreSQL DBA",
+      description: "Ask it about indexes and query plans",
+      agent: "claude",
+      part: "design",
+      by: "human",
+      at: T0,
+      state: "here",
+      asked: { count: 2, lastBy: null, lastRole: "architect", lastAt: T0 + 60_000 },
+    },
+    {
+      expert: peId("x", 3),
+      name: "Search helper",
+      description: "Ask it about search",
+      agent: "claude",
+      part: "whole",
+      by: "human",
+      at: T0,
+      state: "removed-project",
+      asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+    },
+  ],
+  suggested: [
+    {
+      expert: peId("x", 2),
+      name: "Mongo DBA",
+      agent: "claude",
+      reason: { word: "MongoDB", in: "description" },
+    },
+  ],
+  choices: [
+    { expert: peId("x", 2), name: "Mongo DBA", agent: "claude" },
+    { expert: peId("x", 4), name: "Cache expert", agent: "claude" },
+  ],
+  parts: ["whole", "requirements", "design", "test-cases", "tasks"],
+  ...o,
+});
 
 /** What the prompt box fills in, for the fake draft route. */
 export const expertDraft = {

@@ -24,6 +24,7 @@ import type {
   ExpertView,
   Flag,
   FlagReason,
+  ItemExperts,
   ItemView,
   ListenEntry,
   ListenView,
@@ -146,6 +147,9 @@ export type Fake = {
   onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
   /** `GET /api/experts/availability`: the agents' states; default every agent `ok`. */
   onExpertAvailability(fn: () => CommandReply): void;
+  /** `GET` and `POST /api/items/{id}/experts`: the stored view (default none), and a reply that overrides it, undefined to fall through. */
+  setItemExperts(item: string, v: ItemExperts): void;
+  onItemExperts(fn: (id: string, method: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
   onExpertDraft(fn: () => CommandReply | undefined): void;
   /** The next draft run sends one blank line and waits for `end`; default `{draft: fx.expertDraft}`. */
@@ -753,6 +757,25 @@ export async function startFake(opts: {
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
   let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
+  const experts = new Map<string, ItemExperts>();
+  let onItemExperts = (_id: string, _method: string, _body: unknown): CommandReply | undefined =>
+    undefined;
+  const expertsOf = (id: string): ItemExperts =>
+    experts.get(id) ?? { assigned: [], suggested: [], choices: [], parts: ["whole"] };
+  // Only unassign: the other ops land with the dialog (it_6ecb454421 task 6).
+  function expertPost(id: string, body: unknown): CommandReply {
+    const b = body as { op?: string; expert?: string } | null;
+    if (b?.op !== "unassign" || typeof b.expert !== "string") return badRequest("op");
+    if (["done", "abandoned"].includes(view(id).status))
+      return { status: 409, body: fx.ruleError("item-terminal") };
+    const v = expertsOf(id);
+    if (!v.assigned.some((a) => a.expert === b.expert))
+      return { status: 409, body: fx.ruleError({ "expert-not-assigned": { name: b.expert } }) };
+    const next = { ...v, assigned: v.assigned.filter((a) => a.expert !== b.expert) };
+    experts.set(id, next);
+    emit(fx.event(id, "item-experts"));
+    return { status: 200, body: next };
+  }
   let onExpertDraft = (): CommandReply | undefined => undefined;
   const draftHolds: ((res: ServerResponse) => void)[] = [];
   const project = (
@@ -1509,6 +1532,11 @@ export async function startFake(opts: {
     }
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
+      if (sub === "experts" && !at && (method === "GET" || method === "POST")) {
+        const o = onItemExperts(id, method, parsed);
+        if (o) return reply(o);
+        return method === "GET" ? send(res, 200, expertsOf(id)) : reply(expertPost(id, parsed));
+      }
       if (method === "GET" && sub === undefined) return reply(onItem(id));
       if (method === "GET" && sub === "consultations" && !at)
         return send(res, 200, consults.get(id) ?? []);
@@ -1763,6 +1791,12 @@ export async function startFake(opts: {
     },
     onExpertAvailability(fn) {
       onExpertAvailability = fn;
+    },
+    setItemExperts(item, v) {
+      experts.set(item, v);
+    },
+    onItemExperts(fn) {
+      onItemExperts = fn;
     },
     onProjectCommand(fn) {
       onProjectCommand = fn;
