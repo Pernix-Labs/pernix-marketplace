@@ -296,7 +296,7 @@ fn turn_end_boot_done() {
         row(RowState::Working, 2450, ""),
         row(RowState::Done, 5293, a),
     ];
-    // Question as a start argument (sent at create): the boot row would answer it empty.
+    // Question as a start argument (sent at create): the boot row has no text, so it ends no-answer.
     assert_eq!(first_end(&rows, 0), Some(Ended::NoAnswer));
     // Typed after the idle wait.
     assert_eq!(first_end(&rows, 1500), answer(a));

@@ -4,8 +4,8 @@
 use crate::role_agent::RoleAgent;
 use crate::text::{TextError, TextField};
 
-/// Agents with an expert start command (experts D2). it_4dffe2cdb3 adds the others.
-pub const EXPERT_AGENTS: [&str; 1] = ["claude"];
+/// Agents with an expert start command (experts D2).
+pub const EXPERT_AGENTS: [&str; 4] = ["claude", "codex", "opencode", "antigravity"];
 /// Characters of a name.
 pub const NAME_MAX: usize = 60;
 /// Characters of the "Ask it about" line (D14).

@@ -9,15 +9,22 @@ mod common;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use common::support::Daemon;
 use common::support::serve_catalog;
 use common::support::world::{REPO, fixture, handle};
 use common::{
     WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, orca_calls, pernix,
-    start_world_with, until,
+    start_world_procs, until,
 };
+#[cfg(unix)]
+use pernix_api::assist::Hook;
+use pernix_api::peer::{ExecEnv, Image, ProcInfo};
+#[cfg(unix)]
+use pernix_store::assist::{Agent, CODEX};
 use serde_json::{Value, json};
 
 const KEY: &str = "project-1";
@@ -89,6 +96,30 @@ impl W {
         a.extend(extra);
         a.push(q);
         self.run(&self.asker(), &a)
+    }
+
+    /// `ask NAME --item <item> <extra> <q>` started, not waited for: the caller ends it.
+    #[cfg(unix)]
+    fn spawn_ask(&self, extra: &[&str], q: &str) -> Child {
+        let mut a = vec!["expert", "ask", NAME, "--item", &self.item];
+        a.extend(extra);
+        a.push(q);
+        let home = self.d.scratch.root.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        Command::new(env!("CARGO_BIN_EXE_pernix"))
+            .arg("--data-dir")
+            .arg(&self.d.data)
+            .args(&a)
+            .current_dir(&self.main)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", &self.fakes)
+            .envs(self.asker().iter().map(|(k, v)| (*k, v.as_str())))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn pernix")
     }
 
     /// Writes a CLI fake fixture and returns its path.
@@ -166,7 +197,12 @@ fn dump(o: &Output) -> String {
 /// Started daemon serving `KEY` with claude installed (models opus-5.5 and sonnet-5.5), the
 /// foreman's expert, a Planned item, real `git` and a signed-in fake `claude` on the CLI `PATH`.
 fn world(tag: &str) -> W {
-    let (mut d, fakes, orca, main) = start_world_with(tag, |d, _| {
+    world_on(tag, common::support::outside_peer())
+}
+
+/// [`world`] with the test process table `procs`.
+fn world_on(tag: &str, procs: Arc<dyn ProcInfo + Send + Sync>) -> W {
+    let (mut d, fakes, orca, main) = start_world_procs(tag, procs, |d, _| {
         let mut p = fixture("project.list.json");
         p["projects"][0]["sourceRepoIds"] = json!([REPO]);
         std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
@@ -342,10 +378,6 @@ fn close_key() -> String {
 
 /// fake-orca rules for one turn: create, idle wait, send, `ps` rows in order, list replies.
 fn turn(w: &W, rows: &[Value], lists: &[Value]) -> String {
-    let created = w.fx(
-        "create.json",
-        &json!({"ok": true, "result": {"terminal": {"handle": exp()}}}),
-    );
     let idle = w.fx(
         "idle.json",
         &json!({"ok": true, "result": {"wait": {"satisfied": true, "status": "idle"}}}),
@@ -353,6 +385,15 @@ fn turn(w: &W, rows: &[Value], lists: &[Value]) -> String {
     let sent = w.fx(
         "sent.json",
         &json!({"ok": true, "result": {"send": {"prompt": {"submit": {"enteredAt": SENT}}}}}),
+    );
+    turn_with(w, &idle, &sent, rows, lists)
+}
+
+/// [`turn`] with the idle wait's and the send's fixtures given: a FIFO holds either call.
+fn turn_with(w: &W, idle: &Path, sent: &Path, rows: &[Value], lists: &[Value]) -> String {
+    let created = w.fx(
+        "create.json",
+        &json!({"ok": true, "result": {"terminal": {"handle": exp()}}}),
     );
     let closed = w.fx("closed.json", &json!({"ok": true, "result": {}}));
     let rows: Vec<PathBuf> = rows
@@ -374,7 +415,7 @@ fn turn(w: &W, rows: &[Value], lists: &[Value]) -> String {
     format!(
         "seq-prefix {CREATE}\t{}\t0\n{}seq-prefix {}\t{}\t0\nseq worktree ps --json\t{}\t0\nseq terminal list --limit 500 --json\t{}\t0\n{}",
         created.display(),
-        waits(&[idle]),
+        waits(&[idle.to_path_buf()]),
         send_key(),
         sent.display(),
         joined(&rows),
@@ -1782,4 +1823,356 @@ fn first_question_lost() {
     );
     assert_eq!(calls.last(), Some(&close_key()), "{calls:#?}");
     assert_eq!(w.sessions()[0]["turns"][0]["failed"], "not-sent");
+}
+
+/// `expert edit NAME --agent <agent>` by the foreman: the expert runs on `agent` from now on.
+fn set_agent(w: &W, agent: &str) {
+    let o = w.run(
+        &w.foreman(),
+        &["expert", "edit", NAME, "--agent", agent, "--project", KEY],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+}
+
+/// Orca's reply to an idle wait that is over.
+#[cfg(unix)]
+fn idle_json() -> Value {
+    json!({"ok": true, "result": {"wait": {"satisfied": true, "status": "idle"}}})
+}
+
+/// Orca's receipt of a typed question, entered at `SENT`.
+#[cfg(unix)]
+fn sent_json() -> Value {
+    json!({"ok": true, "result": {"send": {"prompt": {"submit": {"enteredAt": SENT}}}}})
+}
+
+/// A named pipe: a fake call that reads it waits until a test answers it with [`answer_pipe`].
+#[cfg(unix)]
+fn pipe(dir: &Path, name: &str) -> PathBuf {
+    let p = dir.join(name);
+    let made = Command::new("mkfifo").arg(&p).status().expect("mkfifo");
+    assert!(made.success(), "mkfifo {}", p.display());
+    p
+}
+
+/// Writes `text` into the pipe `p` and closes it: the fake call that reads it goes on.
+#[cfg(unix)]
+fn answer_pipe(p: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .open(p)
+        .expect("pipe");
+    f.write_all(text.as_bytes()).expect("write pipe");
+}
+
+/// The permission bits of `p`.
+#[cfg(unix)]
+fn mode(p: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).expect("metadata").permissions().mode() & 0o777
+}
+
+/// The `--add-dir` folder of an agy start line: `agy --add-dir <dir> --agent pernix-expert`.
+fn add_dir(call: &str) -> PathBuf {
+    let (_, rest) = call.split_once("--add-dir ").expect("--add-dir");
+    PathBuf::from(rest.split_whitespace().next().expect("folder"))
+}
+
+/// pernixd's own codex, signed out: its `login status` exits 1 (D6, its availability read).
+#[cfg(unix)]
+fn codex_signed_out_to_pernixd(d: &Daemon) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = d.scratch.root.join("codex");
+    std::fs::create_dir_all(&dir).expect("codex dir");
+    let exe = dir.join("codex");
+    std::fs::write(&exe, "#!/bin/sh\necho 'Not logged in'\nexit 1\n").expect("codex");
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let (done, _) = std::sync::mpsc::channel();
+    let agent = Agent {
+        spec: &CODEX,
+        exe,
+        env: Vec::new(),
+    };
+    d.running.as_ref().expect("running").assist_hook(Hook {
+        agents: vec![agent],
+        limit: None,
+        done,
+    });
+}
+
+/// Each new agent starts its own command in the terminal, gives the first answer, and takes a
+/// follow-up into the live terminal (experts D2, D8). One table over codex, opencode and agy.
+#[cfg(unix)]
+#[test]
+fn new_agents_ask_and_follow_up() {
+    let mut w = world("ask-agents");
+    catalog(
+        &mut w.d,
+        &w.fakes,
+        &["claude", "codex", "opencode", "antigravity"],
+        &["opus-5.5", "sonnet-5.5"],
+    );
+    for (agent, start) in [
+        ("codex", "codex -c 'developer_instructions="),
+        ("opencode", "OPENCODE_CONFIG_CONTENT="),
+        ("antigravity", "agy --add-dir "),
+    ] {
+        set_agent(&w, agent);
+        w.script(&turn(
+            &w,
+            &[
+                ps("working", SENT + 5, ""),
+                ps("done", SENT + 900, "Use a partial index."),
+            ],
+            &[list(true)],
+        ));
+        let o = w.ask(&[], "Which index?");
+        assert_eq!(code(&o), Some(0), "{agent}: {}", dump(&o));
+        let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+        assert_eq!(advice(&o)["answer"], "Use a partial index.", "{agent}");
+        let calls = w.calls();
+        let create = calls
+            .iter()
+            .find(|c| c.starts_with(CREATE))
+            .expect("create");
+        let want = format!("PERNIX_EXPERT_RUN={cs} {start}");
+        assert!(create.contains(&want), "{agent}: {create}");
+        // The idle check and the first read still see turn 1's answer; the last row is turn 2's.
+        w.script(&turn(
+            &w,
+            &[
+                ps("done", SENT - 500, "Use a partial index."),
+                ps("done", SENT - 500, "Use a partial index."),
+                ps("done", SENT + 700, "Ordered."),
+            ],
+            &[list(true)],
+        ));
+        let o = w.ask(&["--session", &cs], "And the order?");
+        assert_eq!(code(&o), Some(0), "{agent}: {}", dump(&o));
+        let v = advice(&o);
+        assert_eq!(
+            (v["turn"].as_u64(), v["answer"].as_str()),
+            (Some(2), Some("Ordered.")),
+            "{agent}"
+        );
+        let calls = w.calls();
+        assert!(
+            !calls.iter().any(|c| c.starts_with("terminal create")),
+            "{agent}: {calls:#?}"
+        );
+        let sends = calls.iter().filter(|c| c.starts_with(&send_key())).count();
+        assert_eq!(sends, 1, "{agent}: {calls:#?}");
+    }
+}
+
+/// Codex's trust prompt has no Orca row: the idle wait names it, `ask` reports `waiting` and sends
+/// nothing. The same ask, once the prompt is answered, sends the question exactly once.
+#[cfg(unix)]
+#[test]
+fn codex_trust_prompt_then_the_same_ask_sends_once() {
+    let mut w = world("ask-codex-trust");
+    catalog(
+        &mut w.d,
+        &w.fakes,
+        &["claude", "codex"],
+        &["opus-5.5", "sonnet-5.5"],
+    );
+    set_agent(&w, "codex");
+    let blocked = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/orca/terminal-wait-blocked.json");
+    let mut cfg = turn(&w, &[ps("done", SENT + 100, "Trusted.")], &[list(true)]);
+    cfg.push_str(&waits(&[blocked]));
+    w.script(&cfg);
+    let o = w.ask(&["--wait", "2"], "Which index?");
+    assert_eq!(code(&o), Some(51), "{}", dump(&o));
+    assert_eq!(advice(&o)["status"], "waiting");
+    let sends = w
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with(&send_key()))
+        .count();
+    assert_eq!(sends, 0, "{:#?}", w.calls());
+    // The prompt is answered in the terminal: the same ask opens a new one and sends once.
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "Trusted.")],
+        &[list(true), list(true)],
+    ));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(advice(&o)["answer"], "Trusted.");
+    let calls = w.calls();
+    let sends = calls.iter().filter(|c| c.starts_with(&send_key())).count();
+    assert_eq!(sends, 1, "{calls:#?}");
+}
+
+/// Codex signed out, by pernixd's read: `ask` is refused before any terminal opens, and nothing is
+/// recorded (experts D6).
+#[cfg(unix)]
+#[test]
+fn codex_signed_out_is_refused_before_any_terminal() {
+    let mut w = world("ask-codex-out");
+    catalog(
+        &mut w.d,
+        &w.fakes,
+        &["claude", "codex"],
+        &["opus-5.5", "sonnet-5.5"],
+    );
+    set_agent(&w, "codex");
+    codex_signed_out_to_pernixd(&w.d);
+    w.script(&turn(&w, &[], &[list(true)]));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(53), "{}", dump(&o));
+    assert_eq!(
+        text(&o.stderr),
+        "codex is signed out on this computer. The human must sign in again.\n"
+    );
+    let calls = w.calls();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("terminal create")),
+        "{calls:#?}"
+    );
+    assert_eq!(w.sessions(), json!([]), "nothing recorded");
+}
+
+/// agy's file is private while its terminal starts (folder 0700, file 0600) and gone before the
+/// question is sent (experts D3). The idle wait and the send are pipes the test answers after it
+/// has looked.
+#[cfg(unix)]
+#[test]
+fn antigravity_file_is_private_and_gone_before_the_question() {
+    let mut w = world("ask-agy-file");
+    catalog(
+        &mut w.d,
+        &w.fakes,
+        &["claude", "antigravity"],
+        &["opus-5.5", "sonnet-5.5"],
+    );
+    set_agent(&w, "antigravity");
+    let (idle, sent) = (pipe(&w.dir(), "idle.pipe"), pipe(&w.dir(), "sent.pipe"));
+    w.script(&turn_with(
+        &w,
+        &idle,
+        &sent,
+        &[
+            ps("working", SENT + 5, ""),
+            ps("done", SENT + 900, "Use a partial index."),
+        ],
+        &[list(true)],
+    ));
+    let child = w.spawn_ask(&[], "Which index?");
+    until("the idle wait", || {
+        w.calls().iter().any(|c| c.starts_with(&wait_prefix()))
+    });
+    let calls = w.calls();
+    let create = calls
+        .iter()
+        .find(|c| c.starts_with(CREATE))
+        .expect("create");
+    let dir = add_dir(create);
+    let file = dir.join(".agents/agents/pernix-expert.md");
+    assert_eq!((mode(&dir), mode(&file)), (0o700, 0o600));
+    let body = std::fs::read_to_string(&file).expect("agy file");
+    assert!(body.starts_with("---\nname: pernix-expert\n"), "{body}");
+    assert!(body.contains("tools:"), "{body}");
+    assert!(body.contains("You are a DBA."), "{body}");
+    answer_pipe(&idle, &idle_json().to_string());
+    until("the question is sent", || {
+        w.calls().iter().any(|c| c.starts_with(&send_key()))
+    });
+    assert!(!dir.exists(), "gone before the question: {}", dir.display());
+    answer_pipe(&sent, &sent_json().to_string());
+    let o = child.wait_with_output().expect("ask output");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(advice(&o)["answer"], "Use a partial index.");
+    assert!(!dir.exists(), "{}", dir.display());
+}
+
+/// An agy ask killed while its idle wait is held leaves its folder on disk. pernixd deletes it once
+/// its ask is gone and the terminal is not in Orca's list (experts D3).
+#[cfg(unix)]
+#[test]
+fn killed_antigravity_ask_leaves_its_folder_to_pernixd() {
+    let gone = Arc::new(AtomicU32::new(0));
+    let procs = Arc::new(Gone {
+        inner: common::support::outside_peer(),
+        gone: Arc::clone(&gone),
+    });
+    let mut w = world_on("ask-agy-killed", procs);
+    catalog(
+        &mut w.d,
+        &w.fakes,
+        &["claude", "antigravity"],
+        &["opus-5.5", "sonnet-5.5"],
+    );
+    set_agent(&w, "antigravity");
+    let idle = pipe(&w.dir(), "idle.pipe");
+    let sent = w.fx("sent.json", &sent_json());
+    w.script(&turn_with(
+        &w,
+        &idle,
+        &sent,
+        &[ps("done", SENT + 900, "Use a partial index.")],
+        &[list(true)],
+    ));
+    let mut child = w.spawn_ask(&[], "Which index?");
+    let pid = child.id();
+    until("the idle wait", || {
+        w.calls().iter().any(|c| c.starts_with(&wait_prefix()))
+    });
+    let calls = w.calls();
+    let create = calls
+        .iter()
+        .find(|c| c.starts_with(CREATE))
+        .expect("create");
+    let dir = add_dir(create);
+    assert!(dir.exists(), "{}", dir.display());
+    child.kill().expect("kill the ask");
+    child.wait().expect("the ask ended");
+    // The held idle wait goes on once it is answered; the terminal is gone from Orca.
+    answer_pipe(&idle, &idle_json().to_string());
+    gone.store(pid, Ordering::Release);
+    // A sweep runs on a complete terminal list only: the other host Orca left out makes it
+    // partial, so this one lists `local` completely.
+    let p = w.d.fixtures.join("terminal.list.json");
+    let mut t: Value = serde_json::from_slice(&std::fs::read(&p).expect("list")).expect("json");
+    t["hostScope"]["omittedHostIds"] = json!([]);
+    std::fs::write(&p, t.to_string()).expect("list");
+    w.daemon_lists_expert(false);
+    until("pernixd deletes the folder", || !dir.exists());
+}
+
+/// The test process table, except that `gone` reads as a pid no longer running: pernixd's sweep
+/// takes it as gone once its ask is killed and reaped.
+struct Gone {
+    inner: Arc<dyn ProcInfo + Send + Sync>,
+    gone: Arc<AtomicU32>,
+}
+
+impl ProcInfo for Gone {
+    fn uid(&self, pid: u32) -> std::io::Result<u32> {
+        self.inner.uid(pid)
+    }
+    fn parent(&self, pid: u32) -> std::io::Result<Option<u32>> {
+        self.inner.parent(pid)
+    }
+    fn exec_env(&self, pid: u32) -> std::io::Result<Option<ExecEnv>> {
+        self.inner.exec_env(pid)
+    }
+    fn session_leader(&self, pid: u32) -> std::io::Result<Option<u32>> {
+        self.inner.session_leader(pid)
+    }
+    fn image(&self, pid: u32) -> std::io::Result<Image> {
+        self.inner.image(pid)
+    }
+    fn arg1(&self, pid: u32) -> std::io::Result<Option<Box<str>>> {
+        self.inner.arg1(pid)
+    }
+    fn start(&self, pid: u32) -> std::io::Result<u64> {
+        if pid != 0 && pid == self.gone.load(Ordering::Acquire) {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        self.inner.start(pid)
+    }
 }

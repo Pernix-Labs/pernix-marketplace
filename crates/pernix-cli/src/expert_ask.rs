@@ -17,7 +17,7 @@ use pernix_model::{
     ConsultFile, ConsultId, ConsultLine, ConsultPost, FailReason, GitFile, GitSnapshot, ItemId,
     Millis, QUESTION_MAX, TurnOutcome,
 };
-use pernix_rules::consult::{AgentRow, Ended, Live, RowState, live, turn_end};
+use pernix_rules::consult::{Ended, Live, live, turn_end};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -25,7 +25,7 @@ use sha2::{Digest as _, Sha256};
 use crate::cli::{ExpertAsk, ExpertStop, ExpertWait, Global};
 use crate::exit::{self, Expert as Code, Local};
 use crate::http::Method;
-use crate::orca_write::{self, CallError, ORCA_CALL_KILL};
+use crate::orca_write::{self, CallError, ORCA_CALL_KILL, old_done, ps_row};
 use crate::project::{self, Daemon};
 use crate::role::{self, ExpertLaunch};
 use crate::spawn::{self, Prog};
@@ -452,11 +452,8 @@ fn open_terminal(
         match orca_write::terminal_wait(exe, &h, ms, kill) {
             Ok(None) => {
                 drop_file();
-                // D9a: the entry's pause before the first question; tests have no fixed waits.
-                let settle = role::expert_agent(l.agent)
-                    .filter(|_| !cfg!(feature = "fake"))
-                    .map_or(Duration::ZERO, |a| a.settle);
-                let until = Instant::now() + settle;
+                // D9a: the pause before the first question.
+                let until = Instant::now() + orca_write::settle(l.agent);
                 while Instant::now() < until {
                     if caller.sleep() {
                         return Err(Code::Running.code());
@@ -970,11 +967,6 @@ fn follow(
     }
 }
 
-/// D9a: the row is still the `done` from before the send.
-fn old_done(row: &Row, sent_at: Millis) -> bool {
-    row.state == "done" && row.started <= sent_at.0
-}
-
 enum Lost {
     Yes,
     /// The idle wait names a `blockedReason`: `waiting` as D9.
@@ -1264,60 +1256,6 @@ fn print_end(
 }
 
 // ---- Orca reads ----
-
-/// The fields of a `worktree ps` agent row the turn rule reads.
-struct Row {
-    state: String,
-    address: String,
-    started: i64,
-    last: String,
-    kind: Option<String>,
-    message: Option<String>,
-}
-
-impl Row {
-    fn rule(&self) -> AgentRow<'_> {
-        AgentRow {
-            address: &self.address,
-            state: RowState::parse(&self.state),
-            state_started_at: Millis(self.started),
-            last_assistant_message: &self.last,
-            program_kind: self.kind.as_deref(),
-            program_message: self.message.as_deref(),
-        }
-    }
-}
-
-/// The `orca worktree ps --json` agent row of terminal `h`; None when absent or unread.
-fn ps_row(exe: &Path, h: &str) -> Option<Row> {
-    let v = orca_write::orca_json(
-        exe,
-        &["worktree", "ps", "--json"].map(OsStr::new),
-        ORCA_CALL_KILL,
-    )
-    .ok()?;
-    let rows = v.pointer("/result/worktrees")?.as_array()?;
-    let a = rows
-        .iter()
-        .filter_map(|w| w["agents"].as_array())
-        .flatten()
-        .find(|a| a["address"] == h)?;
-    let s = |k: &str| a[k].as_str().map(str::to_owned);
-    Some(Row {
-        state: s("state")?,
-        address: h.to_owned(),
-        started: a["stateStartedAt"].as_i64().unwrap_or(0),
-        last: s("lastAssistantMessage").unwrap_or_default(),
-        kind: a
-            .pointer("/programStatus/kind")
-            .and_then(Value::as_str)
-            .map(Into::into),
-        message: a
-            .pointer("/programStatus/message")
-            .and_then(Value::as_str)
-            .map(Into::into),
-    })
-}
 
 /// D6a 4: whether `h` is in a good `orca terminal list` read; None when the read says
 /// nothing: it failed, or it is cut short without `h`.
