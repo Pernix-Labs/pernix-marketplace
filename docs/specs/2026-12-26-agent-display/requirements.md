@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-26T15:40:00Z
-updatedAt: 2026-12-26T15:50:00Z
-approvedAt: 2026-12-26T15:52:12Z
+updatedAt: 2026-12-26T21:00:00Z
+approvedAt: null
 ---
 
 # Requirements: Agents look the same everywhere in Pernix
@@ -17,7 +17,19 @@ Item it_e72ec900de. Human:
 >
 > Design the elements first, I approve before implementation. All occurrences are identified during spec.
 
-Web app shows agents in 40+ places through `Avatar`, `Assignee`, `MatrixPickers`, a plain `Select`, and hand-built text (`claude · opus · handle`). Codex has no logo. Names differ (`claude`, `Claude`, `codex · gpt-5`, `claude-opus-5-5`, `Opus 5.5`). This Spec: one inventory, two shared elements, Codex logo, one naming. Display only.
+Web app shows agents in 40+ places through `Avatar`, `Assignee`, `MatrixPickers`, a plain `Select`, and hand-built text (`claude · opus · handle`). Codex has no logo. Names differ (`claude`, `Claude`, `codex · gpt-5`, `claude-opus-5-5`, `Opus 5.5`). This Spec: one inventory, three shared elements, Codex logo, one naming. Display only.
+
+### Rulings on the design draft (thread th_7be6771deb)
+
+Human, verbatim:
+
+> The "low/medium/high/xhigh" hints aren't needed because the effort icons relay the intent. The icons (if reused from the item cards) also have a tooltip with the text value.
+
+> Make the `term_...` also a reusable element for "handles" throughout the app. While the `term_...` should remain clickable, we don't need the entire handle displayed. Shorten it with ellipsis so that it fits in 1 line and suffix it with the copy icon.
+
+Human question: "I understand why opencode fields might be locked, but why are they stacked?" Foreman answer in the thread: stacked only because "Agent only, no model/effort choice" did not fit side by side.
+
+Foreman changes (binding), applied here: E2 side by side for every agent with a short locked text and one helper line (R3.5); effort bars only, word only outside `LEVELS` (R2.6, replaces design D6); new element E3 for terminal handles (Requirement 10, H1-H30); "No agent" and loading tile in tile shape, effort bars aligned to the text (R2.11, R2.12).
 
 ## Facts
 
@@ -37,8 +49,14 @@ Read state: `main` at `5da35cf6` (it_6ecb454421, it_0554371ed7 merged). it_4dffe
 - **F12.** Not an agent, out of the inventory:
   - `shell/AvatarMenu.tsx:29` (human login letter), `item/Header.tsx:485-493` ("Choose agent" link, no agent shown), board `IconSheet` (effort, priority, size icons; priority and size changed by it_1fecbd6608).
   - Pause texts (`text/pause.ts:8`, `:16-19`, `:54-69`, `board/PausedBanner.tsx:50`, `item/Notice.tsx:135`): data holds a role only (`PauseView.by: "human" | "foreman"`, `AgentSeen.who: "agent" | "worker" | "foreman" | "other"`), no agent id. Showing an agent there needs new data (NG1).
-  - Terminal handle links in markdown (`ui/MarkdownHtml.tsx:22`): handle only, no agent.
+  - Terminal handles: no agent. In the handle inventory (H1-H30) instead.
   - Fixed role words in UI strings ("the foreman", "the assignee", "the reviewer", "Waiting on foreman"): `text/rules.ts:268-280`, `text/flags.ts`, `form/text.ts:92-115`, `needs/*`, `message/text.ts`, `item/confirm.tsx:124`, `:137`, `move/dialogs.tsx:155`, `text/labels.ts:58-59`, `system/foreman.ts:9`. They name a role, never one agent.
+
+- **F13.** Handles today: `TermLink` = `Copyable` around a mono `px-link` button with the full handle; click focuses the terminal, falls back to copy; accessible name "Focus terminal `<handle>`" (`web/src/ui/TermLink.tsx:17-30`). `Copyable` = children + copy button, label "Copy `<text>`" (`web/src/ui/Copyable.tsx:4-19`). `Who` = actor text + `TermLink` (`web/src/ui/Who.tsx:5-15`). `Segs` renders a `term_` seg as `TermLink` (`TermLink.tsx:45-58`). `upgradeHandles` turns inline `code` holding a whole handle in markdown into the same link + copy, full text (`web/src/ui/MarkdownHtml.tsx:22-41`).
+- **F14.** Copy icon: `.px-copyable` is `inline-flex`, so the icon never wraps away from its text. The icon keeps its 20 px space always, shows on hover or focus on desktop, always on touch (24 px) (`web/src/ui/link.css:53-73`, `:111-116`, `:128-134`).
+- **F15.** Orca handles are `term_` + uuid, 41 chars (`TERM_RE`, `TermLink.tsx:8`), about 312 px in `--type-mono-13` (7.6 px a char, measured on picture 07). Fake server handles are short (`claude-1`, `codex-1`, `fm-1`), so today's pictures P-series show handles shorter than real ones; [d8](images/d8-thread-before-after.png) and [d1](images/d1-e1-states.png) show real length.
+- **F16.** Stacking (it_4dffe2cdb3 D11a, branch `avataraps/it_4dffe2cdb3-1`): `web/src/system/experts.css:101-104` stacks Agent, Model, Effort when a field is `data-locked` (`web/src/assign/Pickers.tsx:72`, locked text `AGENT_ONLY` = "Agent only, no model/effort choice", `web/src/assign/matrix.ts:10`, helper `noModels`, `:11`). Phone (`experts.css:105-111`): Agent full row, Model and Effort two columns. Role agent dialog stacks all fields for every agent (`.px-roles__pickers` column, `web/src/assign/roles.css:53-57`). Item edit and new item forms (P21, P22) stack all fields in the side panel for every agent ([edit](images/10-item-edit-form.png)).
+- **F17.** Effort on cards: `EffortIcon` bars with `data-tip` = value, word for a value outside `LEVELS` (`web/src/board/Card.tsx:346-358`, `web/src/board/glyphs.tsx:69-80`).
 
 ### Inventory
 
@@ -90,10 +108,53 @@ Pictures: headless Chromium, 1440×900, light, fake server (`web/e2e/fake`), scr
 
 Count: 41 places (P1-P41).
 
+### Handle inventory
+
+Every place in `web/src` that shows a terminal handle, plus the other Orca ids shown the same way (H28-H30: dispatch and task ids). Search: `TermLink`, `Copyable`, `Who`, `Segs`, `MarkdownHtml`, `actorText`, `whoText`, `refText`, `handle` and `terminal` fields in `web/src/api` (`ActorView`, `AgentActor`, `AssigneeView`, `AssignmentView`, `ConsultSessionView`, `VerifyReason`).
+
+Fit check: E3 = `term_` + 8 chars + "…" (14 mono chars, ≈106 px) + 4 px gap + 20 px icon ≈ 130 px (touch 134 px). Sans text ≈ 5.5 px a char (picture 07). Widths at 1440 px desktop and 390 px phone, real handles (F15), names after R4 ("Codex · GPT-5"). "Fits" = the whole line with E3 and icon stays one line. Pictures show fake short handles (F15).
+
+| # | Page / place | File:line | Today | Picture | Line fits with E3 and icon? Proposal |
+|---|---|---|---|---|---|
+| H1 | Item, Details, Assignee (E1 md line 3, design D4) | `item/Details.tsx:606-613` → `ui/Assignee.tsx:46` | full handle under the model, wraps in the 186 px value column | [overview](images/02-item-overview.png) | Yes: own line, 130 of 186 px |
+| H2 | Item, Details, Created row | `item/Details.tsx:60-67` (`Who`) | "by codex · gpt-5 · `<handle>` · 23 Dec 05:27", 2-3 lines | [details](images/20-item-details-created-accepted.png) | No: ≈340 px in 186 px. Proposal: line 1 "by Codex · GPT-5 · 23 Dec 05:27", E3 alone on line 2 |
+| H3 | Item, Assignments tab, current assignment (E1 md) | `assign/AssignTab.tsx:121-126` | full handle under the model | [assignments](images/05-item-assignments-tab.png) | Design D4 already drops it here (Handle row H4). If kept: yes |
+| H4 | Item, Assignments tab, Handle row | `assign/AssignTab.tsx:130-136` | full handle, mono | [assignments](images/05-item-assignments-tab.png) | Yes |
+| H5 | Move dialog, drop assignment (E1 md) | `move/dialogs.tsx:178` | full handle under the model | [dialog](images/18-item-drop-assignment-dialog.png) | Yes |
+| H6 | Item, Threads, post head (desktop) | `threads/Post.tsx:76-82` | logo, model, full handle, time, reply badge; phone shows no handle (`!mobile`) | [thread](images/06-item-thread-posts.png), real length [d8](images/d8-thread-before-after.png) | Yes for logo, name, E3, time (≈330-400 px in ≈494 px). The reply badge wraps for long names, as today. Phone: stays without handle |
+| H7 | Item, Threads, list excerpt author | `threads/ThreadList.tsx:46-49` (`Who`) | "codex · gpt-5 · `<handle>`" above the excerpt | [thread](images/06-item-thread-posts.png) (human author in picture) | Yes: ≈225 px in ≈370 px, phone too |
+| H8 | Item, Threads, thread head "Resolved by" | `threads/Thread.tsx:126-130` (`Who`) | "Resolved by codex · gpt-5 · `<handle>` · 3d" | [resolved](images/24-item-thread-resolved-by.png) | Desktop yes. Phone: yes for short names; long model names ("OpenCode · claude-sonnet-4") wrap before E3 |
+| H9 | Item, History tab and Overview Recent history, actor line | `item/HistoryList.tsx:55` (`Who`), used by `item/ItemPage.tsx:18`, `item/Overview.tsx:7` | "codex · gpt-5 · `<handle>` · in the CLI" | [history](images/07-item-history.png), [ops](images/26-item-history-ops.png), [overview](images/02-item-overview.png) | Desktop yes. Phone: as H8 |
+| H10 | Item, Attachments card, file line | `attach/AttachmentsCard.tsx:160-162` (`Who`) | "claude · opus · `<handle>` · 38d `<origin>`" | [spec](images/09-item-spec-overview.png) | Desktop yes (≈300 of ≈750 px). Phone: wraps before E3 with origin text |
+| H11 | Item, Attachments card, older version line | `attach/AttachmentsCard.tsx:97-99` (`Who`) | "Version 2 claude · opus · `<handle>` · 38d · 2 notes" | no picture: fakes hold no second version; same `Who` as H10 | Desktop yes. Phone: as H10 |
+| H12 | Item, Reports tab, "Reviewed by" in a run | `reports/ReportsTab.tsx:153-156` (`Who`) | "Reviewed by codex · gpt-5 · `<handle>`" | [reports](images/08-item-reports-tab.png) | Yes |
+| H13 | Item, Reports tab, "Case review by" | `reports/ReportsTab.tsx:232-235` (`Who`) | "Case review by …" | [reports](images/08-item-reports-tab.png) | Yes |
+| H14 | Item, Reports tab, reviewer after a case note | `reports/ReportsTab.tsx:245-248` (`Who`) | note line ends with the reviewer | [reports](images/08-item-reports-tab.png) | Desktop yes. Long notes wrap before E3 |
+| H15 | Item overview, Code Review panel, reviewer per round | `item/stages.tsx:27`, `:71` (`Who`) | "codex · gpt-5 · `<handle>`" or "None" | [panel](images/21-item-code-review-panel.png) | Yes; phone meta wraps by `item/stages.css:58` as today |
+| H16 | Item overview, QA panel (legacy), Case author, Case reviewer | `item/stages.tsx:91-92` (`Who`) | `actorText` with handle | [panel](images/22-item-qa-panel-legacy.png) | Yes |
+| H17 | Item overview, Merge panel | `item/stages.tsx:126` (`Who`) | "Merge requested by foreman · `<handle>`" | [panel](images/23-item-merge-panel.png) | Yes |
+| H18 | Item notice, replaced item "Closed by" | `item/Notice.tsx:241-245` (`Who`) | "Closed by codex · gpt-5 · `<handle>`. …read-only." | no picture of this branch; [closed](images/25b-item-notice-closed-by.png) shows the same notice's other text | Desktop yes. Phone: wraps before E3 |
+| H19 | Item notice, "Abandoned by" | `item/Notice.tsx:250-255` (`Who`) | "Abandoned by codex · gpt-5 · `<handle>` · 3d" | [abandoned](images/25-item-notice-abandoned-by.png) | Desktop yes. Phone: wraps before E3 |
+| H20 | Annotate view, "Added by" | `annotate/AnnotateView.tsx:314` (`Who`) | "Added by claude · opus · `<handle>`" | no picture: agent-authored notes not in fakes | Yes (≈280 px in the notes column) |
+| H21 | Annotate, notes panel, note author | `annotate/NotesPanel.tsx:116` (`Who`) | `actorText` with handle | no picture: as H20 | Yes |
+| H22 | Project page, Rulings, "by" | `project/Rulings.tsx:29` (`Who` + `whoText`) | "codex · gpt-5 · `<handle>`" | [page](images/16-project-page.png) | Desktop yes. Phone: wraps before E3 with the source text |
+| H23 | Project page, History | `project/ProjectPage.tsx:53` → `project/History.tsx:62` (`Who` + `whoText`) | actor line with handle | [history](images/16b-project-history.png) | Desktop yes. Phone: as H9 |
+| H24 | Project page, Charter version line | `project/Charter.tsx:8-11` (`Who` + `savedText`) | "Version 3 · saved by codex · gpt-5 · `<handle>`" | [charter](images/28-project-charter-saved-by.png) | Desktop yes. Phone: wraps before E3 |
+| H25 | Text built from `Segs` (dialogs, refusals, notices, form errors) | `ui/TermLink.tsx:45-58` | a `term_` seg renders as `TermLink`; no producer inserts a handle today (every `idSeg` holds an item id, sha, hash or dispatch id) | no picture: no place shows one | E3 for any future handle seg, no change for others |
+| H26 | Markdown a person or agent typed: posts, description, docs, notes, charter, messages, reports, editor preview | `ui/MarkdownHtml.tsx:22-41` (`upgradeHandles`), used by `threads/Post.tsx:105`, `item/Overview.tsx:60`, `docs/DocsTab.tsx:105`, `annotate/NotesPanel.tsx:114`, `annotate/DescriptionNotes.tsx:349`, `project/Charter.tsx:45`, `:53`, `project/CharterEditor.tsx:159`, `:171`, `needs/Messages.tsx:189`, `:202`, `reports/ReportsTab.tsx:195`, `editor/MarkdownEditor.tsx:389` | inline `code` handle becomes link + copy, full text | no picture: fakes hold no typed handle | Stays as typed (foreman change 3): full text, link and copy as today. No E3 |
+| H27 | Item, Expert chat dialog footer | `item/ExpertChats.tsx:159-166` (`ConsultSessionView.terminal`) | "Open terminal" button, no handle shown | [chat](images/14b-expert-chat-dialog.png) | Not E3: shows no handle. Stays a button |
+| H28 | Item, Assignments tab, Dispatch row (Orca dispatch id `ctx_` + 12 hex) | `assign/AssignTab.tsx:140-142` (`Copyable`) | full id, mono, copy, not clickable | [assignments](images/05-item-assignments-tab.png) | Yes (16 chars). See Q1 |
+| H29 | Item, Assignments tab, Task row (Orca task id `task_` + 12 hex) | `assign/AssignTab.tsx:143-145` (`Copyable`) | as H28 | [assignments](images/05-item-assignments-tab.png) | Yes (17 chars). See Q1 |
+| H30 | Refusal "Dispatch `<id>` is already recorded." | `text/rules.ts:336` (`idSeg` → `Segs` → `Copyable`) | full id + copy | no picture: needs a duplicate dispatch refusal | Yes. See Q1 |
+
+Carry a handle but show none, out of the list: compact `Assignee` (P1 cards, P19 round reviewer, P20 table, P21 locked assignee, P29 Needs you) shows no `detail` (`ui/Assignee.tsx:43-50`); `VerifyReason` `in-orca-terminal-without-claim.handle` is not rendered; `refText` drops the handle (P34, `text/history.ts:78-84`); notice "`<agent>`'s terminal is gone" names the agent only (`item/Notice.tsx:76`).
+
+Count: 30 handle places (H1-H30): 25 get E3 (H1-H25), H26 stays as typed, H27 shows no handle, H28-H30 are Orca ids (Q1). Lines that do not fit on one line: H2 on desktop (proposal above); on the phone H8-H11, H14, H18, H19, H22-H24 wrap before E3, E3 itself stays whole (R10.6).
+
 ## Goals
 
-- **G1.** Inventory P1-P41 complete. Checked by a second agent (11 missing, 9 wrong reported; result in Changelog).
-- **G2.** Two shared elements: E1 shows an agent, E2 chooses agent, model and effort. Every place P1-P41 uses them, or its design says why not.
+- **G1.** Inventory P1-P41 complete. Checked by a second agent (11 missing, 9 wrong reported; result in Changelog). Handle inventory H1-H30 complete, checked by a second agent before submit.
+- **G2.** Three shared elements: E1 shows an agent, E2 chooses agent, model and effort, E3 shows a terminal handle. Every place P1-P41 uses E1 or E2, every place H1-H25 uses E3, or the design says why not.
 - **G3.** Codex has a logo from `openai.png`, same size and padding as the others, on a white tile.
 - **G4.** One name per agent everywhere: Claude, Codex, OpenCode, Antigravity.
 - **G5.** Human approves the design himself before implementation.
@@ -113,6 +174,8 @@ Count: 41 places (P1-P41).
 1. The requirements SHALL list every place in `web/src` that shows an agent or lets a person choose one, with page, file:line, today's display and a picture, or the reason a picture is missing.
 2. WHEN a design, task or review finds a place not in P1-P41 THEN the author SHALL add it to this list and the design before implementation goes on.
 3. The design SHALL show each place P1-P41 before and after, desktop light and dark, and phone, as real rendered pictures.
+4. The requirements SHALL list every place in `web/src` that shows a terminal handle or another Orca id the same way (H1-H30), with page, file:line, today's display, a picture or the reason one is missing, and whether the line fits on one line with E3 and its copy icon.
+5. WHEN a design, task or review finds a handle place not in H1-H30 THEN the author SHALL add it to this list and the design before implementation goes on.
 
 ### Requirement 2: Shared element to show an agent (E1)
 
@@ -121,11 +184,14 @@ Count: 41 places (P1-P41).
 3. WHERE an actor line names an agent (P16-P19, P28, P30, P33-P40) the line SHALL use E1 or the E1 text rule (R4), as the design decides per place with its reason. The foreman's lean: text only with R4 names in long lines (history, attachments, rulings, notes), E1 with logo where one agent is the subject of the row.
 4. E1 SHALL have at most 2 sizes (today `sm`, `md`) and the variants the design proves needed. WHEN a place wants a new variant THEN the design SHALL first say why that place cannot change instead.
 5. WHEN E1 shows a logo THEN the agent name SHALL be in the element's tooltip and accessible name.
-6. E1 SHALL show effort one way in all places (today 3 ways, F8).
+6. E1 SHALL show effort as the bars only (`EffortIcon`), with no word, in every place that shows an agent, Settings rows (P7, P8) included (today 3 ways, F8). The bars SHALL carry a tooltip with the value, as on item cards (F17), and the accessible name SHALL keep the value. IF the effort is outside `LEVELS` THEN E1 SHALL show its word in place of the bars. The E2 effort picker keeps its words. Replaces design D6 (human ruling, foreman change 2).
 7. E1 SHALL show the same model text for the same model in every place (today `claude-opus-5-5` in P2, P15, P21 and `Opus 5.5` in P1, P5).
 8. IF the agent is the foreman THEN E1 SHALL show it as foreman in every place (today only P17, P30, P37 do; P15 shows a plain Claude post).
 9. E1 SHALL keep its width and height while its data loads, so the page does not move (it_a0c0e91014).
 10. WHERE a row holds an agent id but shows none (P12 suggested rows) the design SHALL say whether E1 shows it there.
+11. The "No agent" tile and the loading tile SHALL have the tile shape of a logo tile (rounded square, same size and radius), in every place and picture (foreman correction; round and square mixed in the round 1 pictures).
+12. The effort bars SHALL sit aligned to the visible text beside them, not lower (foreman correction).
+13. WHERE E1 md shows a handle (design D4 line 3) it SHALL use E3.
 
 ### Requirement 3: Shared element to choose an agent (E2)
 
@@ -133,7 +199,12 @@ Count: 41 places (P1-P41).
 2. Every Choose place (P4, P6, P10, P21, P22) SHALL use E2.
 3. WHERE a place chooses only an agent (P11) or a thing run by an agent (P13) THEN its option rows SHALL use E1 for the agent part.
 4. E2's Agent field and its option list (P32) SHALL show each agent with E1.
-5. E2 SHALL keep today's choices, defaults, refusals, notices, locked fields and the it_4dffe2cdb3 stacked layout for an agent without models (NG2).
+5. E2 SHALL keep today's choices, defaults, refusals, notices and locked fields (NG2). Its layout SHALL NOT change with the chosen agent (foreman change 1):
+   - WHERE Agent, Model and Effort stand side by side (Expert form P10, role agent dialog P6) they SHALL stay side by side for every agent, locked or not. The role agent dialog stacks today for every agent (F16); it changes to side by side.
+   - WHILE a field is locked for an agent without models THE field SHALL show a short locked text that fits in the narrowest field, and the reason SHALL show in one helper line below the fields ("Orca lists no models for OpenCode.", R4 name).
+   - The stacking rule for locked fields (`web/src/system/experts.css:101-104`, F16) SHALL be removed in this item. it_4dffe2cdb3 ships as it is.
+   - On the phone E2 SHALL have the same layout for every agent.
+   - Places that stack all fields for every agent in a narrow side panel (P4, P21, P22) keep that layout.
 6. E2 SHALL keep its height while Orca's list loads (F10, it_a0c0e91014).
 
 ### Requirement 4: Names
@@ -176,10 +247,26 @@ Foreman answer to Q1: O1, K26 is the human's own words.
 
 ### Requirement 9: Approval before implementation
 
-1. The design SHALL show E1 and E2 in all states and sizes: each agent, unknown agent, no agent, loading, locked, liveness states, foreman, light and dark, desktop and phone.
+1. The design SHALL show E1, E2 and E3 in all states and sizes: each agent, unknown agent, no agent, loading, locked, liveness states, foreman, light and dark, desktop and phone; for E3 short and full-length handles, hover, focus, copied, touch, and each line of H1-H25 that wraps (H2, phone lines).
 2. The human SHALL approve the design himself. Auto Approve SHALL NOT count for the design doc.
 3. The foreman SHALL show the human the pictures in a thread and record the approval only on his words.
 4. No implementation SHALL start before that approval and before it_4dffe2cdb3 is merged.
+
+### Requirement 10: Shared element to show a terminal handle (E3)
+
+Human ruling and foreman change 3. Props are the design's.
+
+1. The web app SHALL have one element E3 that shows a terminal handle, built from `TermLink` and `Copyable`. No third handle element.
+2. E3 SHALL show the handle on one line, cut at a fixed length with an ellipsis: `term_` + the next 8 chars + "…" ("term_3f1c9a2e…"). IF the handle is not longer than that THEN E3 SHALL show it whole, without ellipsis.
+3. WHEN a person clicks the handle THEN E3 SHALL open the terminal as today (`focusOrCopy`, F13).
+4. E3 SHALL end with the copy icon. WHEN a person clicks it THEN it SHALL copy the full handle.
+5. E3's tooltip and accessible name SHALL give the full handle.
+6. E3 SHALL never break inside itself; its icon SHALL never wrap away from it (F14). A line MAY break before E3.
+7. Every place H1-H25 SHALL use E3, through `Who`, `Segs` and E1 md included. H2 SHALL follow the proposal in the handle inventory or a design choice that keeps E3 on one line.
+8. Handles inside markdown a person or agent typed (H26) SHALL stay as typed: full text, link and copy as today.
+9. H27 shows no handle and SHALL stay a button.
+10. Command line output SHALL NOT change (NG3).
+11. E3 SHALL keep its width whether or not the copy icon shows (F14).
 
 ## Constraints
 
@@ -189,8 +276,14 @@ Foreman answer to Q1: O1, K26 is the human's own words.
 - axe checks stay green on every changed page.
 - it_1fecbd6608 owns card priority and size icons: E1 does not change them.
 
+## Open questions
+
+- **Q1.** Dispatch and task ids (H28-H30) are Orca ids shown with `Copyable`, full, not clickable, 16-17 chars. Do they take E3 (cut and copy, no click), or stay as they are? Lean: stay as they are. E3 is the clickable terminal handle; these fit on one line and have nothing to open.
+- **Q2.** Copy icon on desktop: `Copyable` shows it on hover or focus only, its space always kept (F14). The human asked to "suffix it with the copy icon". Lean: keep `Copyable`'s behaviour (reuse rule, foreman change 3); always visible on touch.
+
 ## Changelog
 
 - 2026-12-26: first draft.
 - 2026-12-26: Q1 closed as O1 (foreman: K26 stays; R8.4-R8.6 phone and K26 picture for the design). Q2 closed: design decides, foreman's lean in R2.3. R7.1 rewritten: field shows an unlisted model, typing one is it_55cd94a589. R4.4 added for "by …" sentences.
 - 2026-12-26: second-agent inventory check applied, it_4dffe2cdb3 re-read at `d8d70baf6`. Added M1-M7, M9, M10 as P33-P41 with pictures (P41 text only). Fixed W1-W9 (branch state, P19 lines, P17, P27, P9, P10, P7/P8, P1, P14). Notes taken: picker labels from Orca (F5, P6, P21), P12 suggested rows (R2.10), role words (F12), `agy` without `logoFor` (R6.3). Rejected M8: pause data holds a role, no agent id (`PauseView.by`, `AgentSeen.who`), showing one needs new data (NG1); moved to F12. Rejected M11: a terminal handle names no agent; moved to F12. Inventory now 41.
+- 2026-12-26: amended after the human's answer on the design (th_7be6771deb, not an approval). Rulings quoted (effort hints, handles) and foreman changes 1-4 applied: R2.6 bars only with tooltip and spoken value, word only outside `LEVELS` (replaces D6); R3.5 side by side for every agent with short locked text and one helper line, stacking rule removed; R2.11, R2.12 tile shape and bar alignment; R2.13, Requirement 10 E3; handle inventory H1-H30 (R1.4, R1.5); G1, G2, R9.1 updated; F13-F17 added; Q1, Q2 open.
