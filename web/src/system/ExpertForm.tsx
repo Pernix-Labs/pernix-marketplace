@@ -1,12 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ExpertDraft, ExpertView, ProjectCommand } from "../api";
+import type { ExpertDraft, ExpertView, ProjectCommand, ProjectWriteResult } from "../api";
 import { useMatrix } from "../assign/matrix";
 import { MatrixPickers } from "../assign/Pickers";
-import { call, type Fail } from "../client/http";
+import { call, type Fail, type Result } from "../client/http";
 import { newKey } from "../client/key";
 import { roleAgents } from "../client/settings";
-import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { segsText } from "../text/labels";
 import { Button } from "../ui/Button";
@@ -77,14 +76,16 @@ export function refused(f: Fail): { key?: Key; text: string } {
 }
 
 export function ExpertForm({
-  project,
+  summary,
+  write,
   expert,
   writable,
   mobile,
   onSaved,
   onClose,
 }: {
-  project: string;
+  summary: string;
+  write(cmd: ProjectCommand, key: string): Promise<Result<ProjectWriteResult>>;
   expert: ExpertView | null;
   writable: boolean;
   mobile: boolean;
@@ -209,7 +210,7 @@ export function ExpertForm({
     const cmd: ProjectCommand = expert
       ? { kind: "edit-expert", expert: expert.id, ...body }
       : { kind: "add-expert", ...body };
-    const r = await send(project, cmd, newKey());
+    const r = await write(cmd, newKey());
     if (r.ok) return onSaved(r.value.summary);
     setBusy(false);
     setErr(refused(r.fail));
@@ -221,7 +222,7 @@ export function ExpertForm({
   return (
     <Overlay
       title={expert ? "Edit expert" : "New expert"}
-      summary={`For ${project}.`}
+      summary={summary}
       size="md"
       contentHeight={mobile}
       onClose={close}

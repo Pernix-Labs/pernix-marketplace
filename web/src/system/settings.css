@@ -344,8 +344,14 @@
   display: none;
 }
 .px-set__side .px-field {
-  width: 200px;
+  width: 260px;
   max-width: 100%;
+}
+/* "All projects on this computer" is cut at 200 px; phone takes the full width. */
+@media (max-width: 639.98px) {
+  .px-set__side .px-field {
+    width: 100%;
+  }
 }
 
 @media (max-width: 639.98px) {
