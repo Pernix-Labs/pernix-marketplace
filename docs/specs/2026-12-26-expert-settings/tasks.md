@@ -55,7 +55,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Acceptance: each of three proofs reported on its own with test name and output: process group, job object, closed connection. Windows result comes from CI: say so in `worker_done`. A proof that fails is reported, not worked around.
   - Gate: Rust gate, `pernix-store` (`--lib --test assist`), `pernix-api` (`--lib`), `pernix-daemon` (`--test assist --test nospawn --test routes`), `pernix-cli` (`--test parity`).
 
-- [ ] 2 Wire types, creator of an expert, claude in service PATH, doc comment
+- [x] 2 Wire types, creator of an expert, claude in service PATH, doc comment
   - Deps: 1
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/tests/project.rs, crates/pernix-svc/src/capture.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/src/expert.rs, web/src/api/ExpertView.ts, web/src/api/ExpertAdded.ts, web/src/api/ExpertDraft.ts, web/src/api/ExpertAvailability.ts, web/src/api/ErrorKind.ts, web/src/api/index.ts, web/src/project/History.test.tsx, web/e2e/fake/fixtures.ts
   - Agent: claude:claude-haiku-5-5:high
