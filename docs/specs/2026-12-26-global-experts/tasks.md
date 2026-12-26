@@ -92,7 +92,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: engine `tests/consult.rs`: two data dirs, one item record with a global `started` line: elsewhere with computer name and `from` on the second, chat readable in full. Daemon `tests/project.rs`: item agent reads no instructions and its write gets 403; other command kind 400.
   - Gate: Rust gate, `pernix-model` (`--test ts --test wire_roundtrip`), `pernix-engine` (`--test consult`), `pernix-api` (`--lib`), `pernix-cli` (`--test parity`), `pernix-daemon` (`--test project --test routes`). Web: typecheck, lint.
 
-- [ ] 4 CLI: --global, copy, list, show, log
+- [x] 4 CLI: --global, copy, list, show, log
   - Deps: 3
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs
   - Agent: claude:claude-haiku-5-5:high
