@@ -45,7 +45,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 A turn that ends without text is failed: no-answer
+- [x] 1 A turn that ends without text is failed: no-answer
   - Files: crates/pernix-model/src/consult.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/consult.rs, crates/pernix-rules/tests/consult.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/tests/expert_ask.rs, web/src/api/ConsultTurnView.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
