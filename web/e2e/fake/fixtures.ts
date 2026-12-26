@@ -26,6 +26,7 @@ import type {
   DocState,
   EventKind,
   EventView,
+  ExpertDraft,
   ExpertView,
   Field,
   Flag,
@@ -1174,7 +1175,7 @@ export const NAV_PROJECTS = [
   { key: "orca-3", name: "zeta-empty" },
 ];
 export const PROJECT_ROWS = [
-  { key: "pernix", name: "Core Platform" },
+  { key: "pernix", name: "core-platform" },
   { key: "alpha", name: "Alpha Project" },
   ...NAV_PROJECTS,
 ];
@@ -1810,7 +1811,7 @@ export const systemHealthy = {
     ownLogins: ["octo", "octo-work"],
   },
   repos: [REPO_STATES[0], REPO_STATES[1], REPO_STATES[7]].map(({ ci, ...r }) => r),
-  projects: [{ key: "pernix", name: "Core Platform" }],
+  projects: [{ key: "pernix", name: "core-platform" }],
   agents: { source: "orca", readAt: T0, reason: null },
   inProgress: { count: 3, limit: 5 },
 } satisfies SystemStatus;
@@ -1944,6 +1945,50 @@ export const expertEvents = (): ProjectEventView[] => {
     { id: peId("e", 1), kind: "expert-added", by: foreman, at: T0 + 1000, expert: expert({}) },
   ];
 };
+
+/** Experts of the Settings group: the foreman's with a reason, and the human's without one. */
+export const settingsExperts = (): ExpertView[] => {
+  const foreman = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };
+  const dba = {
+    id: peId("s", 1),
+    rev: peId("s", 1),
+    name: "PostgreSQL DBA",
+    description: "Ask it about indexes and query plans",
+    instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
+    instructionsHidden: false,
+    agent: "claude",
+    model: "opus",
+    effort: null,
+    by: foreman,
+    at: T0 + 1000,
+    reason: "design needs a DBA",
+    added: { by: foreman, at: T0 + 1000, reason: "design needs a DBA" },
+  } satisfies ExpertView;
+  const notes = {
+    id: peId("s", 2),
+    rev: peId("s", 2),
+    name: "Release Notes",
+    description: "Ask it about release notes",
+    instructions: "You write release notes in plain words.",
+    instructionsHidden: false,
+    agent: "claude",
+    model: null,
+    effort: null,
+    by: "human",
+    at: T0 + 2000,
+    added: { by: "human", at: T0 + 2000 },
+  } satisfies ExpertView;
+  return [dba, notes];
+};
+
+/** What the prompt box fills in, for the fake draft route. */
+export const expertDraft = {
+  name: "Release Notes",
+  description: "Ask it about release notes",
+  instructions: "You write release notes in plain words.",
+  agent: "claude",
+  model: "haiku",
+} satisfies ExpertDraft;
 
 /** test-cases.md Preconditions "Screens": clock 2026-12-25 14:10 local, item `it_x` and `it_y`. */
 export const CHATS_NOW = new Date(2026, 11, 25, 14, 10).getTime();
