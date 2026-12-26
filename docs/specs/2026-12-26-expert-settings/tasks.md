@@ -39,7 +39,7 @@ approvedAt: 2026-12-26T01:08:12Z
 
 ## Tasks
 
-- [ ] 1 Proof: whole process tree ends on cancel and on closed connection
+- [x] 1 Proof: whole process tree ends on cancel and on closed connection
   - Files: Cargo.lock, crates/pernix-store/Cargo.toml, crates/pernix-store/src/child.rs, crates/pernix-store/src/assist.rs, crates/pernix-store/src/lib.rs, crates/pernix-store/src/bin/fake-claude.rs, crates/pernix-store/tests/assist.rs, crates/pernix-api/Cargo.toml, crates/pernix-api/src/assist.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/assist.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
