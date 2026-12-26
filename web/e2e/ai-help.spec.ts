@@ -72,6 +72,31 @@ test("a change from another client shows without a reload", async ({ fake, page 
   await expect(aiRow(page)).toContainText("Set for all of Pernix");
 });
 
+test("a sign-in read that ends after a switch back shows no mark", async ({ fake, page }) => {
+  fake.setAiHelp({ agent: "codex", model: null, effort: null });
+  fake.aiHelpStates({ codex: "signed-out" });
+  // The first state read is answered late, after the switch back to the default.
+  let held = 0;
+  let released = false;
+  let late = false;
+  await page.route("**/api/settings/ai-help/state", async (route) => {
+    if (held++ > 0) return route.fallback();
+    const r = await route.fetch();
+    await expect.poll(() => released).toBe(true);
+    await route.fulfill({ response: r });
+    late = true;
+  });
+  await open(page, fake);
+  await expect(aiRow(page)).toContainText("Codex");
+  await change(page).click();
+  await dialog(page).getByRole("button", { name: "Use default: Haiku, low" }).click();
+  await expect(aiRow(page)).toContainText("Built-in default");
+  released = true;
+  await expect.poll(() => late).toBe(true);
+  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => f(null))));
+  await expect(aiRow(page).getByText("Can't run")).toHaveCount(0);
+});
+
 test.describe("expected failed responses", () => {
   test.use({ noise: /status of (409|500)/ });
 

@@ -2,8 +2,8 @@
 //! pernixd: the same `form` replaces its open run, another `form` gets 409. The run waits on its
 //! own thread (the blocking pool has 2); the response streams a blank line per keepalive, then
 //! one JSON line. A closed connection drops the body, whose guard cancels the run: the process
-//! tree ends, is reaped, its temp dir deleted, and only then is the slot free. No clock ends a
-//! run. pernixd stop cancels and reaps it before exit.
+//! tree ends, is reaped, its temp dir deleted, and only then is the slot free. Apart from the 5
+//! minute `RUN_LIMIT`, no clock ends a run. pernixd stop cancels and reaps it before exit.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

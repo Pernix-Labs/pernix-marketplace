@@ -11,9 +11,11 @@ use std::time::Duration;
 
 use common::support::{Daemon, outside_peer, world::one_repo};
 use common::{WORKER, WORKTREE, calls, claim_env, env_ref, expect, fm_env, pernix, start_world};
+#[cfg(unix)]
 use pernix_api::assist::Hook;
 use pernix_api::netif::{FakeNet, Iface};
 use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, CardsPerColumn, ListenView};
+#[cfg(unix)]
 use pernix_store::assist::{Agent, CLAUDE, CODEX};
 
 #[test]

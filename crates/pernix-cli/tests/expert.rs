@@ -15,7 +15,9 @@ use common::{
     WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, start_world_with,
     until,
 };
+#[cfg(unix)]
 use pernix_api::assist::Hook;
+#[cfg(unix)]
 use pernix_store::assist::{Agent, CLAUDE, CODEX, Spec};
 use serde_json::{Value, json};
 
