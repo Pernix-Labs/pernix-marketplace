@@ -263,7 +263,8 @@ fn clap_parse_largest_form() {
     // Release 1875 also covers about 20 more from the merge of main (#255 pause, #256 image dialog).
     // The expert ask, wait and stop subcommands add about 40 more: debug 1950, release 1925.
     // Global experts (it_987ccdc321) add `--global` and `copy`: debug 1965, release 1931 measured.
-    let budget = if cfg!(debug_assertions) { 2000 } else { 1975 };
+    // Merge of main 166508483 (it_6ecb454421 assign) with the AI help setting: debug 2018 measured.
+    let budget = if cfg!(debug_assertions) { 2020 } else { 1975 };
     eprintln!(
         "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget {budget})",
         n.0, n.1

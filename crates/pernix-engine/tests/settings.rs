@@ -20,11 +20,12 @@ use pernix_model::text::{
     parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
     parse_repo_key,
 };
-use pernix_model::wire::{AddListenAddr, ListenAddr, ListenRefusal};
+use pernix_model::wire::{AddListenAddr, ListenAddr, ListenRefusal, SetAiHelp};
 use pernix_model::{
-    Action, Actor, AgentActor, Channel, Ci, Command, CommandKind, CreateItem, DocGate, DocKind,
-    DocSet, FlagKind, FlagReason, GitSha, ItemId, ItemType, MediaType, Millis, MoveArgs,
-    NewAttachment, Observations, PrState, PrVerdict, RuleError, Skips, Stage, Status, Via,
+    Action, Actor, AgentActor, AiHelpRefusal, AiHelpSet, Channel, Ci, Command, CommandKind,
+    CreateItem, DocGate, DocKind, DocSet, Effort, FlagKind, FlagReason, GitSha, ItemId, ItemType,
+    MediaType, Millis, MoveArgs, NewAttachment, Observations, PrState, PrVerdict, RoleAgent,
+    RuleError, Skips, Stage, Status, Via,
 };
 use pernix_store::GitEnv;
 use testutil::Scratch;
@@ -1850,4 +1851,194 @@ fn global_experts_no_array_refuses_write() {
     assert_eq!(env.settings().as_deref(), Some(bad), "file unchanged");
     let s = settings::load(&DataDir(env.data()), Millis(0));
     assert!(s.experts.is_empty() && s.experts_bad);
+}
+
+/// Agent matrix of the AI help tests: claude offers haiku (low, medium) and opus (high), codex
+/// lists no model.
+const AI_MATRIX: &str = r#"{"source":"stale","readAt":null,"reason":null,"agents":[{"name":"claude","label":"claude","isDefault":true,"models":[{"id":"haiku","label":"haiku","isDefault":true,"efforts":["low","medium"],"recommended":false},{"id":"opus","label":"opus","isDefault":false,"efforts":["high"],"recommended":true}]},{"name":"codex","label":"codex","isDefault":false,"models":[]}]}"#;
+
+/// Same as `AI_MATRIX`, but claude lacks haiku.
+const AI_MATRIX_NO_HAIKU: &str = r#"{"source":"stale","readAt":null,"reason":null,"agents":[{"name":"claude","label":"claude","isDefault":true,"models":[{"id":"opus","label":"opus","isDefault":true,"efforts":["high"],"recommended":true}]}]}"#;
+
+fn ai(agent: &str, model: Option<&str>, effort: Option<&str>) -> RoleAgent {
+    RoleAgent {
+        agent: parse_agent_name(agent).unwrap(),
+        model: model.map(|m| parse_model_name(m).unwrap()),
+        effort: effort.map(|e| Effort::parse(e).unwrap()),
+    }
+}
+
+fn write_agents(env: &Env, matrix: &str) {
+    std::fs::create_dir_all(env.data()).unwrap();
+    std::fs::write(env.data().join("agents.json"), matrix).unwrap();
+}
+
+/// assist-agent R1.7, D5: an unreadable last change is the default, an older change does not
+/// count again, and a save keeps the raw entries.
+#[test]
+fn ai_help_bad_last_change_is_default_and_survives_save() {
+    let env = Env::new();
+    let good = AiHelpSet {
+        entry: Some(ai("codex", None, None)),
+        at: Millis(1),
+        by: Actor::Human,
+        quote: None,
+    };
+    let raw = serde_json::json!({ "aiHelp": [good, { "at": 2 }] });
+    env.write_settings(&raw.to_string());
+    let mut core = env.core();
+    assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
+    assert_eq!(core.ai_help_view().entry, None);
+    core.set_cards_per_column(9, &agent(), Some("Nine cards.".into()))
+        .unwrap();
+    assert_eq!(file(&env)["aiHelp"], raw["aiHelp"]);
+    drop(core);
+    assert_eq!(env.core().ai_help_entry(), RoleAgent::ai_help_builtin());
+}
+
+/// assist-agent D5: `aiHelp` present but no array: default, writes refused, the value stays.
+#[test]
+fn ai_help_no_array_refuses_write() {
+    let env = Env::new();
+    env.write_settings(r#"{"aiHelp":"nope"}"#);
+    let mut core = env.core();
+    let set = SetAiHelp {
+        entry: Some(ai("codex", None, None)),
+        quote: Some("Use codex.".into()),
+    };
+    assert!(matches!(
+        core.set_ai_help(set, &agent()),
+        Err(CoreError::Unavailable("aiHelp"))
+    ));
+    assert_eq!(file(&env)["aiHelp"], "nope");
+    assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
+}
+
+/// assist-agent R1.6: the setting survives a restart, its quote kept in history.
+#[test]
+fn ai_help_restart_keeps_setting() {
+    let env = Env::new();
+    let mut core = env.core();
+    let set = SetAiHelp {
+        entry: Some(ai("codex", None, None)),
+        quote: Some("Use codex.".into()),
+    };
+    core.set_ai_help(set, &agent()).unwrap();
+    drop(core);
+    let view = env.core().ai_help_view();
+    assert_eq!(view.entry, Some(ai("codex", None, None)));
+    let [h] = &view.history[..] else {
+        panic!("{:?}", view.history)
+    };
+    assert_eq!((h.by, h.quote.as_deref()), (agent(), Some("Use codex.")));
+}
+
+/// assist-agent R1.3, R1.4: the human, or the foreman with the human's quote. Others are refused
+/// and nothing is written.
+#[test]
+fn ai_help_who_may_set() {
+    let env = Env::new();
+    let mut core = env.core();
+    let worker = match agent() {
+        Actor::Agent(a) => Actor::Agent(AgentActor {
+            foreman: false,
+            ..a
+        }),
+        _ => unreachable!(),
+    };
+    let set = |quote: Option<&str>| SetAiHelp {
+        entry: Some(ai("codex", None, None)),
+        quote: quote.map(Into::into),
+    };
+    let human_only = RuleError::HumanOnly {
+        action: Action::SetRoleAgent,
+    };
+    for (actor, quote, want) in [
+        (worker, Some("Use codex."), human_only.clone()),
+        (Actor::System, None, human_only),
+        (agent(), None, RuleError::HumanWordRequired),
+    ] {
+        match core.set_ai_help(set(quote), &actor) {
+            Err(CoreError::Rule(e)) => assert_eq!(e, want),
+            r => panic!("{actor:?}: {r:?}"),
+        }
+    }
+    assert_eq!(env.settings(), None);
+    core.set_ai_help(set(Some("Use codex.")), &agent()).unwrap();
+    let view = core.ai_help_view();
+    let [h] = &view.history[..] else {
+        panic!("{:?}", view.history)
+    };
+    assert_eq!((h.by, h.quote.as_deref()), (agent(), Some("Use codex.")));
+    core.set_ai_help(set(None), &Actor::Human).unwrap();
+    assert_eq!(core.ai_help_view().history.len(), 2);
+}
+
+/// assist-agent R2.2, R2.3: an agent outside the list, a model the agent does not offer, or an
+/// effort its model does not offer is refused, and nothing changes.
+#[test]
+fn ai_help_refuses_unlisted_agent_model_and_effort() {
+    let env = Env::new();
+    write_agents(&env, AI_MATRIX);
+    let mut core = env.core();
+    for (entry, want) in [
+        (
+            ai("opencode", None, None),
+            AiHelpRefusal::Agent {
+                agent: "opencode".into(),
+            },
+        ),
+        (
+            ai("claude", Some("sonnet"), None),
+            AiHelpRefusal::Model {
+                agent: "claude".into(),
+                model: "sonnet".into(),
+            },
+        ),
+        (
+            ai("claude", Some("haiku"), Some("high")),
+            AiHelpRefusal::Effort {
+                model: "haiku".into(),
+                effort: "high".into(),
+            },
+        ),
+        (
+            ai("claude", None, Some("turbo")),
+            AiHelpRefusal::Effort {
+                model: "claude".into(),
+                effort: "turbo".into(),
+            },
+        ),
+    ] {
+        let set = SetAiHelp {
+            entry: Some(entry),
+            quote: None,
+        };
+        match core.set_ai_help(set, &Actor::Human) {
+            Err(CoreError::Rule(e)) => assert_eq!(
+                e,
+                RuleError::AiHelp {
+                    code: Box::new(want)
+                }
+            ),
+            r => panic!("{r:?}"),
+        }
+    }
+    assert_eq!(env.settings(), None);
+    assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
+}
+
+/// assist-agent R2.4: the built-in entry is allowed even when the agent's known models lack it.
+#[test]
+fn ai_help_builtin_allowed_when_models_lack_it() {
+    let env = Env::new();
+    write_agents(&env, AI_MATRIX_NO_HAIKU);
+    let mut core = env.core();
+    let set = SetAiHelp {
+        entry: Some(RoleAgent::ai_help_builtin()),
+        quote: None,
+    };
+    let view = core.set_ai_help(set, &Actor::Human).unwrap();
+    assert_eq!(view.entry, Some(RoleAgent::ai_help_builtin()));
+    assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
 }

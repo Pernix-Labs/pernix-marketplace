@@ -220,7 +220,8 @@ pub fn code(kind: ErrorKind) -> u8 {
         ErrorKind::NotFound => 16,
         ErrorKind::TooLarge => 17,
         ErrorKind::DraftBusy => 18,
-        ErrorKind::ClaudeMissing => 18,
+        ErrorKind::AgentMissing => 18,
+        ErrorKind::AiHelpAgent => 18,
         ErrorKind::Unavailable => 18,
     }
 }
@@ -241,7 +242,8 @@ mod tests {
             (ErrorKind::NotFound, 16),
             (ErrorKind::TooLarge, 17),
             (ErrorKind::DraftBusy, 18),
-            (ErrorKind::ClaudeMissing, 18),
+            (ErrorKind::AgentMissing, 18),
+            (ErrorKind::AiHelpAgent, 18),
             (ErrorKind::Unavailable, 18),
         ] {
             assert_eq!(code(kind), want, "{kind:?}");

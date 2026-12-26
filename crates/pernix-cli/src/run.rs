@@ -292,6 +292,9 @@ impl Runner<'_> {
             Err(Local::Protocol) => return End::Mismatch,
             Err(e) => return transport(e),
         }
+        if plan.shape == Shape::AiHelp && matches!(plan.steps.first(), Some(Step::Read(_))) {
+            return self.ai_help();
+        }
         let last = self.plan.steps.len().saturating_sub(1);
         for (i, step) in self.plan.steps.iter().enumerate() {
             let (head, body, path) = match step {
@@ -543,6 +546,32 @@ impl Runner<'_> {
         let path = self.path(route, None)?;
         let (h, b) = self.exchange(method(route.method), path.as_str(), None, Body::Empty)?;
         Ok((h, b, route.path))
+    }
+
+    /// `settings ai-help` read: the setting's body with `state` added. A state read that fails
+    /// or is unreadable is `unknown`: no line, exit 0.
+    fn ai_help(&mut self) -> End {
+        let (head, body, path) = match self.read(&Route::new(forms::AI_HELP, None)) {
+            Ok(x) => x,
+            Err(e) => return e,
+        };
+        if head.status >= 300 {
+            return End::Body(head, body, path);
+        }
+        let Ok(mut v) = serde_json::from_slice::<Value>(&body) else {
+            return bad_response();
+        };
+        let state = match self.read(&Route::new(forms::AI_HELP_STATE, None)) {
+            Ok((h, b, _)) if h.status < 300 => serde_json::from_slice::<Value>(&b)
+                .ok()
+                .and_then(|s| s["state"].as_str().map(str::to_owned)),
+            _ => None,
+        };
+        v["state"] = Value::from(state.unwrap_or_else(|| "unknown".into()));
+        match serde_json::to_vec(&v) {
+            Ok(b) => End::Body(head, b, path),
+            Err(_) => bad_response(),
+        }
     }
 
     fn upload(

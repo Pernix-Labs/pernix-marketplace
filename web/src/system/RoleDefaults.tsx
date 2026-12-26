@@ -21,6 +21,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
 import { toast } from "../ui/toasts";
+import { AiHelp } from "./AiHelp";
 import { retryOnce } from "./model";
 
 const ALL = "All of Pernix";
@@ -221,6 +222,7 @@ export function RoleDefaults({
       ) : (
         !(failed && writable) && grey
       )}
+      <AiHelp mobile={mobile} writable={writable} Line={Line} />
       {ask && (
         <AgentDialog
           row={ask}

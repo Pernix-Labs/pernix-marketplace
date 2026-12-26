@@ -199,6 +199,14 @@ const PINS: Record<string, Pin> = {
     "/api/settings/role-agents",
     k,
   ],
+  "settings.aiHelp": [() => settings.aiHelp(), "GET", "/api/settings/ai-help"],
+  "settings.setAiHelp": [
+    () => settings.setAiHelp({ entry: null }, k),
+    "PUT",
+    "/api/settings/ai-help",
+    k,
+  ],
+  "settings.aiHelpState": [() => settings.aiHelpState(), "GET", "/api/settings/ai-help/state"],
   "settings.projectRoleAgents": [
     () => settings.projectRoleAgents("a b"),
     "GET",

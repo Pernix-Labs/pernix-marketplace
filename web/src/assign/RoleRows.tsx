@@ -43,17 +43,21 @@ export type RoleRow = {
 
 export function AgentDialog({
   row,
+  title,
   where,
   body,
+  only,
   fallback,
   save,
   onClose,
 }: {
-  row: RoleRow;
+  row: Pick<RoleRow, "entry" | "own" | "checked"> & { role?: AgentRole };
+  title?: string;
   where: string;
   body: string;
+  only?: readonly string[];
   fallback?: Saved;
-  save(role: AgentRole, next: Saved | null): Promise<boolean | string>;
+  save(role: AgentRole | undefined, next: Saved | null): Promise<boolean | string>;
   onClose(): void;
 }) {
   const mobile = useMobile();
@@ -94,7 +98,7 @@ export function AgentDialog({
   return (
     mod && (
       <mod.Confirm
-        title={`${ROLE_NAMES[row.role]} agent for ${where}`}
+        title={title ?? `${ROLE_NAMES[row.role as AgentRole]} agent for ${where}`}
         body={body}
         confirm="Save"
         busyLabel="Saving…"
@@ -121,6 +125,7 @@ export function AgentDialog({
             }}
             size={mobile ? "touch" : "md"}
             asGiven={!row.checked}
+            only={only}
             onChange={(p) => setNext((n) => ({ ...n, ...p }))}
           />
         </div>

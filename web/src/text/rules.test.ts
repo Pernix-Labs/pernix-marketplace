@@ -123,6 +123,7 @@ const errors = variants<RuleError>()(
   { "project-paused": { project: "pernix", reason: null } },
   { "project-already-paused": { project: "pernix" } },
   { "project-not-paused": { project: "pernix" } },
+  { "ai-help": { code: { agent: { agent: "opencode" } } } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 

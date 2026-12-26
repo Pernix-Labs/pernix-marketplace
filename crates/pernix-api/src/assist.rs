@@ -2,8 +2,8 @@
 //! pernixd: the same `form` replaces its open run, another `form` gets 409. The run waits on its
 //! own thread (the blocking pool has 2); the response streams a blank line per keepalive, then
 //! one JSON line. A closed connection drops the body, whose guard cancels the run: the process
-//! tree ends, is reaped, its temp dir deleted, and only then is the slot free. No clock ends a
-//! run. pernixd stop cancels and reaps it before exit.
+//! tree ends, is reaped, its temp dir deleted, and only then is the slot free. Apart from the 5
+//! minute `RUN_LIMIT`, no clock ends a run. pernixd stop cancels and reaps it before exit.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -25,17 +25,17 @@ use pernix_engine::identity::StartOf;
 use pernix_engine::rules::matrix::{Matrix, MatrixSource, ModelEntry};
 use pernix_engine::{Clock, CoreError};
 use pernix_model::expert::{check_description, check_persona};
-use pernix_model::wire::{ExpertAvailability, ExpertDraft};
-use pernix_model::{EXPERT_AGENTS, Effort, ExpertName, RuleError};
-use pernix_store::assist::{self as run, Claude, Reply, Run};
+use pernix_model::wire::{self, AiHelpAvailability, ExpertAvailability, ExpertDraft};
+use pernix_model::{AI_HELP_AGENTS, EXPERT_AGENTS, Effort, ExpertName, RuleError};
+use pernix_store::assist::{self as run, Agent, Reply, Run};
 use pernix_store::child::Out;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::errors::ApiError;
 use crate::project::reveal_instructions;
-use crate::routes::{Conn, Gate, JSON_MAX, Who, parse, to_json, with_core};
+use crate::routes::{Conn, Gate, JSON_MAX, Who, json_body, parse, to_json, with_core};
 
 /// Blank line spacing: a write is how a closed connection is noticed, so this bounds how long
 /// a run outlives its closed request.
@@ -43,15 +43,26 @@ pub const KEEPALIVE: Duration = Duration::from_secs(1);
 const SYSTEM: &str = "You write one Pernix expert from the person's request: an agent other \
     agents consult. name: 1-60 letters, digits, spaces, '.', '-' or '_'. description: what to \
     ask it about, one line of at most 200 characters. instructions: who the expert is and how \
-    it answers. Reply only with the structured output.";
+    it answers. model and effort: null unless the person asks for one. Reply only with the \
+    structured output.";
 
-/// Test seam (`Running::assist_hook`): the claude to run, and where each run's temp dir goes
-/// once it is reaped and deleted and the slot is free.
+/// Test seam (`Running::assist_hook`): the fake agents a run may start, each with its env, and
+/// the run limit. An agent not listed is not found. Each run's temp dir goes to `done` once it
+/// is reaped and deleted and the slot is free.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct Hook {
-    pub claude: Claude,
+    pub agents: Vec<Agent>,
+    /// `None` = `RUN_LIMIT`. Zero ends a run at once (assist-agent D14).
+    pub limit: Option<Duration>,
     pub done: std::sync::mpsc::Sender<PathBuf>,
+}
+
+/// The agent a run starts, with the test seam's report and run limit.
+struct Pick {
+    agent: Agent,
+    done: Option<std::sync::mpsc::Sender<PathBuf>>,
+    limit: Duration,
 }
 
 /// The one run slot of this pernixd (D4) and its leftover record (D5).
@@ -98,11 +109,19 @@ impl Assist {
         *self.hook.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
     }
 
-    /// Hook's claude in tests, else the D2 finder.
-    fn claude(&self) -> Option<(Claude, Option<std::sync::mpsc::Sender<PathBuf>>)> {
+    /// Hook's fake named `name` in tests, else the D2 finder. Looked up at each call.
+    fn agent(&self, name: &str) -> Option<Pick> {
         match &*self.hook.lock().unwrap_or_else(PoisonError::into_inner) {
-            Some(h) => Some((h.claude.clone(), Some(h.done.clone()))),
-            None => run::find_claude().map(|c| (c, None)),
+            Some(h) => h.agents.iter().find(|a| a.spec.name == name).map(|a| Pick {
+                agent: a.clone(),
+                done: Some(h.done.clone()),
+                limit: h.limit.unwrap_or(run::RUN_LIMIT),
+            }),
+            None => run::find(name).map(|agent| Pick {
+                agent,
+                done: None,
+                limit: run::RUN_LIMIT,
+            }),
         }
     }
 
@@ -160,15 +179,30 @@ impl Assist {
         });
         let _ = rx.wait_for(|s| s.open.is_none()).await;
     }
+
+    /// The AI help agent's state (assist-agent D8): offered, found, then the sign-in.
+    async fn state(&self, name: &str) -> AiHelpAvailability {
+        if !AI_HELP_AGENTS.contains(&name) {
+            return AiHelpAvailability::NotOffered;
+        }
+        let Some(pick) = self.agent(name) else {
+            return AiHelpAvailability::NotInstalled;
+        };
+        match self.avail.signed_in(&pick.agent).await {
+            Some(true) => AiHelpAvailability::Ok,
+            Some(false) => AiHelpAvailability::SignedOut,
+            None => AiHelpAvailability::Unknown,
+        }
+    }
 }
 
 /// How long a fresh `ok` is kept (D9).
 const FRESH_MS: u64 = 5 * 60 * 1000;
 
-/// Claude's sign-in read: `Some(loggedIn)`, `None` when unreadable (D9).
-type Probe = dyn Fn(&Claude) -> Option<bool> + Send + Sync;
+/// The sign-in read: `Some(signed in)`, `None` when unreadable (D9).
+type Probe = dyn Fn(&Agent) -> Option<bool> + Send + Sync;
 
-fn signed_probe(c: &Claude) -> Option<bool> {
+fn signed_probe(c: &Agent) -> Option<bool> {
     run::signed_in(c, &AtomicBool::new(false))
 }
 
@@ -181,14 +215,20 @@ struct Seen {
     last: Option<bool>,
 }
 
-/// Expert availability (D9). One probe runs at a time; a reader that waited for it takes its
-/// result, so parallel reads share one process. Only `ok` is kept.
-pub struct Avail {
-    clock: Arc<dyn Clock>,
-    probe: Arc<Probe>,
+/// Sign-in cache of one agent of `AI_HELP_AGENTS` (D9): its `Seen` and its gate.
+#[derive(Default)]
+struct Lane {
     seen: Arc<Mutex<Seen>>,
     /// Held by the probe thread, so a reader dropped while it waits never frees it early.
     gate: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// Expert and AI help availability (D9). One probe per agent runs at a time; a reader that waited
+/// for it takes its result, so parallel reads share one process. Only `ok` is kept.
+pub struct Avail {
+    clock: Arc<dyn Clock>,
+    probe: Arc<Probe>,
+    lanes: BTreeMap<&'static str, Lane>,
 }
 
 impl Avail {
@@ -200,38 +240,45 @@ impl Avail {
         Avail {
             clock,
             probe,
-            seen: Arc::default(),
-            gate: Arc::default(),
+            lanes: AI_HELP_AGENTS
+                .into_iter()
+                .map(|a| (a, Lane::default()))
+                .collect(),
         }
     }
 
-    /// A finished draft: `{"draft"}` stores `ok`, `signed-out` drops it. Other lines change nothing.
-    fn note(&self, line: &serde_json::Value) {
+    /// A finished draft of `agent`: `{"draft"}` stores its `ok`, `signed-out` drops it. Other
+    /// lines change nothing, and no other agent's cache.
+    fn note(&self, agent: &str, line: &Value) {
         let ok = if line.get("draft").is_some() {
             true
-        } else if line.get("error").and_then(serde_json::Value::as_str) == Some("signed-out") {
+        } else if line.get("error").and_then(Value::as_str) == Some("signed-out") {
             false
         } else {
             return;
         };
+        let Some(lane) = self.lanes.get(agent) else {
+            return;
+        };
         let now = self.clock.mono_ms();
-        self.seen
+        lane.seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .ok_at = ok.then_some(now);
     }
 
-    /// Claude's sign-in. A fresh `ok` answers without a probe. Otherwise a reader probes, unless
-    /// a probe ended while it waited: then it takes that result.
-    async fn signed_in(&self, claude: &Claude) -> Option<bool> {
-        let before = self
+    /// The agent's sign-in. A fresh `ok` answers without a probe. Otherwise a reader probes,
+    /// unless a probe ended while it waited: then it takes that result.
+    async fn signed_in(&self, agent: &Agent) -> Option<bool> {
+        let lane = self.lanes.get(agent.spec.name)?;
+        let before = lane
             .seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .done;
-        let gate = Arc::clone(&self.gate).lock_owned().await;
+        let gate = Arc::clone(&lane.gate).lock_owned().await;
         {
-            let s = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            let s = lane.seen.lock().unwrap_or_else(PoisonError::into_inner);
             let now = self.clock.mono_ms();
             if s.ok_at.is_some_and(|t| now.saturating_sub(t) <= FRESH_MS) {
                 return Some(true);
@@ -241,8 +288,8 @@ impl Avail {
             }
         }
         let (tx, rx) = oneshot::channel();
-        let (c, probe) = (claude.clone(), Arc::clone(&self.probe));
-        let (seen, clock) = (Arc::clone(&self.seen), Arc::clone(&self.clock));
+        let (c, probe) = (agent.clone(), Arc::clone(&self.probe));
+        let (seen, clock) = (Arc::clone(&lane.seen), Arc::clone(&self.clock));
         std::thread::Builder::new()
             .name("pernix-signed-in".into())
             .spawn(move || {
@@ -265,7 +312,7 @@ impl Avail {
     pub(crate) async fn states(
         &self,
         m: &Matrix,
-        claude: Option<Claude>,
+        claude: Option<Agent>,
     ) -> BTreeMap<&'static str, ExpertAvailability> {
         let mut out = BTreeMap::new();
         for agent in EXPERT_AGENTS {
@@ -293,8 +340,48 @@ pub(crate) async fn availability(
 ) -> Result<Response, ApiError> {
     let assist = Arc::clone(&c.app.assist);
     let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-    let claude = assist.claude().map(|(claude, _)| claude);
+    let claude = assist.agent("claude").map(|p| p.agent);
     Ok(to_json(&assist.avail.states(&matrix, claude).await))
+}
+
+/// `GET /api/settings/ai-help` (assist-agent D5): the entry, the built-in default and the history.
+pub(crate) async fn ai_help_get(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    with_core(&c.app, |core, _| Ok(to_json(&core.ai_help_view()))).await
+}
+
+/// `PUT /api/settings/ai-help`: the human, or the foreman with the human's quote.
+pub(crate) async fn ai_help_put(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: wire::SetAiHelp = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+        .map_err(|_| ApiError::BadRequest("aiHelp"))?;
+    let r = with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.set_ai_help(req, &who.actor)?))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// `GET /api/settings/ai-help/state` (assist-agent D8): the agent AI help runs now and its state.
+/// Its own route, since a sign-in read can take 30 s.
+pub(crate) async fn ai_help_state(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    let assist = Arc::clone(&c.app.assist);
+    let entry = with_core(&c.app, |core, _| Ok(core.ai_help_entry())).await?;
+    let agent: Box<str> = entry.agent.as_str().into();
+    let state = assist.state(&agent).await;
+    Ok(to_json(&wire::AiHelpState { agent, state }))
 }
 
 /// The slot and the run in it: dropped, the run ends and is reaped, then the slot is free.
@@ -328,22 +415,43 @@ pub(crate) async fn draft(
     }
     let req: DraftRequest = parse(body, JSON_MAX)?;
     let assist = Arc::clone(&c.app.assist);
-    let (claude, done) = assist.claude().ok_or(ApiError::ClaudeMissing)?;
-    let matrix: Arc<Matrix> = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-    let schema = schema(&matrix);
+    // The setting and the matrix, read once: this run uses them all (assist-agent D6).
+    let (entry, matrix) = with_core(&c.app, |core, _| {
+        Ok((core.ai_help_entry(), Arc::clone(core.matrix())))
+    })
+    .await?;
+    let name = entry.agent.as_str().to_owned();
+    // Refused before the slot is taken: a refused request never cancels an open run.
+    if !AI_HELP_AGENTS.contains(&name.as_str()) {
+        return Err(ApiError::AiHelpAgent(name.as_str().into()));
+    }
+    let pick = assist
+        .agent(&name)
+        .ok_or_else(|| ApiError::AgentMissing(name.as_str().into()))?;
+    let model = entry.model.as_ref().map(|m| m.as_str().to_owned());
+    let effort = entry.effort.as_ref().map(|e| e.as_str().to_owned());
+    let schema = schema(&matrix, &name);
     let cancel = assist.take(&req.form).await?;
     let mut held = Held {
         run: None,
         assist: Arc::clone(&assist),
     };
-    let mut run =
-        Run::start(&claude, SYSTEM, &req.prompt, &schema).map_err(|_| start_failed(&claude))?;
+    let mut run = Run::start(
+        &pick.agent,
+        model.as_deref(),
+        effort.as_deref(),
+        SYSTEM,
+        &req.prompt,
+        &schema,
+    )
+    .map_err(|_| start_failed(&pick.agent))?;
     if let Err(e) = run.record(&assist.data, &*assist.start_of) {
         eprintln!("pernixd: assist.json not written: {e}");
     }
     held.run = Some(run);
     let (line_tx, line) = oneshot::channel();
     let flag = Arc::clone(&cancel);
+    let Pick { agent, done, limit } = pick;
     // A failed spawn drops the closure and with it `held`, which ends the tree and frees the slot.
     std::thread::Builder::new()
         .name("pernix-assist".into())
@@ -352,14 +460,14 @@ pub(crate) async fn draft(
                 return;
             };
             let dir = run.dir().to_path_buf();
-            let out = run.wait(&flag);
-            let l = match out {
-                Ok(Some(o)) => Some(reply_line(&o, &claude, &flag, &matrix)),
-                Ok(None) => None,
-                Err(_) => Some(json!({ "error": "bad-reply" })),
+            let l = match run.wait(&flag, limit) {
+                Ok(Some(o)) => Some(reply_line(&o, &agent, &flag, &matrix)),
+                // Cancelled: nobody reads a line. Otherwise the run limit ended it.
+                Ok(None) if flag.load(Ordering::Acquire) => None,
+                Ok(None) | Err(_) => Some(error_line("failed", agent.spec.name)),
             };
             if let Some(l) = &l {
-                held.assist.avail.note(l);
+                held.assist.avail.note(agent.spec.name, l);
             }
             drop(held);
             if let Some(done) = done {
@@ -384,12 +492,12 @@ pub(crate) async fn draft(
     Ok(r)
 }
 
-/// A run that did not start: `claude-missing` only when its exe is gone (expert-settings D2).
-fn start_failed(claude: &Claude) -> ApiError {
-    if claude.exe.is_file() {
+/// A run that did not start: `agent-missing` only when its exe is gone (expert-settings D2).
+fn start_failed(agent: &Agent) -> ApiError {
+    if agent.exe.is_file() {
         ApiError::Unavailable("draft")
     } else {
-        ApiError::ClaudeMissing
+        ApiError::AgentMissing(agent.spec.name.into())
     }
 }
 
@@ -398,21 +506,29 @@ fn models<'a>(m: &'a Matrix, agent: &str) -> &'a [ModelEntry] {
     m.agent(agent).map_or(&[][..], |a| &a.models)
 }
 
-/// D7 schema: model and effort enums from the matrix, both left out when no models are known.
-fn schema(m: &Matrix) -> String {
+/// A stream error line: its kind and the agent that ran (assist-agent D11).
+fn error_line(kind: &str, agent: &str) -> Value {
+    json!({ "error": kind, "agent": agent })
+}
+
+/// D13 schema for the run of `agent`: every field required. model and effort come from the
+/// matrix and are left out when no models are known; null is "not set".
+fn schema(m: &Matrix, agent: &str) -> String {
     let mut props = json!({
         "name": {"type": "string"},
         "description": {"type": "string"},
         "instructions": {"type": "string"},
         "agent": {"type": "string", "enum": EXPERT_AGENTS},
     });
+    let mut required = vec!["name", "description", "instructions", "agent"];
     let all: Vec<&ModelEntry> = EXPERT_AGENTS
         .iter()
         .flat_map(|a| models(m, a).iter())
         .collect();
     if !all.is_empty() {
         let ids: Vec<&str> = all.iter().map(|x| x.id.as_str()).collect();
-        props["model"] = json!({"type": "string", "enum": ids});
+        props["model"] = nullable(&ids, agent);
+        required.push("model");
         let mut efforts: Vec<&str> = Vec::new();
         for e in all.iter().flat_map(|x| x.efforts.iter()) {
             if !efforts.contains(&e.as_str()) {
@@ -420,27 +536,43 @@ fn schema(m: &Matrix) -> String {
             }
         }
         if !efforts.is_empty() {
-            props["effort"] = json!({"type": "string", "enum": efforts});
+            props["effort"] = nullable(&efforts, agent);
+            required.push("effort");
         }
     }
     json!({
         "type": "object",
         "properties": props,
-        "required": ["name", "description", "instructions", "agent"],
+        "required": required,
         "additionalProperties": false,
     })
     .to_string()
 }
 
-/// The last line of a finished run: `{"draft"}`, or `{"error"}` `signed-out` or `bad-reply`.
-fn reply_line(out: &Out, claude: &Claude, cancel: &AtomicBool, m: &Matrix) -> serde_json::Value {
-    let bad = json!({ "error": "bad-reply" });
-    match run::reply(out) {
-        Reply::Draft(v) => check(v, m).map_or(bad, |d| json!({ "draft": d })),
-        Reply::Bad => bad,
-        Reply::Failed => match run::signed_in(claude, cancel) {
-            Some(false) => json!({ "error": "signed-out" }),
-            _ => bad,
+/// A string enum that may be null. codex takes `null` in its enum, claude an `anyOf` (D13).
+fn nullable(values: &[&str], agent: &str) -> Value {
+    if agent == "codex" {
+        let mut enm: Vec<Value> = values.iter().map(|v| json!(v)).collect();
+        enm.push(Value::Null);
+        json!({"type": ["string", "null"], "enum": enm})
+    } else {
+        json!({"anyOf": [{"type": "string", "enum": values}, {"type": "null"}]})
+    }
+}
+
+/// The last line of a finished run: `{"draft"}`, or `{"error", "agent"}` (assist-agent D11).
+/// `signed-out` only when the sign-in read says no.
+fn reply_line(out: &Out, agent: &Agent, cancel: &AtomicBool, m: &Matrix) -> Value {
+    let name = agent.spec.name;
+    match (agent.spec.reply)(out) {
+        Reply::Draft(v) => {
+            check(v, m).map_or_else(|| error_line("bad-reply", name), |d| json!({ "draft": d }))
+        }
+        Reply::Bad => error_line("bad-reply", name),
+        Reply::TooOld => error_line("too-old", name),
+        Reply::Failed => match run::signed_in(agent, cancel) {
+            Some(false) => error_line("signed-out", name),
+            _ => error_line("failed", name),
         },
     }
 }
@@ -573,15 +705,16 @@ mod tests {
         let clock = Arc::new(Ticks(AtomicU64::new(0)));
         let probes = Arc::new(AtomicUsize::new(0));
         let n = Arc::clone(&probes);
-        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+        let probe: Arc<Probe> = Arc::new(move |_: &Agent| {
             n.fetch_add(1, Ordering::AcqRel);
             answer
         });
         (Arc::clone(&clock), probes, Avail::with(clock, probe))
     }
 
-    fn claude() -> Option<Claude> {
-        Some(Claude {
+    fn claude() -> Option<Agent> {
+        Some(Agent {
+            spec: &run::CLAUDE,
             exe: PathBuf::from("claude"),
             env: Vec::new(),
         })
@@ -622,7 +755,7 @@ mod tests {
         let wait = Mutex::new(wait);
         let probes = Arc::new(AtomicUsize::new(0));
         let n = Arc::clone(&probes);
-        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+        let probe: Arc<Probe> = Arc::new(move |_: &Agent| {
             n.fetch_add(1, Ordering::AcqRel);
             let _ = wait.lock().unwrap_or_else(PoisonError::into_inner).recv();
             Some(false)
@@ -665,12 +798,14 @@ mod tests {
     }
 
     #[test]
-    fn start_failure_is_claude_missing_only_without_exe() {
-        let present = Claude {
+    fn start_failure_is_agent_missing_only_without_exe() {
+        let present = Agent {
+            spec: &run::CLAUDE,
             exe: std::env::current_exe().expect("test exe"),
             env: Vec::new(),
         };
-        let gone = Claude {
+        let gone = Agent {
+            spec: &run::CLAUDE,
             exe: PathBuf::from("pernix-no-such-claude"),
             env: Vec::new(),
         };
@@ -678,6 +813,63 @@ mod tests {
             start_failed(&present),
             ApiError::Unavailable("draft")
         ));
-        assert!(matches!(start_failed(&gone), ApiError::ClaudeMissing));
+        assert!(matches!(start_failed(&gone), ApiError::AgentMissing(_)));
+    }
+
+    #[tokio::test]
+    async fn codex_signed_out_leaves_claudes_ok_alone() {
+        let probes = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&probes);
+        let probe: Arc<Probe> = Arc::new(move |a: &Agent| {
+            n.fetch_add(1, Ordering::AcqRel);
+            Some(a.spec.name != "codex")
+        });
+        let avail = Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe);
+        let codex = Agent {
+            spec: &run::CODEX,
+            exe: PathBuf::from("codex"),
+            env: Vec::new(),
+        };
+        avail.note("claude", &json!({"draft": {}}));
+        assert_eq!(avail.signed_in(&codex).await, Some(false));
+        let c = claude().expect("claude");
+        assert_eq!(avail.signed_in(&c).await, Some(true));
+        assert_eq!(
+            probes.load(Ordering::Acquire),
+            1,
+            "claude answered from its cache"
+        );
+    }
+
+    #[test]
+    fn schema_requires_every_field_and_null_is_not_set() {
+        let m = Matrix::placeholder();
+        for agent in ["claude", "codex"] {
+            let s: Value = serde_json::from_str(&schema(&m, agent)).expect("schema json");
+            let props = s["properties"].as_object().expect("properties");
+            let required: Vec<&str> = s["required"]
+                .as_array()
+                .expect("required")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            assert_eq!(required.len(), props.len(), "{agent}: every field required");
+            assert!(props.keys().all(|k| required.contains(&k.as_str())));
+        }
+        let codex: Value = serde_json::from_str(&schema(&m, "codex")).expect("json");
+        assert!(
+            codex["properties"]["model"]["enum"]
+                .as_array()
+                .is_some_and(|e| e.contains(&Value::Null))
+        );
+        let claude: Value = serde_json::from_str(&schema(&m, "claude")).expect("json");
+        assert!(claude["properties"]["effort"]["anyOf"][1] == json!({"type": "null"}));
+        let v = json!({
+            "name": "PostgreSQL DBA", "description": "Postgres tuning and queries",
+            "instructions": "You are a PostgreSQL DBA.", "agent": "claude",
+            "model": null, "effort": null,
+        });
+        let d = check(v, &m).expect("null reads as not set");
+        assert_eq!((d.model, d.effort), (None, None));
     }
 }

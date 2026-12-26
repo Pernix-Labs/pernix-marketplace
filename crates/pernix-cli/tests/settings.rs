@@ -11,8 +11,12 @@ use std::time::Duration;
 
 use common::support::{Daemon, outside_peer, world::one_repo};
 use common::{WORKER, WORKTREE, calls, claim_env, env_ref, expect, fm_env, pernix, start_world};
+#[cfg(unix)]
+use pernix_api::assist::Hook;
 use pernix_api::netif::{FakeNet, Iface};
 use pernix_model::wire::{AutoApproveDefault, AutoMergeDefault, CardsPerColumn, ListenView};
+#[cfg(unix)]
+use pernix_store::assist::{Agent, CLAUDE, CODEX};
 
 #[test]
 fn settings_auto_merge_read_and_set() {
@@ -306,4 +310,100 @@ fn settings_cards_per_column_read_and_set() {
         "{out}"
     );
     assert!(out.ends_with("  quote \"Nine cards.\"\n"), "{out}");
+}
+
+/// Fake claude signed in and fake codex signed out, as the daemon's test hook (assist-agent D8).
+#[cfg(unix)]
+fn fake_agents(d: &Daemon) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut agents = Vec::new();
+    for (spec, script) in [
+        (
+            &CLAUDE,
+            "#!/bin/sh\nprintf '%s\\n' '{\"loggedIn\": true}'\n",
+        ),
+        (&CODEX, "#!/bin/sh\necho 'Not logged in'\nexit 1\n"),
+    ] {
+        let dir = d.scratch.root.join(spec.name);
+        std::fs::create_dir_all(&dir).expect("agent dir");
+        let exe = dir.join(spec.name);
+        std::fs::write(&exe, script).expect("fake agent");
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        agents.push(Agent {
+            spec,
+            exe,
+            env: Vec::new(),
+        });
+    }
+    let (done, _) = std::sync::mpsc::channel();
+    d.running.as_ref().expect("running").assist_hook(Hook {
+        agents,
+        limit: None,
+        done,
+    });
+}
+
+/// AI help (assist-agent C9-C10, R3.4, R4.1-R4.4): no flag reads both routes, a human sets or
+/// unsets the agent, the foreman needs its quote, and a signed-out agent gets its second line.
+#[cfg(unix)]
+#[test]
+fn settings_ai_help_read_set_and_unset() {
+    let (d, fakes, _orca, _) = start_world("cli-ai-help");
+    fake_agents(&d);
+    let read = ["settings", "ai-help"];
+    let default = "AI help: claude, haiku, effort low (built-in default)\n";
+    assert_eq!(expect(&d, &fakes, &[], &read, 0), default);
+    let out = expect(&d, &fakes, &[], &["--json", "settings", "ai-help"], 0);
+    let v: serde_json::Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(v["state"], "ok", "{v}");
+    assert_eq!(v["builtIn"]["agent"], "claude", "{v}");
+
+    let set = expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "ai-help", "--agent", "codex"],
+        0,
+    );
+    assert_eq!(set, "AI help: codex (set for all of Pernix)\n");
+    assert_eq!(
+        expect(&d, &fakes, &[], &read, 0),
+        "AI help: codex (set for all of Pernix)\n\
+         Can't run: codex is signed out on this computer\n"
+    );
+
+    let fm = fm_env(&d, None);
+    expect(
+        &d,
+        &fakes,
+        &env_ref(&fm),
+        &["settings", "ai-help", "--unset"],
+        10,
+    );
+    let quoted = [
+        "settings",
+        "ai-help",
+        "--unset",
+        "--quote",
+        "Back to the default.",
+    ];
+    expect(&d, &fakes, &env_ref(&fm), &quoted, 0);
+    assert_eq!(expect(&d, &fakes, &[], &read, 0), default);
+
+    // Usage: `--quote` without a change, `--model` without `--agent`, `--agent` with `--unset`.
+    expect(&d, &fakes, &[], &["settings", "ai-help", "--quote", "x"], 2);
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "ai-help", "--model", "haiku"],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "ai-help", "--agent", "claude", "--unset"],
+        2,
+    );
 }

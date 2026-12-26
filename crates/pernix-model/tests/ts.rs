@@ -7,22 +7,24 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use pernix_model::AiHelpSet;
 use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::expert_assign::ItemExperts;
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::ExpertLookup;
 use pernix_model::wire::{
-    AddListenAddr, AgentMatrixView, AnswerMessage, Applied, AskMessage, AutoApproveDefault,
-    AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, ConsultSessionView,
-    Error, ErrorDetail, EventView, EventsQuery, ExpertAvailability, ExpertDraft, FinishMessage,
-    FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest,
-    MarkRead, MessageEvent, Messages, Notes, OwnLogins, PairLink, PairRequest, PauseRequest,
-    Pauses, ProjectCommand, ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy,
-    PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest, RepoSynced, Restored,
-    ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits, SessionExchange, SessionToken,
-    SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged,
-    SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    AddListenAddr, AgentMatrixView, AiHelpState, AiHelpView, AnswerMessage, Applied, AskMessage,
+    AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag,
+    ConsultSessionView, Error, ErrorDetail, EventView, EventsQuery, ExpertAvailability,
+    ExpertDraft, FinishMessage, FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound,
+    LoginRequest, LoginsRequest, MarkRead, MessageEvent, Messages, Notes, OwnLogins, PairLink,
+    PairRequest, PauseRequest, Pauses, ProjectCommand, ProjectEventView, ProjectView,
+    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
+    RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits,
+    SessionExchange, SessionToken, SetAiHelp, SetAutoApproveDefault, SetAutoMergeDefault,
+    SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage, SystemStatus, TasksCheck,
+    WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -94,6 +96,10 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         PairLink,
         RoleAgents,
         SetRoleAgent,
+        AiHelpSet,
+        AiHelpView,
+        AiHelpState,
+        SetAiHelp,
         Messages,
         SubmitMessage,
         AnswerMessage,
@@ -696,7 +702,7 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item";"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } };"#,
         ),
         ("Action.ts", r#" | "record-closed";"#),
         ("Pre.ts", r#" | "pr-not-linked";"#),
@@ -726,7 +732,8 @@ fn generated_types_additive() {
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
 /// members spec-engine (D6), project-store (D7), p119 P1, listen-addresses (DD7) and
-/// it_59e90fcbf6, it_d947492da5, pause-agents (C2, C3) and expert-settings (`ErrorKind`) append:
+/// it_59e90fcbf6, it_d947492da5, pause-agents (C2, C3), expert-settings (`ErrorKind`) and
+/// assist-agent (`RuleError` `ai-help`; `ErrorKind` renames `claude-missing`) append:
 /// (file, appended members, added imports).
 #[test]
 fn refusal_unions_unchanged() {
@@ -735,8 +742,9 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item""#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } }"#,
             &[
+                r#"import type { AiHelpRefusal } from "./AiHelpRefusal";"#,
                 r#"import type { ConsultRefusal } from "./ConsultRefusal";"#,
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
@@ -747,7 +755,11 @@ fn refusal_unions_unchanged() {
         // it_3402bde059 NAME-3: the machine label of a note.
         ("TextField.ts", r#" | "machine""#, &[]),
         ("ErrorDetail.ts", "", &[]),
-        ("ErrorKind.ts", r#" | "draft-busy" | "claude-missing""#, &[]),
+        (
+            "ErrorKind.ts",
+            r#" | "draft-busy" | "agent-missing" | "ai-help-agent""#,
+            &[],
+        ),
         (
             "Action.ts",
             r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed""#,

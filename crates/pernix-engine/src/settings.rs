@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..],"aiHelp":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -11,7 +11,7 @@ use std::io;
 use pernix_model::wire::{
     AutoApproveDefault, AutoMergeDefault, CardsPerColumnSet, ListenAddr, ProjectPauseChange,
 };
-use pernix_model::{Millis, RoleAgentSet};
+use pernix_model::{AiHelpSet, Millis, RoleAgent, RoleAgentSet};
 use pernix_model::{ProjectEvent, ProjectKey};
 use serde_json::{Map, Value};
 
@@ -64,6 +64,13 @@ pub struct Settings {
     pub experts: Vec<ProjectEvent>,
     /// `experts` present but not an array: no global experts, writes refused, value stays (D2).
     pub experts_bad: bool,
+    /// `aiHelp`: every change, oldest first (assist-agent D5). Unreadable entries are left out
+    /// here and stay in `file`; `save` never writes this list, `push_ai_help` appends.
+    pub ai_help: Vec<AiHelpSet>,
+    /// The newest `aiHelp` entry is unreadable: the default applies, an older change does not (R1.7).
+    pub ai_help_last_bad: bool,
+    /// `aiHelp` present but not an array: default, writes refused, value stays (D5).
+    pub ai_help_bad: bool,
     /// `settings.json` exists but the read at start failed: `save` refuses, so the file and the
     /// global experts it alone holds stay until a restart reads it.
     pub unread: bool,
@@ -80,6 +87,14 @@ impl Settings {
             .map(|c| (c.project.as_str(), c))
             .collect();
         last.into_iter().filter(|(_, c)| c.paused)
+    }
+
+    /// The AI help entry the last change set; `None` = default (assist-agent R1.2, R1.5, R1.7).
+    pub fn ai_help_set(&self) -> Option<&RoleAgent> {
+        if self.ai_help_last_bad {
+            return None;
+        }
+        self.ai_help.last()?.entry.as_ref()
     }
 }
 
@@ -191,9 +206,13 @@ fn parse(b: &[u8]) -> Option<Settings> {
         Some(out)
     });
     let (experts, experts_bad) = experts(&m);
+    let (ai_help, ai_help_last_bad, ai_help_bad) = ai_help(&m);
     Some(Settings {
         experts,
         experts_bad,
+        ai_help,
+        ai_help_last_bad,
+        ai_help_bad,
         unread: false,
         role_agents: list(&m, "roleAgents", "built-in", serde_json::from_value),
         pauses: list(&m, "projectPauses", "none", serde_json::from_value),
@@ -259,6 +278,55 @@ fn experts(m: &Map<String, Value>) -> (Vec<ProjectEvent>, bool) {
             (Vec::new(), true)
         }
     }
+}
+
+/// Readable `aiHelp` changes, whether the newest raw entry is unreadable, and whether the key is
+/// there but no array (assist-agent D5). Unreadable entries stay in the file.
+fn ai_help(m: &Map<String, Value>) -> (Vec<AiHelpSet>, bool, bool) {
+    match m.get("aiHelp") {
+        None => (Vec::new(), false, false),
+        Some(Value::Array(v)) => {
+            let mut kept = Vec::new();
+            let mut last_bad = false;
+            for (i, e) in v.iter().enumerate() {
+                last_bad = match serde_json::from_value::<AiHelpSet>(e.clone()) {
+                    Ok(c) => {
+                        kept.push(c);
+                        false
+                    }
+                    Err(_) => {
+                        eprintln!("pernixd: settings.json aiHelp entry {i} unreadable, dropped");
+                        true
+                    }
+                };
+            }
+            if last_bad {
+                eprintln!("pernixd: settings.json aiHelp last change unreadable, using default");
+            }
+            (kept, last_bad, false)
+        }
+        Some(_) => {
+            eprintln!("pernixd: settings.json aiHelp unreadable, using default");
+            (Vec::new(), false, true)
+        }
+    }
+}
+
+/// Appends `set` to the raw `aiHelp` array of `s.file` and to `s.ai_help` (D5). `None`: `aiHelp`
+/// is no array; `s` is unchanged.
+pub fn push_ai_help(s: &mut Settings, set: AiHelpSet) -> Option<()> {
+    let v = serde_json::to_value(&set).ok()?;
+    let list = s
+        .file
+        .entry("aiHelp")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(list) = list else {
+        return None;
+    };
+    list.push(v);
+    s.ai_help.push(set);
+    s.ai_help_last_bad = false;
+    Some(())
 }
 
 /// Appends `ev` to the raw `experts` array of `s.file` and to `s.experts`; unreadable entries
