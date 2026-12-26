@@ -48,6 +48,8 @@ pub enum Act {
     Close(ItemId, Handle),
     /// The item's `ExpertWaiting` observation changed with this session's row.
     Reflag(ItemId, ConsultId),
+    /// A good terminal list: sweep the leftover agent files of `expert ask` (expert-agents D3).
+    Sweep,
 }
 
 /// Memory only: rebuilt from the lines on every derive of an item.
@@ -273,6 +275,9 @@ impl Consults {
             self.list_at = list.read_at;
         }
         let mut acts = Vec::new();
+        if good {
+            acts.push(Act::Sweep);
+        }
         for t in &mut self.terms {
             let r = row(snap, t.terminal.as_str());
             if t.ended.is_none() && !t.sealed {
@@ -622,6 +627,10 @@ impl crate::core::Core {
                     self.reflag(id, now);
                     // Answering and waiting are read from Orca: UI streams reread the sessions.
                     self.log.consultation(id, cs, now);
+                }
+                crate::consult::Act::Sweep => {
+                    let listed = |h: &str| snap.terminals.rows.iter().any(|t| &*t.handle == h);
+                    crate::expert_run::sweep(&self.cfg.data.0, &listed, &*self.pid_alive);
                 }
             }
         }

@@ -10,6 +10,7 @@ pub mod core;
 pub mod dag;
 pub mod derived;
 pub mod events;
+pub mod expert_run;
 pub mod identity;
 pub mod item_experts;
 pub mod journal;

@@ -41,11 +41,14 @@ const LEFTOVER: &str = "assist.json";
 /// A run's arguments: see [`Spec::args`].
 pub type ArgsFn = fn(&Path, &str, &str, Option<&str>, Option<&str>) -> io::Result<Vec<OsString>>;
 
-/// One agent a run can start: its name (also its exe name), its arguments, its reply reader and
-/// its sign-in check (assist-agent D1).
+/// One agent a run can start: its Orca name, its program's name, its arguments, its reply reader
+/// and its sign-in check (assist-agent D1).
 #[derive(Debug)]
 pub struct Spec {
+    /// The agent's name in Orca and in `EXPERT_AGENTS`.
     pub name: &'static str,
+    /// The program's name on the `PATH` (`find`).
+    pub exe: &'static str,
     /// The run's arguments. Writes the files it needs into `dir` (the run dir) first.
     pub args: ArgsFn,
     pub reply: fn(&Out) -> Reply,
@@ -54,6 +57,7 @@ pub struct Spec {
 
 pub static CLAUDE: Spec = Spec {
     name: "claude",
+    exe: "claude",
     args: claude_args,
     reply: claude_reply,
     signed_in: claude_signed_in,
@@ -61,10 +65,35 @@ pub static CLAUDE: Spec = Spec {
 
 pub static CODEX: Spec = Spec {
     name: "codex",
+    exe: "codex",
     args: codex_args,
     reply: codex_reply,
     signed_in: codex_signed_in,
 };
+
+/// Antigravity: a sign-in check only. shortcut: `agy` runs no draft (AI help is claude or codex),
+/// so its run functions are never called; upgrade when it joins `AI_HELP_AGENTS`.
+pub static AGY: Spec = Spec {
+    name: "antigravity",
+    exe: "agy",
+    args: no_run,
+    reply: no_reply,
+    signed_in: agy_signed_in,
+};
+
+fn no_run(
+    _: &Path,
+    _: &str,
+    _: &str,
+    _: Option<&str>,
+    _: Option<&str>,
+) -> io::Result<Vec<OsString>> {
+    Err(io::Error::other("agy runs no draft"))
+}
+
+fn no_reply(_: &Out) -> Reply {
+    Reply::Failed
+}
 
 /// The agent a run starts.
 #[derive(Clone, Debug)]
@@ -77,10 +106,13 @@ pub struct Agent {
 }
 
 /// D2: absolute dirs of pernixd's `PATH`, then `$HOME/.local/bin`. No login shell. Looked up at
-/// each call, never cached (assist-agent D4).
+/// each call, never cached (assist-agent D4). Only the agents with a spec: others have no program
+/// here.
 pub fn find(name: &str) -> Option<Agent> {
-    let spec = [&CLAUDE, &CODEX].into_iter().find(|s| s.name == name)?;
-    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let spec = [&CLAUDE, &CODEX, &AGY]
+        .into_iter()
+        .find(|s| s.name == name)?;
+    let file = format!("{}{}", spec.exe, std::env::consts::EXE_SUFFIX);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("bin"));
     std::env::split_paths(&path)
@@ -141,6 +173,19 @@ fn codex_signed_in(agent: &Agent, cancel: &AtomicBool) -> Option<bool> {
     String::from_utf8_lossy(&text)
         .contains("Not logged in")
         .then_some(false)
+}
+
+/// `agy login --status`: exit 0 signed in, exit 1 signed out, any other exit unknown. Its output
+/// names the account, so it is read, never kept (expert-agents D6).
+fn agy_signed_in(agent: &Agent, cancel: &AtomicBool) -> Option<bool> {
+    let mut cmd = command(agent);
+    cmd.args(["login", "--status"]);
+    let out = child::run(cmd, None, AUTH_LIMIT, Some(cancel)).ok()??;
+    match out.code {
+        Some(0) => Some(true),
+        Some(1) => Some(false),
+        _ => None,
+    }
 }
 
 /// What a finished run printed.

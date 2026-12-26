@@ -204,6 +204,14 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     ));
     let mut core = Core::new(cfg, boot);
     core.set_assignees(assignees);
+    let start = start_of(procs.clone());
+    // Gone as identity's own check: no such pid. Any other read error keeps its folder.
+    core.set_pid_alive(Arc::new(move |pid| match start(pid) {
+        Ok(_) => true,
+        Err(e) => {
+            !(e.kind() == io::ErrorKind::NotFound || (cfg!(unix) && e.raw_os_error() == Some(3)))
+        }
+    }));
     let _ = shared.scans.set(core.scans());
     let _ = shared.consults_open.set(core.consults_open());
     let core = Arc::new(Mutex::new(core));
