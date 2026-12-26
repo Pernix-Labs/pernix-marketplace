@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-26T17:30:00Z
-updatedAt: 2026-12-26T19:10:00Z
+updatedAt: 2026-12-26T19:45:00Z
 approvedAt: null
 ---
 
@@ -91,11 +91,14 @@ Dark (after, not posted): [board and item page](images/after-dark-board-item.png
   | agent without logo | `agentLabel · modelLabel` ("aider · deepseek-r1") |
   | foreman | "Foreman" (R2.8) |
   | human | "You" |
-  | null | "No agent" (R6.2; today "Unassigned", "None", dashed tile) |
-- **D4. md lines.** Line 1: visible text (D3) and effort. Line 2: `agentLabel`. Line 3: the handle link when given, as today (Orca handles are long `term_<uuid>`, they wrap on their own line). The item page, Assignments tab and drop dialog thus write the name under the model. This is where a phone reader reads the name (R8.5).
+  | null | "No agent" (R6.2; replaces "Unassigned", "None"; human-owned items still read "You"; coordinator, decided) |
+- **D4. md lines.** Line 1: visible text (D3) and effort. Line 2: `agentLabel`, only when line 1 is not already that name (logo agent without model: one line "OpenCode"); foreman keeps "Foreman" / "Claude". Line 3: the handle link, only when the caller passes `handle` (Orca handles are long `term_<uuid>`, they wrap on their own line).
+  - Pass `handle`: P2 item Details Assignee (`item/Details.tsx`), P26 drop dialog (`move/dialogs.tsx`). Neither has its own Handle row.
+  - No `handle`: P20 Assignments tab current assignment (`assign/AssignTab.tsx`, also the phone overview): its own Handle row below. "You hold this item" panel: human, no handle. Every sm use: no line 3.
+  - The item page, Assignments tab and drop dialog write the name under the model. This is where a phone reader reads the name (R8.5).
 - **D5. Name for hover and screen readers (R2.5).** `title` and `data-tip` (card tips) and a `px-sr-only` span: "Foreman, Claude, Opus 5.5, effort high, working". Visible parts are `aria-hidden`.
 - **D6. Effort, one way (R2.6).** Bars (`EffortIcon`) + word ("▮▮▮ high") after the text, in every place with effort: card, Details, Agents panel, Settings rows. Bars alone fail on the phone (no hover); the word alone loses the scale. Efforts outside `LEVELS` ("minimal") show the word only. "effort medium" text (`assign/model.ts:82`) goes.
-- **D7. States.** `planned`: tile at 55 % with dashed outline, grey text (card today). Liveness dot on the tile: working green, idle hollow ring, blocked amber, gone red, unknown none. Today the card draws blocked red and `Assignee` amber: amber wins, so blocked and gone differ. `loading`: grey tile + grey bar 56 px, same height as a loaded E1 (R2.9).
+- **D7. States.** `planned`: tile at 55 % with dashed outline, grey text (card today). Liveness dot on the tile: working green, idle hollow ring, blocked amber, gone red, unknown none. Blocked is amber everywhere (cards red today, `Assignee` amber), so blocked and gone differ (coordinator, decided). `loading`: grey tile + grey bar 56 px, same height as a loaded E1 (R2.9).
 - **D8. Foreman.** Its agent's logo, text "Foreman". Data: `ActorView.agent.foreman` (posts, history). `AssigneeView` carries no foreman flag: Assignee places show the agent as today (NG1).
 
 ### Codex logo
@@ -141,13 +144,13 @@ Dark (after, not posted): [board and item page](images/after-dark-board-item.png
 | P17 | text | "Codex · GPT-5 · term_b82e6f14-…", "Foreman · term_4375a187-…", "Assigned Claude · Opus", "Product agent: Codex · GPT-5 · high", "Assignment of Codex finished" | long lines (foreman lean) |
 | P18 | text | `actorText` | long line |
 | P19 | E1 sm (round reviewer), text ("Reviewed by Codex · GPT-5 · term_b82e6f14-…") | | "by" lines are sentences |
-| P20 | E1 md (current), sm (table) | | |
+| P20 | E1 md (current, no `handle`: own Handle row), sm (table) | | |
 | P21 | E2 + E1 sm (locked assignee) | | |
 | P22 | E2 | | |
 | P23 | text | "Assigned to Claude" | banner sentence |
 | P24 | text | "Claude's terminal is gone", "start Claude · Opus" | notice sentence |
 | P25 | text | "other than Claude" | sentence |
-| P26 | E1 md + text | "Claude's assignment ends …" | |
+| P26 | E1 md with `handle` + text | "Claude's assignment ends …" | |
 | P27 | text | "Approved by the foreman", "by Codex", empty doc names `agentLabel` | record line |
 | P28 | text | `actorText` | long line |
 | P29 | E1 sm, state | | |
@@ -161,7 +164,7 @@ Dark (after, not posted): [board and item page](images/after-dark-board-item.png
 ## Code reuse
 
 - **`Avatar`, `LOGOS`, `logoFor`** (`web/src/ui/Avatar.tsx`): E1's tile, unchanged API.
-- **`Assignee`** (`web/src/ui/Assignee.tsx`): file holds E1; `Assignee` stays as a 10-line adapter `AssigneeView` → E1, so its 8 callers do not change.
+- **`Assignee`** (`web/src/ui/Assignee.tsx`): file holds E1; `Assignee` stays as a 10-line adapter `AssigneeView` → E1; it passes `handle` only when the caller gives `term`. Callers keep their code, except `AssignTab` current assignment drops `term` (D4).
 - **`agentLabel`, `modelLabel`** (`web/src/text/labels.ts:176-208`): the only name functions.
 - **`EffortIcon`, `LEVELS`** (`web/src/board/glyphs.tsx:70-80`): moved to `web/src/ui/EffortIcon.tsx` so `ui/` does not import `board/`; `board/glyphs.tsx` re-imports them.
 - **`MatrixPickers`, `lists`** (`web/src/assign/Pickers.tsx`, `matrix.ts`): E2.
@@ -173,7 +176,7 @@ Files that change (web only):
 
 - `ui/Assignee.tsx` (E1 `AgentTag`, `whoVisible`, `whoTip`, `Assignee` adapter), `ui/atoms.css` (`px-agent*`; `px-assignee*`, `.px-avatar--codex` go; tile edge), `ui/tokens.css` (`--agent-codex` goes), `ui/Avatar.tsx` (`LOGOS` + codex), `ui/EffortIcon.tsx` (new, moved), `ui/Select.tsx`, `ui/Menu.tsx` (tile from E1's `Avatar` call), `public/agents/codex.png` (new).
 - `board/Card.tsx`, `board/board.css`, `board/glyphs.tsx`.
-- `assign/RoleRows.tsx`, `assign/Pickers.tsx`, `assign/matrix.ts`, `assign/model.ts` (`agentLine` goes).
+- `assign/RoleRows.tsx`, `assign/AssignTab.tsx` (no `term`), `assign/Pickers.tsx`, `assign/matrix.ts`, `assign/model.ts` (`agentLine` goes).
 - `item/Details.tsx`, `item/Experts.tsx`, `item/ExpertChats.tsx`, `item/ExpertAssign.tsx`, `item/Notice.tsx`, `item/StageCard.tsx`.
 - `system/RoleDefaults.tsx`, `system/AiHelp.tsx`, `system/Experts.tsx`, `system/foreman.ts`, `system/system.css` (effort column).
 - `threads/Post.tsx`, `threads/text.ts`.
@@ -210,12 +213,10 @@ Few, per ruling "do not add more tests than necessary":
 
 ## Open questions
 
-None for the human. Points for the foreman:
-
-1. **Q1.** "Unassigned" becomes "No agent" (R6.2 one empty state). Human-owned items still read "You".
-2. **Q2.** Blocked dot turns amber on cards (red today), so blocked and gone differ.
+None.
 
 ## Changelog
 
 - 2026-12-26: first draft.
 - 2026-12-26: d4, d6, d10 and the dark board and item picture rendered; d1, d8 redone with real `term_<uuid>` handles; dark links that pointed to missing files replaced by one picture. Submitted for review.
+- 2026-12-26: coordinator review: E1 md line 2 only when line 1 is not the agent name; `handle` only where the page has no Handle row (D4 lists places); Q1 ("No agent") and Q2 (blocked amber) moved to D3 and D7. Re-rendered d1, d4, d10.
