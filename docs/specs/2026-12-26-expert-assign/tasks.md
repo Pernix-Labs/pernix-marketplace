@@ -142,7 +142,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: `worker_done` lists each picture with result.
   - Gate: Web gate (vitest `src/item/Experts.test.tsx`; Playwright `item-experts.spec.ts axe.spec.ts`).
 
-- [ ] 7 Shared lookup: global experts, "Only on", "Removed from this computer"
+- [x] 7 Shared lookup: global experts, "Only on", "Removed from this computer"
   - Deps: 3, 4, 6
   - Files: crates/pernix-model/src/expert_assign.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/expert_assign.rs, crates/pernix-rules/tests/expert_assign.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/prompt.rs, crates/pernix-api/src/item_experts.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/expert_assign.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-daemon/tests/item_experts.rs, web/src/api/ExpertRowState.ts, web/src/api/AssignedExpert.ts, web/src/api/ExpertChoice.ts, web/src/item/Experts.tsx, web/src/item/Experts.test.tsx, web/src/item/ExpertAssign.tsx, web/src/item/experts.css, web/src/live.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/item-experts.spec.ts, web/scripts/size-limits.mjs, docs/architecture/experts.md
   - Agent: claude:claude-opus-5-5:medium
