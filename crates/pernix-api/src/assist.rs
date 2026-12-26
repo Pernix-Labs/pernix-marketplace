@@ -328,7 +328,9 @@ pub(crate) async fn draft(
     }
     let req: DraftRequest = parse(body, JSON_MAX)?;
     let assist = Arc::clone(&c.app.assist);
-    let (claude, done) = assist.claude().ok_or(ApiError::ClaudeMissing)?;
+    let (claude, done) = assist
+        .claude()
+        .ok_or_else(|| ApiError::AgentMissing("claude".into()))?;
     let matrix: Arc<Matrix> = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
     let schema = schema(&matrix);
     let cancel = assist.take(&req.form).await?;
@@ -384,12 +386,12 @@ pub(crate) async fn draft(
     Ok(r)
 }
 
-/// A run that did not start: `claude-missing` only when its exe is gone (expert-settings D2).
+/// A run that did not start: `agent-missing` only when its exe is gone (expert-settings D2).
 fn start_failed(claude: &Claude) -> ApiError {
     if claude.exe.is_file() {
         ApiError::Unavailable("draft")
     } else {
-        ApiError::ClaudeMissing
+        ApiError::AgentMissing("claude".into())
     }
 }
 
@@ -665,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn start_failure_is_claude_missing_only_without_exe() {
+    fn start_failure_is_agent_missing_only_without_exe() {
         let present = Claude {
             exe: std::env::current_exe().expect("test exe"),
             env: Vec::new(),
@@ -678,6 +680,6 @@ mod tests {
             start_failed(&present),
             ApiError::Unavailable("draft")
         ));
-        assert!(matches!(start_failed(&gone), ApiError::ClaudeMissing));
+        assert!(matches!(start_failed(&gone), ApiError::AgentMissing(_)));
     }
 }

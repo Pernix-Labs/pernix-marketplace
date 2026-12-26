@@ -78,8 +78,8 @@ pub use dag::{
 };
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
-    Action, ConsultRefusal, Field, ImageReject, IndependenceRole, MessageRefusal, Pre, PreFailure,
-    PreSet, PreconditionReport, RowId, RuleError,
+    Action, AiHelpRefusal, ConsultRefusal, Field, ImageReject, IndependenceRole, MessageRefusal,
+    Pre, PreFailure, PreSet, PreconditionReport, RowId, RuleError,
 };
 pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX, same_name};
 pub use flag::{
@@ -105,7 +105,8 @@ pub use project::{ContextTarget, NOTES_MAX, ProjectEvent, ProjectOp, RulingSourc
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
 pub use role_agent::{
-    AgentRole, OnceAgent, RoleAgent, RoleAgentChange, RoleAgentLevel, RoleAgentSet, RoleAgentView,
+    AI_HELP_AGENTS, AgentRole, AiHelpSet, OnceAgent, RoleAgent, RoleAgentChange, RoleAgentLevel,
+    RoleAgentSet, RoleAgentView,
 };
 pub use status::{Category, ItemType, Priority, Size, Skips, Stage, Status, StatusSet};
 pub use text::{

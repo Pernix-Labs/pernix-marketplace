@@ -3045,3 +3045,90 @@ fn pause_agents_wire() {
     );
     roundtrip!(PauseView, view);
 }
+
+/// assist-agent R2.2, R2.3, D5, D6, D8: the AI help wire types round-trip, and each refusal
+/// names what the person can change.
+#[test]
+fn ai_help_wire() {
+    let entry = RoleAgent {
+        agent: parse_agent_name("codex").unwrap(),
+        model: None,
+        effort: None,
+    };
+    let at = Millis(7);
+    roundtrip!(
+        AiHelpSet,
+        AiHelpSet {
+            entry: Some(entry),
+            at,
+            by: Actor::Human,
+            quote: Some(TRICKY.into()),
+        }
+    );
+    roundtrip!(
+        AiHelpSet,
+        AiHelpSet {
+            entry: None,
+            at,
+            by: Actor::Human,
+            quote: None,
+        }
+    );
+    let view = AiHelpView {
+        entry: Some(entry),
+        built_in: RoleAgent::ai_help_builtin(),
+        agents: vec!["claude".into(), "codex".into()],
+        history: vec![AiHelpSet {
+            entry: Some(entry),
+            at,
+            by: Actor::Human,
+            quote: None,
+        }],
+    };
+    roundtrip!(AiHelpView, view);
+    roundtrip!(
+        SetAiHelp,
+        SetAiHelp {
+            entry: Some(entry),
+            quote: Some(TRICKY.into()),
+        }
+    );
+    roundtrip!(
+        SetAiHelp,
+        SetAiHelp {
+            entry: None,
+            quote: None
+        }
+    );
+    roundtrip!(
+        AiHelpState,
+        AiHelpState {
+            agent: "codex".into(),
+            state: AiHelpAvailability::NotOffered,
+        }
+    );
+
+    let refusal = |code| RuleError::AiHelp {
+        code: Box::new(code),
+    };
+    let agent = refusal(AiHelpRefusal::Agent {
+        agent: "opencode".into(),
+    });
+    assert_eq!(
+        agent.to_string(),
+        "AI help can't run on opencode. Choose claude or codex."
+    );
+    let model = refusal(AiHelpRefusal::Model {
+        agent: "claude".into(),
+        model: "x".into(),
+    });
+    assert_eq!(model.to_string(), r#"claude doesn't offer the model "x"."#);
+    let effort = refusal(AiHelpRefusal::Effort {
+        model: "haiku".into(),
+        effort: "x".into(),
+    });
+    assert_eq!(effort.to_string(), r#"haiku doesn't offer the effort "x"."#);
+    roundtrip!(RuleError, agent);
+    roundtrip!(RuleError, model);
+    roundtrip!(RuleError, effort);
+}

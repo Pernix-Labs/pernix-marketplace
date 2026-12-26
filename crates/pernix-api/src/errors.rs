@@ -55,8 +55,10 @@ pub enum ApiError {
     Unavailable(&'static str),
     /// Another form's prompt-box run is open (expert-settings D4): 409.
     DraftBusy,
-    /// `claude` not found on this computer (expert-settings D2): 503.
-    ClaudeMissing,
+    /// The agent is not found on this computer (expert-settings D2, assist-agent D4): 503.
+    AgentMissing(Box<str>),
+    /// The AI help agent left the list (assist-agent D7): 409.
+    AiHelpAgent(Box<str>),
     /// `Host` mismatch: 421, no body.
     Misdirected,
 }
@@ -172,8 +174,8 @@ impl ApiError {
                 CoreError::Unavailable(_) | CoreError::Pending(_) | CoreError::Closed(_),
             )
             | ApiError::Unavailable(_)
-            | ApiError::ClaudeMissing => StatusCode::SERVICE_UNAVAILABLE,
-            ApiError::DraftBusy => StatusCode::CONFLICT,
+            | ApiError::AgentMissing(_) => StatusCode::SERVICE_UNAVAILABLE,
+            ApiError::DraftBusy | ApiError::AiHelpAgent(_) => StatusCode::CONFLICT,
             ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
             ApiError::Image(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -321,11 +323,24 @@ impl ApiError {
                 ErrorDetail::Unavailable { reason: "draft" },
                 "another fill-in is running",
             ),
-            ApiError::ClaudeMissing => (
-                ErrorKind::ClaudeMissing,
-                ErrorDetail::Unavailable { reason: "claude" },
-                "claude is not found on this computer",
-            ),
+            ApiError::AgentMissing(agent) => {
+                msg = format!("{agent} is not found on this computer");
+                (
+                    ErrorKind::AgentMissing,
+                    ErrorDetail::Unavailable { reason: agent },
+                    &msg,
+                )
+            }
+            ApiError::AiHelpAgent(agent) => {
+                msg = format!(
+                    "AI help no longer works with {agent}. Choose another agent in Settings."
+                );
+                (
+                    ErrorKind::AiHelpAgent,
+                    ErrorDetail::Unavailable { reason: agent },
+                    &msg,
+                )
+            }
             ApiError::Core(CoreError::Pending(r)) => {
                 msg = format!("{r} (still opening, retry in a moment)");
                 (
@@ -514,7 +529,16 @@ mod tests {
             (ApiError::TooLarge(64), 413, "too-large"),
             (ApiError::Unavailable("orca"), 503, "unavailable"),
             (ApiError::DraftBusy, 409, "draft-busy"),
-            (ApiError::ClaudeMissing, 503, "claude-missing"),
+            (
+                ApiError::AgentMissing("claude".into()),
+                503,
+                "agent-missing",
+            ),
+            (
+                ApiError::AiHelpAgent("opencode".into()),
+                409,
+                "ai-help-agent",
+            ),
         ];
         for (e, status, kind) in cases {
             assert_eq!(e.status().as_u16(), status, "{e:?}");

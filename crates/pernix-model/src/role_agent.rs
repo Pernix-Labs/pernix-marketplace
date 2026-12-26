@@ -15,6 +15,9 @@ use crate::time::Millis;
 /// agent, model and effort in `item edit`; the one of priority is always on.
 pub const ROLE_AGENT_WRITES: bool = true;
 
+/// Agents Pernix's own AI help may run on (assist-agent R2.1). Apart from `EXPERT_AGENTS`.
+pub const AI_HELP_AGENTS: [&str; 2] = ["claude", "codex"];
+
 /// The five built-in roles. Fixed: their definitions ship in the `pernix` plugin.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -75,6 +78,15 @@ impl RoleAgent {
             effort: Some(Effort::Medium),
         }
     }
+
+    /// The AI help's built-in default: `claude`, `haiku`, `low` (assist-agent R1.2).
+    pub fn ai_help_builtin() -> Self {
+        Self {
+            agent: AgentName::new("claude").unwrap_or_else(|| unreachable!()),
+            model: ModelName::new("haiku"),
+            effort: Some(Effort::Low),
+        }
+    }
 }
 
 /// Where the chosen entry came from.
@@ -106,6 +118,19 @@ pub struct RoleAgentView {
 #[serde(rename_all = "camelCase")]
 pub struct RoleAgentSet {
     pub role: AgentRole,
+    pub entry: Option<RoleAgent>,
+    pub at: Millis,
+    pub by: Actor,
+    #[serde(default)]
+    pub quote: Option<Box<str>>,
+}
+
+/// The AI help setting's last change: `entry` None = default. `RoleAgentSet` without a role
+/// (assist-agent D5).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHelpSet {
     pub entry: Option<RoleAgent>,
     pub at: Millis,
     pub by: Actor,

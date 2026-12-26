@@ -696,9 +696,9 @@ fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
             let _ = writeln!(err, "{BUSY}");
             exit::code(ErrorKind::DraftBusy)
         }
-        Some("claude-missing") => {
+        Some("agent-missing") => {
             let _ = writeln!(err, "{CLAUDE_MISSING}");
-            exit::code(ErrorKind::ClaudeMissing)
+            exit::code(ErrorKind::AgentMissing)
         }
         _ => out::error(err, body).unwrap_or_else(|l| {
             let _ = writeln!(err, "internal: undecodable error body from pernixd");

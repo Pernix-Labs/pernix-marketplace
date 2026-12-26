@@ -47,7 +47,7 @@ export function fillFailed(
 ): ComponentChildren {
   if (r.ok) return (r.value && "error" in r.value && REPLY_ERRORS[r.value.error]) || LOST;
   const f = r.fail;
-  if (f.type === "api" && f.error.kind === "claude-missing")
+  if (f.type === "api" && f.error.kind === "agent-missing")
     return (
       <>
         Pernix can't find Claude. Run <code>pernix daemon install</code> again.

@@ -320,7 +320,7 @@ test.describe("Fill in fails", () => {
       run: (fake) =>
         fake.onExpertDraft(() => ({
           status: 503,
-          body: { kind: "claude-missing", detail: {}, message: "claude missing" },
+          body: { kind: "agent-missing", detail: {}, message: "claude missing" },
         })),
     },
     {

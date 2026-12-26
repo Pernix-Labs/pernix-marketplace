@@ -9,6 +9,7 @@ use crate::dag::DagRefusal;
 use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
 use crate::item::Until;
+use crate::role_agent::AI_HELP_AGENTS;
 use crate::status::{ItemType, Stage, Status};
 use crate::text::{DispatchId, GitSha, TextError};
 use crate::wire::ListenRefusal;
@@ -200,6 +201,11 @@ pub enum RuleError {
     ProjectNotPaused {
         project: Box<str>,
     },
+    /// The AI help setting names an agent, model or effort not allowed (assist-agent D6).
+    /// Boxed to keep the enum at 40 bytes. Last: unions grow at the end.
+    AiHelp {
+        code: Box<AiHelpRefusal>,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -364,6 +370,7 @@ impl fmt::Display for RuleError {
                 write!(f, "project {project} is already paused")
             }
             Self::ProjectNotPaused { project } => write!(f, "project {project} is not paused"),
+            Self::AiHelp { code } => write!(f, "{code}"),
         }
     }
 }
@@ -424,6 +431,37 @@ impl fmt::Display for ConsultRefusal {
                 "This chat was with another expert. Leave out --session to start a new one."
             }
         })
+    }
+}
+
+/// Why an AI help setting was refused (assist-agent D6, R2.2, R2.3).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum AiHelpRefusal {
+    /// An agent outside `AI_HELP_AGENTS`.
+    Agent { agent: Box<str> },
+    /// A model the agent does not offer.
+    Model { agent: Box<str>, model: Box<str> },
+    /// An effort the model does not offer.
+    Effort { model: Box<str>, effort: Box<str> },
+}
+
+impl fmt::Display for AiHelpRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Agent { agent } => write!(
+                f,
+                "AI help can't run on {agent}. Choose {}.",
+                AI_HELP_AGENTS.join(" or ")
+            ),
+            Self::Model { agent, model } => {
+                write!(f, "{agent} doesn't offer the model \"{model}\".")
+            }
+            Self::Effort { model, effort } => {
+                write!(f, "{model} doesn't offer the effort \"{effort}\".")
+            }
+        }
     }
 }
 
