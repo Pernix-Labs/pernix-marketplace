@@ -381,7 +381,7 @@ fn refusals_name_the_reason() {
         ]),
         2,
     );
-    assert_eq!(codex, "Experts can't run on codex yet. Use claude.\n");
+    assert_eq!(codex, "Experts can't run on codex. Use claude.\n");
 
     let model = refused(
         &d,

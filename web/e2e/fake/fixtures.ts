@@ -90,6 +90,7 @@ const LISTED: AgentEntryView[] = [
     name: "claude",
     label: "Claude",
     isDefault: true,
+    expert: true,
     models: [
       { id: "opus", label: "Opus", isDefault: true, efforts: EFFORTS, recommended: true },
       { id: "sonnet", label: "Sonnet", isDefault: false, efforts: EFFORTS, recommended: false },
@@ -99,6 +100,7 @@ const LISTED: AgentEntryView[] = [
     name: "codex",
     label: "Codex",
     isDefault: false,
+    expert: false,
     models: [
       {
         id: "gpt-5",
@@ -110,7 +112,7 @@ const LISTED: AgentEntryView[] = [
       { id: "gpt-5-mini", label: "GPT-5 mini", isDefault: false, efforts: [], recommended: false },
     ],
   },
-  { name: "opencode", label: "OpenCode", isDefault: false, models: [] },
+  { name: "opencode", label: "OpenCode", isDefault: false, expert: false, models: [] },
 ];
 export const ROLES = ["coordinator", "product", "architect", "teamlead", "qa"] as const;
 export const ROLE_BUILT_IN = { agent: "claude", model: "opus", effort: "medium" };
@@ -2103,6 +2105,7 @@ const turn = (o: Partial<ConsultTurnView>): ConsultTurnView => ({
 const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
   id: "cs_0000000000",
   expertName: "PostgreSQL DBA",
+  expertAgent: "claude",
   machine: "this-mac",
   expertModel: "opus",
   turns: [],

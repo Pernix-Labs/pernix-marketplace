@@ -817,7 +817,7 @@ pub(crate) fn wait(
         cs: w.session,
         turn: w.turn,
         name: &name,
-        agent: "",
+        agent: s.map_or("", |s| s.expert_agent.as_ref()),
         handle: s.and_then(|s| s.terminal).map(Into::into),
         sent_at: t.sent_at,
         git: t.sent_git.as_deref().cloned(),
@@ -862,7 +862,11 @@ pub(crate) fn stop(
         .iter()
         .find(|x| x.id == s.session)
         .map_or(String::new(), |x| x.expert_name.to_string());
-    print_end(d, item, &name, "", &end, false, false, out, err)
+    let agent = before
+        .iter()
+        .find(|x| x.id == s.session)
+        .map_or(String::new(), |x| x.expert_agent.to_string());
+    print_end(d, item, &name, &agent, &end, false, false, out, err)
 }
 
 // ---- the wait loop ----
@@ -1708,7 +1712,7 @@ mod tests {
     #[test]
     fn replay_text() {
         let raw = json!({
-            "id": "cs_3f9a12bc04", "expertName": "DBA", "machine": "m",
+            "id": "cs_3f9a12bc04", "expertName": "DBA", "expertAgent": "claude", "machine": "m",
             "turns": [{"turn": 1, "at": 1, "asker": "human", "q": "Which index?", "endedAt": 2,
                 "answer": "A partial one.", "cut": false, "failed": null}],
             "live": null

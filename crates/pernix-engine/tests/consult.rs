@@ -453,6 +453,7 @@ fn sessions_carry_model_role_files_and_who_stopped() {
         "{ui}"
     );
     assert_eq!(s["expertName"], "PostgreSQL DBA", "{s}");
+    assert_eq!(s["expertAgent"], "claude", "{s}");
     assert_eq!(s["expertModel"], "opus", "{s}");
     assert_eq!(s["turns"][0]["askerRole"], "coordinator", "{s}");
     assert_eq!(s["turns"][0]["asker"]["agent"]["handle"], A, "{s}");

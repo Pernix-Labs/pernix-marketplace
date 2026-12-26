@@ -11,6 +11,10 @@ export type ConsultSessionView = { id: string,
  */
 expertName: string, 
 /**
+ * Agent of the expert as its first turn recorded it (`claude`, `antigravity`).
+ */
+expertAgent: string, 
+/**
  * Machine whose terminal runs the expert: that of the last turn's `started` line.
  */
 machine: string, 
