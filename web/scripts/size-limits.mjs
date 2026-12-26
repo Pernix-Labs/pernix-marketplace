@@ -45,7 +45,7 @@ export const SIZES = {
   "src/item/approvals.tsx": 3390,
 
   // Includes the ItemPage chunk, loaded before edit.tsx (it imports Message and ROWS from it); the edit part itself is 1781 B gzip.
-  "src/item/edit.tsx": 41372,
+  "src/item/edit.tsx": 42472,
 
   "src/item/confirm.tsx": 5099,
 

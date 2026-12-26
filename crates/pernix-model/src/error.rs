@@ -200,6 +200,22 @@ pub enum RuleError {
     ProjectNotPaused {
         project: Box<str>,
     },
+    /// Assign, change or unassign by anyone but the human or the foreman (it_6ecb454421 R1.6).
+    ExpertAssignWho,
+    /// The expert is already assigned to the item, on any part (R1.3, R1.7). `name` as stored.
+    ExpertAlreadyAssigned {
+        name: Box<str>,
+    },
+    /// The expert is not assigned to the item any more (R1.4, R1.5).
+    ExpertNotAssigned {
+        name: Box<str>,
+    },
+    /// The expert was removed from the project (R1.7).
+    ExpertRemoved,
+    /// The item is Done or Abandoned: its experts can't change (R1.8).
+    ExpertItemClosed,
+    /// The item has no such part (R1.2).
+    PartNotOnItem,
 }
 
 impl From<TextError> for RuleError {
@@ -311,6 +327,21 @@ impl fmt::Display for RuleError {
             Self::ExpertsWho => {
                 f.write_str("Only the human or the foreman can change experts. Ask the foreman.")
             }
+            Self::ExpertAssignWho => {
+                f.write_str("Only the human or the foreman can assign experts. Ask the foreman.")
+            }
+            Self::ExpertAlreadyAssigned { name } => write!(
+                f,
+                "\"{name}\" is already assigned to this item. Change it instead."
+            ),
+            Self::ExpertNotAssigned { name } => {
+                write!(f, "\"{name}\" is not assigned to this item any more.")
+            }
+            Self::ExpertRemoved => f.write_str("This expert was removed. Pick another one."),
+            Self::ExpertItemClosed => {
+                f.write_str("This item is closed. Its experts can't be changed.")
+            }
+            Self::PartNotOnItem => f.write_str("This item has no such part. Pick another one."),
             Self::QuoteOnAgentStart => {
                 f.write_str("a quote goes only with the human's start: pass --human")
             }

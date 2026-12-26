@@ -77,6 +77,7 @@ fn rule_status(e: &RuleError) -> StatusCode {
         RuleError::ActorNotAllowed { .. }
         | RuleError::HumanOnly { .. }
         | RuleError::ExpertsWho
+        | RuleError::ExpertAssignWho
         | RuleError::Consult {
             code: ConsultRefusal::StopWho | ConsultRefusal::ExpertAsksExpert,
         }

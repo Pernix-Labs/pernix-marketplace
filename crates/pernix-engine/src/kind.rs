@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
 use pernix_model::{
-    Assignee, Ci, DagChange, DagVerdict, EndReason, Event, Item, Op, PrVerdict, Status, Until,
-    Verdict,
+    Assignee, Ci, DagChange, DagVerdict, EndReason, Event, Item, ItemPart, Op, PrVerdict, Status,
+    Until, Verdict,
 };
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
@@ -65,6 +65,20 @@ pub const fn kind(op: &Op) -> EventKind {
         Op::Ruling { .. } => K::Ruling,
         Op::Lww(_) => K::Lww,
         Op::Dag(_) => K::Dag,
+        Op::ExpertAssigned { .. } | Op::ExpertChanged { .. } | Op::ExpertUnassigned { .. } => {
+            K::ItemExperts
+        }
+    }
+}
+
+/// Part of an expert assignment as the History and lists say it (design "Texts").
+pub const fn part_label(p: ItemPart) -> &'static str {
+    match p {
+        ItemPart::Whole => "Whole item",
+        ItemPart::Requirements => "Requirements · Product",
+        ItemPart::Design => "Design · Architect",
+        ItemPart::TestCases => "Test cases · QA",
+        ItemPart::Tasks => "Tasks · Team lead",
     }
 }
 
@@ -152,6 +166,27 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
         }
         Op::ThreadResolved { .. } => write!(out, "thread resolved"),
         Op::ThreadReopened(_) => write!(out, "thread reopened"),
+        Op::ExpertAssigned { name, part, .. } => {
+            write!(out, "assigned {name} to {}", part_label(*part))
+        }
+        Op::ExpertChanged {
+            from,
+            expert,
+            name,
+            part,
+            ..
+        } if from == expert => write!(out, "changed {name} to {}", part_label(*part)),
+        Op::ExpertChanged {
+            from_name,
+            name,
+            part,
+            ..
+        } => write!(
+            out,
+            "replaced {from_name} with {name} on {}",
+            part_label(*part)
+        ),
+        Op::ExpertUnassigned { name, .. } => write!(out, "unassigned {name}"),
         Op::Assignee { to, .. } => match to {
             Assignee::None => write!(out, "assignee cleared"),
             Assignee::Human => write!(out, "assignee human"),
