@@ -508,7 +508,7 @@ fn assert_fresh(core: &mut Core, id: ItemId) {
         auto_approve_default: true,
         roles: Default::default(),
     };
-    pernix_rules::merge_ready(&item, &board).expect("merge ready");
+    pernix_rules::merge_ready(&item, &board, true).expect("merge ready");
     let md = std::fs::read_to_string(dir.join("item.md")).unwrap();
     assert!(!md.contains("autoMerge"), "{md}");
 }

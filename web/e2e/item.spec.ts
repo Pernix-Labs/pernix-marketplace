@@ -232,7 +232,11 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       await expect(page.getByRole("status").filter({ hasText: "Merged" })).toContainText(
         "PR #42 merged. Cleanup is running.",
       );
-      await expect(page.locator(".px-check-row__name")).toHaveText(["CI", "Merged", "Cleanup"]);
+      await expect(page.locator(".px-check-row__name")).toHaveText([
+        "No checks",
+        "Merged",
+        "Cleanup",
+      ]);
     },
   },
   {

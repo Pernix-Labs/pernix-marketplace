@@ -20,12 +20,13 @@ const view = (p: PrState | null): ItemView => ({ ...item("it_1"), pr: p });
 test("no PR -> null", () => expect(prView(view(null))).toBeNull());
 
 test.each([
-  ["green", "PASS"],
-  ["pending", "Running"],
-  [{ red: "own" }, "FAIL"],
-] as [Ci, string][])("ci %j -> %s", (ci, result) =>
-  expect(prView(view(pr(ci)))).toEqual({
-    rows: [{ name: "CI", result, age: 1234, href: null }],
+  ["green", false, "No checks", "PASS"],
+  ["pending", false, "No check has started", "Running"],
+  ["pending", true, "Checks do not run while the PR conflicts", "Running"],
+  [{ red: "own" }, false, "CI", "FAIL"],
+] as [Ci, boolean, string, string][])("ci %j conflict %s -> %s %s", (ci, conflict, name, result) =>
+  expect(prView(view({ ...pr(ci), conflict }))).toEqual({
+    rows: [{ name, result, age: 1234, href: null }],
     prHref: null,
     runHref: null,
     failing: null,

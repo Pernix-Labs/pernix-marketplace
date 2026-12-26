@@ -240,15 +240,23 @@ fn path<B: Board>(item: ItemId, v: u32, parent: &[u32], board: &B) -> Box<[ItemI
 
 /// Merge readiness (R11.5, R8.4): ci green, no conflict, verdict approved on the
 /// current head, permission (Auto Merge or H grant), merge requested, no unresolved
-/// `merge` edge. Reported against T14.
-pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionReport> {
+/// `merge` edge. Reported against T14. A green without checks counts only when `no_ci`: the
+/// item's repo is known to have no CI (it_80e0f27af1).
+pub fn merge_ready<B: Board>(
+    item: &Item,
+    board: &B,
+    no_ci: bool,
+) -> Result<(), PreconditionReport> {
     use PreFailure as F;
     let pr = item.pr.as_ref();
     let edge = first_unresolved(item, board, Until::Merge);
     let checks = [
         (
             Pre::CiGreen,
-            pass(pr.is_some_and(|p| p.ci == Ci::Green), F::CiNotGreen),
+            pass(
+                pr.is_some_and(|p| p.ci == Ci::Green && (p.checks.is_some() || no_ci)),
+                F::CiNotGreen,
+            ),
         ),
         (
             Pre::NoConflict,

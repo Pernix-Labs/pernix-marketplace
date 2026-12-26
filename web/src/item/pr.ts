@@ -12,11 +12,11 @@ export type PrView = {
 
 export function prView(v: ItemView): PrView | null {
   if (!v.pr) return null;
-  const { ci, ciAt, checks, runUrl } = v.pr;
+  const { ci, ciAt, checks, runUrl, conflict } = v.pr;
   const prHref = https(v.prUrl);
   if (!checks?.length)
     return {
-      rows: [{ name: "CI", result: ciResult(ci), age: ciAt, href: null }],
+      rows: [{ name: noChecksName(ci, conflict), result: ciResult(ci), age: ciAt, href: null }],
       prHref,
       runHref: null,
       failing: null,
@@ -59,6 +59,13 @@ function stateResult(s: CheckState): Result {
       assertNever(s, "");
       return "Running";
   }
+}
+
+// No checks recorded: say why, so "no checks" never reads as "checks passed" (it_80e0f27af1).
+function noChecksName(ci: Ci, conflict: boolean): string {
+  if (ci === "green") return "No checks";
+  if (ci !== "pending") return "CI";
+  return conflict ? "Checks do not run while the PR conflicts" : "No check has started";
 }
 
 function ciResult(ci: Ci): Result {

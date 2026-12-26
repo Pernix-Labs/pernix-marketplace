@@ -129,6 +129,9 @@ pub struct Recorder {
     flight: Option<Box<str>>,
     /// The CI lane is gone: nothing is planned again (see `off`).
     off: bool,
+    /// Per repo slot: has CI (a check seen, or a pull request workflow) or has none (probe
+    /// answered, no check seen). Absent: not known yet (it_80e0f27af1).
+    repo_ci: HashMap<SlotIx, bool>,
 }
 
 fn login<'l>(logins: &'l [LoginState], name: &str) -> Option<&'l LoginState> {
@@ -353,6 +356,7 @@ impl Recorder {
             due.sort_unstable();
             let first = due.first().map(|d| d.0);
             let mut asks = Vec::new();
+            let mut probed: Vec<SlotIx> = Vec::new();
             for (_, id) in due {
                 if asks.len() == MAX_ASKS {
                     break;
@@ -360,6 +364,13 @@ impl Recorder {
                 let Some(p) = self.polls.get_mut(&id) else {
                     continue;
                 };
+                // One workflow read per unknown repo, only for a PR seen with zero checks.
+                let probe = p.zero_since.is_some()
+                    && !self.repo_ci.contains_key(&p.t.slot)
+                    && !probed.contains(&p.t.slot);
+                if probe {
+                    probed.push(p.t.slot);
+                }
                 match remote(p.t.slot).and_then(github_slug) {
                     Some((owner, repo)) => asks.push(Ask {
                         id,
@@ -368,6 +379,7 @@ impl Recorder {
                         number: p.t.number,
                         head: p.t.head,
                         branch: p.t.branch.clone(),
+                        probe,
                     }),
                     None => p.skip_repo = true,
                 }
@@ -426,6 +438,23 @@ impl Recorder {
                     slow = l.slow_until.is_some_and(|u| u > now);
                 }
                 let factor = if slow { SLOW_FACTOR } else { 1 };
+                // A check recorded or seen on any PR of the repo, or a pull request workflow:
+                // the repo has CI. A probe that finds neither: it has none, until a check shows.
+                for (ask, obs) in round.asks.iter().zip(&parsed.obs) {
+                    let Some(p) = self.polls.get(&ask.id) else {
+                        continue;
+                    };
+                    let recorded = pr_of(ask.id).is_some_and(|pr| pr.checks.is_some());
+                    let (seen, wf) = match obs {
+                        Obs::Pr(o) => (!o.checks.is_empty(), o.workflows),
+                        _ => (false, None),
+                    };
+                    if recorded || seen || wf == Some(true) {
+                        self.repo_ci.insert(p.t.slot, true);
+                    } else if wf == Some(false) {
+                        self.repo_ci.entry(p.t.slot).or_insert(false);
+                    }
+                }
                 let mut out = Vec::with_capacity(round.asks.len());
                 for (ask, obs) in round.asks.iter().zip(&parsed.obs) {
                     let Some(p) = self.polls.get_mut(&ask.id) else {
@@ -481,6 +510,11 @@ impl Recorder {
                     let cx = AggCtx {
                         now,
                         zero_since: p.zero_since.unwrap_or(now),
+                        conflict: match obs {
+                            Obs::Pr(o) => o.conflict.unwrap_or(pr.conflict),
+                            _ => pr.conflict,
+                        },
+                        repo_ci: self.repo_ci.get(&p.t.slot).copied(),
                     };
                     for kind in [conflict_change(pr, obs), closed_change(pr, obs)]
                         .into_iter()
@@ -621,6 +655,13 @@ impl Recorder {
         login(&self.logins, who)
             .filter(|l| l.auth_fails >= AUTH_PERSIST)
             .and_then(|l| l.auth_since)
+    }
+
+    /// The repo of `id`'s poll is known to have no CI: a green without checks may merge.
+    pub fn no_ci(&self, id: ItemId) -> bool {
+        self.polls
+            .get(&id)
+            .is_some_and(|p| self.repo_ci.get(&p.t.slot) == Some(&false))
     }
 
     /// The live polls of `who`.
@@ -1357,7 +1398,10 @@ mod tests {
     #[test]
     fn zero_checks_green_after_10_min_from_first_zero_seen() {
         use pernix_model::RedCause;
-        let zero = body(&[&[]], None);
+        // A repo without workflow files (`wf` null) and no check seen: no CI (A3, it_80e0f27af1).
+        let mut v: serde_json::Value = serde_json::from_slice(&body(&[&[]], None)).unwrap();
+        v["data"]["i0"]["wf"] = serde_json::Value::Null;
+        let zero = serde_json::to_vec(&v).unwrap();
         let on_b = |b: Vec<u8>| {
             String::from_utf8(b)
                 .unwrap()
@@ -1394,7 +1438,7 @@ mod tests {
             Ci::Green
         );
 
-        // A new head restarts the 10 min.
+        // A new head restarts the zero-check wait.
         let t3 = at(t2, 3 * MIN);
         assert_eq!(ci_at(&mut r, t3, &zero, &mut st), Ci::Pending);
         let t4 = at(t3, 9 * MIN);
@@ -1414,7 +1458,8 @@ mod tests {
             ci_at(&mut r, at(t5, SLOW - SEC), &zero_b, &mut st),
             Ci::Pending
         );
-        assert_eq!(ci_at(&mut r, at(t5, SLOW), &zero_b, &mut st), Ci::Green);
+        // The repo ran a check above: it has CI, zero checks never turn green.
+        assert_eq!(ci_at(&mut r, at(t5, SLOW), &zero_b, &mut st), Ci::Pending);
     }
 
     #[test]

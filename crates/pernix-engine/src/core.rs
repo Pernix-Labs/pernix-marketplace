@@ -4640,7 +4640,7 @@ impl Core {
                 global: &self.settings.role_agents,
             },
         };
-        pernix_rules::merge_ready(item, &board).is_ok()
+        pernix_rules::merge_ready(item, &board, self.ci.no_ci(item.id)).is_ok()
     }
 
     /// Adds `item` to the wanted merges, or drops it when it no longer qualifies.

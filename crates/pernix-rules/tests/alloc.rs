@@ -87,7 +87,7 @@ fn queries_allocate_nothing() {
     assert_eq!(allocs(|| Box::new(1u8)), 1, "counter is live");
     assert_eq!(allocs(|| moves(&item, &actor, &b, CAP)), 0, "moves");
     assert_eq!(allocs(|| flags(&item, &b, &obs, CAP, NOW)), 0, "flags");
-    assert_eq!(allocs(|| merge_ready(&item, &b)), 0, "merge_ready");
+    assert_eq!(allocs(|| merge_ready(&item, &b, false)), 0, "merge_ready");
     assert_eq!(allocs(|| counts_toward_cap(&item)), 0, "counts_toward_cap");
     assert_eq!(allocs(|| turn(thread)), 0, "turn");
 }

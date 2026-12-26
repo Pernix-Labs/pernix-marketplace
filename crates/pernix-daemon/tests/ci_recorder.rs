@@ -520,3 +520,19 @@ async fn grant_merge_and_approve_after_recorded_green() {
     assert_eq!(pr["verdict"], "approved", "{pr}");
     assert!(pr["permission"].is_number(), "{pr}");
 }
+
+/// it_80e0f27af1: a PR with no check run in a repo with a pull request workflow stays pending
+/// past 10 min (PR #158: checks that never start, or start late, are not a green).
+#[tokio::test(flavor = "current_thread")]
+async fn zero_checks_in_repo_with_ci_stay_pending() {
+    let (d, session) = started("ci-zero", Some(&gh_ok("zero-checks.json", 0)));
+    let (h, a) = (human(&d, &session), agent(&d, "a1"));
+    let id = ci_item(&h, &a).await;
+    for ms in [CI_FIRST, 11 * MIN] {
+        d.ci_advance(&h, ms).await;
+        let now = d.clock.now().0;
+        until("polled", async || ci_row(&h).await["lastOk"] == now).await;
+    }
+    let pr = item(&h, &id).await["pr"].clone();
+    assert_eq!(pr["ci"], "pending", "{pr}");
+}

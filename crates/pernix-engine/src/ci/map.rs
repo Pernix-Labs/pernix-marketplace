@@ -18,6 +18,8 @@ pub struct Ask {
     pub head: GitSha,
     /// Set: find the open PR of this head branch instead of reading PR `number` (E8).
     pub branch: Option<Box<str>>,
+    /// Also read the repo's workflow files: asked once per repo, only for a PR with zero checks.
+    pub probe: bool,
 }
 
 /// E8: the open PRs whose head is the item's branch; only owner, repo and branch reach GitHub.
@@ -25,7 +27,10 @@ pub struct Ask {
 const FIND: &str = "i#:repository(owner:$o#,name:$r#){pullRequests(headRefName:$b#,states:[OPEN],first:20){nodes{number isCrossRepository headRefOid}}}";
 
 // `#` = ask index. `isRequired` always fetched so Q2(b) is a filter change only.
-const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeable mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}}";
+const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeable mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}@}";
+
+/// The default branch's workflow files, read into `PrObs::workflows` (it_80e0f27af1).
+const WF: &str = " wf:object(expression:\"HEAD:.github/workflows\"){...on Tree{entries{name object{...on Blob{text}}}}}";
 
 /// One GraphQL request for every ask (R2.4): `{query, variables}`, ask data in variables only.
 pub fn query(asks: &[Ask]) -> Vec<u8> {
@@ -44,7 +49,8 @@ pub fn query(asks: &[Ask]) -> Vec<u8> {
         params.push(format!(
             "$o{i}:String!,$r{i}:String!,$n{i}:Int!,$s{i}:GitObjectID!"
         ));
-        fields.push(ALIAS.replace('#', &i.to_string()));
+        let wf = if a.probe { WF } else { "" };
+        fields.push(ALIAS.replace('#', &i.to_string()).replace('@', wf));
         vars.insert(format!("n{i}"), json!(a.number));
         vars.insert(format!("s{i}"), json!(a.head.to_string()));
     }
@@ -84,6 +90,8 @@ pub struct PrObs {
     /// `mergeable`: `CONFLICTING` -> true, `MERGEABLE` -> false, `UNKNOWN` or absent -> `None`.
     pub conflict: Option<bool>,
     pub checks: Vec<RawCheck>,
+    /// Read only on a probe: some workflow file runs on pull requests.
+    pub workflows: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,12 +213,26 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
             .collect::<Result<_, _>>()?,
         Some(_) => return Err(bad),
     };
+    // No `.github/workflows` tree: `wf` is null.
+    let workflows = repo.get("wf").map(|wf| {
+        wf.get("entries")
+            .and_then(Value::as_array)
+            .is_some_and(|es| {
+                es.iter().any(|e| {
+                    let name = str_at(e, "name").unwrap_or_default();
+                    let text = e.pointer("/object/text").and_then(Value::as_str);
+                    (name.ends_with(".yml") || name.ends_with(".yaml"))
+                        && text.is_some_and(|t| t.contains("pull_request"))
+                })
+            })
+    });
     Ok(Obs::Pr(PrObs {
         state,
         head,
         merge,
         conflict,
         checks,
+        workflows,
     }))
 }
 
@@ -390,6 +412,10 @@ pub struct AggCtx {
     pub now: Millis,
     /// When the recorder first saw this PR head with zero checks (Q1, A3).
     pub zero_since: Millis,
+    /// The PR conflicts with its base: GitHub runs no pull request checks on it.
+    pub conflict: bool,
+    /// The repo has CI (`Some(true)`), has none (`Some(false)`), or is not known yet.
+    pub repo_ci: Option<bool>,
 }
 
 /// fail > running > pass over the counted checks; none counted -> `zero_checks`. The held decision point (Q1, Q2).
@@ -416,9 +442,13 @@ fn counts(_c: &RawCheck) -> bool {
     true
 }
 
-/// Q1 (b): pending until 10 min with no check, then green (A3).
+/// Q1 (b) as narrowed by it_80e0f27af1: only a repo known to have no CI, with no conflict, turns
+/// green 10 min after the first zero-check poll; otherwise pending (A3).
 fn zero_checks(cx: &AggCtx) -> Ci {
-    if cx.now.0.saturating_sub(cx.zero_since.0) >= ZERO_WAIT {
+    if !cx.conflict
+        && cx.repo_ci == Some(false)
+        && cx.now.0.saturating_sub(cx.zero_since.0) >= ZERO_WAIT
+    {
         Ci::Green
     } else {
         Ci::Pending
@@ -549,12 +579,15 @@ pub(crate) mod tests {
             merge: None,
             conflict: None,
             checks,
+            workflows: None,
         })
     }
 
     const CX: AggCtx = AggCtx {
         now: Millis(5_000),
         zero_since: Millis(0),
+        conflict: false,
+        repo_ci: Some(false),
     };
 
     /// Stored state after recording `obs` (what `record-ci` would leave).
@@ -590,14 +623,19 @@ pub(crate) mod tests {
             repo: "r".into(),
             number,
             head: sha('a'),
+            probe: false,
         }
     }
 
     #[test]
     fn query_golden_body_one_request_many_items() {
-        let body = query(&[ask(1, "o", 7), ask(2, "o2", 9)]);
-        let one = ALIAS.replace('#', "0");
-        let two = ALIAS.replace('#', "1");
+        let probe = Ask {
+            probe: true,
+            ..ask(2, "o2", 9)
+        };
+        let body = query(&[ask(1, "o", 7), probe]);
+        let one = ALIAS.replace('#', "0").replace('@', "");
+        let two = ALIAS.replace('#', "1").replace('@', WF);
         let q = format!(
             "query($o0:String!,$r0:String!,$n0:Int!,$s0:GitObjectID!,$o1:String!,$r1:String!,$n1:Int!,$s1:GitObjectID!){{rateLimit{{limit remaining resetAt}} {one} {two}}}"
         );
@@ -609,9 +647,15 @@ pub(crate) mod tests {
         assert_eq!(String::from_utf8(body).unwrap(), want);
         assert!(one.starts_with("i0:repository(owner:$o0,name:$r0){pullRequest(number:$n0)"));
         assert!(one.contains("isRequired(pullRequestNumber:$n0)"));
-        let open = one.matches('{').count() + one.matches('(').count();
-        let close = one.matches('}').count() + one.matches(')').count();
-        assert_eq!(open, close, "balanced selection");
+        for f in [&one, &two] {
+            let open = f.matches('{').count() + f.matches('(').count();
+            let close = f.matches('}').count() + f.matches(')').count();
+            assert_eq!(open, close, "balanced selection");
+        }
+        assert!(
+            two.ends_with(&format!("{WF}}}")),
+            "wf inside the repository"
+        );
     }
 
     #[test]
@@ -901,6 +945,7 @@ pub(crate) mod tests {
                 merge,
                 conflict: None,
                 checks: vec![raw("a", CheckState::Pass)],
+                workflows: None,
             })
         };
         let open = pr(Ci::Pending);
@@ -965,6 +1010,8 @@ pub(crate) mod tests {
             let cx = AggCtx {
                 now: Millis(n * 600_000),
                 zero_since: Millis(0),
+                conflict: false,
+                repo_ci: Some(true),
             };
             if let Decision::Record {
                 kind:
