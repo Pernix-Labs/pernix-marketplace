@@ -8,9 +8,9 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, AgentRole, Coord, DagVerdict, LineRange, RoleAgent, parse_coord};
 use pernix_model::{
     AttachmentId, Category, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason,
-    GitSha, Handle, ItemId, ItemType, MessageId, ModelName, NewDependency, NoteId, PostId,
-    PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status, TaskId,
-    ThreadId, Until, Verdict, Via, WorktreeFate,
+    GitSha, Handle, ItemId, ItemPart, ItemType, MessageId, ModelName, NewDependency, NoteId,
+    PostId, PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status,
+    TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -303,6 +303,51 @@ pub enum Expert {
     Wait(ExpertWait),
     /// Stop a question still running and close the expert's terminal
     Stop(ExpertStop),
+    /// Assign an expert to an item, or to one part of it
+    Assign(ExpertAssign),
+    /// Change an expert assigned to an item: another expert, another part, or both
+    Change(ExpertChange),
+    /// Unassign an expert from an item
+    Unassign(ExpertUnassign),
+}
+
+/// `pernix expert assign <name> --item <id> [--part <part>]` (it_6ecb454421 D11, D12).
+#[derive(Debug, Args)]
+pub struct ExpertAssign {
+    /// The expert's name.
+    pub name: String,
+    /// Item to assign it to (`it_...`).
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// Part of the item: whole, requirements, design, test-cases or tasks.
+    #[arg(long, value_parser = de::<ItemPart>, default_value = "whole")]
+    pub part: ItemPart,
+}
+
+/// `pernix expert change <name> --item <id> [--to <name>] [--part <part>]`: needs `--to` or `--part`.
+#[derive(Debug, Args)]
+pub struct ExpertChange {
+    /// The name of the expert assigned to the item.
+    pub name: String,
+    /// Item the expert is assigned to (`it_...`).
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
+    /// The expert that takes the row instead.
+    #[arg(long, value_name = "name")]
+    pub to: Option<String>,
+    /// Part of the item: whole, requirements, design, test-cases or tasks. Default: the current part.
+    #[arg(long, value_parser = de::<ItemPart>)]
+    pub part: Option<ItemPart>,
+}
+
+/// `pernix expert unassign <name> --item <id>`.
+#[derive(Debug, Args)]
+pub struct ExpertUnassign {
+    /// The name of the expert assigned to the item.
+    pub name: String,
+    /// Item the expert is assigned to (`it_...`).
+    #[arg(long, value_parser = de::<ItemId>)]
+    pub item: ItemId,
 }
 
 /// `pernix expert ask <name> --item <id> ... (<question> | -)` (experts D2, D6a).

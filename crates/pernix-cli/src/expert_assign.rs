@@ -1,0 +1,322 @@
+//! `pernix expert assign`, `change`, `unassign` and `list --item` (it_6ecb454421 D5, D8, D11, D12,
+//! Appendix B "CLI"): the item's experts through `GET` and `POST /api/items/{id}/experts`. pernixd
+//! checks rights and states; the expert-run guard is in `http::request`.
+
+use std::fmt::Write as _;
+use std::io::Write;
+
+use pernix_model::wire::{ErrorKind, ExpertView};
+use pernix_model::{
+    AssignedExpert, ExpertAssignPost, ExpertRowState, ItemExperts, ItemId, ItemPart,
+    ProjectEventId, RuleError, SuggestReason, same_name,
+};
+use serde_json::{Value, json};
+
+use crate::cli::{ExpertAssign, ExpertChange, ExpertUnassign, Global};
+use crate::exit::{self, Local};
+use crate::expert::{self, States};
+use crate::http::Method;
+use crate::project::{self, Daemon};
+
+/// The rows a name is looked up in: the project's live experts, or the item's assigned rows.
+enum Among<'a, 'b> {
+    Project(&'a [ExpertView<'b>]),
+    Assigned(&'a [AssignedExpert]),
+}
+
+/// The expert a name stands for: its id, its name as shown, and the part of an assigned row.
+struct Picked {
+    expert: ProjectEventId,
+    name: Box<str>,
+    part: Option<ItemPart>,
+}
+
+/// The name step: `assign` and `--to` take a live project expert; `change` and `unassign` take an
+/// assigned row, the live one first.
+fn resolve_name(among: &Among<'_, '_>, name: &str, err: &mut dyn Write) -> Result<Picked, u8> {
+    match among {
+        Among::Project(list) => {
+            let e = expert::named(list, name, err)?;
+            Ok(Picked {
+                expert: e.id,
+                name: e.name.into(),
+                part: None,
+            })
+        }
+        Among::Assigned(rows) => {
+            let hits: Vec<&AssignedExpert> =
+                rows.iter().filter(|a| same_name(&a.name, name)).collect();
+            let live: Vec<&AssignedExpert> = hits
+                .iter()
+                .copied()
+                .filter(|a| a.state == ExpertRowState::Here)
+                .collect();
+            let row = match (live.len(), hits.len()) {
+                (1, _) => live[0],
+                (0, 1) => hits[0],
+                (0, 0) => {
+                    let text = RuleError::ExpertNotAssigned { name: name.into() }.to_string();
+                    let _ = writeln!(err, "{text}");
+                    return Err(exit::code(ErrorKind::Rule));
+                }
+                _ => {
+                    let _ = writeln!(
+                        err,
+                        "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
+                    );
+                    return Err(exit::code(ErrorKind::Rule));
+                }
+            };
+            Ok(Picked {
+                expert: row.expert,
+                name: row.name.clone(),
+                part: Some(row.part),
+            })
+        }
+    }
+}
+
+/// `GET /api/items/{id}/experts`, parsed.
+fn item_view(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<ItemExperts, u8> {
+    let body = d.answer(
+        Method::Get,
+        &format!("/api/items/{item}/experts"),
+        &[],
+        None,
+        err,
+    )?;
+    serde_json::from_slice(&body).map_err(|_| project::internal(err))
+}
+
+/// `POST /api/items/{id}/experts` with one key per attempt: `done` on success, the view with
+/// `--json`.
+fn send(
+    d: &Daemon,
+    item: ItemId,
+    post: &ExpertAssignPost,
+    done: &str,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let k = project::idem_key(global).ok_or_else(|| {
+        let _ = writeln!(err, "no entropy for an idempotency key; pass --key");
+        Local::Local.code()
+    })?;
+    // shortcut: wire bodies have no fallible serialize path.
+    let json = serde_json::to_vec(post).unwrap_or_default();
+    let body = d.answer(
+        Method::Post,
+        &format!("/api/items/{item}/experts"),
+        &json,
+        Some(&k),
+        err,
+    )?;
+    if global.json {
+        return expert::line(out, &String::from_utf8_lossy(&body));
+    }
+    expert::line(out, done)
+}
+
+pub(crate) fn assign(
+    d: &Daemon,
+    key: &str,
+    a: &ExpertAssign,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let v = expert::project_value(d, key, err)?;
+    let list = expert::experts_or_internal(&v, err)?;
+    let pick = resolve_name(&Among::Project(&list), &a.name, err)?;
+    let post = ExpertAssignPost::Assign {
+        expert: pick.expert,
+        part: a.part,
+    };
+    let done = format!(
+        "Assigned \"{}\" to {} on {}",
+        pick.name,
+        part_word(a.part),
+        a.item
+    );
+    send(d, a.item, &post, &done, global, out, err)
+}
+
+pub(crate) fn change(
+    d: &Daemon,
+    key: &str,
+    a: &ExpertChange,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    if a.to.is_none() && a.part.is_none() {
+        return Err(project::usage(err, "change needs --to or --part"));
+    }
+    let view = item_view(d, a.item, err)?;
+    let from = resolve_name(&Among::Assigned(&view.assigned), &a.name, err)?;
+    let (to, to_name) = match &a.to {
+        None => (from.expert, from.name.clone()),
+        Some(name) => {
+            let v = expert::project_value(d, key, err)?;
+            let list = expert::experts_or_internal(&v, err)?;
+            let pick = resolve_name(&Among::Project(&list), name, err)?;
+            (pick.expert, pick.name)
+        }
+    };
+    // Without `--part` the row keeps its part (a `--to` change does not move it to whole item).
+    let part = a.part.or(from.part).unwrap_or(ItemPart::Whole);
+    let post = ExpertAssignPost::Change {
+        from: from.expert,
+        to,
+        part,
+    };
+    let done = format!(
+        "Changed \"{}\" to \"{}\" for {} on {}",
+        from.name,
+        to_name,
+        part_word(part),
+        a.item
+    );
+    send(d, a.item, &post, &done, global, out, err)
+}
+
+pub(crate) fn unassign(
+    d: &Daemon,
+    a: &ExpertUnassign,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let view = item_view(d, a.item, err)?;
+    let from = resolve_name(&Among::Assigned(&view.assigned), &a.name, err)?;
+    let post = ExpertAssignPost::Unassign {
+        expert: from.expert,
+    };
+    let done = format!("Unassigned \"{}\" from {}", from.name, a.item);
+    send(d, a.item, &post, &done, global, out, err)
+}
+
+/// `list --item <id>`: "Assigned:" with part and state, "Others:" with the suggestion reason; with
+/// `--json` each expert gains `assignment` or `suggested`, and a removed assigned expert its own entry.
+pub(crate) fn list_item(
+    d: &Daemon,
+    item: ItemId,
+    list: &[ExpertView<'_>],
+    states: &States,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let view = item_view(d, item, err)?;
+    let assigned = |id: ProjectEventId| view.assigned.iter().find(|a| a.expert == id);
+    if global.json {
+        let mut rows: Vec<Value> = list
+            .iter()
+            .map(|e| {
+                let mut v = expert::listed_value(e, states);
+                if let Some(o) = v.as_object_mut() {
+                    if let Some(a) = assigned(e.id) {
+                        o.insert("assignment".into(), assignment_json(a));
+                    }
+                    if let Some(g) = view.suggested.iter().find(|g| g.expert == e.id) {
+                        o.insert(
+                            "suggested".into(),
+                            json!({"word": g.reason.word, "in": g.reason.place}),
+                        );
+                    }
+                }
+                v
+            })
+            .collect();
+        rows.extend(
+            view.assigned
+                .iter()
+                .filter(|a| a.state == ExpertRowState::RemovedProject)
+                .map(|a| {
+                    json!({
+                        "expert": a.expert,
+                        "name": a.name,
+                        "description": a.description,
+                        "agent": a.agent,
+                        "model": a.model,
+                        "assignment": assignment_json(a),
+                    })
+                }),
+        );
+        return expert::line(out, &expert::to_json(&rows));
+    }
+    let mut s = format!(
+        "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n"
+    );
+    if !view.assigned.is_empty() {
+        s.push_str("Assigned:\n");
+        for a in &view.assigned {
+            let (state, cant) = match a.state {
+                ExpertRowState::Here => (
+                    "",
+                    expert::mark(&expert::availability_for(&a.agent, states)),
+                ),
+                ExpertRowState::RemovedProject => (", removed from the project", String::new()),
+            };
+            let _ = writeln!(
+                s,
+                "  {} ({}{state}){cant}: {}",
+                a.name,
+                part_label(a.part),
+                a.description
+            );
+        }
+    }
+    if list.is_empty() && view.assigned.is_empty() {
+        s.push_str("No experts in this project. Only the human or the foreman can add one.\n");
+    }
+    let others: Vec<&ExpertView<'_>> = list.iter().filter(|e| assigned(e.id).is_none()).collect();
+    if !others.is_empty() {
+        s.push_str("Others:\n");
+        for e in others {
+            let sug = view
+                .suggested
+                .iter()
+                .find(|g| g.expert == e.id)
+                .map_or_else(String::new, |g| {
+                    format!(" (suggested: {})", reason(&g.reason))
+                });
+            let cant = expert::mark(&expert::availability_for(e.agent, states));
+            let _ = writeln!(s, "  {}{sug}{cant}: {}", e.name, e.description);
+        }
+    }
+    expert::write_out(out, &s)
+}
+
+/// `assignment` of a `--json` entry (it_6ecb454421 "Data and wire changes").
+fn assignment_json(a: &AssignedExpert) -> Value {
+    json!({"part": a.part, "by": a.by, "at": a.at, "state": a.state})
+}
+
+/// The reason a suggestion gives, as the CLI shows it: "the title mentions Index".
+fn reason(r: &SuggestReason) -> String {
+    format!("the {} mentions {}", r.place, r.word)
+}
+
+/// A part as the done lines name it: "design", "whole item".
+fn part_word(p: ItemPart) -> &'static str {
+    match p {
+        ItemPart::Whole => "whole item",
+        ItemPart::Requirements => "requirements",
+        ItemPart::Design => "design",
+        ItemPart::TestCases => "test cases",
+        ItemPart::Tasks => "tasks",
+    }
+}
+
+/// A part with its role, as the list shows it: "design, architect", "whole item".
+fn part_label(p: ItemPart) -> &'static str {
+    match p {
+        ItemPart::Whole => "whole item",
+        ItemPart::Requirements => "requirements, product",
+        ItemPart::Design => "design, architect",
+        ItemPart::TestCases => "test cases, qa",
+        ItemPart::Tasks => "tasks, team lead",
+    }
+}

@@ -22,6 +22,7 @@ use crate::cli::{
     ExpertVerify, ExpertWrite, Global,
 };
 use crate::exit::{self, Local};
+use crate::expert_assign;
 use crate::http::Method;
 use crate::out::{self, actor, utc};
 use crate::project::{self, Daemon};
@@ -65,13 +66,16 @@ fn flow(
         Expert::Add(w) => add(&d, &key(err)?, w, global, out, err),
         Expert::Edit(e) => edit(&d, &key(err)?, e, global, out, err),
         Expert::Rm(r) => rm(&d, &key(err)?, r, global, out, err),
+        Expert::Assign(x) => expert_assign::assign(&d, &key(err)?, x, global, out, err),
+        Expert::Change(x) => expert_assign::change(&d, &key(err)?, x, global, out, err),
+        Expert::Unassign(x) => expert_assign::unassign(&d, x, global, out, err),
     }
 }
 
 // ---- reads ----
 
 /// `GET /api/project` of `key`, parsed.
-fn project_value(d: &Daemon, key: &str, err: &mut dyn Write) -> Result<Value, u8> {
+pub(crate) fn project_value(d: &Daemon, key: &str, err: &mut dyn Write) -> Result<Value, u8> {
     let path = format!("/api/project?project={}", build::pct(key));
     let body = d.answer(Method::Get, &path, &[], None, err)?;
     serde_json::from_slice(&body).map_err(|_| project::internal(err))
@@ -123,7 +127,10 @@ pub(crate) fn named<'a, 'b>(
     }
 }
 
-fn experts_or_internal<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<ExpertView<'a>>, u8> {
+pub(crate) fn experts_or_internal<'a>(
+    v: &'a Value,
+    err: &mut dyn Write,
+) -> Result<Vec<ExpertView<'a>>, u8> {
     experts(v).ok_or_else(|| project::internal(err))
 }
 
@@ -217,6 +224,9 @@ fn list(
     let v = project_value(d, key, err)?;
     let list = experts_or_internal(&v, err)?;
     let states = read_states(d);
+    if let Some(item) = l.item {
+        return expert_assign::list_item(d, item, &list, &states, global, out, err);
+    }
     if global.json {
         let listed: Vec<_> = list
             .iter()
@@ -253,9 +263,9 @@ fn list(
 
 /// Each expert agent's state from `GET /api/experts/availability` (expert-settings D9). A failed read
 /// is empty: every agent `unknown`, no mark, and the command still exits 0.
-type States = BTreeMap<String, ExpertAvailability>;
+pub(crate) type States = BTreeMap<String, ExpertAvailability>;
 
-fn read_states(d: &Daemon) -> States {
+pub(crate) fn read_states(d: &Daemon) -> States {
     d.answer(
         Method::Get,
         "/api/experts/availability",
@@ -277,27 +287,41 @@ struct Listed<'a, 'b> {
 }
 
 #[derive(Serialize)]
-struct Availability {
+pub(crate) struct Availability {
     state: ExpertAvailability,
     /// The text after "can't run:", `None` when the expert can run or the state is unknown.
     reason: Option<String>,
 }
 
+/// `e` as `--json` shows it: its record and availability.
+pub(crate) fn listed_value(e: &ExpertView<'_>, states: &States) -> Value {
+    serde_json::to_value(Listed {
+        expert: e,
+        availability: availability_of(e, states),
+    })
+    .unwrap_or_default()
+}
+
 fn availability_of(e: &ExpertView<'_>, states: &States) -> Availability {
+    availability_for(e.agent, states)
+}
+
+/// The availability of an expert's agent `agent`; unknown when the read did not list it.
+pub(crate) fn availability_for(agent: &str, states: &States) -> Availability {
     let state = states
-        .get(e.agent)
+        .get(agent)
         .copied()
         .unwrap_or(ExpertAvailability::Unknown);
     let reason = match state {
-        ExpertAvailability::NotInstalled => Some(format!("{} is not installed", e.agent)),
-        ExpertAvailability::SignedOut => Some(format!("{} is signed out", e.agent)),
+        ExpertAvailability::NotInstalled => Some(format!("{agent} is not installed")),
+        ExpertAvailability::SignedOut => Some(format!("{agent} is signed out")),
         ExpertAvailability::Ok | ExpertAvailability::Unknown => None,
     };
     Availability { state, reason }
 }
 
 /// The text mark of an expert that can't run: ` (can't run: claude is signed out)`.
-fn mark(a: &Availability) -> String {
+pub(crate) fn mark(a: &Availability) -> String {
     a.reason
         .as_ref()
         .map_or_else(String::new, |r| format!(" (can't run: {r})"))
@@ -788,16 +812,16 @@ fn verify(
 
 // ---- output ----
 
-fn to_json<T: serde::Serialize>(v: &T) -> String {
+pub(crate) fn to_json<T: serde::Serialize>(v: &T) -> String {
     // shortcut: wire views have no fallible serialize path.
     serde_json::to_string(v).unwrap_or_default()
 }
 
-fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+pub(crate) fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     writeln!(out, "{s}").map_err(|_| Local::Local.code())
 }
 
-fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+pub(crate) fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     out.write_all(s.as_bytes()).map_err(|_| Local::Local.code())
 }
 

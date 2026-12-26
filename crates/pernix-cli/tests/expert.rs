@@ -399,18 +399,312 @@ fn list_marks_an_expert_that_cannot_run() {
         ]),
         0,
     );
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
     install(&mut d, &fakes, &[]);
     let text = expect(
         &d,
         &fakes,
         &[],
-        &ex(&["expert", "list", "--item", "it_0123456789"]),
+        &ex(&["expert", "list", "--item", &item]),
         0,
     );
     assert_eq!(
         text,
-        "Experts for it_0123456789. Ask with: pernix expert ask \"<name>\" --item it_0123456789 \"<question>\"\n\
-         Others:\n  PostgreSQL DBA (can't run: claude is not installed): Schema design\n"
+        format!(
+            "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n\
+             Others:\n  PostgreSQL DBA (can't run: claude is not installed): Schema design\n"
+        )
+    );
+}
+
+/// Foreman assigns, changes and unassigns an expert on an item; `list --item` shows the rows, a
+/// suggestion and a removed expert, as text and as JSON (it_6ecb454421 R6.1-R6.5, Appendix B).
+#[test]
+fn item_experts_assign_change_unassign_and_list() {
+    let (d, fakes) = world("item-experts");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    for (name, about) in [("PostgreSQL DBA", "Schema design"), ("Index DBA", "Tuning")] {
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &ex(&["expert", "add", name, "--about", about, "--persona", "b"]),
+            0,
+        );
+    }
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let header = format!(
+        "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n"
+    );
+    // The harness clock does not advance: lines of one item at one time fold in key order (D2),
+    // so each write gets a key larger than the one before it.
+    let assign = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--key",
+            "t01",
+        ]),
+        0,
+    );
+    assert_eq!(
+        assign,
+        format!("Assigned \"PostgreSQL DBA\" to whole item on {item}\n")
+    );
+    let list = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "list", "--item", &item]),
+        0,
+    );
+    assert_eq!(
+        list,
+        format!(
+            "{header}Assigned:\n  PostgreSQL DBA (whole item): Schema design\n\
+             Others:\n  Index DBA (suggested: the title mentions Index): Tuning\n"
+        )
+    );
+    let change = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "change",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--to",
+            "Index DBA",
+            "--key",
+            "t02",
+        ]),
+        0,
+    );
+    assert_eq!(
+        change,
+        format!("Changed \"PostgreSQL DBA\" to \"Index DBA\" for whole item on {item}\n")
+    );
+    let list = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "list", "--item", &item]),
+        0,
+    );
+    assert_eq!(
+        list,
+        format!(
+            "{header}Assigned:\n  Index DBA (whole item): Tuning\n\
+             Others:\n  PostgreSQL DBA: Schema design\n"
+        )
+    );
+    let un = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "unassign",
+            "Index DBA",
+            "--item",
+            &item,
+            "--key",
+            "t03",
+        ]),
+        0,
+    );
+    assert_eq!(un, format!("Unassigned \"Index DBA\" from {item}\n"));
+
+    // A removed assigned expert keeps its own JSON entry; the live one keeps its suggestion.
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--key",
+            "t04",
+        ]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "rm", "PostgreSQL DBA"]),
+        0,
+    );
+    let json: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list", "--item", &item]),
+        0,
+    ))
+    .expect("json");
+    let rows = json.as_array().expect("array");
+    assert_eq!(rows.len(), 2, "{json}");
+    let removed = rows
+        .iter()
+        .find(|r| r["name"] == "PostgreSQL DBA")
+        .expect("removed row");
+    assert_eq!(removed["assignment"]["state"], "removed-project");
+    assert_eq!(removed["assignment"]["part"], "whole");
+    assert!(removed.get("availability").is_none(), "{removed}");
+    let live = rows
+        .iter()
+        .find(|r| r["name"] == "Index DBA")
+        .expect("live row");
+    assert_eq!(live["suggested"], json!({"word": "Index", "in": "title"}));
+    assert!(live.get("assignment").is_none(), "{live}");
+}
+
+/// Refusals name the reason: a part the item lacks, an assigned expert, a change with no
+/// `--to` or `--part`, another agent, and the expert-run guard (it_6ecb454421 R1.2-R1.7, R6.5).
+#[test]
+fn item_expert_refusals_name_the_reason() {
+    let (d, fakes) = world("item-expert-refusals");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--about",
+            "Schema design",
+            "--persona",
+            "b",
+        ]),
+        0,
+    );
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "assign", "PostgreSQL DBA", "--item", &item]),
+        0,
+    );
+    let no_part = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "change",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--part",
+            "design",
+        ]),
+        10,
+    );
+    assert!(
+        no_part.ends_with("This item has no such part. Pick another one.\n"),
+        "{no_part}"
+    );
+    let usage = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "change", "PostgreSQL DBA", "--item", &item]),
+        2,
+    );
+    assert!(usage.contains("change needs --to or --part"), "{usage}");
+    let again = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "assign", "PostgreSQL DBA", "--item", &item]),
+        10,
+    );
+    assert!(
+        again
+            .ends_with("\"PostgreSQL DBA\" is already assigned to this item. Change it instead.\n"),
+        "{again}"
+    );
+    let missing = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "unassign", "Mongo DBA", "--item", &item]),
+        10,
+    );
+    assert_eq!(
+        missing,
+        "\"Mongo DBA\" is not assigned to this item any more.\n"
+    );
+
+    let w = worker();
+    let w = env_ref(&w);
+    let other = refused(
+        &d,
+        &fakes,
+        &w,
+        &ex(&["expert", "assign", "PostgreSQL DBA", "--item", &item]),
+        10,
+    );
+    assert!(
+        other.ends_with("Only the human or the foreman can assign experts. Ask the foreman.\n"),
+        "{other}"
+    );
+
+    let mut guard = env.clone();
+    guard.push(("PERNIX_EXPERT_RUN", "cs_0123456789"));
+    assert_eq!(
+        refused(
+            &d,
+            &fakes,
+            &guard,
+            &ex(&["expert", "unassign", "PostgreSQL DBA", "--item", &item]),
+            10,
+        ),
+        "An expert can't change the board. Read commands still work.\n"
     );
 }
 
