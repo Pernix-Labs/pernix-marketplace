@@ -436,8 +436,8 @@ fn draft(
         if let Some(e) = &f.effort {
             let _ = writeln!(s, "Effort: {}", e.as_str());
         }
-        let instructions: Vec<_> = f.instructions.split_whitespace().collect();
-        let _ = writeln!(s, "Instructions: {}", instructions.join(" "));
+        // Last field: its line breaks stay as Claude wrote them.
+        let _ = writeln!(s, "Instructions: {}", f.instructions.trim());
         return write_out(out, &s);
     }
     let (code, msg) = match v["error"].as_str() {

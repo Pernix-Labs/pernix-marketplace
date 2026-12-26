@@ -37,6 +37,7 @@ const INSTRUCTIONS_HELP =
 const PROMPT_HELP = "Claude fills in the form. You can change anything before you save.";
 const NOTHING = "Nothing changed. What you entered stays.";
 const LOST = "Lost the connection to Pernix. Try again.";
+const FILL_FAILED = "Couldn't fill in the form. Try again or fill it in yourself.";
 const REPLY_ERRORS: Record<string, string> = {
   "signed-out": "Claude is signed out on this computer. Sign in and try again.",
   "bad-reply": "Claude's reply didn't fit the form. Try again or fill it in yourself.",
@@ -57,7 +58,7 @@ export function fillFailed(
     );
   if (f.type === "api" && f.error.kind === "draft-busy")
     return "Another fill-in is running. Try again when it ends.";
-  return f.type === "api" ? refused(f).text : LOST;
+  return f.type === "api" ? FILL_FAILED : LOST;
 }
 
 export function refused(f: Fail): { key?: Key; text: string } {
