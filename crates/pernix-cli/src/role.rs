@@ -283,12 +283,14 @@ fn flags(
 
 /// opencode's `<model>#<effort>`; an effort needs a model, and a model with `#` takes none.
 fn opencode_model(model: Option<&str>, effort: Option<&str>) -> Result<Option<String>, RoleError> {
-    match (model, effort) {
-        (None, None) => Ok(None),
-        (None, Some(_)) => Err(RoleError::Value {
+    if pernix_model::expert::effort_without_model("opencode", model.is_some(), effort.is_some()) {
+        return Err(RoleError::Value {
             field: "effort",
-            why: "opencode takes an effort only with a model",
-        }),
+            why: pernix_rules::project::EFFORT_WITHOUT_MODEL,
+        });
+    }
+    match (model, effort) {
+        (None, _) => Ok(None),
         (Some(m), Some(_)) if m.contains('#') => Err(RoleError::Value {
             field: "model",
             why: "already names an effort after #",

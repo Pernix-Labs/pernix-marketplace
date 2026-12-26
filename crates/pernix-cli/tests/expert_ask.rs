@@ -885,6 +885,25 @@ fn stop_by_asker_foreman_and_another_agent() {
     assert_eq!(t["turns"][0]["answer"], "Late.", "{t}");
 }
 
+/// F1: stop after an answered turn closes the idle chat's terminal and exits 0.
+#[cfg(unix)]
+#[test]
+fn stop_after_an_answered_turn_closes_the_terminal() {
+    let w = world("ask-stop-idle");
+    w.script(&turn(&w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let cs = w.sessions()[0]["id"].as_str().expect("cs").to_owned();
+    w.script(&turn(&w, &[], &[list(true)]));
+    let o = w.run(&w.asker(), &["expert", "stop", &cs]);
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(
+        text(&o.stdout),
+        format!("Chat {cs} has no open turn. Closed its terminal.\n")
+    );
+    assert!(w.calls().contains(&close_key()), "{:#?}", w.calls());
+}
+
 /// (h) A good terminal list without the handle ends the turn `failed: closed`; a failing list
 /// leaves it open.
 #[cfg(unix)]
@@ -1442,6 +1461,28 @@ fn idle_expert_terminal_closes_before_a_new_chat() {
         &[list(true)],
     ));
     let o = w.ask(&[], "Another topic?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let calls = w.calls();
+    assert_eq!(calls[0], close_key(), "{calls:#?}");
+    assert!(calls[1].starts_with(CREATE), "{calls:#?}");
+}
+
+/// F2: a human asker (a pane without a claim) gets the same: the turn has no handle, the chats
+/// file notes that this pane opened the terminal.
+#[cfg(unix)]
+#[test]
+fn human_askers_idle_expert_terminal_closes_before_a_new_chat() {
+    let w = world("ask-idle-close-human");
+    let mut human = w.asker();
+    human.retain(|(k, _)| *k != "ORCA_PANE_KEY");
+    let ask = |q: &str| {
+        w.script(&turn(&w, &[ps("done", SENT + 100, "Yes.")], &[list(true)]));
+        w.run(&human, &["expert", "ask", NAME, "--item", &w.item, q])
+    };
+    let o = ask("Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert_eq!(w.sessions()[0]["turns"][0]["asker"], "human");
+    let o = ask("Another topic?");
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
     let calls = w.calls();
     assert_eq!(calls[0], close_key(), "{calls:#?}");

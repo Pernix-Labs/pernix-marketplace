@@ -742,6 +742,9 @@ fn form_id(err: &mut dyn Write) -> Result<String, u8> {
 }
 
 /// A draft refused before any run: the approved text of its kind, else the daemon's own line.
+/// Review round 2 API-1: the draft's 503 when Orca lists no expert agent.
+const NO_EXPERT_AGENT: &str = "No expert agent is installed on this computer. Install claude, codex, opencode or antigravity.";
+
 fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
     let v: Option<Value> = serde_json::from_slice(body).ok();
     match v.as_ref().and_then(|v| v["kind"].as_str()) {
@@ -764,6 +767,10 @@ fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
                 "AI help no longer works with {agent}. Choose another with `pernix settings ai-help --agent`."
             );
             exit::code(ErrorKind::AiHelpAgent)
+        }
+        Some("unavailable") if refused_agent(v.as_ref()) == "expert-agents" => {
+            let _ = writeln!(err, "{NO_EXPERT_AGENT}");
+            exit::code(ErrorKind::Unavailable)
         }
         _ => out::error(err, body).unwrap_or_else(|l| {
             let _ = writeln!(err, "internal: undecodable error body from pernixd");

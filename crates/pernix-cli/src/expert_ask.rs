@@ -239,7 +239,10 @@ pub(crate) fn ask(
         }
         None => {
             if prior.is_none() {
-                close_idle(&exe, me, &sessions);
+                let text = chats
+                    .as_deref()
+                    .and_then(|f| std::fs::read_to_string(f).ok());
+                close_idle(&exe, me, &sessions, text.as_deref().unwrap_or_default());
             }
             if let Some(s) = prior {
                 text = replay(s, &text);
@@ -694,11 +697,19 @@ fn ask_again(name: &str, item: ItemId, cs: Option<ConsultId>) -> String {
 }
 
 /// D16 5: before a new consultation's terminal, the asker's other expert terminals with no open
-/// turn close (one idle expert terminal per asker).
-fn close_idle(exe: &Path, me: &str, sessions: &[ConsultSessionView<'_>]) {
+/// turn close (one idle expert terminal per asker). A terminal is also mine when `chats` (the
+/// chats file) notes that this pane opened it: a human asker's turn carries no handle.
+fn close_idle(exe: &Path, me: &str, sessions: &[ConsultSessionView<'_>], chats: &str) {
     for s in sessions {
         let last = s.turns.last();
-        let mine = matches!(last.map(|t| &t.asker), Some(ActorView::Agent { handle, .. }) if *handle == me);
+        let opened = |h: &str| {
+            chats
+                .lines()
+                .filter_map(Opened::parse)
+                .any(|o| o.terminal == h && o.asker == me)
+        };
+        let mine = matches!(last.map(|t| &t.asker), Some(ActorView::Agent { handle, .. }) if *handle == me)
+            || s.terminal.is_some_and(opened);
         if let Some(h) = s.terminal
             && mine
             && last.is_none_or(|t| !open(t))
@@ -845,13 +856,27 @@ pub(crate) fn stop(
         .and_then(|x| x.terminal)
         .map(str::to_owned);
     let path = format!("/api/items/{item}/consultations/{}/stop", s.session);
-    let b = d.answer(Method::Post, &path, b"{}", None, err)?;
-    let end: ConsultLine = serde_json::from_slice(&b).map_err(|_| project::internal(err))?;
-    if let (Some(h), Some(exe)) = (handle, orca_write::orca_source(cfg!(feature = "fake"), env))
-        && listed(&exe, &h) != Some(false)
-    {
-        close_expert_terminal(&exe, &h);
+    let (head, b) = d.reply(Method::Post, &path, b"{}", None, err)?;
+    let close = |h: Option<String>| {
+        if let (Some(h), Some(exe)) = (h, orca_write::orca_source(cfg!(feature = "fake"), env))
+            && listed(&exe, &h) != Some(false)
+        {
+            close_expert_terminal(&exe, &h);
+        }
+    };
+    // F1: an idle chat has no turn to stop; its terminal still closes.
+    if head.status != 200 && no_open_turn(&b) {
+        close(handle);
+        let _ = writeln!(
+            out,
+            "Chat {} has no open turn. Closed its terminal.",
+            s.session
+        );
+        return Ok(());
     }
+    let b = d.ok_body(&path, &head, b, err)?;
+    let end: ConsultLine = serde_json::from_slice(&b).map_err(|_| project::internal(err))?;
+    close(handle);
     let name = before
         .iter()
         .find(|x| x.id == s.session)
@@ -861,6 +886,25 @@ pub(crate) fn stop(
         .find(|x| x.id == s.session)
         .map_or(String::new(), |x| x.expert_agent.to_string());
     print_end(d, item, &name, &agent, &end, false, false, out, err)
+}
+
+/// The route's `no open turn` refusal.
+fn no_open_turn(body: &[u8]) -> bool {
+    use pernix_model::wire::{Error, ErrorDetail};
+    use pernix_model::{ConsultRefusal, RuleError};
+    use serde::Deserialize as _;
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    matches!(
+        Error::deserialize(&v).map(|e| e.detail),
+        Ok(ErrorDetail::Rule(r)) if matches!(
+            *r,
+            RuleError::Consult {
+                code: ConsultRefusal::NoOpenTurn
+            }
+        )
+    )
 }
 
 // ---- the wait loop ----

@@ -1172,6 +1172,41 @@ fn edit_renames_and_keeps_the_creator() {
     );
 }
 
+/// TC3: Settings' Edit sends the agent each time. An edit that keeps the stored agent passes
+/// when that agent is no longer installed; a changed agent that is not installed is refused.
+#[test]
+fn edit_keeps_an_agent_that_is_no_longer_installed() {
+    let (mut d, fakes) = world("expert-edit-gone");
+    add_postgres(&d, &fakes);
+    d.clock.advance(1_000);
+    let x: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["--json", "expert", "show", "PostgreSQL DBA"]),
+        0,
+    ))
+    .expect("json");
+    install(&mut d, &fakes, &["codex"]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let edit = |key: &str, agent: &str| {
+        let body = json!({"kind": "edit-expert", "expert": x["id"], "description": "Indexes",
+            "agent": {"agent": agent, "model": x["model"], "effort": x["effort"]}});
+        rt.block_on(
+            d.cli()
+                .header("idempotency-key", key)
+                .post_json(&format!("/api/project/commands?project={KEY}"), &body),
+        )
+    };
+    let r = edit("tc3-keep", "claude");
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let r = edit("tc3-change", "opencode");
+    assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(&r.body));
+}
+
 /// `draft` prints the fields as text and as `--json`, from the prompt argument and from stdin,
 /// and saves no expert.
 #[cfg(unix)]

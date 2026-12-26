@@ -40,6 +40,8 @@ const INSTRUCTIONS_HELP =
 const PROMPT_HELP = "AI fills in the form. You can change anything before you save.";
 const NOTHING = "Nothing changed. What you entered stays.";
 const LOST = "Lost the connection to Pernix. Try again.";
+const NO_EXPERT_AGENT =
+  "No expert agent is installed on this computer. Install claude, codex, opencode or antigravity.";
 const FILL_FAILED = "Couldn't fill in the form. Try again or fill it in yourself.";
 // Each text names the agent the reply line carries, which is the agent that ran (assist-agent D11).
 const REPLY_ERRORS: Record<string, (agent: string) => string> = {
@@ -70,6 +72,12 @@ export function fillFailed(
     );
   if (f.type === "api" && f.error.kind === "ai-help-agent")
     return `AI help no longer works with ${unavailable(f.error.detail)}. Choose another agent in Settings.`;
+  if (
+    f.type === "api" &&
+    "unavailable" in f.error.detail &&
+    f.error.detail.unavailable.reason === "expert-agents"
+  )
+    return NO_EXPERT_AGENT;
   if (f.type === "api" && f.error.kind === "draft-busy")
     return "Another fill-in is running. Try again when it ends.";
   return f.type === "api" ? FILL_FAILED : LOST;
@@ -225,7 +233,7 @@ export function ExpertForm({
     const r = await write(cmd, newKey());
     if (r.ok) return onSaved(r.value.summary);
     setBusy(false);
-    setErr(refused(r.fail));
+    setErr(refused(r.fail, body.agent.agent));
   };
 
   const fieldErr = (k: Key) => (err?.key === k ? err.text : undefined);
