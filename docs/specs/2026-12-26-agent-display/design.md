@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-26T17:30:00Z
-updatedAt: 2026-12-26T21:40:00Z
+updatedAt: 2026-12-26T23:00:00Z
 approvedAt: null
 ---
 
@@ -115,7 +115,7 @@ Round 1 pictures (`d1`-`d10`, `after-dark-board-item.png`) stay in `images/` as 
   - `EffortIcon` bars after the visible text, no word, in every place with effort: card, Details, Agents panel, Settings rows.
   - The bars carry `title` and `data-tip` "Effort high" (card tips use `data-tip`, as `px-glyph--effort` today, F17). The spoken value is in D5's `px-sr-only` text.
   - An effort outside `LEVELS` ("minimal") shows its word in place of the bars.
-  - The bars are 21 × 12 px. Line 1 is `align-items: baseline`, so the bars' foot sits on the text baseline and their top near the cap height (R2.12).
+  - The bars keep their card size, 28 × 16 px (`EffortIcon` as `px-glyph--effort` today), so they read without the word. Line 1 is `align-items: center` with `min-height: 16px`: the bars sit on the text line, centred on it, not lower (R2.12, foreman correction).
   - The E2 effort picker keeps its words. "effort medium" text (`assign/model.ts:82`) goes.
 - **D7. States.**
   - `planned`: tile at 55 % with a dashed outline, grey text (card today).
@@ -140,7 +140,7 @@ Round 1 pictures (`d1`-`d10`, `after-dark-board-item.png`) stay in `images/` as 
   - `AGENT_ONLY` ("Agent only, no model/effort choice") goes.
 - **D15. One layout for every agent (R3.5).**
   - Remove `.px-exp-form__picks:has([data-locked])` (`system/experts.css:101-104`). The Expert form (P10) stays three columns for every agent. On the phone it stays as today: Agent on its own row, Model and Effort in two columns.
-  - Role agent dialog (P6): `.px-roles__pickers` (`assign/roles.css:53-57`) becomes the same grid as the Expert form, with the same phone rule. `Confirm` (`item/ConfirmDialog.tsx`) gets a `size?: DialogSize` prop (default `sm`). `AgentDialog` passes `md` (560 px), so three fields fit with the agent name whole.
+  - Role agent dialog (P6): `.px-roles__pickers` (`assign/roles.css:53-57`) becomes the same grid as the Expert form, with the same phone rule. `Confirm` (`item/ConfirmDialog.tsx`) gets a `size?: DialogSize` prop (default `sm`). `AgentDialog` passes `md` (560 px), so three fields fit with the agent name whole. The gap above the helper line is the grid gap only, the same as in the Expert form: the `Confirm` body adds no extra space under the fields (foreman correction).
   - Side panels P4 (Details inline editor), P21, P22 keep their single column for every agent, with the same locked text and helper line.
 
 ### E3 `TermLink` (Requirement 10)
@@ -160,7 +160,7 @@ Round 1 pictures (`d1`-`d10`, `after-dark-board-item.png`) stay in `images/` as 
   - Text before E3 keeps R4 names: "Codex · GPT-5 · `term_b82e6f14…`".
 - **D18. Not E3.** H26, H31, H32 (typed markdown) stay as typed via `upgradeHandles` (R10.8). H27 stays a button (R10.9). H28-H30 dispatch and task ids and H33 the worktree path stay whole with `Copyable` / `PathLink`, hover icon (R10.12).
 - **D19. H2, Details Created row.** `createdText` (`item/Details.tsx:60-67`) renders two lines in a `px-kv__by` column:
-  - Line 1: "by Codex · GPT-5 · 26 Dec 19:07" (`actorText` without the handle, then the time).
+  - Line 1: "by Codex · GPT-5 · 26 Dec 19:07" (`actorText` without the handle, then the time). Date and time sit in one `white-space: nowrap` span: they never break apart. In the 186 px value column the line may break before the date, so line 1 takes at most two lines (foreman correction).
   - Line 2: E3 alone.
   - A human creator keeps one line, "by you · 26 Dec 19:07". The row stays desktop only (`!mobile`), as today.
 - **D20. Phone lines (R10.6).** H8-H11, H14, H18, H19 and H22-H24 wrap before E3 on the phone, and E3 stays whole on its own line end. Picture 5 shows it for H9.
@@ -303,3 +303,4 @@ None.
   - E2 side by side for every agent, with "None offered" and one helper line; stacking rule removed; role dialog `md` (D14, D15).
   - H2 on two lines (D19).
   - Read state moved to `8770cfa0a`. 10 new `r2-` pictures replace the round 1 list. Thread text replaced by round 2 changes.
+- 2026-12-26: foreman corrections while the human answers round 2: D6 bars at card size 28 × 16 on the text line; D19 date and time nowrap, break only before the date; D15 role dialog helper gap equal to the Expert form. Re-rendered r2-e1-states, r2-e2-side-by-side, r2-h2-details, r2-card-agents, r2-settings, r2-phone-board-item.
