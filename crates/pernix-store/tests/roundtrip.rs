@@ -2405,6 +2405,56 @@ fn consultations_append_and_reload() {
     assert_eq!(load_consults(&dir, &mut buf).unwrap(), want);
 }
 
+/// it_6ecb454421 D1, D2: `experts.jsonl` appends line by line and reloads in order; a line this
+/// version cannot read is skipped; a sealed item writes nothing.
+#[test]
+fn expert_assigns_append_and_reload() {
+    use pernix_store::testing::{append_expert_assign, load_expert_assigns};
+    let s = Scratch::new();
+    let item = rules::fixture(ItemType::Spec, Status::InProgress);
+    let (dir, _) = saved(&s, "ea", &item);
+    let (_, mut p) = load(&dir);
+    let expert = ProjectEventId::from_raw([0, 0, 0, 0, 1]);
+    let lines = [
+        ExpertAssignLine::Assigned {
+            key: parse_idem_key("ea-1").unwrap(),
+            at: Millis(20),
+            by: Actor::Human,
+            channel: Channel::Ui,
+            expert,
+            name: "PostgreSQL DBA".into(),
+            agent: parse_agent_name("claude").unwrap(),
+            part: ItemPart::Design,
+        },
+        ExpertAssignLine::Unassigned {
+            key: parse_idem_key("ea-2").unwrap(),
+            at: Millis(30),
+            by: Actor::Human,
+            channel: Channel::CliHuman,
+            expert,
+            name: "PostgreSQL DBA".into(),
+        },
+    ];
+    let mut buf = Vec::new();
+    assert_eq!(load_expert_assigns(&dir, &mut buf).unwrap(), []);
+    for l in &lines {
+        append_expert_assign(&dir, item.id, &mut p, l, &mut buf, None).unwrap();
+    }
+    assert_eq!(load_expert_assigns(&dir, &mut buf).unwrap(), lines);
+    assert_eq!(load(&dir).0, item);
+
+    let mut more = fs::read(dir.join("experts.jsonl")).unwrap();
+    more.extend_from_slice(b"{\"line\":\"later-kind\",\"key\":\"ea-9\"}\n");
+    fs::write(dir.join("experts.jsonl"), &more).unwrap();
+    assert_eq!(load_expert_assigns(&dir, &mut buf).unwrap(), lines);
+
+    fs::write(dir.join("seal"), b"").unwrap();
+    let before = fs::read(dir.join("experts.jsonl")).unwrap();
+    let got = append_expert_assign(&dir, item.id, &mut p, &lines[0], &mut buf, None);
+    assert!(matches!(got, Err(StoreError::Sealed { .. })), "{got:?}");
+    assert_eq!(fs::read(dir.join("experts.jsonl")).unwrap(), before);
+}
+
 /// Experts D4: `Repo::append_consult` writes under a save intent and carries the item's hash,
 /// so a later save keeps the line without a hand-edit scan and the commit holds it.
 #[test]

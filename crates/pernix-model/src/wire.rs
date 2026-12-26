@@ -2212,6 +2212,8 @@ pub enum EventKind {
     Dag,
     /// A consultation line (experts D11), not history.
     Consultation,
+    /// Expert assignment lines (it_6ecb454421 D2): UI streams only, no doorbell.
+    ItemExperts,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2244,6 +2246,10 @@ pub enum EventDetail<'a> {
     /// A consultation line was recorded (experts D11), not history: UI streams only.
     Consultation {
         consultation: crate::id::ConsultId,
+    },
+    /// The item's expert assignments changed (it_6ecb454421 D7): UI streams only, not history.
+    ItemExperts {
+        item: ItemId,
     },
 }
 

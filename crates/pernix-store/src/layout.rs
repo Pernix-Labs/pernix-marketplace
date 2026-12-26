@@ -23,6 +23,8 @@ pub(crate) const THREAD_DIR: &str = "threads";
 pub(crate) const NOTES: &str = "notes.jsonl";
 /// Consultation lines (experts D4, D11): append-only, a file an older pernixd never reads (D10).
 pub(crate) const CONSULTATIONS: &str = "consultations.jsonl";
+/// Expert assignment lines (it_6ecb454421 D1, D2): append-only, an older pernixd skips the file.
+pub(crate) const ITEM_EXPERTS: &str = "experts.jsonl";
 pub(crate) const REVIEWS: &str = "reviews.jsonl";
 pub(crate) const QA: &str = "qa.jsonl";
 pub(crate) const SEAL: &str = "seal";
