@@ -276,6 +276,12 @@ describe("Card", () => {
     expect(red.map((e) => e.id)).toEqual(["g", "n"]);
     const page = { ...ASSIGN.working, flags: [at("pr-conflict")] };
     expect(noticeFor(page)).toMatchObject({ tone: "info", title: "Merge conflict" });
+    const both = { ...page, flags: [at("pr-conflict"), at("ci-auth")] };
+    const n = noticeFor(both);
+    expect([n?.tone, renderToString(<>{n?.body}</>)]).toEqual([
+      "error",
+      expect.stringContaining("GitHub sign-in fails"),
+    ]);
   });
 
   test("Replaced comes after the flags", () => {

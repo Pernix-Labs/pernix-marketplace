@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { AttachmentView, Board, EventView, FlagReason, ItemView, Op, Stage } from "../api";
-import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
+import { isGone, itemAssigned, offReason, openAssignment, sendApplied } from "../assign/model";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useConsultations, useLive } from "../live";
@@ -90,10 +90,12 @@ export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (sealView(v)) return "seal-mismatch";
   if (isGone(v)) return "terminal-gone";
   if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
+  const assigned = itemAssigned(v);
   const flag =
-    v.flags.find((f) => f.kind === "attention") ??
+    v.flags.find((f) => f.kind === "attention" && quietLabel(f, assigned) === null) ??
     v.flags.find((f) => f.kind === "paused") ??
-    v.flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason);
+    v.flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason) ??
+    v.flags.find((f) => f.kind === "attention");
   return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
 }
 
@@ -168,9 +170,8 @@ export function noticeFor(
       action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     };
   }
-  // A gone terminal returned above, so an open assignment here has a live agent.
   const q = v.flags.find((f) => f.reason === r);
-  const quiet = q ? quietLabel(q, !!openAssignment(v)) : null;
+  const quiet = q ? quietLabel(q, itemAssigned(v)) : null;
   if (r)
     return {
       tone: quiet === null ? "error" : "info",
