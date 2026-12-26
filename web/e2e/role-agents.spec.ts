@@ -79,7 +79,10 @@ test("Settings: all of Pernix, then a project that inherits, sets and clears its
   await expect(row(page, "QA")).toContainText("Set for all of Pernix");
   await expect(row(page, "QA")).toContainText("Default: Opus, medium");
 
-  await page.getByRole("button", { name: "Applies to" }).click();
+  await page
+    .getByRole("region", { name: "Default agents" })
+    .getByRole("button", { name: "Applies to" })
+    .click();
   await page.getByRole("menuitemradio", { name: projectRow.name }).click();
   await expect(row(page, "QA")).toContainText("From all of Pernix");
   await change(page, "QA").click();
