@@ -308,18 +308,18 @@ impl Core {
 
     /// Start lines of `id` (R5.1, R5.2): the `here` experts of the whole item and of `part`. An
     /// unreadable `experts.jsonl` gives no lines and `true`, so the start goes on (design "Error
-    /// handling").
+    /// handling"). Consultation lines are not read: start lines never show asked counts.
     pub fn start_lines(
         &mut self,
         id: ItemId,
         part: Option<ItemPart>,
     ) -> Result<(Vec<Box<str>>, bool), CoreError> {
-        let (slot, item, consults) = self.consult_lines(id)?;
+        let (slot, item) = self.load(id)?;
         let (lines, unread) = match open_repo_mut(&mut self.repos[slot])?.expert_assigns(id) {
             Ok(l) => (l, false),
             Err(_) => (Vec::new(), true),
         };
-        let view = self.experts_view(&item, &lines, &consults);
+        let view = self.experts_view(&item, &lines, &[]);
         Ok((expert_lines(id, &view.assigned, part), unread))
     }
 
