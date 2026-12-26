@@ -127,7 +127,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: `worker_done` gives changed line count of `expert_ask.rs`.
   - Gate: Rust gate, `pernix-model` (`--test ts --test wire_roundtrip`), `pernix-rules` (`--test consult`), `pernix-engine` (`--test consult`), `pernix-api` (`--lib`), `pernix-cli` (`--lib --test expert_ask --test expert`). Web: typecheck, lint.
 
-- [ ] 6 Web: Settings for all projects, and Copy to project
+- [x] 6 Web: Settings for all projects, and Copy to project
   - Deps: 3
   - Files: web/src/system/Experts.tsx, web/src/system/Experts.test.tsx, web/src/system/ExpertForm.tsx, web/src/system/experts.css, web/src/system/settings.css, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/experts.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
