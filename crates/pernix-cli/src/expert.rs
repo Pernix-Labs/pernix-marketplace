@@ -28,8 +28,6 @@ use crate::out::{self, actor, utc};
 use crate::project::{self, Daemon};
 use crate::{Env, build};
 
-const GLOBAL_PROJECT: &str = "--global is for all projects. Leave out --project.";
-const GLOBAL_ITEM: &str = "Global experts are not in an item's record. Leave out --item.";
 const FOREMAN_ONLY: &str = "Only the human or the foreman can change experts. Ask the foreman.";
 
 pub fn run(
@@ -53,9 +51,6 @@ fn flow(
     err: &mut dyn Write,
 ) -> Result<(), u8> {
     let scoped = is_global(&a.verb);
-    if scoped && a.project.is_some() {
-        return Err(project::usage(err, GLOBAL_PROJECT));
-    }
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
     // The project key: `--project`, else the project of the repo at the current directory.
     let key = |err: &mut dyn Write| match &a.project {
@@ -129,15 +124,13 @@ impl Source {
     }
 }
 
-/// The read a verb's `--item` names, else its scope. `--global` takes no item.
+/// The read a verb's `--item` names, else its scope. clap keeps `--global` and `--item` apart.
 fn source_of(
     item: Option<ItemId>,
-    global: bool,
     scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
     err: &mut dyn Write,
 ) -> Result<Source, u8> {
     match item {
-        Some(_) if global => Err(project::usage(err, GLOBAL_ITEM)),
         Some(i) => Ok(Source::Item(i)),
         None => scope(err).map(Source::Scope),
     }
@@ -232,7 +225,7 @@ fn show(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let read = source_of(n.item, n.global, scope, err)?;
+    let read = source_of(n.item, scope, err)?;
     let v = lookup_value(d, &read.query(), err)?;
     let rows = rows_of(&v, err)?;
     let hits: Vec<&ExpertLookup<'_>> = rows
@@ -386,7 +379,7 @@ fn list(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    let read = source_of(l.item, l.global, scope, err)?;
+    let read = source_of(l.item, scope, err)?;
     let v = lookup_value(d, &read.query(), err)?;
     let rows = rows_of(&v, err)?;
     let states = read_states(d);
