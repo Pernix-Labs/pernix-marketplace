@@ -477,8 +477,14 @@ impl Consults {
                         continue;
                     };
                     let t = &mut out[i].turns[k];
+                    // The first `ended` wins; a later one only adds the list it lacks (D3).
+                    if t.changed_while_working.is_none() {
+                        t.changed_while_working = changed_while_working
+                            .as_ref()
+                            .map(|v| v.iter().map(|p| Cow::Borrowed(&**p)).collect());
+                    }
                     if t.ended_at.is_some() {
-                        continue; // first `ended` wins
+                        continue;
                     }
                     t.ended_at = Some(*at);
                     match outcome {
@@ -488,9 +494,6 @@ impl Consults {
                         }
                         TurnOutcome::Failed { reason } => t.failed = Some(*reason),
                     }
-                    t.changed_while_working = changed_while_working
-                        .as_ref()
-                        .map(|v| v.iter().map(|p| Cow::Borrowed(&**p)).collect());
                 }
                 ConsultLine::Sent {
                     turn, sent_at, git, ..
@@ -634,11 +637,12 @@ impl crate::core::Core {
     }
 
     /// Records one consultation line (experts D11) after the rules and returns the recorded
-    /// line: a second `ended` of a turn is a no-op returning the first.
+    /// line: a second `ended` of a turn is a no-op returning the first, except that the first
+    /// one with a changed files list adds that list to the recorded end (D3).
     pub fn consult_append(
         &mut self,
         id: ItemId,
-        line: pernix_model::ConsultLine,
+        mut line: pernix_model::ConsultLine,
     ) -> Result<pernix_model::ConsultLine, CoreError> {
         use pernix_rules::consult::Accept;
         let (slot, item, lines) = self.consult_lines(id)?;
@@ -660,6 +664,19 @@ impl crate::core::Core {
             Err(r) => return Err(consult_refusal(r)),
         }
         drop((experts, global));
+        let (line_id, turn) = (line.id(), line.turn());
+        if let pernix_model::ConsultLine::Ended {
+            at, outcome, ms, ..
+        } = &mut line
+            && let Some(pernix_model::ConsultLine::Ended {
+                at: at0,
+                outcome: outcome0,
+                ms: ms0,
+                ..
+            }) = pernix_rules::consult::ended(&lines, line_id, turn)
+        {
+            (*at, *outcome, *ms) = (*at0, outcome0.clone(), *ms0);
+        }
         let now = self.cfg.clock.now();
         let repo = open_repo_mut(&mut self.repos[slot])?;
         repo.append_consult(id, &line, now).map_err(save_error)?;
