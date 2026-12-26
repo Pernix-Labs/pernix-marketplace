@@ -1,4 +1,4 @@
-//! `POST /api/experts/draft` (expert-settings D3, D4, D7): the request is the run. One slot per
+//! `POST /api/experts/draft` (expert-settings D3, D4, D6, D7): the request is the run. One slot per
 //! pernixd: the same `form` replaces its open run, another `form` gets 409. The run waits on its
 //! own thread (the blocking pool has 2); the response streams a blank line per keepalive, then
 //! one JSON line. A closed connection drops the body, whose guard cancels the run: the process
@@ -34,9 +34,8 @@ use serde_json::json;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::errors::ApiError;
-use crate::listen::Listener;
 use crate::project::reveal_instructions;
-use crate::routes::{Conn, Gate, JSON_MAX, Who, only, parse, to_json, with_core};
+use crate::routes::{Conn, Gate, JSON_MAX, Who, parse, to_json, with_core};
 
 /// Blank line spacing: a write is how a closed connection is noticed, so this bounds how long
 /// a run outlives its closed request.
@@ -288,7 +287,6 @@ pub(crate) async fn availability(
     State(c): State<Conn>,
     _who: Who,
 ) -> Result<Response, ApiError> {
-    only(&c, Listener::Ui)?;
     let assist = Arc::clone(&c.app.assist);
     let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
     let claude = assist.claude().map(|(claude, _)| claude);
@@ -321,7 +319,6 @@ pub(crate) async fn draft(
     who: Who,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    only(&c, Listener::Ui)?;
     if !reveal_instructions(&who) {
         return Err(ApiError::Core(CoreError::Rule(RuleError::ExpertsWho)));
     }

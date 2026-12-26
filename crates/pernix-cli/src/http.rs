@@ -284,6 +284,22 @@ pub fn read_body(conn: &mut Conn, head: &Head) -> Result<Vec<u8>, Local> {
     Ok(body)
 }
 
+/// The body to its end: by `Content-Length`, or chunked when the answer streams (experts D3).
+pub fn read_all(conn: &mut Conn, head: &Head) -> Result<Vec<u8>, Local> {
+    if head.len.is_some() {
+        return read_body(conn, head);
+    }
+    let mut body = Vec::new();
+    Chunked::new(&mut *conn)
+        .take(BODY_MAX + 1)
+        .read_to_end(&mut body)
+        .map_err(|_| Local::Unreachable)?;
+    if u64::try_from(body.len()).is_ok_and(|n| n > BODY_MAX) {
+        return Err(Local::Internal);
+    }
+    Ok(body)
+}
+
 /// `GET /healthz` (DC3): `app == "pernix"` and `protocol == PROTOCOL`, else the R1.5 line and
 /// `Protocol`. Body (≤ 256 B) read into the stack. A JSON error answer (`unavailable` while the
 /// daemon drains) is returned as `Some` for the caller's error table (R14.1, R15).

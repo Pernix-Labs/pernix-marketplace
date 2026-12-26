@@ -10,8 +10,8 @@ use common::support::Daemon;
 use common::support::serve_catalog;
 use common::support::world::{REPO, fixture};
 use common::{
-    WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, start_world_with,
-    until,
+    WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, pernix_stdin,
+    start_world_with, until,
 };
 use serde_json::{Value, json};
 
@@ -24,7 +24,7 @@ fn in_project(d: &Daemon) {
     std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
 }
 
-/// Waits until the daemon serves `KEY` (Orca projects read).
+/// Waits until the daemon serves `KEY` (Orca projects read), with the fake Claude signed in.
 fn served(d: &Daemon, fakes: &Path) {
     expect(d, fakes, &[], &["orca", "read-now"], 0);
     until("project served", || {
@@ -33,7 +33,51 @@ fn served(d: &Daemon, fakes: &Path) {
             .code()
             == Some(0)
     });
+    fake_claude(d, true);
 }
+
+/// The reply of a finished run that is signed in (experts D3, D7).
+#[cfg(unix)]
+const GOOD_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":"PostgreSQL DBA","description":"Postgres tuning and queries","instructions":"You are a PostgreSQL DBA.","agent":"claude"}}"#;
+
+/// Pernixd's Claude, a shell script set as the daemon's test hook (experts D2): it answers
+/// `auth status` with `signed_in` and a run with the reply, or a failure when signed out.
+/// Unix only: elsewhere no claude is found and the availability reads are `unknown`.
+#[cfg(unix)]
+fn fake_claude(d: &Daemon, signed_in: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = d.scratch.root.join("claude");
+    std::fs::create_dir_all(&dir).expect("claude dir");
+    let exe = dir.join("claude");
+    let (run, code) = if signed_in {
+        (GOOD_REPLY, 0)
+    } else {
+        (r#"{"type":"result","is_error":true}"#, 1)
+    };
+    let script = format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = auth ]; then printf '%s\\n' '{{\"loggedIn\": {signed_in}}}'; exit 0; fi\n\
+         cat >/dev/null\n\
+         printf '%s\\n' '{run}'\n\
+         exit {code}\n"
+    );
+    std::fs::write(&exe, script).expect("fake claude");
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let (done, _) = std::sync::mpsc::channel();
+    d.running
+        .as_ref()
+        .expect("running")
+        .assist_hook(pernix_api::assist::Hook {
+            claude: pernix_store::assist::Claude {
+                exe,
+                env: Vec::new(),
+            },
+            done,
+        });
+}
+
+#[cfg(not(unix))]
+fn fake_claude(_: &Daemon, _: bool) {}
 
 /// A started daemon serving `KEY`, with Orca's agent matrix read.
 fn world(tag: &str) -> (Daemon, PathBuf) {
@@ -667,4 +711,201 @@ fn verify_names_each_quote() {
         0,
     );
     assert_eq!(stdout, format!("ok: matches {cs}#1\nok: matches {cs}#1\n"));
+}
+
+/// Adds the expert every availability test lists.
+fn add_postgres(d: &Daemon, fakes: &Path) {
+    let fm = foreman_env(d);
+    expect(
+        d,
+        fakes,
+        &env_ref(&fm),
+        &ex(&[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--about",
+            "Schema design",
+            "--persona",
+            "You are a DBA.",
+        ]),
+        0,
+    );
+}
+
+/// `edit --name` renames the expert: the new name reads back, the creator and the description
+/// stay, and the old name is gone.
+#[test]
+fn edit_renames_and_keeps_the_creator() {
+    let (d, fakes) = world("expert-rename");
+    add_postgres(&d, &fakes);
+    // The fold orders events by time, then id: the edit must come after the add.
+    d.clock.advance(1_000);
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let before: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "show", "PostgreSQL DBA"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &ex(&[
+                "expert",
+                "edit",
+                "PostgreSQL DBA",
+                "--name",
+                "PostgreSQL expert"
+            ]),
+            0,
+        ),
+        "Saved.\n"
+    );
+    let after: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "show", "PostgreSQL expert"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(after["name"], "PostgreSQL expert");
+    assert_eq!(after["description"], before["description"]);
+    assert_eq!(after["added"], before["added"], "the creator stays");
+    refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "show", "PostgreSQL DBA"]),
+        2,
+    );
+}
+
+/// `draft` prints the fields as text and as `--json`, from the prompt argument and from stdin,
+/// and saves no expert.
+#[cfg(unix)]
+#[test]
+fn draft_text_and_json_save_nothing() {
+    let (d, fakes) = world("expert-draft");
+    let text = expect(
+        &d,
+        &fakes,
+        &[],
+        &["expert", "draft", "A DBA for Postgres tuning"],
+        0,
+    );
+    assert_eq!(
+        text,
+        "Name: PostgreSQL DBA\n\
+         Ask it about: Postgres tuning and queries\n\
+         Agent: claude\n\
+         Instructions: You are a PostgreSQL DBA.\n"
+    );
+    let out = pernix_stdin(
+        &d,
+        &fakes,
+        &["--json", "expert", "draft", "-"],
+        &[],
+        b"A DBA\n\n",
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(
+        v,
+        json!({
+            "name": "PostgreSQL DBA",
+            "description": "Postgres tuning and queries",
+            "instructions": "You are a PostgreSQL DBA.",
+            "agent": "claude",
+        })
+    );
+    let list = expect(&d, &fakes, &[], &ex(&["--json", "expert", "list"]), 0);
+    assert_eq!(list, "[]\n", "draft saves nothing");
+}
+
+/// A signed-out Claude refuses the draft with its approved line and exit 12.
+#[cfg(unix)]
+#[test]
+fn draft_signed_out_names_the_sign_in() {
+    let (d, fakes) = world("expert-draft-out");
+    fake_claude(&d, false);
+    assert_eq!(
+        refused(&d, &fakes, &[], &["expert", "draft", "x"], 12),
+        "Claude is signed out on this computer. Sign in and try again.\n"
+    );
+}
+
+/// A worker's draft is refused by the daemon with the approved line (experts D6).
+#[test]
+fn draft_refuses_an_agent() {
+    let (d, fakes) = world("expert-draft-agent");
+    let w = worker();
+    let w = env_ref(&w);
+    let err = refused(&d, &fakes, &w, &["expert", "draft", "x"], 10);
+    assert!(
+        err.ends_with("Only the human or the foreman can change experts. Ask the foreman.\n"),
+        "{err}"
+    );
+}
+
+/// A signed-out Claude marks the expert in `list` and `show`, text and `--json`.
+#[cfg(unix)]
+#[test]
+fn list_and_show_mark_a_signed_out_expert() {
+    let (d, fakes) = world("expert-signed-out");
+    add_postgres(&d, &fakes);
+    fake_claude(&d, false);
+    let list = expect(&d, &fakes, &[], &ex(&["expert", "list"]), 0);
+    assert!(
+        list.ends_with("  PostgreSQL DBA (can't run: claude is signed out): Schema design\n"),
+        "{list}"
+    );
+    let show = expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["expert", "show", "PostgreSQL DBA"]),
+        0,
+    );
+    assert!(
+        show.starts_with("PostgreSQL DBA (can't run: claude is signed out)\n"),
+        "{show}"
+    );
+    let v: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["--json", "expert", "show", "PostgreSQL DBA"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(
+        v["availability"],
+        json!({"state": "signed-out", "reason": "claude is signed out"})
+    );
+    fake_claude(&d, true);
+    let v: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(
+        v[0]["availability"],
+        json!({"state": "ok", "reason": null}),
+        "{v}"
+    );
 }

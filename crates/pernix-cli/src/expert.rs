@@ -1,22 +1,25 @@
-//! `pernix expert` (experts D7, D14, Appendix B): add, edit, rm, show, list, log and verify.
-//! Writes go to `POST /api/project/commands`; reads to `GET /api/project`, `GET /api/agents` and
+//! `pernix expert` (experts D7, D9, D14, Appendix B): add, edit, rm, draft, show, list, log and
+//! verify. Writes go to `POST /api/project/commands`; `draft` to `POST /api/experts/draft`; reads
+//! to `GET /api/project`, `GET /api/agents`, `GET /api/experts/availability` and
 //! `GET /api/items/{id}/consultations`. The expert-run guard is in `http::request`.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 
 use pernix_model::wire::{
-    AgentMatrixView, ConsultSessionView, ErrorKind, ExpertView, ProjectCommand, ProjectView,
+    AgentMatrixView, ConsultSessionView, ErrorKind, ExpertAvailability, ExpertDraft, ExpertView,
+    ProjectCommand, ProjectView,
 };
 use pernix_model::{
     AgentName, ConsultId, EXPERT_AGENTS, ItemId, ModelName, PERSONA_MAX, RoleAgent,
 };
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::cli::{
-    Expert, ExpertArgs, ExpertList, ExpertLog, ExpertRm, ExpertShow, ExpertVerify, ExpertWrite,
-    Global,
+    Expert, ExpertArgs, ExpertDraftArgs, ExpertEdit, ExpertList, ExpertLog, ExpertRm, ExpertShow,
+    ExpertVerify, ExpertWrite, Global,
 };
 use crate::exit::{self, Local};
 use crate::http::Method;
@@ -56,10 +59,11 @@ fn flow(
         Expert::Stop(x) => crate::expert_ask::stop(&d, x, global, env, out, err),
         Expert::Log(l) => log(&d, global, l, out, err),
         Expert::Verify(v) => verify(&d, v, out, err),
+        Expert::Draft(x) => draft(&d, x, global, out, err),
         Expert::Show(n) => show(&d, &key(err)?, n, global, out, err),
         Expert::List(l) => list(&d, &key(err)?, l, global, out, err),
         Expert::Add(w) => add(&d, &key(err)?, w, global, out, err),
-        Expert::Edit(w) => edit(&d, &key(err)?, w, global, out, err),
+        Expert::Edit(e) => edit(&d, &key(err)?, e, global, out, err),
         Expert::Rm(r) => rm(&d, &key(err)?, r, global, out, err),
     }
 }
@@ -134,15 +138,20 @@ fn show(
     let v = project_value(d, key, err)?;
     let list = experts_or_internal(&v, err)?;
     let hits = find(&list, &n.name);
+    let states = read_states(d);
     if hits.len() > 1 {
-        return show_clash(&hits, &n.name, global.json, out);
+        return show_clash(&hits, &n.name, &states, global.json, out);
     }
     let e = named(&list, &n.name, err)?;
+    let listed = Listed {
+        expert: e,
+        availability: availability_of(e, &states),
+    };
     if global.json {
-        return line(out, &to_json(e));
+        return line(out, &to_json(&listed));
     }
     let mut s = String::new();
-    let _ = writeln!(s, "{}", e.name);
+    let _ = writeln!(s, "{}{}", e.name, mark(&listed.availability));
     let _ = writeln!(s, "Ask it about: {}", e.description);
     let _ = writeln!(s, "Agent: {}", agent_line(e));
     let _ = writeln!(s, "Changed by {} at {}", actor(&e.by), utc(e.at));
@@ -169,11 +178,19 @@ fn show(
 fn show_clash(
     hits: &[&ExpertView<'_>],
     name: &str,
+    states: &States,
     json: bool,
     out: &mut dyn Write,
 ) -> Result<(), u8> {
     if json {
-        return line(out, &to_json(&hits));
+        let listed: Vec<_> = hits
+            .iter()
+            .map(|e| Listed {
+                expert: e,
+                availability: availability_of(e, states),
+            })
+            .collect();
+        return line(out, &to_json(&listed));
     }
     let mut s = format!("Two experts are named \"{name}\" in this project.\n");
     for e in hits {
@@ -199,11 +216,17 @@ fn list(
 ) -> Result<(), u8> {
     let v = project_value(d, key, err)?;
     let list = experts_or_internal(&v, err)?;
+    let states = read_states(d);
     if global.json {
-        return line(out, &to_json(&list));
+        let listed: Vec<_> = list
+            .iter()
+            .map(|e| Listed {
+                expert: e,
+                availability: availability_of(e, &states),
+            })
+            .collect();
+        return line(out, &to_json(&listed));
     }
-    let av = agents_value(d, err)?;
-    let agents = AgentMatrixView::deserialize(&av).map_err(|_| project::internal(err))?;
     let mut s = String::new();
     match l.item {
         Some(i) => {
@@ -221,19 +244,63 @@ fn list(
     } else {
         s.push_str("Others:\n");
         for e in &list {
-            let cant = if installed(&agents, e.agent) {
-                String::new()
-            } else {
-                format!(" (can't run: {} is not installed)", e.agent)
-            };
+            let cant = mark(&availability_of(e, &states));
             let _ = writeln!(s, "  {}{cant}: {}", e.name, e.description);
         }
     }
     write_out(out, &s)
 }
 
-fn installed(m: &AgentMatrixView<'_>, agent: &str) -> bool {
-    m.agents.iter().any(|a| a.name == agent)
+/// Each expert agent's state from `GET /api/experts/availability` (experts D9). A failed read
+/// is empty: every agent `unknown`, no mark, and the command still exits 0.
+type States = BTreeMap<String, ExpertAvailability>;
+
+fn read_states(d: &Daemon) -> States {
+    d.answer(
+        Method::Get,
+        "/api/experts/availability",
+        &[],
+        None,
+        &mut io::sink(),
+    )
+    .ok()
+    .and_then(|b| serde_json::from_slice(&b).ok())
+    .unwrap_or_default()
+}
+
+/// One expert as `--json` shows it: its record and whether its agent can run (experts D9).
+#[derive(Serialize)]
+struct Listed<'a, 'b> {
+    #[serde(flatten)]
+    expert: &'a ExpertView<'b>,
+    availability: Availability,
+}
+
+#[derive(Serialize)]
+struct Availability {
+    state: ExpertAvailability,
+    /// The text after "can't run:", `None` when the expert can run or the state is unknown.
+    reason: Option<String>,
+}
+
+fn availability_of(e: &ExpertView<'_>, states: &States) -> Availability {
+    let state = states
+        .get(e.agent)
+        .copied()
+        .unwrap_or(ExpertAvailability::Unknown);
+    let reason = match state {
+        ExpertAvailability::NotInstalled => Some(format!("{} is not installed", e.agent)),
+        ExpertAvailability::SignedOut => Some(format!("{} is signed out", e.agent)),
+        ExpertAvailability::Ok | ExpertAvailability::Unknown => None,
+    };
+    Availability { state, reason }
+}
+
+/// The text mark of an expert that can't run: ` (can't run: claude is signed out)`.
+fn mark(a: &Availability) -> String {
+    a.reason
+        .as_ref()
+        .map_or_else(String::new, |r| format!(" (can't run: {r})"))
 }
 
 fn log(
@@ -316,6 +383,101 @@ fn pick<'a, 'b>(
     Ok(hit)
 }
 
+// ---- draft ----
+
+const SIGNED_OUT: &str = "Claude is signed out on this computer. Sign in and try again.";
+const BAD_REPLY: &str = "Claude's reply didn't fit the form. Try again or fill it in yourself.";
+const BUSY: &str = "Another fill-in is running. Try again when it ends.";
+const CLAUDE_MISSING: &str = "Pernix can't find Claude. Run `pernix daemon install` again.";
+
+/// `expert draft "<prompt>"` (experts D3, D4, D7): the reply as text or `--json`. Saves nothing.
+fn draft(
+    d: &Daemon,
+    x: &ExpertDraftArgs,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let prompt = if x.prompt == "-" {
+        let mut s = String::new();
+        io::stdin()
+            .read_to_string(&mut s)
+            .map_err(|_| Local::Local.code())?;
+        s
+    } else {
+        x.prompt.clone()
+    };
+    let form = form_id(err)?;
+    // shortcut: the request body is two strings, serializing it cannot fail.
+    let body = serde_json::to_vec(&json!({ "prompt": prompt, "form": form })).unwrap_or_default();
+    let (head, raw) = d.stream("/api/experts/draft", &body, err)?;
+    if head.status != 200 {
+        return Err(draft_refusal(&raw, err));
+    }
+    // The run's last non-blank line; blank lines are keepalives.
+    let text = String::from_utf8_lossy(&raw);
+    let Some(last) = text.lines().rev().find(|l| !l.trim().is_empty()) else {
+        return Err(d.lost(err, Local::Unreachable));
+    };
+    let v: Value = serde_json::from_str(last).map_err(|_| project::internal(err))?;
+    if let Some(f) = v.get("draft") {
+        let f: ExpertDraft =
+            serde_json::from_value(f.clone()).map_err(|_| project::internal(err))?;
+        if global.json {
+            return line(out, &to_json(&f));
+        }
+        let mut s = String::new();
+        let _ = writeln!(s, "Name: {}", f.name);
+        let _ = writeln!(s, "Ask it about: {}", f.description);
+        let _ = writeln!(s, "Agent: {}", f.agent);
+        if let Some(m) = &f.model {
+            let _ = writeln!(s, "Model: {m}");
+        }
+        if let Some(e) = &f.effort {
+            let _ = writeln!(s, "Effort: {}", e.as_str());
+        }
+        let instructions: Vec<_> = f.instructions.split_whitespace().collect();
+        let _ = writeln!(s, "Instructions: {}", instructions.join(" "));
+        return write_out(out, &s);
+    }
+    let (code, msg) = match v["error"].as_str() {
+        Some("signed-out") => (exit::code(ErrorKind::Auth), SIGNED_OUT),
+        Some("bad-reply") => (exit::code(ErrorKind::Unavailable), BAD_REPLY),
+        _ => return Err(project::internal(err)),
+    };
+    let _ = writeln!(err, "{msg}");
+    Err(code)
+}
+
+/// A random id for the open form (experts D4): each `draft` is its own form.
+fn form_id(err: &mut dyn Write) -> Result<String, u8> {
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).map_err(|_| {
+        let _ = writeln!(err, "no entropy for a fill-in id");
+        Local::Local.code()
+    })?;
+    Ok(format!("{:016x}", u64::from_le_bytes(b)))
+}
+
+/// A draft refused before any run: the approved text of its kind, else the daemon's own line.
+fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
+    let v: Option<Value> = serde_json::from_slice(body).ok();
+    match v.as_ref().and_then(|v| v["kind"].as_str()) {
+        Some("draft-busy") => {
+            let _ = writeln!(err, "{BUSY}");
+            exit::code(ErrorKind::DraftBusy)
+        }
+        Some("claude-missing") => {
+            let _ = writeln!(err, "{CLAUDE_MISSING}");
+            exit::code(ErrorKind::ClaudeMissing)
+        }
+        _ => out::error(err, body).unwrap_or_else(|l| {
+            let _ = writeln!(err, "internal: undecodable error body from pernixd");
+            l.code()
+        }),
+    }
+}
+
 // ---- writes ----
 
 fn add(
@@ -359,11 +521,12 @@ fn add(
 fn edit(
     d: &Daemon,
     key: &str,
-    w: &ExpertWrite,
+    e: &ExpertEdit,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    let w = &e.write;
     let persona = persona(w, err)?;
     let v = project_value(d, key, err)?;
     let list = experts_or_internal(&v, err)?;
@@ -380,7 +543,7 @@ fn edit(
     }
     let cmd = ProjectCommand::EditExpert {
         expert: cur.id,
-        name: None,
+        name: e.rename.as_deref().map(Into::into),
         description: w.about.as_deref().map(Into::into),
         instructions: persona.map(Into::into),
         agent,
@@ -700,7 +863,7 @@ mod tests {
     fn show_clash_names_both() {
         let (a, b) = (view(1, "PostgreSQL DBA"), view(2, "postgresql dba"));
         let mut out = Vec::new();
-        show_clash(&[&a, &b], "PostgreSQL DBA", false, &mut out).expect("shown");
+        show_clash(&[&a, &b], "PostgreSQL DBA", &States::new(), false, &mut out).expect("shown");
         let text = String::from_utf8(out).expect("utf-8");
         assert!(
             text.starts_with("Two experts are named \"PostgreSQL DBA\" in this project.\n"),
