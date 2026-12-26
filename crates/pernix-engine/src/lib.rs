@@ -11,6 +11,7 @@ pub mod dag;
 pub mod derived;
 pub mod events;
 pub mod identity;
+pub mod item_experts;
 pub mod journal;
 pub mod kind;
 pub mod lease;

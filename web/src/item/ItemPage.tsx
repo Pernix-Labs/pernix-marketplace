@@ -25,6 +25,7 @@ import {
   attachments,
   docs,
   expertChats,
+  experts,
   Panel,
   type Part,
   reports,
@@ -172,6 +173,9 @@ export function ItemPage({ params }: { params: Params }) {
   const attachmentsPanel = (
     <Panel of={attachments} props={props} failed="Can't load attachments" key="attachments" />
   );
+  const expertsPanel = (
+    <Panel of={experts} props={props} failed="Can't load the experts" key="experts" />
+  );
   const chatsPanel = (
     <Panel of={expertChats} props={props} failed="Can't load expert chats" key="chats" />
   );
@@ -207,6 +211,7 @@ export function ItemPage({ params }: { params: Params }) {
                 <Overview view={view} now={now} mobile set={set} fresh={fresh} />
                 <Panel of={assign} props={props} failed="Can't load assignments" key="assign" />
                 {attachmentsPanel}
+                {expertsPanel}
                 {chatsPanel}
                 <Details view={view} system={system} mobile now={now} set={set} fresh={fresh} />
                 {agentsPanel}
@@ -224,6 +229,7 @@ export function ItemPage({ params }: { params: Params }) {
                 <>
                   <Overview view={view} now={now} mobile={false} set={set} fresh={fresh} />
                   {attachmentsPanel}
+                  {expertsPanel}
                   {chatsPanel}
                 </>
               ))}

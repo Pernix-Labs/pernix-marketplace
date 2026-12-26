@@ -469,6 +469,284 @@ fn list_marks_an_expert_that_cannot_run() {
     );
 }
 
+/// Foreman assigns, changes and unassigns an expert on an item; `list --item` shows the rows, a
+/// suggestion and a removed expert, as text and as JSON (it_6ecb454421 R6.1-R6.5, Appendix B).
+#[test]
+fn item_experts_assign_change_unassign_and_list() {
+    let (d, fakes) = world("item-experts");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    for (name, about) in [("PostgreSQL DBA", "Schema design"), ("Index DBA", "Tuning")] {
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &ex(&["expert", "add", name, "--about", about, "--persona", "b"]),
+            0,
+        );
+    }
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let header = format!(
+        "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n"
+    );
+    // The harness clock does not advance: lines of one item at one time fold in key order (D2),
+    // so each write gets a key larger than the one before it.
+    let assign = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--key",
+            "t01",
+        ]),
+        0,
+    );
+    assert_eq!(
+        assign,
+        format!("Assigned \"PostgreSQL DBA\" to whole item on {item}\n")
+    );
+    let list = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        list,
+        format!(
+            "{header}Assigned:\n  PostgreSQL DBA (whole item): Schema design\n\
+             Others:\n  Index DBA (suggested: the title mentions Index): Tuning\n"
+        )
+    );
+    let change = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "change",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--to",
+            "Index DBA",
+            "--key",
+            "t02",
+        ]),
+        0,
+    );
+    assert_eq!(
+        change,
+        format!("Changed \"PostgreSQL DBA\" to \"Index DBA\" for whole item on {item}\n")
+    );
+    let list = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        list,
+        format!(
+            "{header}Assigned:\n  Index DBA (whole item): Tuning\n\
+             Others:\n  PostgreSQL DBA: Schema design\n"
+        )
+    );
+    let un = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "unassign",
+            "Index DBA",
+            "--item",
+            &item,
+            "--key",
+            "t03",
+        ]),
+        0,
+    );
+    assert_eq!(un, format!("Unassigned \"Index DBA\" from {item}\n"));
+
+    // A removed assigned expert keeps its own JSON entry; the live one keeps its suggestion.
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--key",
+            "t04",
+        ]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "rm", "PostgreSQL DBA"]),
+        0,
+    );
+    let text = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        text,
+        format!(
+            "{header}Assigned:\n  PostgreSQL DBA (whole item, removed from the project)\n\
+             Others:\n  Index DBA (suggested: the title mentions Index): Tuning\n"
+        )
+    );
+    let json: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let rows = json.as_array().expect("array");
+    assert_eq!(rows.len(), 2, "{json}");
+    let removed = rows
+        .iter()
+        .find(|r| r["name"] == "PostgreSQL DBA")
+        .expect("removed row");
+    assert_eq!(removed["assignment"]["state"], "removed-project");
+    assert_eq!(removed["assignment"]["part"], "whole");
+    assert!(removed.get("availability").is_none(), "{removed}");
+    let live = rows
+        .iter()
+        .find(|r| r["name"] == "Index DBA")
+        .expect("live row");
+    assert_eq!(live["suggested"], json!({"word": "Index", "in": "title"}));
+    assert!(live.get("assignment").is_none(), "{live}");
+}
+
+/// Refusals name the reason: a part the item lacks, an assigned expert, a change with no
+/// `--to` or `--part`, another agent, and the expert-run guard (it_6ecb454421 R1.2-R1.7, R6.5).
+#[test]
+fn item_expert_refusals_name_the_reason() {
+    let (d, fakes) = world("item-expert-refusals");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--about",
+            "Schema design",
+            "--persona",
+            "b",
+        ]),
+        0,
+    );
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "assign", "PostgreSQL DBA", "--item", &item]),
+        0,
+    );
+    let no_part = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "change",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--part",
+            "design",
+        ]),
+        10,
+    );
+    assert!(
+        no_part.ends_with("This item has no such part. Pick another one.\n"),
+        "{no_part}"
+    );
+    let usage = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "change", "PostgreSQL DBA", "--item", &item]),
+        2,
+    );
+    assert!(usage.contains("change needs --to or --part"), "{usage}");
+    let again = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "assign", "PostgreSQL DBA", "--item", &item]),
+        10,
+    );
+    assert!(
+        again
+            .ends_with("\"PostgreSQL DBA\" is already assigned to this item. Change it instead.\n"),
+        "{again}"
+    );
+    let missing = refused(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "unassign", "Mongo DBA", "--item", &item]),
+        10,
+    );
+    assert_eq!(
+        missing,
+        "\"Mongo DBA\" is not assigned to this item any more.\n"
+    );
+
+    let w = worker();
+    let w = env_ref(&w);
+    let other = refused(
+        &d,
+        &fakes,
+        &w,
+        &ex(&["expert", "assign", "PostgreSQL DBA", "--item", &item]),
+        10,
+    );
+    assert!(
+        other.ends_with("Only the human or the foreman can assign experts. Ask the foreman.\n"),
+        "{other}"
+    );
+
+    let mut guard = env.clone();
+    guard.push(("PERNIX_EXPERT_RUN", "cs_0123456789"));
+    assert_eq!(
+        refused(
+            &d,
+            &fakes,
+            &guard,
+            &ex(&["expert", "unassign", "PostgreSQL DBA", "--item", &item]),
+            10,
+        ),
+        "An expert can't change the board. Read commands still work.\n"
+    );
+}
+
 /// An agent that is not the foreman reads the expert without its instructions (D7a).
 #[test]
 fn other_agents_do_not_see_instructions() {
@@ -1537,4 +1815,201 @@ fn log_names_the_computer_of_a_chat_from_elsewhere() {
     ))
     .expect("json");
     assert_eq!(log[0]["from"], machine.as_str(), "{log}");
+}
+
+/// Task 7 (design "Texts", CLI list states): an assigned global expert this computer removed
+/// shows "removed from this computer"; one whose id this computer's global history no longer
+/// knows shows "only on" the computer its line stored, in text and `--json`.
+#[test]
+fn list_item_shows_removed_computer_and_only_on() {
+    let (mut d, fakes, _orca, _main) = start_world_with("expert-list-states", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    for (name, about) in [
+        ("Mongo DBA", "Documents"),
+        ("Release helper", "Release notes"),
+    ] {
+        let add = [
+            "expert",
+            "add",
+            name,
+            "--global",
+            "--about",
+            about,
+            "--persona",
+            "b",
+        ];
+        expect(&d, &fakes, &env, &add, 0);
+    }
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "Mongo DBA", "--global"],
+        0,
+    ))
+    .expect("json");
+    let mongo = shown["id"].as_str().expect("id").to_owned();
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    // The harness clock stands still: lines fold in key order.
+    for (name, key) in [("Mongo DBA", "t01"), ("Release helper", "t02")] {
+        let assign = ["expert", "assign", name, "--item", &item, "--key", key];
+        expect(&d, &fakes, &env, &assign, 0);
+    }
+    let rm = ["expert", "rm", "Release helper", "--global"];
+    expect(&d, &fakes, &env, &rm, 0);
+    // This computer forgets "Mongo DBA": its events leave the global history.
+    d.stop();
+    let path = d.data.join("settings.json");
+    let mut settings: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("settings")).expect("json");
+    let kept: Vec<Value> = settings["experts"]
+        .as_array()
+        .expect("experts")
+        .iter()
+        .filter(|e| !e.to_string().contains(&mongo))
+        .cloned()
+        .collect();
+    settings["experts"] = json!(kept);
+    std::fs::write(&path, settings.to_string()).expect("settings");
+    d.start();
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let row = |name: &str| {
+        listed
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|r| r["name"] == name)
+            .cloned()
+            .expect("row")
+    };
+    let far = row("Mongo DBA");
+    assert_eq!(far["assignment"]["state"], "only-on", "{listed}");
+    // Keyed as the lookup rows (F9).
+    assert_eq!(far["id"], json!(mongo), "{listed}");
+    assert_eq!(far["scope"], "elsewhere", "{listed}");
+    let computer = far["assignment"]["computer"]
+        .as_str()
+        .expect("computer")
+        .to_owned();
+    assert_eq!(
+        row("Release helper")["assignment"]["state"],
+        "removed-computer",
+        "{listed}"
+    );
+    let text = expect(&d, &fakes, &[], &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        text,
+        format!(
+            "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n\
+             Assigned:\n  Mongo DBA (whole item, only on {computer})\n  \
+             Release helper (whole item, removed from this computer)\n"
+        )
+    );
+}
+
+/// Foreman ruling msg_fd33553624ce: a project expert with the name of an assigned global expert
+/// holds that assignment in `--json` (F4); `change` takes an expert id (F6); a rerun of
+/// `unassign` with the same `--key` after the row is gone answers as the first time (F10).
+#[test]
+fn item_expert_stand_in_id_and_rerun() {
+    let (d, fakes, _orca, _main) = start_world_with("expert-stand-in", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let add = [
+        "expert",
+        "add",
+        "Mongo DBA",
+        "--global",
+        "--about",
+        "Documents",
+        "--persona",
+        "b",
+    ];
+    expect(&d, &fakes, &env, &add, 0);
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let assign = [
+        "expert",
+        "assign",
+        "Mongo DBA",
+        "--item",
+        &item,
+        "--key",
+        "t01",
+    ];
+    expect(&d, &fakes, &env, &assign, 0);
+    let add = [
+        "expert",
+        "add",
+        "Mongo DBA",
+        "--about",
+        "Indexes",
+        "--persona",
+        "b",
+    ];
+    expect(&d, &fakes, &env, &ex(&add), 0);
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let held: Vec<&Value> = listed
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|r| r.get("assignment").is_some())
+        .collect();
+    assert_eq!(held.len(), 1, "{listed}");
+    assert_eq!(held[0]["scope"], "project", "{listed}");
+    let id = held[0]["id"].as_str().expect("id").to_owned();
+    let change = [
+        "expert", "change", &id, "--item", &item, "--part", "whole", "--key", "t02",
+    ];
+    expect(&d, &fakes, &env, &change, 0);
+    let un = [
+        "expert",
+        "unassign",
+        "Mongo DBA",
+        "--item",
+        &item,
+        "--key",
+        "t03",
+    ];
+    let first = expect(&d, &fakes, &env, &un, 0);
+    assert_eq!(expect(&d, &fakes, &env, &un, 0), first);
 }

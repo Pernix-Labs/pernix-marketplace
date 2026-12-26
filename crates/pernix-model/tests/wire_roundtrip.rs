@@ -3132,3 +3132,59 @@ fn ai_help_wire() {
     roundtrip!(RuleError, model);
     roundtrip!(RuleError, effort);
 }
+
+/// it_6ecb454421 task 7: a global expert's assignment line keeps its computer; a line without
+/// one (project expert, older pernixd) reads as `None` and writes no key. The view names the
+/// computer of an `only-on` row.
+#[test]
+fn expert_assign_computer_wire() {
+    let line = ExpertAssignLine::Assigned {
+        key: parse_idem_key("k1").unwrap(),
+        at: Millis(10),
+        by: Actor::Human,
+        channel: Channel::CliHuman,
+        expert: ProjectEventId::from_raw([1; 5]),
+        name: "Release helper".into(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: None,
+        part: ItemPart::Whole,
+        computer: Some(text::parse_machine_name("mac-7f3a").unwrap()),
+    };
+    let v = serde_json::to_value(&line).unwrap();
+    roundtrip!(ExpertAssignLine, line);
+    assert_eq!(v["computer"], "mac-7f3a");
+    let mut old = v;
+    old.as_object_mut().unwrap().remove("computer");
+    let back = ExpertAssignLine::deserialize(&old).unwrap();
+    assert!(matches!(
+        back,
+        ExpertAssignLine::Assigned { computer: None, .. }
+    ));
+    assert!(!serde_json::to_string(&back).unwrap().contains("computer"));
+    let row = AssignedExpert {
+        expert: ProjectEventId::from_raw([1; 5]),
+        name: "Release helper".into(),
+        description: "".into(),
+        agent: "claude".into(),
+        model: None,
+        part: ItemPart::Whole,
+        by: Actor::Human,
+        at: Millis(10),
+        state: ExpertRowState::OnlyOn,
+        computer: Some("mac-7f3a".into()),
+        asked: ExpertAsked {
+            count: 0,
+            last_by: None,
+            last_role: None,
+            last_at: None,
+        },
+    };
+    let v = serde_json::to_value(&row).unwrap();
+    roundtrip!(AssignedExpert, row);
+    assert_eq!(v["state"], "only-on");
+    assert_eq!(v["computer"], "mac-7f3a");
+    assert_eq!(
+        serde_json::to_value(ExpertRowState::RemovedComputer).unwrap(),
+        "removed-computer"
+    );
+}

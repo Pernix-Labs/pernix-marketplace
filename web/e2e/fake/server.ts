@@ -12,6 +12,7 @@ import type {
   AiHelpView,
   AnswerMessage,
   Error as ApiError,
+  AssignedExpert,
   AttachmentView,
   AuthReason,
   AutoApproveDefault,
@@ -27,6 +28,8 @@ import type {
   ExpertView,
   Flag,
   FlagReason,
+  ItemExperts,
+  ItemPart,
   ItemView,
   ListenEntry,
   ListenView,
@@ -163,6 +166,9 @@ export type Fake = {
   setGlobalExperts(list: ExpertView[]): void;
   /** `GET /api/experts/availability`: the agents' states; default every agent `ok`. */
   onExpertAvailability(fn: () => CommandReply): void;
+  /** `GET` and `POST /api/items/{id}/experts`: the stored view (default none), and a reply that overrides it, undefined to fall through. */
+  setItemExperts(item: string, v: ItemExperts): void;
+  onItemExperts(fn: (id: string, method: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
   onExpertDraft(fn: () => CommandReply | undefined): void;
   /** The reply line a draft run without a hold ends with: an error, or null for the draft (default). */
@@ -785,6 +791,71 @@ export async function startFake(opts: {
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
   let globalExperts: ExpertView[] = [];
   let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
+  const experts = new Map<string, ItemExperts>();
+  let onItemExperts = (_id: string, _method: string, _body: unknown): CommandReply | undefined =>
+    undefined;
+  const expertsOf = (id: string): ItemExperts =>
+    experts.get(id) ?? { assigned: [], suggested: [], choices: [], parts: ["whole"] };
+  function expertPost(id: string, body: unknown): CommandReply {
+    const b = body as {
+      op?: string;
+      expert?: string;
+      from?: string;
+      to?: string;
+      part?: ItemPart;
+    } | null;
+    const op = b?.op;
+    if (op !== "assign" && op !== "change" && op !== "unassign") return badRequest("op");
+    if (["done", "abandoned"].includes(view(id).status))
+      return { status: 409, body: fx.ruleError("expert-item-closed") };
+    const v = expertsOf(id);
+    const was = v.assigned.find((a) => a.expert === (op === "change" ? b?.from : b?.expert));
+    if (op !== "assign" && !was)
+      return {
+        status: 409,
+        body: fx.ruleError({ "expert-not-assigned": { name: b?.from ?? b?.expert ?? "" } }),
+      };
+    if (op === "assign" && was)
+      return { status: 409, body: fx.ruleError({ "expert-already-assigned": { name: was.name } }) };
+    if (op !== "unassign" && !v.parts.includes(b?.part as ItemPart))
+      return { status: 409, body: fx.ruleError("part-not-on-item") };
+    const to = op === "change" ? b?.to : b?.expert;
+    const pick = v.choices.find((c) => c.expert === to);
+    const part = b?.part as ItemPart;
+    let row: AssignedExpert | null = null;
+    if (op !== "unassign") {
+      if (was && was.expert === to) row = { ...was, part };
+      else if (pick)
+        row = {
+          ...pick,
+          description: "",
+          part,
+          by: "human",
+          at: Date.now(),
+          state: "here",
+          asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+        };
+      else return { status: 409, body: fx.ruleError("expert-removed") };
+    }
+    const kept = v.assigned.filter((a) => a !== was);
+    const next: ItemExperts = {
+      ...v,
+      assigned: row ? [...kept, row] : kept,
+      suggested: v.suggested.filter((x) => x.expert !== to),
+      choices: [
+        ...v.choices.filter((c) => c.expert !== to),
+        ...(was && was.expert !== to && was.state === "here" ? [was] : []).map((a) => ({
+          expert: a.expert,
+          name: a.name,
+          agent: a.agent,
+          model: a.model,
+        })),
+      ],
+    };
+    experts.set(id, next);
+    emit(fx.event(id, "item-experts"));
+    return { status: 200, body: next };
+  }
   let onExpertDraft = (): CommandReply | undefined => undefined;
   const draftHolds: ((res: ServerResponse) => void)[] = [];
   let draftLine: { error: string; agent: string } | null = null;
@@ -1629,6 +1700,11 @@ export async function startFake(opts: {
     }
     if (seg[0] === "api" && seg[1] === "items" && seg[2]) {
       const [, , id, sub, at, leaf] = seg;
+      if (sub === "experts" && !at && (method === "GET" || method === "POST")) {
+        const o = onItemExperts(id, method, parsed);
+        if (o) return reply(o);
+        return method === "GET" ? send(res, 200, expertsOf(id)) : reply(expertPost(id, parsed));
+      }
       if (method === "GET" && sub === undefined) return reply(onItem(id));
       if (method === "GET" && sub === "consultations" && !at)
         return send(res, 200, consults.get(id) ?? []);
@@ -1900,6 +1976,12 @@ export async function startFake(opts: {
     },
     onExpertAvailability(fn) {
       onExpertAvailability = fn;
+    },
+    setItemExperts(item, v) {
+      experts.set(item, v);
+    },
+    onItemExperts(fn) {
+      onItemExperts = fn;
     },
     onProjectCommand(fn) {
       onProjectCommand = fn;

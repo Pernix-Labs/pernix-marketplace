@@ -100,7 +100,10 @@ pub fn lost_dag_tasks(
 /// Integration-test access to item file I/O.
 #[doc(hidden)]
 pub mod testing {
-    pub use crate::item_io::{Persisted, append_consult, load_consults, load_dir, save_dir};
+    pub use crate::item_io::{
+        Persisted, append_consult, append_expert_assign, load_consults, load_dir,
+        load_expert_assigns, save_dir,
+    };
 
     /// Git children spawned by this process so far (work counts in perf tests).
     pub fn git_spawns() -> u64 {

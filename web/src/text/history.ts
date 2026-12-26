@@ -5,6 +5,7 @@ import type {
   Channel,
   Ci,
   EndReason,
+  ItemPart,
   ItemView,
   Op,
   PrVerdict,
@@ -262,6 +263,17 @@ export function opText(op: Op, item: ItemView): string {
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;
   if ("dag" in op) return "DAG updated";
+  if ("expert-assigned" in op) {
+    const { name, part } = op["expert-assigned"];
+    return `assigned ${name} to ${partLabel(part)}`;
+  }
+  if ("expert-changed" in op) {
+    const { from, fromName, expert, name, part } = op["expert-changed"];
+    return from === expert
+      ? `changed ${name} to ${partLabel(part)}`
+      : `replaced ${fromName} with ${name} on ${partLabel(part)}`;
+  }
+  if ("expert-unassigned" in op) return `unassigned ${op["expert-unassigned"].name}`;
   if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
   if ("spike-report" in op) return "Spike report attached";
   if ("spike-accepted" in op) {
@@ -287,6 +299,24 @@ export function opText(op: Op, item: ItemView): string {
     return `${once ? "This start's" : "Item"} ${roleAgentText(role, to)}${q}`;
   }
   return assertNever(op, "Changed");
+}
+
+/** Part of an expert assignment as the History and lists say it (design "Texts"). */
+export function partLabel(p: ItemPart): string {
+  switch (p) {
+    case "whole":
+      return "Whole item";
+    case "requirements":
+      return "Requirements · Product";
+    case "design":
+      return "Design · Architect";
+    case "test-cases":
+      return "Test cases · QA";
+    case "tasks":
+      return "Tasks · Team lead";
+    default:
+      return assertNever(p, "Whole item");
+  }
 }
 
 export function verdictLabel(v: Verdict): string {

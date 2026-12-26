@@ -75,6 +75,8 @@ pub const CONSULT_STOP: (&str, &str) = ("POST", "/api/items/{id}/consultations/{
 pub const EXPERT_START: (&str, &str) = ("POST", "/api/items/{id}/expert-start");
 pub const EXPERT_DRAFT: (&str, &str) = ("POST", "/api/experts/draft");
 pub const EXPERT_AVAILABILITY: (&str, &str) = ("GET", "/api/experts/availability");
+pub const ITEM_EXPERTS: (&str, &str) = ("GET", "/api/items/{id}/experts");
+pub const ITEM_EXPERTS_POST: (&str, &str) = ("POST", "/api/items/{id}/experts");
 pub const EXPERTS: (&str, &str) = ("GET", "/api/experts");
 pub const EXPERT_COMMANDS: (&str, &str) = ("POST", "/api/experts/commands");
 pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
@@ -313,6 +315,11 @@ pub const FORMS: &[Form] = &[
     f(&["expert", "list"], EXPERTS),
     // expert-settings D9: `show` reads availability too; the route needs a row, and `list` is its own.
     f(&["expert", "list"], EXPERT_AVAILABILITY),
+    // it_6ecb454421 D11: `list --item` reads the item's experts; the three verbs post them.
+    f(&["expert", "list"], ITEM_EXPERTS),
+    f(&["expert", "assign"], ITEM_EXPERTS_POST),
+    f(&["expert", "change"], ITEM_EXPERTS_POST),
+    f(&["expert", "unassign"], ITEM_EXPERTS_POST),
     f(&["expert", "draft"], EXPERT_DRAFT),
     f(&["expert", "log"], CONSULTATIONS),
     f(&["expert", "verify"], CONSULTATIONS),
