@@ -108,7 +108,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `expert.rs`: assign, change, unassign, list text and JSON with a removed and a suggested expert, refusal text for another agent.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test parity`). `node scripts/build.mjs --check`, `node --test tests/unit/pernix-skill.test.mjs tests/unit/pernix-manuals.test.mjs`.
 
-- [ ] 5 Web: Experts panel on the item
+- [x] 5 Web: Experts panel on the item
   - Deps: 2
   - Files: web/src/item/Experts.tsx, web/src/item/Experts.test.tsx, web/src/item/experts.css, web/src/item/panels.tsx, web/src/item/ItemPage.tsx, web/src/live.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/item-experts.spec.ts, web/e2e/budget.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
