@@ -1,11 +1,19 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ExpertDraft, ExpertView, ProjectCommand, ProjectWriteResult } from "../api";
+import type {
+  ErrorDetail,
+  ExpertDraft,
+  ExpertView,
+  ProjectCommand,
+  ProjectWriteResult,
+} from "../api";
 import { useMatrix } from "../assign/matrix";
 import { MatrixPickers } from "../assign/Pickers";
 import { call, type Fail, type Result } from "../client/http";
 import { newKey } from "../client/key";
-import { roleAgents } from "../client/settings";
+import { aiHelp, roleAgents } from "../client/settings";
+import { onResync } from "../live";
+import { agentLabel } from "../text/labels";
 import { Button } from "../ui/Button";
 import { Discard, useLeaveGuard } from "../ui/guard";
 import { Overlay } from "../ui/Overlay";
@@ -31,28 +39,39 @@ const UNSAVED = "Your changes to this expert are not saved.";
 const ABOUT_HELP = "Agents read the name and this line to pick whom to ask.";
 const INSTRUCTIONS_HELP =
   "Expert's system prompt or persona. Used to initialise the agent. No other agent sees this.";
-const PROMPT_HELP = "Claude fills in the form. You can change anything before you save.";
+const PROMPT_HELP = "AI fills in the form. You can change anything before you save.";
 const NOTHING = "Nothing changed. What you entered stays.";
 const LOST = "Lost the connection to Pernix. Try again.";
 const FILL_FAILED = "Couldn't fill in the form. Try again or fill it in yourself.";
-const REPLY_ERRORS: Record<string, string> = {
-  "signed-out": "Claude is signed out on this computer. Sign in and try again.",
-  "bad-reply": "Claude's reply didn't fit the form. Try again or fill it in yourself.",
+// Each text names the agent the reply line carries, which is the agent that ran (assist-agent D11).
+const REPLY_ERRORS: Record<string, (agent: string) => string> = {
+  "signed-out": (a) => `${a} is signed out on this computer. Sign in and try again.`,
+  "bad-reply": (a) => `${a}'s reply didn't fit the form. Try again or fill it in yourself.`,
+  failed: (a) => `${a} couldn't fill in the form. Try again or check AI help in Settings.`,
+  "too-old": (a) => `${a} is too old for AI help. Update ${a} and try again.`,
 };
+const unavailable = (d: ErrorDetail) =>
+  "unavailable" in d ? agentLabel(d.unavailable.reason) : "";
 
-type Reply = { draft: ExpertDraft } | { error: string } | undefined;
+type Reply = { draft: ExpertDraft } | { error: string; agent: string } | undefined;
 
 export function fillFailed(
   r: { ok: true; value: Reply } | { ok: false; fail: Fail },
 ): ComponentChildren {
-  if (r.ok) return (r.value && "error" in r.value && REPLY_ERRORS[r.value.error]) || LOST;
+  if (r.ok) {
+    const v = r.value;
+    return (v && "error" in v && REPLY_ERRORS[v.error]?.(agentLabel(v.agent))) || LOST;
+  }
   const f = r.fail;
   if (f.type === "api" && f.error.kind === "agent-missing")
     return (
       <>
-        Pernix can't find Claude. Run <code>pernix daemon install</code> again.
+        Pernix can't find {unavailable(f.error.detail)}. If it is installed, run{" "}
+        <code>pernix daemon install</code> again.
       </>
     );
+  if (f.type === "api" && f.error.kind === "ai-help-agent")
+    return `AI help no longer works with ${unavailable(f.error.detail)}. Choose another agent in Settings.`;
   if (f.type === "api" && f.error.kind === "draft-busy")
     return "Another fill-in is running. Try again when it ends.";
   return f.type === "api" ? FILL_FAILED : LOST;
@@ -123,6 +142,16 @@ export function ExpertForm({
             },
       );
     });
+  }, []);
+  const [helpAgent, setHelpAgent] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isNew) return;
+    const run = () =>
+      void aiHelp().then((r) =>
+        setHelpAgent(r.ok ? (r.value.entry ?? r.value.builtIn).agent : null),
+      );
+    run();
+    return onResync(run);
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ key?: Key; text: string } | null>(null);
@@ -230,7 +259,11 @@ export function ExpertForm({
             <div data-field="prompt">
               <Textarea
                 label="Describe the expert you need"
-                helper={PROMPT_HELP}
+                helper={
+                  helpAgent
+                    ? `${agentLabel(helpAgent)} fills in the form. You can change anything before you save.`
+                    : PROMPT_HELP
+                }
                 size={size}
                 value={prompt}
                 readOnly={!writable}

@@ -165,6 +165,8 @@ export type Fake = {
   onExpertAvailability(fn: () => CommandReply): void;
   /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
   onExpertDraft(fn: () => CommandReply | undefined): void;
+  /** The reply line a draft run without a hold ends with: an error, or null for the draft (default). */
+  setDraftLine(line: { error: string; agent: string } | null): void;
   /** The next draft run sends one blank line and waits for `end`; default `{draft: fx.expertDraft}`. */
   holdDraft(): DraftRun;
   emitProject(name: string): void;
@@ -785,6 +787,7 @@ export async function startFake(opts: {
   let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
   let onExpertDraft = (): CommandReply | undefined => undefined;
   const draftHolds: ((res: ServerResponse) => void)[] = [];
+  let draftLine: { error: string; agent: string } | null = null;
   const project = (
     url: URL,
   ): Refused | { name: string; view: ProjectView; events: ProjectEventView[] } => {
@@ -1589,7 +1592,7 @@ export async function startFake(opts: {
         "Content-Type": "application/x-ndjson",
       });
       const held = draftHolds.shift();
-      if (!held) return res.end(`\n${JSON.stringify({ draft: fx.expertDraft })}\n`);
+      if (!held) return res.end(`\n${JSON.stringify(draftLine ?? { draft: fx.expertDraft })}\n`);
       res.write("\n");
       return held(res);
     }
@@ -1903,6 +1906,9 @@ export async function startFake(opts: {
     },
     onExpertDraft(fn) {
       onExpertDraft = fn;
+    },
+    setDraftLine(line) {
+      draftLine = line;
     },
     holdDraft() {
       let started = () => {};
