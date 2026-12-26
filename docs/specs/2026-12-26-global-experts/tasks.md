@@ -60,7 +60,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: additive only, nothing calls the rule yet.
   - Gate: Rust gate, `pernix-model` (`--test ts`), `pernix-rules` (`--test expert`). Web: typecheck, lint.
 
-- [ ] 2 Global experts in settings.json: storage and writes
+- [x] 2 Global experts in settings.json: storage and writes
   - Files: crates/pernix-store/src/project.rs, crates/pernix-store/src/lib.rs, crates/pernix-store/tests/project.rs, crates/pernix-engine/src/settings.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/project.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
