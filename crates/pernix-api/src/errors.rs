@@ -332,9 +332,12 @@ impl ApiError {
                 )
             }
             ApiError::AiHelpAgent(agent) => {
-                msg = format!(
-                    "AI help no longer works with {agent}. Choose another agent in Settings."
-                );
+                let name = match &**agent {
+                    "claude" => "Claude",
+                    "codex" => "Codex",
+                    other => other,
+                };
+                msg = format!("AI help no longer works with {name}.");
                 (
                     ErrorKind::AiHelpAgent,
                     ErrorDetail::Unavailable { reason: agent },
@@ -545,6 +548,9 @@ mod tests {
             assert_eq!(json(&e)["kind"], kind, "{e:?}");
             assert!(json(&e)["message"].is_string());
         }
+        let e = ApiError::AiHelpAgent("codex".into());
+        assert_eq!(json(&e)["message"], "AI help no longer works with Codex.");
+        assert_eq!(json(&e)["detail"]["unavailable"]["reason"], "codex");
         let e = ApiError::Core(CoreError::AmbiguousRepo("repo name x matches a, b".into()));
         assert_eq!(json(&e)["message"], "repo name x matches a, b");
     }

@@ -19,10 +19,10 @@ fn defaults(os: Os) -> &'static [&'static str] {
     }
 }
 
-/// Dirs of the first `orca`, `git`, `gh`, `claude`, `codex` on `installer_path` (as found, no realpath, so
-/// symlinked app dirs survive upgrades), minus the OS defaults, deduped, then the defaults.
-/// `None` when no hit lies outside the defaults (the definition then sets no `PATH`), and on
-/// Windows (Task Scheduler and `Run` get no env).
+/// Dirs of the first `orca`, `git`, `gh`, `claude`, `codex` on `installer_path` (as found, no
+/// realpath, so symlinked app dirs survive upgrades), minus the OS defaults, deduped, then the
+/// defaults. `None` when no hit lies outside the defaults (the definition then sets no `PATH`),
+/// and on Windows (Task Scheduler and `Run` get no env).
 pub fn path_env(
     installer_path: &OsStr,
     os: Os,

@@ -597,11 +597,9 @@ test("start, limit and matrix seam texts (R3.7, R7.3, R12.1-12.3)", () => {
   expect(ruleText(done, { item: open })).toBe(
     "Only the foreman or the human can move an item to Done.",
   );
-  expect(
-    ruleText(done, {
-      item: { ...open, pr: { ...(open.pr as NonNullable<ItemView["pr"]>), merged: "abc" } },
-    }),
-  ).toBe("Only the foreman or the human can move an item to Done.");
+  expect(ruleText(done, { item: { ...open, pr: { ...open.pr!, merged: "abc" } } })).toBe(
+    "Only the foreman or the human can move an item to Done.",
+  );
   expect(ruleText(done, { item: { ...task, type: "spike" } })).toBe(
     "The assignee may not move to Done.",
   );
