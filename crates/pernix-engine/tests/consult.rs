@@ -307,6 +307,7 @@ fn started(cs: ConsultId, turn: u32, pe: ProjectEventId) -> ConsultPost {
         turn,
         at: Millis(SENT - 100),
         expert: ExpertRef::Project(pe),
+        rev: None,
         terminal: parse_handle(E).unwrap(),
         q: "Which index?".into(),
         files: Vec::new(),
@@ -904,28 +905,6 @@ fn done_without_a_pr_ends_open_turns() {
     assert_eq!(env.closes_wait(1), [format!("\"{E}\"")]);
 }
 
-/// Review CTR-2: a global expert is refused until global experts exist; nothing is written.
-#[test]
-fn global_expert_is_refused() {
-    let env = Env::new();
-    let mut core = env.core();
-    let (id, _) = setup(&mut core);
-    let mut p = started(
-        ConsultId::from_raw([1; 5]),
-        1,
-        ProjectEventId::from_raw([1; 5]),
-    );
-    if let ConsultPost::Started { expert, .. } = &mut p {
-        *expert = ExpertRef::Global;
-    }
-    let r = post(&mut core, id, p, &asker());
-    assert!(
-        matches!(r, Err(pernix_engine::CoreError::NoEntry("expert"))),
-        "{r:?}"
-    );
-    assert_eq!(sessions(&mut core, id), json!([]));
-}
-
 /// Review API-5: an expert terminal of one item cannot start an expert on another item.
 #[test]
 fn expert_terminal_cannot_start_an_expert_on_another_item() {
@@ -965,7 +944,7 @@ fn expert_terminal_cannot_start_an_expert_on_another_item() {
             &mut Vec::new(),
         )
         .unwrap();
-    let r = core.expert_start(other, "PostgreSQL DBA", &expert_terminal());
+    let r = core.expert_start(other, "PostgreSQL DBA", None, &expert_terminal());
     assert!(
         matches!(
             r,
@@ -977,7 +956,10 @@ fn expert_terminal_cannot_start_an_expert_on_another_item() {
         ),
         "{r:?}"
     );
-    assert!(core.expert_start(other, "PostgreSQL DBA", &asker()).is_ok());
+    assert!(
+        core.expert_start(other, "PostgreSQL DBA", None, &asker())
+            .is_ok()
+    );
 }
 
 /// Review CTR-3: pernixd records the expert's name, rev and unit; a follow-up into the live
@@ -1033,8 +1015,66 @@ fn follow_up_into_the_live_terminal_keeps_the_rev() {
     if let ConsultPost::Started { terminal, .. } = &mut fresh {
         *terminal = parse_handle("term_00000000-0000-4000-8000-0000000000e2").unwrap();
     }
-    let new = post(&mut core, id, fresh, &asker()).unwrap();
+    let new = post(&mut core, id, fresh.clone(), &asker()).unwrap();
     assert_eq!(rev_of(&new), Some(rev2), "a new terminal takes the edit");
+    core.consult_append(id, answer(3)).unwrap();
+    // Review CTR-2: a new terminal records the definition it got, the posted rev, not the newest.
+    let with_rev = |turn, r, t: &str| match fresh.clone() {
+        ConsultPost::Started {
+            id,
+            at,
+            expert,
+            q,
+            files,
+            ..
+        } => ConsultPost::Started {
+            id,
+            turn,
+            at,
+            expert,
+            rev: Some(r),
+            terminal: parse_handle(t).unwrap(),
+            q,
+            files,
+        },
+        _ => unreachable!(),
+    };
+    let old = post(
+        &mut core,
+        id,
+        with_rev(4, pe, "term_00000000-0000-4000-8000-0000000000e3"),
+        &asker(),
+    )
+    .unwrap();
+    assert_eq!(rev_of(&old), Some(pe), "the posted rev is recorded");
+    core.consult_append(id, answer(4)).unwrap();
+    let other = ProjectCommand::AddExpert {
+        name: "Mongo DBA".into(),
+        description: "Documents".into(),
+        instructions: "You know Mongo.".into(),
+        agent: None,
+        reason: None,
+    };
+    let other = core
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &other,
+            parse_idem_key("x3").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap()
+        .id;
+    assert!(
+        post(
+            &mut core,
+            id,
+            with_rev(5, other, "term_00000000-0000-4000-8000-0000000000e4"),
+            &asker()
+        )
+        .is_err(),
+        "a rev of another expert is refused"
+    );
 }
 
 /// `from` commits and pushes, `to` fetches and merges.
@@ -1157,4 +1197,116 @@ fn not_sent_keeps_the_expert_terminal() {
     }
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(env.closes(), Vec::<String>::new());
+}
+
+/// Computer `a` asks its global expert "Mongo DBA" on item `id` (one turn, answered) and syncs
+/// the record to computer `b`, which has no global expert. Returns the post `a` made.
+fn ask_global_then_sync(env: &Env, a: &mut Core, b: &mut Core) -> (ItemId, ConsultPost) {
+    let (id, _) = setup(a);
+    let add = ProjectCommand::AddExpert {
+        name: "Mongo DBA".into(),
+        description: "Documents".into(),
+        instructions: "You are a Mongo DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    a.global_expert_command(
+        &add,
+        parse_idem_key("g1").unwrap(),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    let start = a.expert_start(id, "Mongo DBA", None, &asker()).unwrap();
+    assert_eq!(start.expert, ExpertRef::Global);
+    let cs = ConsultId::from_raw([9; 5]);
+    let p = ConsultPost::Started {
+        id: cs,
+        turn: 1,
+        at: Millis(SENT - 100),
+        expert: start.expert,
+        rev: Some(start.rev),
+        terminal: parse_handle(E).unwrap(),
+        q: "Which index?".into(),
+        files: Vec::new(),
+    };
+    let line = post(a, id, p.clone(), &asker()).unwrap();
+    assert!(
+        matches!(&line, ConsultLine::Started { expert: ExpertRef::Global, rev, .. }
+            if *rev == Some(start.rev)),
+        "{line:?}"
+    );
+    a.consult_append(id, sent(cs, 1)).unwrap();
+    let end = ConsultLine::Ended {
+        id: cs,
+        turn: 1,
+        at: Millis(SENT + 10),
+        outcome: TurnOutcome::Answered {
+            a: "Use a compound index.".into(),
+            cut: false,
+        },
+        ms: 1,
+        changed_while_working: None,
+        whole_wait: true,
+    };
+    a.consult_append(id, end).unwrap();
+    sync(env, a, b);
+    (id, p)
+}
+
+/// Global-experts R4.2, R4.3, R4.6: on the other computer the lookup gives the expert as
+/// elsewhere with the computer, the chat carries `from` and reads in full; here it has no `from`.
+#[test]
+fn global_chat_from_another_computer_is_elsewhere_and_readable() {
+    let env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let (id, _) = ask_global_then_sync(&env, &mut a, &mut b);
+    let mut out = Vec::new();
+    b.experts_lookup(
+        &pernix_engine::project::ExpertScope::Item(id),
+        false,
+        &mut out,
+    )
+    .unwrap();
+    let rows: Value = serde_json::from_slice(&out).unwrap();
+    let mongo: Vec<&Value> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["name"] == "Mongo DBA")
+        .collect();
+    assert_eq!(mongo.len(), 1, "{rows}");
+    assert_eq!(mongo[0]["scope"], "elsewhere");
+    assert_eq!(mongo[0]["machine"], "mac-a");
+    let there = sessions(&mut b, id);
+    assert_eq!(there[0]["from"], "mac-a", "{there}");
+    assert_eq!(there[0]["expertName"], "Mongo DBA");
+    assert_eq!(there[0]["turns"][0]["q"], "Which index?");
+    assert_eq!(there[0]["turns"][0]["answer"], "Use a compound index.");
+    assert!(sessions(&mut a, id)[0].get("from").is_none());
+}
+
+/// Global-experts R4.4: an ask of an expert only on another computer is refused, by name and
+/// by a raw post of its rev, and no line is written.
+#[test]
+fn ask_of_an_expert_elsewhere_is_refused() {
+    let env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let (id, p) = ask_global_then_sync(&env, &mut a, &mut b);
+    let before = sessions(&mut b, id);
+    let r = b.expert_start(id, "Mongo DBA", None, &asker());
+    assert!(
+        matches!(r, Err(pernix_engine::CoreError::NoEntry("expert"))),
+        "{r:?}"
+    );
+    let mut again = p;
+    if let ConsultPost::Started { id: cs, .. } = &mut again {
+        *cs = ConsultId::from_raw([8; 5]);
+    }
+    let r = post(&mut b, id, again, &asker());
+    assert!(
+        matches!(r, Err(pernix_engine::CoreError::NoEntry("expert"))),
+        "{r:?}"
+    );
+    assert_eq!(sessions(&mut b, id), before);
 }

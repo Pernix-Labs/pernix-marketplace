@@ -3,4 +3,4 @@
 /**
  * Why a consultation line or an expert start was refused (experts D6a, D9).
  */
-export type ConsultRefusal = "turn-order" | "turn-open" | "no-open-turn" | "stop-who" | "expert-asks-expert";
+export type ConsultRefusal = "turn-order" | "turn-open" | "no-open-turn" | "stop-who" | "expert-asks-expert" | "other-expert";

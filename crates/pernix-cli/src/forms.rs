@@ -72,6 +72,8 @@ pub const CONSULT_STOP: (&str, &str) = ("POST", "/api/items/{id}/consultations/{
 pub const EXPERT_START: (&str, &str) = ("POST", "/api/items/{id}/expert-start");
 pub const EXPERT_DRAFT: (&str, &str) = ("POST", "/api/experts/draft");
 pub const EXPERT_AVAILABILITY: (&str, &str) = ("GET", "/api/experts/availability");
+pub const EXPERTS: (&str, &str) = ("GET", "/api/experts");
+pub const EXPERT_COMMANDS: (&str, &str) = ("POST", "/api/experts/commands");
 pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
 pub const PAUSES_RESUME: (&str, &str) = ("POST", "/api/pauses/resume");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
@@ -115,6 +117,17 @@ const fn p(words: &'static [&'static str], kind: &'static str) -> Form {
     Form {
         words,
         route: Some(PROJECT_COMMANDS),
+        tag: None,
+        group: Some(kind),
+        svc: false,
+    }
+}
+
+/// A `ProjectCommand` kind on the global experts route (global experts D4).
+const fn ge(words: &'static [&'static str], kind: &'static str) -> Form {
+    Form {
+        words,
+        route: Some(EXPERT_COMMANDS),
         tag: None,
         group: Some(kind),
         svc: false,
@@ -271,8 +284,14 @@ pub const FORMS: &[Form] = &[
     p(&["expert", "add"], "add-expert"),
     p(&["expert", "edit"], "edit-expert"),
     p(&["expert", "rm"], "rm-expert"),
-    f(&["expert", "show"], PROJECT),
-    f(&["expert", "list"], PROJECT),
+    // global-experts D4, D9: `--global` writes take the global route; `copy` adds to the project.
+    ge(&["expert", "add"], "add-expert"),
+    ge(&["expert", "edit"], "edit-expert"),
+    ge(&["expert", "rm"], "rm-expert"),
+    p(&["expert", "copy"], "add-expert"),
+    // global-experts D8: `show` and `list` read the lookup of the project, the item or the global ones.
+    f(&["expert", "show"], EXPERTS),
+    f(&["expert", "list"], EXPERTS),
     // expert-settings D9: `show` reads availability too; the route needs a row, and `list` is its own.
     f(&["expert", "list"], EXPERT_AVAILABILITY),
     f(&["expert", "draft"], EXPERT_DRAFT),

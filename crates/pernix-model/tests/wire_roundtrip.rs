@@ -2912,12 +2912,27 @@ fn consult_post_wire() {
         turn: 1,
         at: Millis(10),
         expert: ExpertRef::Project(ProjectEventId::from_raw([1; 5])),
+        rev: None,
         terminal: parse_handle("term_e1").unwrap(),
         q: TRICKY.into(),
         files: vec![],
     };
     let json = serde_json::to_string(&started).unwrap();
     roundtrip!(ConsultPost, started);
+    // A global expert's start names its `rev` (global-experts D5).
+    roundtrip!(
+        ConsultPost,
+        ConsultPost::Started {
+            id,
+            turn: 1,
+            at: Millis(10),
+            expert: ExpertRef::Global,
+            rev: Some(ProjectEventId::from_raw([2; 5])),
+            terminal: parse_handle("term_e1").unwrap(),
+            q: TRICKY.into(),
+            files: vec![],
+        }
+    );
     assert!(
         json.starts_with(r#"{"line":"started","id":"cs_3f9a12bc04""#),
         "{json}"

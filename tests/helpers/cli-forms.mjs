@@ -198,7 +198,10 @@ export function checkArgs(cmd) {
   // Global flags, as in 'every command is a CLI form'.
   if (/^--(help|version)$/.test(cmd.trim())) return []
   // A trailing ` # ...` is a shell comment; `[...]` / `[...]...` spans are optional parts, not arguments.
-  const tokens = cmd.replace(/\s#(?:\s.*)?$/, '').replace(/\[[^\]]*\](?:\.\.\.)?/g, ' ').split(/\s+/).filter(Boolean)
+  // Innermost first, so a nested span such as `[--project [<key>]]` goes whole.
+  let body = cmd.replace(/\s#(?:\s.*)?$/, '')
+  for (let prev = null; prev !== body; ) { prev = body; body = body.replace(/\[[^[\]]*\](?:\.\.\.)?/g, ' ') }
+  const tokens = body.split(/\s+/).filter(Boolean)
   const form = formOf(tokens)
   if (!form) return [`not a CLI form: ${cmd}`]
   let k = 0

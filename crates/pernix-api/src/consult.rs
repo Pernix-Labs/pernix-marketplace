@@ -80,8 +80,8 @@ pub async fn post(
     Ok(to_json(&r))
 }
 
-/// `POST /api/items/{id}/expert-start` (CLI): the expert `name` of the item's project with its
-/// instructions, for the start command `pernix expert ask` builds (experts D2). The start route
+/// `POST /api/items/{id}/expert-start` (CLI): the expert `name` finds for the item, refused for
+/// a `session` of another expert, with its instructions, for the start command `pernix expert ask` builds (experts D2). The start route
 /// hands the instructions to the CLI of any verified agent so that it can start the expert, a
 /// rule for the normal path, not a secret store. The one place the instructions leave pernixd,
 /// never logged; a POST, so the CLI's expert-run guard refuses it (D9).
@@ -98,11 +98,14 @@ pub async fn expert_start(
     #[derive(serde::Deserialize)]
     struct Req {
         name: String,
+        /// The chat this ask goes on with (global-experts D7).
+        #[serde(default)]
+        session: Option<ConsultId>,
     }
     let req: Req = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|e| ApiError::Body(e.to_string().into()))?;
     let x = with_core(&c.app, move |core, _| {
-        Ok(core.expert_start(id, &req.name, &who.actor)?)
+        Ok(core.expert_start(id, &req.name, req.session, &who.actor)?)
     })
     .await?;
     Ok(to_json(&x))

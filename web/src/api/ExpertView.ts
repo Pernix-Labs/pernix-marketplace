@@ -5,8 +5,8 @@ import type { ExpertAdded } from "./ExpertAdded";
 import type { Millis } from "./Millis";
 
 /**
- * One project expert. `instructions` is null, and `instructionsHidden` true, for every reader
- * but the human and the foreman (experts D7a).
+ * One expert, of a project or for all projects on this computer. `instructions` is null, and
+ * `instructionsHidden` true, for every reader but the human and the foreman (experts D7a).
  */
 export type ExpertView = { 
 /**

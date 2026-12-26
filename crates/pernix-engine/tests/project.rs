@@ -1564,10 +1564,9 @@ fn experts_add_edit_remove_survive_reopen() {
     };
     h(&mut core, "x4", rm);
     assert_eq!(lines(&core, 0).len(), 0, "events.jsonl untouched");
-    assert_eq!(
-        core.project_expert(&pk("proj"), "postgresql dba").ok(),
-        Some(dba.id)
-    );
+    let live = &v(&core)["experts"];
+    assert_eq!(live.as_array().unwrap().len(), 1, "GCP removed: {live}");
+    assert_eq!(rev(&live[0]["id"]), dba.id);
     drop(core);
     let mut core = env.core(&repos, "data", "alice");
     core.observe_projects(&snap(&[("proj", &["pernix"])]));
@@ -1605,10 +1604,6 @@ fn experts_add_edit_remove_survive_reopen() {
     assert_eq!(hist[1]["expert"]["description"], "Indexes");
     assert_eq!(hist[2]["by"]["agent"]["foreman"], true);
     assert_eq!(hist[3]["at"], 1_000_000);
-    assert!(matches!(
-        core.project_expert(&pk("proj"), "GCP"),
-        Err(CoreError::NoEntry("expert"))
-    ));
 }
 
 /// experts R1.2, R1.7 (D10): an edit by another actor changes `by` and `at`, and keeps who
@@ -1646,4 +1641,82 @@ fn expert_added_survives_edit_by_another_actor() {
     assert_eq!(x["added"]["by"], "human");
     assert_eq!(x["added"]["at"], 1_000_000);
     assert_eq!(x["added"]["reason"], "design needs a DBA");
+}
+
+// ---- global experts ----
+
+/// global experts R1.1, R1.3, R1.4, R1.6 (D1, D4): add, edit and remove an expert for all
+/// projects, kept in `settings.json` with who and when, not in any project, read again after a
+/// core reopen; a name is taken only among global experts.
+#[test]
+fn global_experts_add_edit_remove_survive_reopen() {
+    use pernix_engine::settings;
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let repos = [("pernix", main.as_path())];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let add = |name: &str| ProjectCommand::AddExpert {
+        name: name.into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    let g = |core: &mut Core, k: &str, c: ProjectCommand, a: &Actor| {
+        core.global_expert_command(&c, parse_idem_key(k).unwrap(), a, Channel::CliTerminal)
+    };
+    // A project expert of that name does not block a global one.
+    h(&mut core, "p1", add("PostgreSQL DBA"));
+    let dba = g(&mut core, "g1", add("PostgreSQL DBA"), &Actor::Human).unwrap();
+    assert_eq!((dba.held, dba.repos, &*dba.summary), (0, 0, "Saved."));
+    assert_eq!(
+        g(&mut core, "g1", add("PostgreSQL DBA"), &Actor::Human)
+            .unwrap()
+            .id,
+        dba.id,
+        "repeat of the key"
+    );
+    env.tick();
+    let gcp = g(&mut core, "g2", add("GCP"), &fm()).unwrap();
+    assert!(matches!(
+        g(&mut core, "g3", add("postgresql dba"), &Actor::Human),
+        Err(CoreError::BadValue { field: "name", .. })
+    ));
+    env.tick();
+    let edit = ProjectCommand::EditExpert {
+        expert: dba.id,
+        name: None,
+        description: Some("Indexes".into()),
+        instructions: None,
+        agent: None,
+        reason: Some("query plans too".into()),
+    };
+    g(&mut core, "g4", edit, &fm()).unwrap();
+    let rm = ProjectCommand::RmExpert {
+        expert: gcp.id,
+        reason: Some("moved off GCP".into()),
+    };
+    g(&mut core, "g5", rm, &Actor::Human).unwrap();
+    assert_eq!(kinds(&history(&core, "proj")), ["expert-added"]);
+    drop(core);
+    let mut core = env.core(&repos, "data", "alice");
+    assert!(matches!(
+        g(&mut core, "g6", add("PostgreSQL DBA"), &Actor::Human),
+        Err(CoreError::BadValue { field: "name", .. })
+    ));
+    let s = settings::load(&DataDir(env.s.root.join("data")), Millis(0));
+    let key = settings::global_key();
+    let fold = pernix_rules::project::fold(s.experts.iter(), &key);
+    let live: Vec<_> = fold.live_experts().collect();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].id(), dba.id);
+    assert_eq!(&*live[0].def().unwrap().description, "Indexes");
+    assert_eq!(live[0].last.by, fm());
+    assert_eq!(live[0].added.at, Millis(1_000_000));
+    let gone = fold.experts.iter().find(|e| e.id() == gcp.id).unwrap();
+    assert!(matches!(
+        &gone.last.op,
+        pernix_model::ProjectOp::Expert { def: None, reason: Some(r), .. } if &**r == "moved off GCP"
+    ));
 }
