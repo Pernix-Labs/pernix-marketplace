@@ -236,17 +236,19 @@ mod tree {
     use std::os::windows::io::AsRawHandle;
     use std::process::Child;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
         SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
+        CREATE_SUSPENDED, INFINITE, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
     };
 
     pub(super) const SUSPENDED: u32 = CREATE_SUSPENDED;
@@ -312,10 +314,73 @@ mod tree {
             Ok(job)
         }
 
+        /// Kills every process in the job and blocks until each has exited, no sleep: the
+        /// kill is asynchronous, and a dying member still holds its cwd and open files.
         pub(super) fn kill(&self) {
-            // SAFETY: valid job handle.
-            unsafe { TerminateJobObject(self.0.0, 1) };
+            let job = self.0.0;
+            loop {
+                // SAFETY: valid job handle. Each round: a member may have started one mid-kill.
+                unsafe { TerminateJobObject(job, 1) };
+                let mut ids = Ids {
+                    _assigned: 0,
+                    listed: 0,
+                    ids: [0; 64],
+                };
+                // SAFETY: `ids` lives for the call and the size matches it. Over 64 members the
+                // call fails but fills the first 64; the next round gets the rest.
+                unsafe {
+                    QueryInformationJobObject(
+                        job,
+                        JobObjectBasicProcessIdList,
+                        (&raw mut ids).cast::<c_void>(),
+                        size_of::<Ids>() as u32,
+                        std::ptr::null_mut(),
+                    )
+                };
+                let listed = ids.ids.len().min(ids.listed as usize);
+                let mut alive = false;
+                for &pid in &ids.ids[..listed] {
+                    let Ok(pid) = u32::try_from(pid) else {
+                        continue;
+                    };
+                    // SAFETY: plain call; a null handle (process gone) is checked below.
+                    let h = unsafe {
+                        OpenProcess(
+                            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                            0,
+                            pid,
+                        )
+                    };
+                    if h.is_null() {
+                        continue;
+                    }
+                    let h = Owned(h);
+                    let mut inside = 0;
+                    // SAFETY: valid handles, `inside` lives for the call. A pid reused outside the
+                    // job is never waited on.
+                    if unsafe { IsProcessInJob(h.0, job, &mut inside) } == 0 || inside == 0 {
+                        continue;
+                    }
+                    // SAFETY: valid handle with synchronize access.
+                    if unsafe { WaitForSingleObject(h.0, 0) } == WAIT_TIMEOUT {
+                        alive = true;
+                        // SAFETY: as above. The handle is signaled after the handle table closes.
+                        unsafe { WaitForSingleObject(h.0, INFINITE) };
+                    }
+                }
+                if !alive {
+                    return;
+                }
+            }
         }
+    }
+
+    /// `JOBOBJECT_BASIC_PROCESS_ID_LIST` with room for 64 ids.
+    #[repr(C)]
+    struct Ids {
+        _assigned: u32,
+        listed: u32,
+        ids: [usize; 64],
     }
 
     /// Resumes the one thread of a process started suspended; std keeps no handle to it.
