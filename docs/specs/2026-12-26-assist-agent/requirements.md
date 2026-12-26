@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-26T09:08:45Z
-updatedAt: 2026-12-26T09:31:53Z
-approvedAt: 2026-12-26T09:31:53Z
+updatedAt: 2026-12-26T09:44:08Z
+approvedAt: 2026-12-26T09:44:08Z
 ---
 
 <!--
@@ -88,7 +88,7 @@ Item it_0554371ed7. Pernix runs an AI agent itself for small help the foreman do
 
 1. WHEN Fill in or `pernix expert draft` starts THEN system SHALL run agent, model and effort set at that moment.
 2. WHEN setting changes while a run is open THEN that run SHALL go on unchanged.
-3. For every agent that can be chosen (`claude`, `codex`), run SHALL answer by JSON schema. `claude` SHALL have no tools. `codex` SHALL NOT be able to write and SHALL have no web search; how comes from spike it_3f408dfc20. For both, run SHALL keep today's other limits: only typed prompt and Pernix's fixed instructions, empty folder deleted after, checked reply, one run at a time, stop ends everything it started, nothing saved.
+3. For every agent that can be chosen (`claude`, `codex`), run SHALL answer by JSON schema. `claude` SHALL have no tools. `codex` SHALL have no tool that reads or writes files or runs commands; as second line of defense it SHALL run in a read-only sandbox with no web search. For both, run SHALL keep today's other limits: only typed prompt and Pernix's fixed instructions, empty folder deleted after, checked reply, one run at a time, stop ends everything it started, nothing saved.
 4. System SHALL NOT switch to another agent, model or effort by itself.
 
 ### Requirement 6: Agent can't run
@@ -114,3 +114,4 @@ Item it_0554371ed7. Pernix runs an AI agent itself for small help the foreman do
 
 - 2026-12-26: first draft.
 - 2026-12-26: R5.3 limits per agent (`claude`: no tools; `codex`: cannot write, no web search), both answer by JSON schema. R2.1 names both agents, within these limits. Human ruling on th_3e5bb6cc89.
+- 2026-12-26: R5.3 `codex`: no tool that reads or writes files or runs commands; read-only sandbox and no web search as second line. Foreman decision msg_22887112668b after spike it_3f408dfc20.
