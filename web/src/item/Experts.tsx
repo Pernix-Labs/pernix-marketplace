@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { AssignedExpert, ExpertAvailability, ItemPart, SuggestedExpert } from "../api";
 import { call, refusal } from "../client/http";
 import { useItemExperts, useLive } from "../live";
+import { loader } from "../pages/lazy";
 import { Link } from "../router";
 import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
@@ -13,6 +14,8 @@ import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
 import type { PartProps } from "./panels";
+
+const assignPart = loader(() => import("./ExpertAssign"));
 
 type Availability = Partial<Record<string, ExpertAvailability>>;
 
@@ -63,6 +66,11 @@ export function Experts({ view }: PartProps) {
   const mobile = useMobile();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [dlg, setDlg] = useState<{
+    mod: typeof import("./ExpertAssign");
+    expert?: string;
+    change?: AssignedExpert;
+  } | null>(null);
   const size = mobile ? "touch" : "sm";
 
   if (!v)
@@ -89,8 +97,11 @@ export function Experts({ view }: PartProps) {
   const suggested: SuggestedExpert[] = closed ? [] : v.suggested;
   const assignOff = off ?? (allAssigned ? ALL_ASSIGNED : undefined);
 
-  // Task 6 opens the Assign and Change dialog here; `change` names the row to change.
-  const openAssign = (_change?: string) => {};
+  const openAssign = (o: { expert?: string; change?: AssignedExpert } = {}) =>
+    assignPart.load().then(
+      (mod) => setDlg({ mod, ...o }),
+      () => setErr("Can't open the form. Try again."),
+    );
 
   const unassign = async (expert: string) => {
     setBusy(expert);
@@ -112,7 +123,7 @@ export function Experts({ view }: PartProps) {
             variant="secondary"
             size={size}
             disabled={!!off}
-            onClick={() => openAssign(a.expert)}
+            onClick={() => void openAssign({ change: a })}
           >
             Change
           </Button>
@@ -137,7 +148,7 @@ export function Experts({ view }: PartProps) {
             variant="secondary"
             size={size}
             disabled={!!assignOff}
-            onClick={() => openAssign()}
+            onClick={() => void openAssign()}
           >
             Assign an expert
           </Button>
@@ -192,7 +203,12 @@ export function Experts({ view }: PartProps) {
                   <span class="px-ex__meta">{`The ${s.reason.in} mentions ${s.reason.word}.`}</span>
                 </div>
                 <div class="px-ex__btns">
-                  <Button variant="ghost" size={size} disabled={!!off} onClick={() => openAssign()}>
+                  <Button
+                    variant="ghost"
+                    size={size}
+                    disabled={!!off}
+                    onClick={() => void openAssign({ expert: s.expert })}
+                  >
                     Assign
                   </Button>
                 </div>
@@ -210,6 +226,23 @@ export function Experts({ view }: PartProps) {
         <p class="px-ex__empty">
           No experts yet. Add one in <Link href="/settings#px-set-experts">Settings</Link>.
         </p>
+      )}
+      {dlg && (
+        <dlg.mod.ExpertAssign
+          item={view.id}
+          v={v}
+          labels={PART}
+          expert={dlg.expert}
+          change={dlg.change}
+          writable={!off}
+          mobile={mobile}
+          onSaved={() => {
+            setDlg(null);
+            reload();
+          }}
+          onGone={reload}
+          onClose={() => setDlg(null)}
+        />
       )}
     </section>
   );
