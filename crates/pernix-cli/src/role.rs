@@ -267,6 +267,22 @@ fn flags(
     Ok(cmd)
 }
 
+/// opencode's `<model>#<effort>`; an effort needs a model, and a model with `#` takes none.
+fn opencode_model(model: Option<&str>, effort: Option<&str>) -> Result<Option<String>, RoleError> {
+    match (model, effort) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(RoleError::Value {
+            field: "effort",
+            why: "opencode takes an effort only with a model",
+        }),
+        (Some(m), Some(_)) if m.contains('#') => Err(RoleError::Value {
+            field: "model",
+            why: "already names an effort after #",
+        }),
+        (Some(m), e) => Ok(Some(e.map_or_else(|| m.to_owned(), |e| format!("{m}#{e}")))),
+    }
+}
+
 fn build(
     l: &RoleLaunch<'_>,
     permission: Option<Permission>,
@@ -277,25 +293,9 @@ fn build(
     let role = &*name(l.role);
     if h == Harness::OpenCode {
         let mut config = json!({ "default_agent": role });
-        match (l.model, l.effort) {
-            (None, None) => {}
-            (None, Some(_)) => {
-                return Err(RoleError::Value {
-                    field: "effort",
-                    why: "opencode takes an effort only with a model",
-                });
-            }
-            (Some(m), Some(_)) if m.contains('#') => {
-                return Err(RoleError::Value {
-                    field: "model",
-                    why: "already names an effort after #",
-                });
-            }
-            // On the top-level `model` opencode drops the effort without a message.
-            (Some(m), e) => {
-                let model = e.map_or_else(|| m.to_owned(), |e| format!("{m}#{e}"));
-                config["agents"] = json!({ role: { "model": model } });
-            }
+        // On the top-level `model` opencode drops the effort without a message.
+        if let Some(model) = opencode_model(l.model, l.effort)? {
+            config["agents"] = json!({ role: { "model": model } });
         }
         // Without `--standalone` the shared server answers and ignores the variable. Orca has no
         // permission flag for opencode.
@@ -325,6 +325,57 @@ pub struct ExpertLaunch<'a> {
     pub agent: &'a str,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
+    /// The folder of the agent's own file (D3), `<data>/expert-run/<cs>.<ask pid>`.
+    pub dir: &'a str,
+}
+
+/// What `ask` types into the terminal, and the agent's file it writes first (D3): agy only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub command: String,
+    /// The text of `<dir>/.agents/agents/pernix-expert.md`.
+    pub file: Option<String>,
+}
+
+/// One agent experts run on (D1): all that differs between agents.
+pub struct ExpertAgent {
+    /// The stored name, Orca's id.
+    pub name: &'static str,
+    /// The words between `PERNIX_EXPERT_RUN=<cs>` and `; exit`, with the human's permission choice.
+    pub start: fn(&ExpertLaunch<'_>, Option<Permission>) -> Result<Start, RoleError>,
+    /// The agent's own sign-in check, run in the asker's shell environment; `None`: pernixd's
+    /// `GET /api/experts/availability` tells.
+    pub signed_in: Option<fn(&Path, &Env) -> bool>,
+    /// The model `ask` checks when the expert has none (D5).
+    pub model_fallback: Option<&'static str>,
+}
+
+/// D1: one entry per name of `EXPERT_AGENTS`, and the agents that come next.
+pub const EXPERT_LAUNCH: [ExpertAgent; 3] = [
+    ExpertAgent {
+        name: "claude",
+        start: claude_start,
+        signed_in: Some(claude_signed_in),
+        // `RoleAgent::builtin`'s model, as before D5.
+        model_fallback: Some("opus"),
+    },
+    ExpertAgent {
+        name: "opencode",
+        start: opencode_start,
+        signed_in: None,
+        model_fallback: None,
+    },
+    ExpertAgent {
+        name: "antigravity",
+        start: agy_start,
+        signed_in: None,
+        model_fallback: None,
+    },
+];
+
+/// The entry of stored agent `agent`.
+pub fn expert_agent(agent: &str) -> Option<&'static ExpertAgent> {
+    EXPERT_LAUNCH.iter().find(|a| a.name == agent)
 }
 
 /// The frame Pernix puts before every persona (experts D15).
@@ -341,36 +392,105 @@ pub fn expert_frame(name: &str, item: &str) -> String {
     )
 }
 
-/// The command that starts expert `l` in its own Orca terminal (experts D2), with the human's
-/// Orca permission choice. claude only in this version; `; exit` closes the terminal with the
-/// agent. Windows: refused, the `--agents` JSON needs quoting.
+/// The frame, then the persona.
+fn expert_prompt(l: &ExpertLaunch<'_>) -> String {
+    format!("{}\n{}", expert_frame(l.name, l.item), l.instructions)
+}
+
+/// The start of expert `l` in its own Orca terminal (experts D2), with the human's Orca
+/// permission choice; `; exit` closes the terminal with the agent. Windows: refused, the
+/// instructions need quoting.
 pub fn expert_command(
     l: &ExpertLaunch<'_>,
     permission: Option<Permission>,
     windows: bool,
-) -> Result<String, RoleError> {
-    if harness(l.agent)? != Harness::Claude {
-        return Err(RoleError::Agent(l.agent.into()));
-    }
+) -> Result<Start, RoleError> {
+    let a = expert_agent(l.agent).ok_or_else(|| RoleError::Agent(l.agent.into()))?;
     if windows {
         return Err(RoleError::Shell);
     }
-    let prompt = format!("{}\n{}", expert_frame(l.name, l.item), l.instructions);
-    let agents = json!({ "pernix-expert": { "description": l.name, "prompt": prompt } });
-    let mut cmd = format!(
-        "PERNIX_EXPERT_RUN={} claude --agents {} --agent pernix-expert",
-        word(l.consult, windows)?,
-        word(&agents.to_string(), windows)?
+    let mut s = (a.start)(l, permission)?;
+    s.command = format!(
+        "PERNIX_EXPERT_RUN={} {}; exit",
+        word(l.consult, false)?,
+        s.command
     );
-    cmd.push_str(&flags(
+    Ok(s)
+}
+
+fn claude_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
+    let agents = json!({ "pernix-expert": { "description": l.name, "prompt": expert_prompt(l) } });
+    let mut command = format!(
+        "claude --agents {} --agent pernix-expert",
+        word(&agents.to_string(), false)?
+    );
+    command.push_str(&flags(
         Harness::Claude,
         l.model,
         l.effort,
         permission,
-        windows,
+        false,
     )?);
-    cmd.push_str("; exit");
-    Ok(cmd)
+    Ok(Start {
+        command,
+        file: None,
+    })
+}
+
+/// D18 7: `claude auth status --json` says `loggedIn: true`.
+fn claude_signed_in(cwd: &Path, env: &Env) -> bool {
+    let args = ["auth", "status", "--json"].map(OsStr::new);
+    spawn::run_in(Prog::Claude, &args, cwd, env)
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
+        .is_some_and(|v| v["loggedIn"] == true)
+}
+
+/// Orca has no permission flag for opencode; without `--standalone` the shared server answers
+/// and ignores the variable.
+fn opencode_start(l: &ExpertLaunch<'_>, _: Option<Permission>) -> Result<Start, RoleError> {
+    check_values(l.model, l.effort)?;
+    let mut agent = json!({ "mode": "primary", "system": expert_prompt(l) });
+    if let Some(model) = opencode_model(l.model, l.effort)? {
+        agent["model"] = json!(model);
+    }
+    let config = json!({ "agents": { "pernix-expert": agent }, "default_agent": "pernix-expert" });
+    Ok(Start {
+        command: format!(
+            "OPENCODE_CONFIG_CONTENT={} opencode --standalone",
+            word(&config.to_string(), false)?
+        ),
+        file: None,
+    })
+}
+
+/// agy takes its instructions only from a file (D3): the persona goes only into its body, so the
+/// header needs no quoting.
+fn agy_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
+    let mut command = format!(
+        "agy --add-dir {} --agent pernix-expert",
+        word(l.dir, false)?
+    );
+    command.push_str(&flags(Harness::Agy, l.model, l.effort, permission, false)?);
+    let file = format!(
+        "---\nname: pernix-expert\ndescription: Pernix expert\n{}\n---\n{}\n",
+        agy_tools(),
+        expert_prompt(l)
+    );
+    Ok(Start {
+        command,
+        file: Some(file),
+    })
+}
+
+/// The `tools:` line of agy's built role files (`AGY_DEFAULT_TOOLS` of `scripts/lib/agy.mjs`):
+/// without it agy gives an agent no shell.
+fn agy_tools() -> &'static str {
+    include_str!("../../../pernix/agy/agents/pernix-qa.md")
+        .lines()
+        .find(|l| l.starts_with("tools:"))
+        .unwrap_or_default()
 }
 
 /// `s` as one shell word. Single quotes, with `'` and `\` escaped outside them: fish reads a
@@ -506,6 +626,7 @@ mod tests {
             agent,
             model: Some("opus-5.5"),
             effort: Some("medium"),
+            dir: "/data/expert-run/cs_3f9a12bc04.42",
         }
     }
 
@@ -522,7 +643,9 @@ mod tests {
             (Some(Auto), " --permission-mode auto"),
             (Some(FullAccess), " --dangerously-skip-permissions"),
         ] {
-            let cmd = expert_command(&expert("You are a DBA.", "claude"), p, false).unwrap();
+            let cmd = expert_command(&expert("You are a DBA.", "claude"), p, false)
+                .unwrap()
+                .command;
             assert!(
                 cmd.starts_with(&format!(
                     "PERNIX_EXPERT_RUN=cs_3f9a12bc04 claude --agents {agents}"
@@ -538,7 +661,9 @@ mod tests {
     /// D15: the frame comes first in the prompt, then the persona.
     #[test]
     fn expert_frame_comes_first() {
-        let cmd = expert_command(&expert("You are a DBA.", "claude"), None, false).unwrap();
+        let cmd = expert_command(&expert("You are a DBA.", "claude"), None, false)
+            .unwrap()
+            .command;
         let quoted = cmd
             .split_once(" --agents ")
             .and_then(|(_, r)| r.split_once(" --agent pernix-expert"))
@@ -564,7 +689,7 @@ mod tests {
 
     #[test]
     fn expert_command_refuses_other_agents_and_windows() {
-        for agent in ["codex", "opencode", "agy"] {
+        for agent in ["codex", "agy"] {
             assert_eq!(
                 expert_command(&expert("p", agent), None, false),
                 Err(RoleError::Agent(agent.into()))
@@ -576,13 +701,161 @@ mod tests {
         );
     }
 
+    /// D1: every name experts can run on has its start.
+    #[test]
+    fn every_expert_agent_has_an_entry() {
+        for name in pernix_model::EXPERT_AGENTS {
+            assert!(expert_agent(name).is_some(), "{name}");
+        }
+    }
+
+    /// D3: agy's file gives the shell (`run_command`) from the built role files' list.
+    #[test]
+    fn agy_tools_line() {
+        let t = agy_tools();
+        assert!(t.starts_with("tools: ["), "{t}");
+        assert!(t.contains("run_command"), "{t}");
+    }
+
+    /// D2: opencode's command per model and effort; Orca has no permission flag for it.
+    #[test]
+    fn expert_command_opencode() {
+        use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
+        let prompt = format!(
+            "{}\nYou are a DBA.",
+            expert_frame("PostgreSQL DBA", "it_5d43fb0b0c")
+        );
+        for (model, effort, want) in [
+            (Some("a/b"), Some("high"), Some("a/b#high")),
+            (Some("a/b"), None, Some("a/b")),
+            (None, None, None),
+        ] {
+            let mut agent = json!({ "mode": "primary", "system": prompt });
+            if let Some(m) = want {
+                agent["model"] = json!(m);
+            }
+            let config =
+                json!({ "agents": { "pernix-expert": agent }, "default_agent": "pernix-expert" });
+            let want = format!(
+                "PERNIX_EXPERT_RUN=cs_3f9a12bc04 OPENCODE_CONFIG_CONTENT={} opencode --standalone; exit",
+                word(&config.to_string(), false).unwrap()
+            );
+            for p in [
+                None,
+                Some(Own),
+                Some(Ask),
+                Some(AcceptEdits),
+                Some(Auto),
+                Some(FullAccess),
+            ] {
+                let l = ExpertLaunch {
+                    model,
+                    effort,
+                    ..expert("You are a DBA.", "opencode")
+                };
+                let got = expert_command(&l, p, false).unwrap();
+                assert_eq!(got.command, want, "{model:?} {effort:?} {p:?}");
+                assert_eq!(got.file, None);
+            }
+        }
+        // Today's role refusal, never dropped silently.
+        let l = ExpertLaunch {
+            model: None,
+            ..expert("p", "opencode")
+        };
+        assert!(matches!(
+            expert_command(&l, None, false),
+            Err(RoleError::Value {
+                field: "effort",
+                ..
+            })
+        ));
+        assert_eq!(
+            expert_command(&expert("p", "opencode"), None, true),
+            Err(RoleError::Shell)
+        );
+    }
+
+    /// D2, D3: agy's command per model, effort and permission choice, and its file.
+    #[test]
+    fn expert_command_agy() {
+        use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
+        let head = "PERNIX_EXPERT_RUN=cs_3f9a12bc04 agy --add-dir /data/expert-run/cs_3f9a12bc04.42 --agent pernix-expert";
+        for (p, flags) in [
+            (None, ""),
+            (Some(Own), ""),
+            (Some(Ask), ""),
+            (Some(AcceptEdits), ""),
+            (Some(Auto), " --mode auto"),
+            (Some(FullAccess), " --dangerously-skip-permissions"),
+        ] {
+            let full = expert_command(&expert("You are a DBA.", "antigravity"), p, false).unwrap();
+            assert_eq!(
+                full.command,
+                format!("{head} --model opus-5.5 --effort medium{flags}; exit")
+            );
+            let l = ExpertLaunch {
+                model: None,
+                effort: None,
+                ..expert("You are a DBA.", "antigravity")
+            };
+            let bare = expert_command(&l, p, false).unwrap();
+            assert_eq!(bare.command, format!("{head}{flags}; exit"));
+            assert_eq!(bare.file, full.file);
+        }
+        let file = expert_command(&expert("You are a DBA.", "antigravity"), None, false)
+            .unwrap()
+            .file
+            .unwrap();
+        assert_eq!(
+            file,
+            format!(
+                "---\nname: pernix-expert\ndescription: Pernix expert\n{}\n---\n{}\nYou are a DBA.\n",
+                agy_tools(),
+                expert_frame("PostgreSQL DBA", "it_5d43fb0b0c")
+            )
+        );
+        assert_eq!(
+            expert_command(&expert("p", "antigravity"), None, true),
+            Err(RoleError::Shell)
+        );
+    }
+
+    /// R2.4: the shell hands opencode the persona byte for byte.
+    #[cfg(unix)]
+    #[test]
+    fn expert_persona_survives_the_shell_opencode() {
+        let nasty = "it's \"double\" and 'single', a `backtick`, $HOME, $(id), ${X}, a\\b \\\\ !x ;&|<>*?~#%\nline two\r\n\\";
+        let l = ExpertLaunch {
+            effort: None,
+            ..expert(nasty, "opencode")
+        };
+        let cmd = expert_command(&l, None, false).unwrap().command;
+        let cmd = cmd.strip_suffix("; exit").unwrap();
+        let script = format!(
+            "opencode() {{ printf '%s\\n' \"$PERNIX_EXPERT_RUN\"; printf '%s' \"$OPENCODE_CONFIG_CONTENT\"; }}; {cmd}"
+        );
+        let args = ["-c", script.as_str()].map(OsStr::new);
+        let t = std::time::Duration::from_secs(30);
+        let out = spawn::run_inherit(Path::new("/bin/sh"), &args, t).unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let (run, json) = text.split_once('\n').unwrap();
+        assert_eq!(run, "cs_3f9a12bc04");
+        let v: Value = serde_json::from_str(json).unwrap();
+        let system = v["agents"]["pernix-expert"]["system"].as_str().unwrap();
+        assert!(system.ends_with(&format!("\n{nasty}")), "{system}");
+        assert_eq!(v["agents"]["pernix-expert"]["model"], "opus-5.5");
+    }
+
     /// The shell hands claude the persona byte for byte (A.5 C1).
     #[cfg(unix)]
     #[test]
     fn expert_persona_survives_the_shell() {
         let nasty =
             r#"it's "double" and 'single', a `backtick`, $HOME, $(id), ${X}, a\b \\ !x ;&|<>*?~#%"#;
-        let cmd = expert_command(&expert(nasty, "claude"), Some(Permission::Own), false).unwrap();
+        let cmd = expert_command(&expert(nasty, "claude"), Some(Permission::Own), false)
+            .unwrap()
+            .command;
         let cmd = cmd.strip_suffix("; exit").unwrap();
         let script = format!(
             "claude() {{ printf '%s\\n' \"$PERNIX_EXPERT_RUN\"; printf '%s' \"$2\"; }}; {cmd}"

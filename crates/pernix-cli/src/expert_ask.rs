@@ -15,7 +15,7 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     ConsultFile, ConsultId, ConsultLine, ConsultPost, FailReason, GitFile, GitSnapshot, ItemId,
-    Millis, QUESTION_MAX, RoleAgent, TurnOutcome,
+    Millis, QUESTION_MAX, TurnOutcome,
 };
 use pernix_rules::consult::{AgentRow, Ended, Live, RowState, live, turn_end};
 use serde::Serialize;
@@ -121,19 +121,24 @@ pub(crate) fn ask(
     let lv = crate::expert::lookup_value(d, &format!("item={}", a.item), err)?;
     let experts = crate::expert::rows_of(&lv, err)?;
     let e: &ExpertView<'_> = crate::expert::named(&experts, &a.name, err)?;
-    // D18 6: agent installed, model in its catalog.
+    // D18 6: agent installed, model in its catalog; no model and no fallback: none checked (D5).
     let av = get(d, "/api/agents", err)?;
-    let unit = RoleAgent::builtin();
+    let entry = role::expert_agent(e.agent);
     let model = e
         .model
-        .map(str::to_owned)
-        .or_else(|| unit.model.map(|m| m.as_str().to_owned()));
+        .or_else(|| entry.and_then(|x| x.model_fallback))
+        .map(str::to_owned);
     crate::expert::check_agent(&av, e.agent, model, err).map_err(|_| Code::Unavailable.code())?;
-    // D18 7: signed in.
-    if !signed_in(&cwd, env) {
+    // D18 7: signed in, by the agent's own check, else pernixd's; unknown goes on (D6).
+    let signed_out = match entry.and_then(|x| x.signed_in) {
+        Some(check) => !check(&cwd, env),
+        None => signed_out(d, e.agent),
+    };
+    if signed_out {
         let _ = writeln!(
             err,
-            "claude is signed out on this computer. The human must sign in again."
+            "{} is signed out on this computer. The human must sign in again.",
+            e.agent
         );
         return Err(Code::Unavailable.code());
     }
@@ -368,6 +373,8 @@ fn open_terminal(
     let item_text = o.item.to_string();
     let model = s.agent.model.map(|m| m.as_str().to_owned());
     let effort = s.agent.effort.map(|e| crate::out::name(&e));
+    let pid = crate::spawn::own_pid().to_string();
+    let dir = o.chats.map(|c| run_dir(c, &cs_text, &pid));
     let l = ExpertLaunch {
         consult: &cs_text,
         item: &item_text,
@@ -376,23 +383,53 @@ fn open_terminal(
         agent: s.agent.agent.as_str(),
         model: model.as_deref(),
         effort: effort.as_deref(),
+        dir: dir.as_deref().and_then(Path::to_str).unwrap_or_default(),
     };
-    // Tests never read the live Orca's settings.
+    // Tests never read the live Orca's settings. D7: the expert's own agent's choice.
     let orca = (!cfg!(feature = "fake")).then(pernix_orca::Config::from_env);
     let permission = orca
         .as_ref()
-        .and_then(|c| pernix_orca::agent_permission(c, "claude"));
-    let cmd = role::expert_command(&l, permission, cfg!(windows)).map_err(|e| {
+        .and_then(|c| pernix_orca::agent_permission(c, l.agent));
+    let start = role::expert_command(&l, permission, cfg!(windows)).map_err(|e| {
         let _ = writeln!(err, "{e}");
         Code::Unavailable.code()
     })?;
+    // D3: the agent's file before its terminal; gone once the agent is idle or the terminal is.
+    let dir = match (&start.file, &dir) {
+        (None, _) => None,
+        (Some(text), Some(dir)) if !l.dir.is_empty() => {
+            let dir = dir.clone();
+            write_run_file(&dir, text).map_err(|e| {
+                let _ = writeln!(
+                    err,
+                    "could not write the expert's file in {}: {e}",
+                    dir.display()
+                );
+                let _ = std::fs::remove_dir_all(&dir);
+                Local::Local.code()
+            })?;
+            Some(dir)
+        }
+        (Some(_), _) => {
+            let _ = writeln!(err, "could not write the expert's file: no data folder");
+            return Err(Local::Local.code());
+        }
+    };
+    let drop_file = || {
+        if let Some(dir) = &dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    };
     let title = format!("Expert {}", s.name);
-    let h = orca_write::terminal_create(exe, wt, &cmd, Some(&title), false, ORCA_CALL_KILL)
-        .map_err(|e| orca_failed(err, "terminal create", &e))?;
+    let h =
+        orca_write::terminal_create(exe, wt, &start.command, Some(&title), false, ORCA_CALL_KILL)
+            .map_err(|e| {
+            drop_file();
+            orca_failed(err, "terminal create", &e)
+        })?;
     let h = h.as_str().to_owned();
     // Review R2-3: the pid tells a later ask that this one still runs.
     let turn = o.turn.to_string();
-    let pid = crate::spawn::own_pid().to_string();
     remember(
         o.chats,
         &[&cs_text, &item_text, &h, o.asker, &turn, &pid],
@@ -411,7 +448,10 @@ fn open_terminal(
         let ms = left.clamp(IDLE_MIN_MS, IDLE_MS);
         let kill = Duration::from_millis(u64::try_from(ms).unwrap_or(u64::MAX)) + IDLE_KILL_MARGIN;
         match orca_write::terminal_wait(exe, &h, ms, kill) {
-            Ok(None) => return Ok(h),
+            Ok(None) => {
+                drop_file();
+                return Ok(h);
+            }
             Ok(Some(why)) => {
                 if Instant::now() >= o.deadline {
                     return Err(report(out, err, o.report, Some(("permission", &why))));
@@ -433,6 +473,7 @@ fn open_terminal(
             Err(_) if Instant::now() >= o.deadline => return Err(report(out, err, o.report, None)),
             Err(e) => {
                 close_expert_terminal(exe, &h);
+                drop_file();
                 return Err(orca_failed(err, "terminal wait", &e));
             }
         }
@@ -464,7 +505,7 @@ fn close_unrecorded(
             .iter()
             .any(|s| s.id.to_string() == cs && s.turns.iter().any(|t| t.turn == turn))
     };
-    let noted: Vec<&str> = text
+    let noted: Vec<(&str, &str, u32)> = text
         .lines()
         .filter_map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
             [cs, i, h, a, turn, pid] if i == item && a == me => {
@@ -475,7 +516,7 @@ fn close_unrecorded(
         .filter(|&(cs, _, turn, pid)| {
             only.is_none_or(|o| o.to_string() == cs) && !recorded(cs, turn) && !running(pid)
         })
-        .map(|(_, h, ..)| h)
+        .map(|(cs, h, _, pid)| (cs, h, pid))
         .collect();
     if noted.is_empty() {
         return;
@@ -483,11 +524,50 @@ fn close_unrecorded(
     let Some(live) = crate::orca_worker::terminal_read(exe) else {
         return;
     };
-    for h in noted {
+    for (cs, h, pid) in noted {
         if live.handles.contains(h) {
             close_expert_terminal(exe, h);
         }
+        // D3: a file an ask left for a prompt goes with its terminal.
+        let _ = std::fs::remove_dir_all(run_dir(chats, cs, &pid.to_string()));
     }
+}
+
+/// D3: `<data>/expert-run/<cs>.<ask pid>`, next to `<data>/expert-chats`.
+fn run_dir(chats: &Path, cs: &str, pid: &str) -> PathBuf {
+    chats
+        .with_file_name("expert-run")
+        .join(format!("{cs}.{pid}"))
+}
+
+/// D3: `<dir>/.agents/agents/pernix-expert.md`, folders 0700, file 0600.
+fn write_run_file(dir: &Path, text: &str) -> io::Result<()> {
+    let agents = dir.join(".agents/agents");
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(&agents)?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(agents.join("pernix-expert.md"))?
+        .write_all(text.as_bytes())
+}
+
+/// D6: pernixd knows `agent` is signed out; a failed read, a missing agent or `unknown` go on.
+fn signed_out(d: &Daemon, agent: &str) -> bool {
+    d.answer(
+        Method::Get,
+        "/api/experts/availability",
+        &[],
+        None,
+        &mut io::sink(),
+    )
+    .ok()
+    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    .is_some_and(|v| v[agent] == "signed-out")
 }
 
 fn orca_failed(err: &mut dyn Write, step: &str, e: &CallError) -> u8 {
@@ -1276,16 +1356,6 @@ fn changed(before: &GitSnapshot, after: &GitSnapshot) -> Vec<Box<str>> {
     out.sort();
     out.dedup();
     out
-}
-
-/// D18 7: `claude auth status --json` says `loggedIn: true`.
-fn signed_in(cwd: &Path, env: &Env) -> bool {
-    let args = ["auth", "status", "--json"].map(OsStr::new);
-    spawn::run_in(Prog::Claude, &args, cwd, env)
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
-        .is_some_and(|v| v["loggedIn"] == true)
 }
 
 /// D8: each `--file` with its size and sha256; secret-looking names refused.
