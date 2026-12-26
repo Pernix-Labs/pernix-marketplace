@@ -148,7 +148,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
     - No path starts a process for `ai-help-agent` or `agent-missing`.
   - Gate: Rust gate, `pernix-api` (`--lib`), `pernix-daemon` (`--test assist --test stop --test nospawn --test routes`), `pernix-cli` (`--lib --test settings --test expert --test parity --test alloc`). Then `node scripts/build.mjs --check` and `node --test tests/unit/pernix-skill.test.mjs tests/unit/pernix-manuals.test.mjs`.
 
-- [ ] 5 Web: AI help in Settings, New expert names the agent
+- [x] 5 Web: AI help in Settings, New expert names the agent
   - Deps: 1
   - Files: web/src/system/AiHelp.tsx, web/src/system/AiHelp.test.tsx, web/src/system/RoleDefaults.tsx, web/src/system/RoleDefaults.test.tsx, web/src/system/settings.css, web/src/system/ExpertForm.tsx, web/src/assign/RoleRows.tsx, web/src/client/settings.ts, web/src/client/http.test.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/ai-help.spec.ts, web/e2e/experts.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
