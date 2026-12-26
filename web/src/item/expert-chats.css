@@ -109,6 +109,12 @@
   .px-xc__row {
     min-height: 44px;
   }
+  .px-xc__from--long {
+    flex-wrap: wrap;
+  }
+  .px-xc__from--long > span {
+    flex-basis: 100%;
+  }
 }
 
 .px-xc__error {

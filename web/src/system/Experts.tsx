@@ -137,7 +137,7 @@ function CopyWindow({
   return (
     <Overlay
       title={`Copy ${e.name} to a project`}
-      size="md"
+      size="sm"
       onClose={onClose}
       footer={[
         <Button key="cancel" variant="secondary" size={size} onClick={onClose}>
