@@ -107,6 +107,44 @@ test("a global expert removed here and one only on another computer", async ({ p
   await expect(only.getByRole("button")).toHaveText(["Change", "Unassign"]);
 });
 
+test("the Can't run mark goes once the tab is visible again (F8)", async ({ page, fake }) => {
+  let claude = "signed-out";
+  fake.onExpertAvailability(() => ({ status: 200, body: { claude } }));
+  await open(page, fake);
+  await expect(panel(page)).toContainText("Can't run: Claude is signed out on this computer");
+  claude = "ok";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel(page).getByText("Can't run")).toHaveCount(0);
+});
+
+test("an older answer that arrives last keeps the newer view (F14)", async ({ page, fake }) => {
+  await open(page, fake);
+  const v = itemExperts();
+  const removed = page.locator(`[data-expert="${v.assigned[1].expert}"]`);
+  // The first reread is answered late, after the second one.
+  let held = 0;
+  let late = false;
+  await page.route(`**/api/items/${EXPERTS}/experts`, async (route) => {
+    if (route.request().method() !== "GET" || held++ > 0) return route.fallback();
+    const r = await route.fetch();
+    await expect.poll(() => fake.streams() > 0 && !!newest).toBe(true);
+    await route.fulfill({ response: r });
+    late = true;
+  });
+  let newest = false;
+  fake.setItemExperts(EXPERTS, { ...v, assigned: v.assigned.slice(1) });
+  fake.emit(event(EXPERTS, "item-experts"));
+  await expect.poll(() => held).toBe(1);
+  fake.setItemExperts(EXPERTS, { ...v, assigned: [] });
+  fake.emit(event(EXPERTS, "item-experts"));
+  await expect(panel(page)).toContainText("No experts assigned.");
+  newest = true;
+  await expect.poll(() => late).toBe(true);
+  await page.evaluate(() => new Promise((f) => requestAnimationFrame(() => f(null))));
+  expect(await removed.count()).toBe(0);
+  await expect(panel(page)).toContainText("No experts assigned.");
+});
+
 const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
 const expertPosts = (fake: Fake) =>
   fake.mutations().filter((m) => m.path === `/api/items/${EXPERTS}/experts`);
@@ -161,6 +199,15 @@ test.describe(() => {
     const d = dialog(page, "Assign an expert");
     await d.getByRole("button", { name: "Part" }).click();
     await page.getByRole("menuitemradio", { name: "Design · Architect" }).click();
+    // Removed elsewhere while the dialog is open: the reread keeps the chosen expert (F7).
+    const v = itemExperts();
+    fake.setItemExperts(EXPERTS, {
+      ...v,
+      suggested: [],
+      choices: v.choices.filter((c) => c.name !== "Mongo DBA"),
+    });
+    fake.emit(event(EXPERTS, "item-experts"));
+    await expect(page.locator("[data-suggested]")).toHaveCount(0);
     await d.getByRole("button", { name: "Assign" }).click();
     await expect(d.getByRole("alert")).toHaveText("This expert was removed. Pick another one.");
     await expect(d.getByRole("button", { name: "Expert" })).toHaveText("Mongo DBA");
@@ -170,5 +217,36 @@ test.describe(() => {
     const [a, b] = expertPosts(fake);
     expect(a.key).not.toBeNull();
     expect(b.key).toBe(a.key);
+  });
+
+  test("after a Change refused as not assigned, the expert shows once in the list", async ({
+    page,
+    fake,
+  }) => {
+    const v = itemExperts();
+    const dba = v.assigned[0];
+    fake.onItemExperts((_id, method) => {
+      if (method !== "POST") return undefined;
+      // Unassigned elsewhere: the reread offers it again among the choices (F13).
+      const { expert, name, agent, model } = dba;
+      fake.setItemExperts(EXPERTS, {
+        ...v,
+        assigned: v.assigned.slice(1),
+        choices: [...v.choices, { expert, name, agent, model }],
+      });
+      return { status: 409, body: ruleError({ "expert-not-assigned": { name } }) };
+    });
+    await open(page, fake);
+    await panel(page)
+      .locator(`[data-expert="${dba.expert}"] button`, { hasText: "Change" })
+      .click();
+    const d = dialog(page, "Change assignment");
+    await d.getByRole("button", { name: "Part" }).click();
+    await page.getByRole("menuitemradio", { name: "Tasks · Team lead" }).click();
+    await d.getByRole("button", { name: "Save" }).click();
+    await expect(d.getByRole("alert")).toContainText("is not assigned to this item any more");
+    await expect(page.locator(`[data-expert="${dba.expert}"]`)).toHaveCount(0);
+    await d.getByRole("button", { name: "Expert" }).click();
+    await expect(page.getByRole("menuitemradio", { name: "PostgreSQL DBA" })).toHaveCount(1);
   });
 });

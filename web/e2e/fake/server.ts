@@ -802,7 +802,7 @@ export async function startFake(opts: {
           description: "",
           part,
           by: "human",
-          at: 0,
+          at: Date.now(),
           state: "here",
           asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
         };

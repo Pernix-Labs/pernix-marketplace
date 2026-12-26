@@ -21,6 +21,7 @@ fn assigned(k: &str, at: i64, expert: u8, name: &str, part: ItemPart) -> ExpertA
         expert: pe(expert),
         name: name.into(),
         agent: parse_agent_name("claude").unwrap(),
+        model: None,
         part,
         computer: None,
     }
@@ -56,6 +57,7 @@ fn fold_change_moves_the_row_and_unassign_drops_it() {
             expert: pe(2),
             name: "Mongo DBA".into(),
             agent: parse_agent_name("claude").unwrap(),
+            model: None,
             part: ItemPart::Design,
             computer: None,
         },

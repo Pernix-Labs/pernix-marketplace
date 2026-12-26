@@ -348,12 +348,17 @@ export function useItemExperts(id: string) {
   const [reads, setReads] = useState(0);
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      call<ItemExperts>("GET", `/api/items/${id}/experts`).then(
+    // Only the latest read counts.
+    let gen = 0;
+    const load = () => {
+      const at = ++gen;
+      return call<ItemExperts>("GET", `/api/items/${id}/experts`).then(
         (r) =>
           alive &&
+          at === gen &&
           setS((p) => (r.ok ? { v: r.value, failed: false } : { v: p.v, failed: p.v === null })),
       );
+    };
     void load();
     const off = subscribe((e) => e.id.item === id && void load());
     const offResync = onResync(() => void load());

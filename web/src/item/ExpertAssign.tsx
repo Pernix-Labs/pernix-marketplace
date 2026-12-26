@@ -34,12 +34,15 @@ export function ExpertAssign({
   onGone(): void;
   onClose(): void;
 }) {
-  const list = change
-    ? [
-        { expert: change.expert, name: change.name, agent: change.agent, model: change.model },
-        ...v.choices,
-      ]
-    : v.choices;
+  // Fixed at open: a reread never drops the chosen expert (input stays).
+  const [list] = useState(() =>
+    change
+      ? [
+          { expert: change.expert, name: change.name, agent: change.agent, model: change.model },
+          ...v.choices.filter((c) => c.expert !== change.expert),
+        ]
+      : v.choices,
+  );
   const [pick, setPick] = useState(change?.expert ?? expert ?? list[0]?.expert ?? "");
   const [part, setPart] = useState<ItemPart>(
     change && v.parts.includes(change.part) ? change.part : "whole",

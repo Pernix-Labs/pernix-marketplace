@@ -1774,6 +1774,9 @@ fn list_item_shows_removed_computer_and_only_on() {
     };
     let far = row("Mongo DBA");
     assert_eq!(far["assignment"]["state"], "only-on", "{listed}");
+    // Keyed as the lookup rows (F9).
+    assert_eq!(far["id"], json!(mongo), "{listed}");
+    assert_eq!(far["scope"], "elsewhere", "{listed}");
     let computer = far["assignment"]["computer"]
         .as_str()
         .expect("computer")
@@ -1792,4 +1795,89 @@ fn list_item_shows_removed_computer_and_only_on() {
              Release helper (whole item, removed from this computer)\n"
         )
     );
+}
+
+/// Foreman ruling msg_fd33553624ce: a project expert with the name of an assigned global expert
+/// holds that assignment in `--json` (F4); `change` takes an expert id (F6); a rerun of
+/// `unassign` with the same `--key` after the row is gone answers as the first time (F10).
+#[test]
+fn item_expert_stand_in_id_and_rerun() {
+    let (d, fakes, _orca, _main) = start_world_with("expert-stand-in", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let add = [
+        "expert",
+        "add",
+        "Mongo DBA",
+        "--global",
+        "--about",
+        "Documents",
+        "--persona",
+        "b",
+    ];
+    expect(&d, &fakes, &env, &add, 0);
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let assign = [
+        "expert",
+        "assign",
+        "Mongo DBA",
+        "--item",
+        &item,
+        "--key",
+        "t01",
+    ];
+    expect(&d, &fakes, &env, &assign, 0);
+    let add = [
+        "expert",
+        "add",
+        "Mongo DBA",
+        "--about",
+        "Indexes",
+        "--persona",
+        "b",
+    ];
+    expect(&d, &fakes, &env, &ex(&add), 0);
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let held: Vec<&Value> = listed
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|r| r.get("assignment").is_some())
+        .collect();
+    assert_eq!(held.len(), 1, "{listed}");
+    assert_eq!(held[0]["scope"], "project", "{listed}");
+    let id = held[0]["id"].as_str().expect("id").to_owned();
+    let change = [
+        "expert", "change", &id, "--item", &item, "--part", "whole", "--key", "t02",
+    ];
+    expect(&d, &fakes, &env, &change, 0);
+    let un = [
+        "expert",
+        "unassign",
+        "Mongo DBA",
+        "--item",
+        &item,
+        "--key",
+        "t03",
+    ];
+    let first = expect(&d, &fakes, &env, &un, 0);
+    assert_eq!(expect(&d, &fakes, &env, &un, 0), first);
 }

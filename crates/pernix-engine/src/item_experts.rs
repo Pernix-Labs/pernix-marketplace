@@ -66,14 +66,84 @@ fn live_def<'a>(
         .and_then(ExpertState::def)
 }
 
+/// Global id -> project id: an assigned global expert, here or only on another computer, whose
+/// name one live project expert holds (foreman ruling msg_fd33553624ce, F3-F5). The name decides,
+/// as `pernix expert ask "<name>"` finds the project expert first. A global row removed from this
+/// computer keeps its id (D3).
+type StandIn = Vec<(ProjectEventId, ProjectEventId)>;
+
+/// `ids`: each id with the name its line stored.
+fn stand_ins<'n>(
+    ids: impl Iterator<Item = (ProjectEventId, &'n str)>,
+    project: &Fold<'_>,
+    global: &Fold<'_>,
+) -> StandIn {
+    let mut out = StandIn::new();
+    for (id, stored) in ids {
+        let state = row_state(&project.experts, &global.experts, id);
+        if !matches!(state, ExpertRowState::Here | ExpertRowState::OnlyOn)
+            || project.experts.iter().any(|x| x.id() == id)
+            || out.iter().any(|(g, _)| *g == id)
+        {
+            continue;
+        }
+        let name = live_def(project, global, id).map_or(stored, |d| d.name.as_str());
+        if let Ok(p) = project.expert(name) {
+            out.push((id, p.id()));
+        }
+    }
+    out
+}
+
+fn row_ids(rows: &[Row]) -> impl Iterator<Item = (ProjectEventId, &str)> {
+    rows.iter().map(|r| (r.expert, &*r.name))
+}
+
+/// Every id a line names, with its stored name: a retry is checked against ids that are no
+/// longer rows.
+fn line_ids(lines: &[ExpertAssignLine]) -> impl Iterator<Item = (ProjectEventId, &str)> {
+    lines.iter().flat_map(|l| match l {
+        ExpertAssignLine::Assigned { expert, name, .. }
+        | ExpertAssignLine::Unassigned { expert, name, .. } => vec![(*expert, &**name)],
+        ExpertAssignLine::Changed {
+            from,
+            from_name,
+            expert,
+            name,
+            ..
+        } => vec![(*from, &**from_name), (*expert, &**name)],
+    })
+}
+
+fn mapped(stand: &StandIn, id: ProjectEventId) -> ProjectEventId {
+    stand.iter().find(|(g, _)| *g == id).map_or(id, |&(_, p)| p)
+}
+
+/// The rows as the view shows them: a stood-in global row takes the project expert's id, and two
+/// rows that meet keep the one a later line set (fold order).
+fn shown(rows: &[Row], stand: &StandIn) -> Vec<Row> {
+    let mut out: Vec<Row> = Vec::new();
+    for r in rows {
+        let r = Row {
+            expert: mapped(stand, r.expert),
+            ..r.clone()
+        };
+        match out.iter_mut().find(|o| o.expert == r.expert) {
+            Some(o) => *o = r,
+            None => out.push(r),
+        }
+    }
+    out
+}
+
 /// The global expert a global line's `rev` names: its add event, or the expert an edit changed.
-/// A rev this computer doesn't know is taken as the expert's own id.
-fn global_expert(global: &Fold<'_>, rev: ProjectEventId) -> ProjectEventId {
-    match global.history.iter().find(|e| e.id == rev).map(|e| &e.op) {
-        Some(ProjectOp::Expert {
+/// None when this computer doesn't know the rev.
+fn global_expert(global: &Fold<'_>, rev: ProjectEventId) -> Option<ProjectEventId> {
+    match &global.history.iter().find(|e| e.id == rev)?.op {
+        ProjectOp::Expert {
             expert: Some(x), ..
-        }) => *x,
-        _ => rev,
+        } => Some(*x),
+        _ => Some(rev),
     }
 }
 
@@ -95,9 +165,10 @@ pub fn role_part(role: AgentRole) -> Option<ItemPart> {
 fn asked(
     lines: &[ConsultLine],
     global: &Fold<'_>,
-    expert: ProjectEventId,
+    row: &Row,
     coordinator: Option<&Handle>,
 ) -> ExpertAsked {
+    let expert = row.expert;
     let mut turns: Vec<(pernix_model::ConsultId, u32)> = Vec::new();
     let mut a = ExpertAsked {
         count: 0,
@@ -113,16 +184,25 @@ fn asked(
             by,
             expert: e,
             rev,
+            name,
+            machine,
             ..
         } = l
         else {
             continue;
         };
-        let e = match e {
-            ExpertRef::Project(e) => Some(*e),
-            ExpertRef::Global => rev.map(|r| global_expert(global, r)),
+        let hit = match e {
+            ExpertRef::Project(e) => *e == expert,
+            // A rev unknown here: the line's name and computer decide (F12).
+            ExpertRef::Global => match rev.and_then(|r| global_expert(global, r)) {
+                Some(g) => g == expert,
+                None => {
+                    row.computer.as_ref() == Some(machine)
+                        && pernix_model::same_name(name, &row.name)
+                }
+            },
         };
-        if e != Some(expert) || turns.contains(&(*id, *turn)) {
+        if !hit || turns.contains(&(*id, *turn)) {
             continue;
         }
         turns.push((*id, *turn));
@@ -147,7 +227,8 @@ pub fn view(
     project: &Fold<'_>,
     global: &Fold<'_>,
 ) -> ItemExperts {
-    let rows = fold(lines);
+    let raw = fold(lines);
+    let rows = shown(&raw, &stand_ins(row_ids(&raw), project, global));
     let coordinator = match item.assignee {
         Assignee::Agent(i) => item.actors.get(usize::from(i)).map(|a| &a.handle),
         _ => None,
@@ -164,7 +245,7 @@ pub fn view(
                 name: def.map_or_else(|| r.name.clone(), |d| d.name.as_str().into()),
                 description: def.map_or_else(Box::default, |d| d.description.clone()),
                 agent: def.map_or_else(|| r.agent.clone(), |d| d.agent.agent.as_str().into()),
-                model: def.and_then(|d| d.agent.model),
+                model: def.map_or(r.model, |d| d.agent.model),
                 part: r.part,
                 by: r.by,
                 at: r.at,
@@ -172,7 +253,7 @@ pub fn view(
                 computer: (state == ExpertRowState::OnlyOn)
                     .then(|| r.computer.map(|c| c.as_str().into()))
                     .flatten(),
-                asked: asked(consults, global, r.expert, coordinator),
+                asked: asked(consults, global, r, coordinator),
             }
         })
         .collect();
@@ -208,12 +289,13 @@ pub fn view(
 }
 
 /// Whether `line` is what `post` asks: the same key with the same body (D2).
-fn same(line: &ExpertAssignLine, post: &ExpertAssignPost) -> bool {
+fn same(line: &ExpertAssignLine, post: &ExpertAssignPost, stand: &StandIn) -> bool {
+    let m = |id: &ProjectEventId| mapped(stand, *id);
     match (line, post) {
         (
             ExpertAssignLine::Assigned { expert, part, .. },
             ExpertAssignPost::Assign { expert: e, part: p },
-        ) => expert == e && part == p,
+        ) => m(expert) == *e && part == p,
         (
             ExpertAssignLine::Changed {
                 from, expert, part, ..
@@ -223,19 +305,19 @@ fn same(line: &ExpertAssignLine, post: &ExpertAssignPost) -> bool {
                 to,
                 part: p,
             },
-        ) => from == f && expert == to && part == p,
+        ) => m(from) == *f && m(expert) == *to && part == p,
         (ExpertAssignLine::Unassigned { expert, .. }, ExpertAssignPost::Unassign { expert: e }) => {
-            expert == e
+            m(expert) == *e
         }
         _ => false,
     }
 }
 
-fn key_of(line: &ExpertAssignLine) -> &IdemKey {
+fn key_of(line: &ExpertAssignLine) -> (&IdemKey, pernix_model::Millis) {
     match line {
-        ExpertAssignLine::Assigned { key, .. }
-        | ExpertAssignLine::Changed { key, .. }
-        | ExpertAssignLine::Unassigned { key, .. } => key,
+        ExpertAssignLine::Assigned { key, at, .. }
+        | ExpertAssignLine::Changed { key, at, .. }
+        | ExpertAssignLine::Unassigned { key, at, .. } => (key, *at),
     }
 }
 
@@ -264,20 +346,25 @@ fn line_of(
                 .any(|x| x.id() == id)
                 .then_some(here)
                 .flatten();
-            return Ok((Box::<str>::from(d.name.as_str()), d.agent.agent, computer));
+            return Ok((
+                Box::<str>::from(d.name.as_str()),
+                d.agent.agent,
+                d.agent.model,
+                computer,
+            ));
         }
         row(id)
             .filter(|_| row_state(&project.experts, &global.experts, id) == ExpertRowState::OnlyOn)
             .and_then(|r| {
                 let agent = pernix_model::text::parse_agent_name(&r.agent).ok()?;
-                Some((r.name.clone(), agent, r.computer))
+                Some((r.name.clone(), agent, r.model, r.computer))
             })
             .ok_or(CoreError::Rule(RuleError::ExpertRemoved))
     };
     let stored = |id: ProjectEventId| row(id).map_or_else(Box::default, |r| r.name.clone());
     Ok(match *post {
         ExpertAssignPost::Assign { expert, part } => {
-            let (name, agent, computer) = unit(expert)?;
+            let (name, agent, model, computer) = unit(expert)?;
             ExpertAssignLine::Assigned {
                 key,
                 at,
@@ -286,12 +373,13 @@ fn line_of(
                 expert,
                 name,
                 agent,
+                model,
                 part,
                 computer,
             }
         }
         ExpertAssignPost::Change { from, to, part } => {
-            let (name, agent, computer) = unit(to)?;
+            let (name, agent, model, computer) = unit(to)?;
             ExpertAssignLine::Changed {
                 key,
                 at,
@@ -302,6 +390,7 @@ fn line_of(
                 expert: to,
                 name,
                 agent,
+                model,
                 part,
                 computer,
             }
@@ -399,7 +488,7 @@ impl Core {
     }
 
     /// `POST /api/items/{id}/experts`: rights, item state and the write's own checks (D11,
-    /// R1.6-R1.8), then one line. A key already on file with the same body writes nothing and
+    /// R1.6-R1.8), then one line, or one per id a stood-in row holds. A key already on file with the same body writes nothing and
     /// answers the view; with another body it is `idempotency-conflict`.
     pub fn item_experts_post(
         &mut self,
@@ -410,36 +499,81 @@ impl Core {
         channel: Channel,
     ) -> Result<ItemExperts, CoreError> {
         let (slot, item, mut lines, consults) = self.experts_of(id)?;
-        if let Some(l) = lines.iter().find(|l| *key_of(l) == key) {
-            if !same(l, post) {
+        let raw = fold(&lines);
+        let events = self.projects.iter().flat_map(|p| &p.events);
+        let f = pernix_rules::project::fold(events, &item.project);
+        let global = global_fold(&self.settings.experts);
+        let stand = stand_ins(row_ids(&raw), &f, &global);
+        let rows = shown(&raw, &stand);
+        if let Some(l) = lines.iter().find(|l| *key_of(l).0 == key) {
+            if !same(l, post, &stand_ins(line_ids(&lines), &f, &global)) {
                 return Err(CoreError::Rule(RuleError::IdempotencyConflict));
             }
             return Ok(self.experts_view(&item, &lines, &consults));
         }
-        let rows = fold(&lines);
-        let events = self.projects.iter().flat_map(|p| &p.events);
-        let f = pernix_rules::project::fold(events, &item.project);
-        let global = global_fold(&self.settings.experts);
-        // Assignable experts, plus rows only on another computer: their Change keeps them (D5).
+        // Assignable experts, plus assigned rows that still live here or only on another
+        // computer: their Change keeps them (D5, F3).
         let mut live: Vec<(ProjectEventId, &str)> = assignable(&f, &global)
             .iter()
             .filter_map(|x| Some((x.id(), x.def()?.name.as_str())))
             .collect();
-        live.extend(
-            rows.iter()
-                .filter(|r| {
-                    row_state(&f.experts, &global.experts, r.expert) == ExpertRowState::OnlyOn
-                })
-                .map(|r| (r.expert, &*r.name)),
-        );
+        live.extend(rows.iter().filter_map(|r| {
+            match row_state(&f.experts, &global.experts, r.expert) {
+                ExpertRowState::Here => {
+                    Some((r.expert, live_def(&f, &global, r.expert)?.name.as_str()))
+                }
+                ExpertRowState::OnlyOn => Some((r.expert, &*r.name)),
+                _ => None,
+            }
+        }));
         check(&item, &rows, &live, *actor, post).map_err(CoreError::Rule)?;
+        // After every line of the item, so a computer whose clock is ahead can't fold it away (F11).
         let now = self.cfg.clock.now();
+        let at = lines.iter().map(|l| key_of(l).1).max().map_or(now, |m| {
+            now.max(pernix_model::Millis(m.0.saturating_add(1)))
+        });
         let here = self.repos[slot].machine();
-        let line = line_of(post, &rows, &f, &global, here, key, now, *actor, channel)?;
+        // A stood-in row's other ids are unassigned too, so none comes back (msg_fd33553624ce).
+        let srcs = |shown_id: ProjectEventId| -> Vec<ProjectEventId> {
+            raw.iter()
+                .map(|r| r.expert)
+                .filter(|&e| mapped(&stand, e) == shown_id)
+                .collect()
+        };
+        let (first, rest) = match *post {
+            ExpertAssignPost::Assign { .. } => (post.clone(), Vec::new()),
+            ExpertAssignPost::Change { from, to, part } => {
+                let s = srcs(from);
+                let from = if s.contains(&from) {
+                    from
+                } else {
+                    s.first().copied().unwrap_or(from)
+                };
+                let rest = s.into_iter().filter(|&e| e != from && e != to).collect();
+                (ExpertAssignPost::Change { from, to, part }, rest)
+            }
+            ExpertAssignPost::Unassign { expert } => {
+                let mut s = srcs(expert);
+                let first = if s.is_empty() { expert } else { s.remove(0) };
+                (ExpertAssignPost::Unassign { expert: first }, s)
+            }
+        };
+        let posts = std::iter::once(first).chain(
+            rest.into_iter()
+                .map(|expert| ExpertAssignPost::Unassign { expert }),
+        );
+        let mut new = Vec::new();
+        for p in posts {
+            new.push(line_of(
+                &p, &raw, &f, &global, here, key, at, *actor, channel,
+            )?);
+        }
         let repo = open_repo_mut(&mut self.repos[slot])?;
-        repo.append_expert_assign(id, &line, now)
-            .map_err(save_error)?;
-        lines.push(line);
+        for line in new {
+            repo.append_expert_assign(id, &line, now)
+                .map_err(save_error)?;
+            lines.push(line);
+        }
         self.expert_lines.insert(id, lines.clone());
         self.log.item_experts(id, now);
         Ok(self.experts_view(&item, &lines, &consults))

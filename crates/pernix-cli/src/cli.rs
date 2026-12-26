@@ -330,7 +330,7 @@ pub struct ExpertAssign {
 /// `pernix expert change <name> --item <id> [--to <name>] [--part <part>]`: needs `--to` or `--part`.
 #[derive(Debug, Args)]
 pub struct ExpertChange {
-    /// The name of the expert assigned to the item.
+    /// The name or id of the expert assigned to the item.
     pub name: String,
     /// Item the expert is assigned to (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
@@ -346,7 +346,7 @@ pub struct ExpertChange {
 /// `pernix expert unassign <name> --item <id>`.
 #[derive(Debug, Args)]
 pub struct ExpertUnassign {
-    /// The name of the expert assigned to the item.
+    /// The name or id of the expert assigned to the item.
     pub name: String,
     /// Item the expert is assigned to (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
