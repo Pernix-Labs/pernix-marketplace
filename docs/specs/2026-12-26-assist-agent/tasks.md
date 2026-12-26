@@ -47,7 +47,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 Wire types, list of agents, error kinds, codex in service PATH
+- [x] 1 Wire types, list of agents, error kinds, codex in service PATH
   - Files: crates/pernix-model/src/role_agent.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-api/src/errors.rs, crates/pernix-api/src/assist.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/src/expert.rs, crates/pernix-svc/src/capture.rs, web/src/api/AiHelpSet.ts, web/src/api/AiHelpView.ts, web/src/api/SetAiHelp.ts, web/src/api/AiHelpState.ts, web/src/api/AiHelpRefusal.ts, web/src/api/RuleError.ts, web/src/api/ErrorKind.ts, web/src/api/index.ts, web/src/system/ExpertForm.tsx, web/e2e/experts.spec.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
