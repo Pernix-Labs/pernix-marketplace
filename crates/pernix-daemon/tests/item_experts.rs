@@ -85,7 +85,6 @@ async fn assign_change_unassign_with_history() {
     let mongo = add_expert(&h, "e2", "Mongo DBA", "Documents").await;
     let id = spec(&h, "i1", "Plan").await;
     let mut sse = Sse::open(&d, &session, None).await;
-    sse.drain(Duration::from_millis(200)).await;
 
     let v = ok(&post(
         &h,
@@ -100,7 +99,7 @@ async fn assign_change_unassign_with_history() {
     assert_eq!(v["assigned"][0]["asked"]["count"], 0);
     assert_eq!(
         v["choices"],
-        json!([{"expert": mongo, "name": "Mongo DBA", "agent": "claude"}])
+        json!([{"expert": mongo, "name": "Mongo DBA", "agent": "claude", "model": "opus"}])
     );
     assert_eq!(
         v["parts"],
@@ -124,6 +123,7 @@ async fn assign_change_unassign_with_history() {
     let v = ok(&post(&h, &id, "a3", &replace).await);
     assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
     assert_eq!(v["assigned"][0]["name"], "Mongo DBA");
+    assert_eq!(v["assigned"][0]["model"], "opus");
     let v = ok(&post(&h, &id, "a4", &json!({"op": "unassign", "expert": mongo})).await);
     assert_eq!(v["assigned"], json!([]), "{v}");
 
@@ -167,6 +167,7 @@ async fn row_after_project_expert_is_removed() {
         .await);
     let v = view(&h, &id).await;
     assert_eq!(v["assigned"][0]["state"], "removed-project", "{v}");
+    assert_eq!(v["assigned"][0]["model"], Value::Null, "{v}");
     assert_eq!(v["assigned"][0]["name"], "PostgreSQL DBA");
     assert_eq!(v["choices"], json!([]));
     let e = err(
