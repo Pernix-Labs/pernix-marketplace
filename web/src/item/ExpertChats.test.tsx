@@ -32,6 +32,7 @@ const turn = (o: Partial<ConsultTurnView> = {}): ConsultTurnView => ({
 const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
   id: "cs_3f9a12bc04",
   expertName: "PostgreSQL DBA",
+  expertAgent: "claude",
   machine: "this-mac",
   turns: [turn()],
   live: null,

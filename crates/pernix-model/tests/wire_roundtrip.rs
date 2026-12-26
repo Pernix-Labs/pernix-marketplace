@@ -1570,6 +1570,7 @@ fn agent_matrix_and_start_route() {
                 name: "claude",
                 label: Cow::Borrowed(TRICKY),
                 is_default: true,
+                expert: true,
                 models: vec![
                     ModelEntryView {
                         id: "claude-opus-5-5",
@@ -1591,6 +1592,7 @@ fn agent_matrix_and_start_route() {
                 name: "opencode",
                 label: Cow::Borrowed("opencode"),
                 is_default: false,
+                expert: false,
                 models: vec![],
             },
         ],

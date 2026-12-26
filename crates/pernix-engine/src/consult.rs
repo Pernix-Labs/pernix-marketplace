@@ -451,6 +451,7 @@ impl Consults {
                             out.push(ConsultSessionView {
                                 id: *id,
                                 expert_name: Cow::Borrowed(name),
+                                expert_agent: Cow::Borrowed(agent.agent.as_str()),
                                 machine: m.as_str(),
                                 expert_model: agent
                                     .model

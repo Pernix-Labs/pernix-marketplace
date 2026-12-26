@@ -27,6 +27,7 @@ use crate::expert_assign;
 use crate::http::Method;
 use crate::out::{self, actor, utc};
 use crate::project::{self, Daemon};
+use crate::role::{self, ExpertLaunch};
 use crate::{Env, build};
 
 const FOREMAN_ONLY: &str = "Only the human or the foreman can change experts. Ask the foreman.";
@@ -570,7 +571,16 @@ fn log(
             .map_or_else(String::new, |t| actor(&t.asker));
         // The computer of an expert from another one (global-experts R4.3).
         let from = c.from.map_or_else(String::new, |m| format!(" (from {m})"));
-        let _ = writeln!(s, "{}  {}{from}  asked by {asker}", c.id, c.expert_name);
+        // The agent and its model; no model set = the agent only (experts D10).
+        let model = c
+            .expert_model
+            .as_deref()
+            .map_or_else(String::new, |m| format!(" {m}"));
+        let _ = writeln!(
+            s,
+            "{}  {}{from}  {}{model}  asked by {asker}",
+            c.id, c.expert_name, c.expert_agent
+        );
         for t in &c.turns {
             let _ = writeln!(s, "  #{} {}", t.turn, t.q);
             match (&t.answer, t.failed) {
@@ -778,12 +788,18 @@ fn add(
         .ok_or_else(|| project::usage(err, "--about is required"))?;
     let persona = persona(w, err)?
         .ok_or_else(|| project::usage(err, "--persona or --persona-file is required"))?;
-    let agent = w.agent.unwrap_or_else(|| RoleAgent::builtin().agent);
+    let agent = stored_agent(w.agent.unwrap_or_else(|| RoleAgent::builtin().agent));
     let av = agents_value(d, err)?;
     check_agent(
         &av,
         agent.as_str(),
         w.model.map(|m| m.as_str().to_owned()),
+        err,
+    )?;
+    check_choice(
+        &agent,
+        w.model.as_ref().map(|m| m.as_str()),
+        w.effort.as_ref().map(|e| e.as_str()),
         err,
     )?;
     let cmd = ProjectCommand::AddExpert {
@@ -822,6 +838,12 @@ fn edit(
             &av,
             a.agent.as_str(),
             a.model.map(|m| m.as_str().to_owned()),
+            err,
+        )?;
+        check_choice(
+            &a.agent,
+            a.model.as_ref().map(|m| m.as_str()),
+            a.effort.as_ref().map(|e| e.as_str()),
             err,
         )?;
     }
@@ -886,7 +908,7 @@ fn edited_agent(
         return Ok(None);
     }
     let agent = match w.agent {
-        Some(a) => a,
+        Some(a) => stored_agent(a),
         None => AgentName::new(cur.agent).ok_or_else(|| project::internal(err))?,
     };
     let (old_model, old_effort) = if w.agent.is_none() {
@@ -1002,8 +1024,50 @@ fn persona(w: &ExpertWrite, err: &mut dyn Write) -> Result<Option<String>, u8> {
     Ok(Some(text))
 }
 
-/// The agent a new or changed expert runs on: claude only, installed here, its model in the
-/// catalog (the reads `pernix agents` uses).
+/// The stored name of an agent typed on the command line: `agy` is Orca's `antigravity`
+/// (experts D4).
+fn stored_agent(a: AgentName) -> AgentName {
+    if a.as_str() == "agy" {
+        AgentName::new("antigravity").unwrap_or(a)
+    } else {
+        a
+    }
+}
+
+/// The expert agents for a text: `claude, codex or antigravity`.
+fn agent_list() -> String {
+    match EXPERT_AGENTS.split_last() {
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// The model and effort an agent would misread, refused before any write (experts D2): the same
+/// value checks `ask` runs on the start command. The command itself is dropped.
+fn check_choice(
+    agent: &AgentName,
+    model: Option<&str>,
+    effort: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let launch = ExpertLaunch {
+        consult: "",
+        item: "",
+        name: "",
+        instructions: "",
+        agent: agent.as_str(),
+        model,
+        effort,
+        dir: "",
+    };
+    role::expert_command(&launch, None, false)
+        .map(drop)
+        .map_err(|e| project::usage(err, &e.to_string()))
+}
+
+/// The agent a new or changed expert runs on: an expert agent, installed here, its model in the
+/// catalog when Orca lists models for it (the reads `pernix agents` uses).
 pub(crate) fn check_agent(
     av: &Value,
     agent: &str,
@@ -1013,7 +1077,7 @@ pub(crate) fn check_agent(
     if !EXPERT_AGENTS.contains(&agent) {
         return Err(project::usage(
             err,
-            &format!("Experts can't run on {agent} yet. Use claude."),
+            &format!("Experts can't run on {agent}. Use {}.", agent_list()),
         ));
     }
     let m = AgentMatrixView::deserialize(av).map_err(|_| project::internal(err))?;
@@ -1026,6 +1090,7 @@ pub(crate) fn check_agent(
         ));
     };
     if let Some(model) = model
+        && !entry.models.is_empty()
         && !entry.models.iter().any(|x| x.id == model)
     {
         return Err(project::usage(
@@ -1264,5 +1329,32 @@ mod tests {
         );
         assert!(text.contains(&format!("{}  Changed by ", a.id)), "{text}");
         assert!(text.contains(&format!("{}  Changed by ", b.id)), "{text}");
+    }
+
+    /// Orca lists no models for the agent: any model passes (experts D5).
+    #[test]
+    fn check_agent_takes_any_model_when_none_is_listed() {
+        let av = json!({"source": "orca", "readAt": 1, "reason": null, "agents": [
+            {"name": "claude", "label": "Claude", "isDefault": true, "models": []}
+        ]});
+        let mut err = Vec::new();
+        assert_eq!(
+            check_agent(&av, "claude", Some("nope".to_owned()), &mut err),
+            Ok(())
+        );
+        assert!(err.is_empty());
+    }
+
+    /// An agent outside `EXPERT_AGENTS` is refused, and the text names every expert agent.
+    #[test]
+    fn check_agent_refuses_an_unknown_agent_with_the_list() {
+        let av = json!({"source": "orca", "readAt": 1, "reason": null, "agents": []});
+        let mut err = Vec::new();
+        assert_eq!(check_agent(&av, "foo", None, &mut err), Err(2));
+        let text = String::from_utf8(err).expect("utf-8");
+        assert!(text.starts_with("Experts can't run on foo. Use "), "{text}");
+        for name in EXPERT_AGENTS {
+            assert!(text.contains(name), "{text}");
+        }
     }
 }
