@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 56433,
+  entry: 57176,
 
   "src/form/FormPage.tsx": 32204,
 

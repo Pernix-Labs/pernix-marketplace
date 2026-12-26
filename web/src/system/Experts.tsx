@@ -1,7 +1,6 @@
 import "./experts.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ExpertAvailability, ExpertView } from "../api";
-import { logoFor } from "../board/Card";
 import { call } from "../client/http";
 import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
@@ -10,8 +9,8 @@ import { loader } from "../pages/lazy";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { useProject } from "../project/useProject";
-import { agentLabel, modelLabel, type Seg } from "../text/labels";
-import { Avatar } from "../ui/Avatar";
+import { agentLabel, modelLabel, pernixProjects, type Seg } from "../text/labels";
+import { Avatar, logoFor } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
@@ -82,7 +81,7 @@ type Gone = { e: ExpertView; key: string };
 
 export function Experts({ mobile }: { mobile: boolean }) {
   const { system, writable } = useLive();
-  const projects = [...(system?.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const projects = [...pernixProjects(system)].sort((a, b) => a.name.localeCompare(b.name));
   const [pick, setPick] = useState<string | null>(null);
   const name = projects.find((p) => p.name === pick)?.name ?? projects[0]?.name ?? "";
   const pd = useProject(name);

@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { FieldState } from "../form/MainPanel";
 import { fieldKeyLabel, NO_EFFORT, RETRY } from "../form/text";
+import { logoFor } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select, type SelectOption } from "../ui/Select";
@@ -113,7 +114,7 @@ export function MatrixPickers({
           }
           empty={NO_AGENTS}
           value={v.agent || null}
-          avatar={v.agent || undefined}
+          avatar={v.agent ? logoFor(v.agent) : undefined}
           size={size}
           {...ro("agent")}
           onChange={(a) => a !== v.agent && onChange(agentChange(a))}

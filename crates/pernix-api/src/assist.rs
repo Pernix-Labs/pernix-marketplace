@@ -186,8 +186,9 @@ struct Seen {
 pub struct Avail {
     clock: Arc<dyn Clock>,
     probe: Arc<Probe>,
-    seen: Mutex<Seen>,
-    gate: tokio::sync::Mutex<()>,
+    seen: Arc<Mutex<Seen>>,
+    /// Held by the probe thread, so a reader dropped while it waits never frees it early.
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Avail {
@@ -199,8 +200,8 @@ impl Avail {
         Avail {
             clock,
             probe,
-            seen: Mutex::new(Seen::default()),
-            gate: tokio::sync::Mutex::new(()),
+            seen: Arc::default(),
+            gate: Arc::default(),
         }
     }
 
@@ -228,7 +229,7 @@ impl Avail {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .done;
-        let _gate = self.gate.lock().await;
+        let gate = Arc::clone(&self.gate).lock_owned().await;
         {
             let s = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
             let now = self.clock.mono_ms();
@@ -241,19 +242,22 @@ impl Avail {
         }
         let (tx, rx) = oneshot::channel();
         let (c, probe) = (claude.clone(), Arc::clone(&self.probe));
+        let (seen, clock) = (Arc::clone(&self.seen), Arc::clone(&self.clock));
         std::thread::Builder::new()
             .name("pernix-signed-in".into())
             .spawn(move || {
-                let _ = tx.send(probe(&c));
+                let r = probe(&c);
+                let now = clock.mono_ms();
+                let mut s = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                s.done += 1;
+                s.last = r;
+                s.ok_at = (r == Some(true)).then_some(now);
+                drop(s);
+                drop(gate);
+                let _ = tx.send(r);
             })
             .ok()?;
-        let r = rx.await.ok().flatten();
-        let now = self.clock.mono_ms();
-        let mut s = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        s.done += 1;
-        s.last = r;
-        s.ok_at = (r == Some(true)).then_some(now);
-        r
+        rx.await.ok().flatten()
     }
 
     /// D9 state of each expert agent. The matrix decides `not-installed` and `unknown`; the
@@ -610,6 +614,32 @@ mod tests {
             ExpertAvailability::SignedOut
         );
         assert_eq!(probes.load(Ordering::Acquire), 2);
+    }
+
+    #[tokio::test]
+    async fn dropped_reader_keeps_the_probe_shared() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let probes = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&probes);
+        let probe: Arc<Probe> = Arc::new(move |_: &Claude| {
+            n.fetch_add(1, Ordering::AcqRel);
+            let _ = wait.lock().unwrap_or_else(PoisonError::into_inner).recv();
+            Some(false)
+        });
+        let avail = Arc::new(Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe));
+        let c = claude().expect("claude");
+        let first = tokio::time::timeout(Duration::from_millis(50), avail.signed_in(&c)).await;
+        assert!(first.is_err(), "the first reader is dropped mid-probe");
+        let second = tokio::spawn({
+            let (avail, c) = (Arc::clone(&avail), c.clone());
+            async move { avail.signed_in(&c).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        go.send(()).expect("release the probe");
+        drop(go);
+        assert_eq!(second.await.expect("second reader"), Some(false));
+        assert_eq!(probes.load(Ordering::Acquire), 1);
     }
 
     #[tokio::test]

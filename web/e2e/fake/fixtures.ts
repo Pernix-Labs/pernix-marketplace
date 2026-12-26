@@ -1175,7 +1175,7 @@ export const NAV_PROJECTS = [
   { key: "orca-3", name: "zeta-empty" },
 ];
 export const PROJECT_ROWS = [
-  { key: "pernix", name: "core-platform" },
+  { key: "pernix", name: "Core Platform" },
   { key: "alpha", name: "Alpha Project" },
   ...NAV_PROJECTS,
 ];
@@ -1811,7 +1811,7 @@ export const systemHealthy = {
     ownLogins: ["octo", "octo-work"],
   },
   repos: [REPO_STATES[0], REPO_STATES[1], REPO_STATES[7]].map(({ ci, ...r }) => r),
-  projects: [{ key: "pernix", name: "core-platform" }],
+  projects: [{ key: "pernix", name: "Core Platform" }],
   agents: { source: "orca", readAt: T0, reason: null },
   inProgress: { count: 3, limit: 5 },
 } satisfies SystemStatus;

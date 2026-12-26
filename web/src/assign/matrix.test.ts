@@ -59,7 +59,7 @@ describe("lists", () => {
     const l = lists(m, "claude", "", none);
     expect(l.agents).toEqual([
       { value: "codex", label: "Codex", avatar: "codex" },
-      { value: "agy", label: "Antigravity", avatar: "agy" },
+      { value: "agy", label: "Antigravity", avatar: "antigravity" },
       { value: "claude", label: "Claude", avatar: "claude" },
     ]);
     expect(values(l.models)).toEqual(["sonnet", "opus"]);

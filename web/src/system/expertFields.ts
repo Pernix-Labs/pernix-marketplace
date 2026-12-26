@@ -2,8 +2,8 @@ import type { Effort, ExpertDraft, RoleAgent } from "../api";
 
 export const KEYS = ["name", "description", "instructions", "agent", "model", "effort"] as const;
 export type Key = (typeof KEYS)[number];
-export type Field = { value: string; mine: boolean };
-export type Fields = Record<Key, Field>;
+export type FieldState = { value: string; mine: boolean };
+export type Fields = Record<Key, FieldState>;
 
 export function fresh(preset: Partial<Record<Key, string>> = {}): Fields {
   const out = {} as Fields;

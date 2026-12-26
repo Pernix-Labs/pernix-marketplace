@@ -4,7 +4,6 @@ import type { AgentRole, ProjectView, ProjectWriteResult, RoleAgents, SetRoleAge
 import type { Saved } from "../assign/matrix";
 import { refusalText } from "../assign/model";
 import { AgentDialog, ROLES, type RoleRow, shortOf, toEntry, toSaved } from "../assign/RoleRows";
-import { logoFor } from "../board/Card";
 import { EffortIcon } from "../board/glyphs";
 import { newKey } from "../client/key";
 import {
@@ -17,7 +16,7 @@ import { onResync, useLive } from "../live";
 import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { RECONNECT } from "../threads/title";
-import { Avatar } from "../ui/Avatar";
+import { Avatar, logoFor } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";

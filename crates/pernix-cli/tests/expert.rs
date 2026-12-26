@@ -6,12 +6,14 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+use common::pernix_stdin;
 use common::support::Daemon;
 use common::support::serve_catalog;
 use common::support::world::{REPO, fixture};
 use common::{
-    WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, pernix_stdin,
-    start_world_with, until,
+    WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, start_world_with,
+    until,
 };
 use serde_json::{Value, json};
 

@@ -25,6 +25,7 @@ import {
   flagLabel,
   gateLabel,
   modelLabel,
+  pernixProjects,
   priorityLabel,
   projectKey,
   projectLabel,
@@ -195,6 +196,13 @@ test("projectKey: key of the only project with that exact name, else null", () =
   expect(projectKey("orca-1", s)).toBeNull();
   expect(projectKey("sandbox", { ...system, projects: undefined })).toBeNull();
   expect(projectKey("sandbox", null)).toBeNull();
+});
+
+test("pernixProjects leaves out a name pernixd refuses as a project key", () => {
+  const ok = { key: "orca-1", name: "core-platform" };
+  const s = { ...system, projects: [ok, { key: "orca-2", name: "Core Platform" }] };
+  expect(pernixProjects(s)).toEqual([ok]);
+  expect(pernixProjects(null)).toEqual([]);
 });
 
 test("repoLabel uses the Orca name, else the id", () => {

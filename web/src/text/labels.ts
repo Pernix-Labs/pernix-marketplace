@@ -238,6 +238,12 @@ export function projectLabel(key: string, system: SystemStatus | null): string {
 /** The Orca projects the daemon reports, none before the first system read. */
 export const orcaProjects = (system: SystemStatus | null) => system?.projects ?? [];
 
+/** pernix-model `parse_project_key`: pernixd refuses any other project name as a key. */
+const PROJECT_KEY = /^[A-Za-z0-9._:/-]{1,64}$/;
+/** The Orca projects pernixd can hold, so they can hold experts: the name is a valid project key. */
+export const pernixProjects = (system: SystemStatus | null) =>
+  orcaProjects(system).filter((p) => PROJECT_KEY.test(p.name));
+
 /** F1: the Orca key of the only project named exactly `name`, else null. */
 export function projectKey(name: string, system: SystemStatus | null): string | null {
   const ps = system?.projects?.filter((p) => p.name === name) ?? [];

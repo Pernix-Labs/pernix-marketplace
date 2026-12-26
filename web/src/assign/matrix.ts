@@ -3,6 +3,7 @@ import type { AgentMatrixView, CommandKind, Effort, ItemView, MatrixSource } fro
 import { agents } from "../client/assign";
 import { NO_EFFORT } from "../form/text";
 import { effortLabel } from "../text/labels";
+import { logoFor } from "../ui/Avatar";
 import type { SelectOption } from "../ui/Select";
 
 export const RECOMMENDED = "Recommended for orchestration";
@@ -94,7 +95,7 @@ export function lists(
     agents: keep(
       saved.agent,
       sameAgent,
-      m.agents.map((x) => ({ value: x.name, label: x.label, avatar: x.name })),
+      m.agents.map((x) => ({ value: x.name, label: x.label, avatar: logoFor(x.name) })),
       asGiven && m.source === "unavailable" ? "" : UNLISTED,
     ),
     models: [

@@ -955,8 +955,11 @@ impl Core {
                     // the case the fold already ignores; upgrade when the fold keeps orphans.
                     let added = st.map_or(*e, |x| x.added);
                     v.expert = shown.and_then(|d| expert_view(added, d, reveal));
-                    if let (None, Some(x)) = (def, v.expert.as_mut()) {
-                        x.reason = reason.as_deref().map(Cow::Borrowed);
+                    if let Some(x) = v.expert.as_mut() {
+                        x.id = id;
+                        if def.is_none() {
+                            x.reason = reason.as_deref().map(Cow::Borrowed);
+                        }
                     }
                     match (expert, def) {
                         (None, _) => ProjectEventKind::ExpertAdded,
