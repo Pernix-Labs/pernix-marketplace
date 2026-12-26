@@ -23,6 +23,7 @@ use crate::cli::{
     ExpertShow, ExpertVerify, ExpertWrite, Global,
 };
 use crate::exit::{self, Local};
+use crate::expert_assign;
 use crate::http::Method;
 use crate::out::{self, actor, utc};
 use crate::project::{self, Daemon};
@@ -93,6 +94,9 @@ fn flow(
         Expert::Edit(e) => edit(&d, &scope(err)?, e, global, out, err),
         Expert::Rm(r) => rm(&d, &scope(err)?, r, global, out, err),
         Expert::Copy(c) => copy(&d, &key(err)?, c, global, out, err),
+        Expert::Assign(x) => expert_assign::assign(&d, x, global, out, err),
+        Expert::Change(x) => expert_assign::change(&d, x, global, out, err),
+        Expert::Unassign(x) => expert_assign::unassign(&d, x, global, out, err),
     }
 }
 
@@ -403,6 +407,9 @@ fn list(
     let v = lookup_value(d, &read.query(), err)?;
     let rows = rows_of(&v, err)?;
     let states = read_states(d);
+    if let Some(item) = l.item {
+        return expert_assign::list_item(d, item, &rows, &states, global, out, err);
+    }
     if global.json {
         let listed: Vec<Value> = rows.iter().map(|r| row_json(r, &states)).collect();
         return line(out, &to_json(&listed));
@@ -429,24 +436,24 @@ fn list(
     } else {
         s.push_str("Others:\n");
         for r in &rows {
-            let _ = writeln!(s, "  {}", row_line(r, &states));
+            let _ = writeln!(s, "  {}", row_line(r, "", &states));
         }
     }
     write_out(out, &s)
 }
 
-/// One lookup row of `list`: its name, the scope or computer it names, and the mark of an agent
-/// that can't run.
-fn row_line(r: &ExpertLookup<'_>, states: &States) -> String {
+/// One lookup row of `list`: its name, the scope or computer it names, `sug` (a suggestion reason
+/// or empty), and the mark of an agent that can't run.
+pub(crate) fn row_line(r: &ExpertLookup<'_>, sug: &str, states: &States) -> String {
     match r {
         ExpertLookup::Project(e) => format!(
-            "{}{}: {}",
+            "{}{sug}{}: {}",
             e.name,
             mark(&availability_of(e, states)),
             e.description
         ),
         ExpertLookup::Global(e) => format!(
-            "{} (all projects on this computer){}: {}",
+            "{} (all projects on this computer){sug}{}: {}",
             e.name,
             mark(&availability_of(e, states)),
             e.description
@@ -456,7 +463,7 @@ fn row_line(r: &ExpertLookup<'_>, states: &States) -> String {
 }
 
 /// One lookup row as `--json` shows it. An expert elsewhere is its lookup record, `scope` included.
-fn row_json(r: &ExpertLookup<'_>, states: &States) -> Value {
+pub(crate) fn row_json(r: &ExpertLookup<'_>, states: &States) -> Value {
     match r {
         ExpertLookup::Project(e) => listed_json(e, states, "project"),
         ExpertLookup::Global(e) => listed_json(e, states, "global"),
@@ -477,9 +484,9 @@ fn listed_json(e: &ExpertView<'_>, states: &States, scope: &'static str) -> Valu
 
 /// Each expert agent's state from `GET /api/experts/availability` (expert-settings D9). A failed read
 /// is empty: every agent `unknown`, no mark, and the command still exits 0.
-type States = BTreeMap<String, ExpertAvailability>;
+pub(crate) type States = BTreeMap<String, ExpertAvailability>;
 
-fn read_states(d: &Daemon) -> States {
+pub(crate) fn read_states(d: &Daemon) -> States {
     d.answer(
         Method::Get,
         "/api/experts/availability",
@@ -504,27 +511,32 @@ struct Listed<'a, 'b> {
 }
 
 #[derive(Serialize)]
-struct Availability {
+pub(crate) struct Availability {
     state: ExpertAvailability,
     /// The text after "can't run:", `None` when the expert can run or the state is unknown.
     reason: Option<String>,
 }
 
 fn availability_of(e: &ExpertView<'_>, states: &States) -> Availability {
+    availability_for(e.agent, states)
+}
+
+/// The availability of an expert's agent `agent`; unknown when the read did not list it.
+pub(crate) fn availability_for(agent: &str, states: &States) -> Availability {
     let state = states
-        .get(e.agent)
+        .get(agent)
         .copied()
         .unwrap_or(ExpertAvailability::Unknown);
     let reason = match state {
-        ExpertAvailability::NotInstalled => Some(format!("{} is not installed", e.agent)),
-        ExpertAvailability::SignedOut => Some(format!("{} is signed out", e.agent)),
+        ExpertAvailability::NotInstalled => Some(format!("{agent} is not installed")),
+        ExpertAvailability::SignedOut => Some(format!("{agent} is signed out")),
         ExpertAvailability::Ok | ExpertAvailability::Unknown => None,
     };
     Availability { state, reason }
 }
 
 /// The text mark of an expert that can't run: ` (can't run: claude is signed out)`.
-fn mark(a: &Availability) -> String {
+pub(crate) fn mark(a: &Availability) -> String {
     a.reason
         .as_ref()
         .map_or_else(String::new, |r| format!(" (can't run: {r})"))
@@ -1123,16 +1135,16 @@ fn verify(
 
 // ---- output ----
 
-fn to_json<T: serde::Serialize>(v: &T) -> String {
+pub(crate) fn to_json<T: serde::Serialize>(v: &T) -> String {
     // shortcut: wire views have no fallible serialize path.
     serde_json::to_string(v).unwrap_or_default()
 }
 
-fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+pub(crate) fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     writeln!(out, "{s}").map_err(|_| Local::Local.code())
 }
 
-fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+pub(crate) fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     out.write_all(s.as_bytes()).map_err(|_| Local::Local.code())
 }
 

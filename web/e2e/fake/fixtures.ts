@@ -36,6 +36,7 @@ import type {
   Health,
   HistoryView,
   ImageReject,
+  ItemExperts,
   ItemView,
   ListenEntry,
   ListenRefusal,
@@ -1981,6 +1982,56 @@ export const settingsExperts = (): ExpertView[] => {
   return [dba, notes];
 };
 
+/** Item experts: one assigned, one removed from the project, one suggested, one more to pick. */
+export const EXPERTS = "it_e7e0000001";
+export const itemExperts = (o: Partial<ItemExperts> = {}): ItemExperts => ({
+  assigned: [
+    {
+      expert: peId("x", 1),
+      name: "PostgreSQL DBA",
+      description: "Ask it about indexes and query plans",
+      agent: "claude",
+      model: "opus",
+      part: "design",
+      by: "human",
+      at: T0,
+      state: "here",
+      // As pernixd sends it: a role only for the coordinator, every asker in `lastBy`.
+      asked: {
+        count: 2,
+        lastBy: { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } },
+        lastRole: null,
+        lastAt: T0 + 60_000,
+      },
+    },
+    {
+      expert: peId("x", 3),
+      name: "Search helper",
+      description: "Ask it about search",
+      agent: "claude",
+      model: null,
+      part: "whole",
+      by: "human",
+      at: T0,
+      state: "removed-project",
+      asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+    },
+  ],
+  suggested: [
+    {
+      expert: peId("x", 2),
+      name: "Mongo DBA",
+      agent: "claude",
+      reason: { word: "MongoDB", in: "description" },
+    },
+  ],
+  choices: [
+    { expert: peId("x", 2), name: "Mongo DBA", agent: "claude", model: "opus" },
+    { expert: peId("x", 4), name: "Cache expert", agent: "claude", model: null },
+  ],
+  parts: ["whole", "requirements", "design", "test-cases", "tasks"],
+  ...o,
+});
 /** Experts for all projects on this computer. "PostgreSQL DBA" takes the name of settingsExperts()[0]. */
 export const settingsGlobalExperts = (): ExpertView[] => {
   const foreman = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };

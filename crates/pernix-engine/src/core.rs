@@ -472,6 +472,9 @@ pub struct Core {
     pub(crate) consults: crate::consult::Consults,
     /// `terminal.close` writer for expert terminals (D16), made on first use.
     pub(crate) closer: Option<crate::consult::Closer>,
+    /// Each read item's `experts.jsonl` lines (it_6ecb454421 D2), memory only: kept by every
+    /// read, append and merge of the file, so a warm item read never opens it.
+    pub(crate) expert_lines: HashMap<ItemId, Vec<pernix_model::ExpertAssignLine>>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
     /// Handles of `open`, shared with every `TermIndex` (R4.6).
@@ -826,6 +829,7 @@ impl Core {
             scans: Arc::new(AtomicU32::new(0)),
             consults: crate::consult::Consults::default(),
             closer: None,
+            expert_lines: HashMap::new(),
             paused_lines: PausedLines::default(),
             assignees: crate::verify::Assignees::default(),
             orca_pub: None,
@@ -1049,6 +1053,7 @@ impl Core {
         self.scans.fetch_add(1, Ordering::Release);
         self.src = open.iter().map(|(i, _)| *i).collect();
         self.index = index;
+        self.expert_lines.clear(); // slots changed: cached lines may name another repo's file
         for e in errors {
             if let Some(s) = self.repos.first_mut() {
                 s.reports.push(e);
@@ -2447,6 +2452,7 @@ impl Core {
                 files.push((at, text));
             }
         }
+        let experts = self.expert_lines(slot, item.id);
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
@@ -2464,6 +2470,7 @@ impl Core {
             notes,
             files,
             moves: moves(item, viewer, &board, self.limit()),
+            experts,
         }
     }
 
@@ -2915,20 +2922,28 @@ impl Core {
             human_go: item.human_go,
             relates_to: Cow::Borrowed(&item.relates_to),
             outcome: item.outcome,
-            history: order
-                .into_iter()
-                .map(|i| HistoryView {
-                    id: wire::EventId {
-                        item: item.id,
-                        key: h[i].key.as_str(),
-                        group: crate::events::group(item, i),
-                    },
-                    at: h[i].at,
-                    actor: av(h[i].actor),
-                    channel: h[i].channel,
-                    op: Cow::Borrowed(&h[i].op),
-                })
-                .collect(),
+            history: {
+                let mut v: Vec<HistoryView<'_>> = order
+                    .into_iter()
+                    .map(|i| HistoryView {
+                        id: wire::EventId {
+                            item: item.id,
+                            key: h[i].key.as_str(),
+                            group: crate::events::group(item, i),
+                        },
+                        at: h[i].at,
+                        actor: av(h[i].actor),
+                        channel: h[i].channel,
+                        op: Cow::Borrowed(&h[i].op),
+                    })
+                    .collect();
+                // D7: assignment lines join History by time; item events first on a tie.
+                if !t.experts.is_empty() {
+                    v.extend(t.experts.iter().map(|l| expert_history(item.id, l)));
+                    v.sort_by_key(|e| e.at);
+                }
+                v
+            },
             moves: t.moves.each_ref().map(move_view),
             flags: self.flags(item.id, self.derived.get(&item.id)),
             seal: entry.map_or(SealView::Unchecked, |e| seal_view(e.seal)),
@@ -3668,6 +3683,10 @@ impl Core {
                         self.log.consultation(id, l.id(), now);
                     }
                 }
+            }
+            // Assignment lines a merge brought in reach open panels (it_6ecb454421 task 2).
+            if self.expert_lines_fresh(slot, id) {
+                self.log.item_experts(id, now);
             }
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
@@ -4818,6 +4837,87 @@ struct Texts {
     files: Vec<(AttachmentId, String)>,
     /// `pernix_rules::moves` for the viewer; views borrow their errors.
     moves: [pernix_rules::MoveOption; 9],
+    /// Expert assignment lines, shown in History (it_6ecb454421 D7).
+    experts: Vec<pernix_model::ExpertAssignLine>,
+}
+
+/// History row of one assignment line (it_6ecb454421 D7).
+fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryView<'_> {
+    use pernix_model::ExpertAssignLine as L;
+    let (key, at, by, channel, op) = match l {
+        L::Assigned {
+            key,
+            at,
+            by,
+            channel,
+            expert,
+            name,
+            part,
+            ..
+        } => (
+            key,
+            at,
+            by,
+            channel,
+            Op::ExpertAssigned {
+                expert: *expert,
+                name: name.clone(),
+                part: *part,
+            },
+        ),
+        L::Changed {
+            key,
+            at,
+            by,
+            channel,
+            from,
+            from_name,
+            expert,
+            name,
+            part,
+            ..
+        } => (
+            key,
+            at,
+            by,
+            channel,
+            Op::ExpertChanged {
+                from: *from,
+                from_name: from_name.clone(),
+                expert: *expert,
+                name: name.clone(),
+                part: *part,
+            },
+        ),
+        L::Unassigned {
+            key,
+            at,
+            by,
+            channel,
+            expert,
+            name,
+        } => (
+            key,
+            at,
+            by,
+            channel,
+            Op::ExpertUnassigned {
+                expert: *expert,
+                name: name.clone(),
+            },
+        ),
+    };
+    HistoryView {
+        id: wire::EventId {
+            item,
+            key: key.as_str(),
+            group: 0,
+        },
+        at: *at,
+        actor: crate::project::actor_view(by),
+        channel: *channel,
+        op: Cow::Owned(op),
+    }
 }
 
 fn viewer_key(a: &Actor) -> Option<ActorKey> {

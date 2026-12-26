@@ -45,7 +45,7 @@ export const SIZES = {
   "src/item/approvals.tsx": 3390,
 
   // Includes the ItemPage chunk, loaded before edit.tsx (it imports Message and ROWS from it); the edit part itself is 1781 B gzip.
-  "src/item/edit.tsx": 41372,
+  "src/item/edit.tsx": 42472,
 
   "src/item/confirm.tsx": 5099,
 
@@ -82,6 +82,10 @@ export const SIZES = {
   "src/item/RoleAgents.tsx": 11782,
 
   "src/item/ExpertChats.tsx": 3987,
+
+  "src/item/Experts.tsx": 2661,
+
+  "src/item/ExpertAssign.tsx": 3356,
 
   "src/system/RoleDefaults.tsx": 15974,
 
@@ -307,6 +311,8 @@ export const LAZY_IMPORTS = [
 
   "src/item/panels.tsx > src/item/RoleAgents.tsx",
   "src/item/panels.tsx > src/item/ExpertChats.tsx",
+  "src/item/panels.tsx > src/item/Experts.tsx",
+  "src/item/Experts.tsx > src/item/ExpertAssign.tsx",
 
   "src/item/panels.tsx > src/item/changes.tsx",
 

@@ -1506,6 +1506,12 @@ pub struct RoleStartPlan {
     /// The caller's current Orca handle, `--from`; absent: the environment handle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Handle>,
+    /// Start lines of the experts of the role's part and of the whole item (R5.1, R5.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub experts: Vec<Box<str>>,
+    /// The experts file can't be read: the start goes on without lines, and the CLI says so.
+    #[serde(default)]
+    pub experts_unread: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2212,6 +2218,8 @@ pub enum EventKind {
     Dag,
     /// A consultation line (experts D11), not history.
     Consultation,
+    /// Expert assignment lines (it_6ecb454421 D2): UI streams only, no doorbell.
+    ItemExperts,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2244,6 +2252,10 @@ pub enum EventDetail<'a> {
     /// A consultation line was recorded (experts D11), not history: UI streams only.
     Consultation {
         consultation: crate::id::ConsultId,
+    },
+    /// The item's expert assignments changed (it_6ecb454421 D7): UI streams only, not history.
+    ItemExperts {
+        item: ItemId,
     },
 }
 
