@@ -68,8 +68,8 @@ export function MatrixPickers({
   const label = (os: SelectOption[], x: string) => os.find((o) => o.value === x)?.label ?? x;
   // R2.8: until the list is read, the selects show the held values read-only.
   const ro = (k: Key) => ({ ...state[k], readOnly: state[k].readOnly || !l });
-  const fixed = (k: Key, text: string, helper: string | undefined) => (
-    <div data-field={k}>
+  const fixed = (k: Key, text: string, helper: string | undefined, locked = false) => (
+    <div data-field={k} data-locked={locked ? "" : undefined}>
       <Select
         label={fieldKeyLabel(k)}
         options={[{ value: "", label: text }]}
@@ -122,8 +122,8 @@ export function MatrixPickers({
       </div>
       {l?.agentOnly ? (
         <>
-          {fixed("model", AGENT_ONLY, noModels(label(l.agents, v.agent)))}
-          {fixed("effort", AGENT_ONLY, state.effort.helper)}
+          {fixed("model", AGENT_ONLY, noModels(label(l.agents, v.agent)), true)}
+          {fixed("effort", AGENT_ONLY, state.effort.helper, true)}
         </>
       ) : (
         <>
