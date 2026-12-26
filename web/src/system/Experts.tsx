@@ -75,7 +75,7 @@ export function ExpertRow({
       <div class="px-exp__act">
         {onCopy && (
           <Button size={size} disabled={!writable} onClick={() => onCopy(e)}>
-            Copy
+            Copy to project
           </Button>
         )}
         <Button size={size} disabled={!writable} onClick={() => onEdit(e)}>
@@ -136,7 +136,7 @@ function CopyWindow({
   };
   return (
     <Overlay
-      title={`Copy ${e.name}`}
+      title={`Copy ${e.name} to a project`}
       size="md"
       onClose={onClose}
       footer={[
@@ -150,18 +150,20 @@ function CopyWindow({
           disabled={!writable || busy}
           onClick={() => void copy()}
         >
-          Copy
+          Copy to project
         </Button>,
       ]}
     >
       <Select
-        label="Copy to"
+        label="Project"
         size={size}
         value={to}
         options={projects.map((p) => ({ value: p, label: p }))}
         onChange={setTo}
       />
-      <Line>The copy syncs with this project. This expert stays as it is.</Line>
+      <Line>
+        The copy belongs to the project, also on your other computers. The original stays.
+      </Line>
       {err && (
         <Line tone="error" alert>
           {err}

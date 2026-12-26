@@ -448,7 +448,7 @@ test("with no project, global experts are listed and New expert opens", async ({
   await open(page, fake);
   await expect(row(page, "Mongo DBA")).toBeVisible();
   await expect(
-    row(page, "Mongo DBA").getByRole("button", { name: "Copy", exact: true }),
+    row(page, "Mongo DBA").getByRole("button", { name: "Copy to project", exact: true }),
   ).toHaveCount(0);
   await group(page).getByRole("button", { name: "New expert", exact: true }).click();
   await expect(dialogNamed(page, "New expert")).toBeVisible();
@@ -462,12 +462,14 @@ test("Copy adds the expert to the chosen project and keeps the global one", asyn
   fake.setGlobalExperts(settingsGlobalExperts());
   await open(page, fake);
   await chooseAll(page);
-  await row(page, "Mongo DBA").getByRole("button", { name: "Copy", exact: true }).click();
-  const dialog = dialogNamed(page, "Copy Mongo DBA");
+  await row(page, "Mongo DBA")
+    .getByRole("button", { name: "Copy to project", exact: true })
+    .click();
+  const dialog = dialogNamed(page, "Copy Mongo DBA to a project");
   await expect(dialog).toContainText(
-    "The copy syncs with this project. This expert stays as it is.",
+    "The copy belongs to the project, also on your other computers. The original stays.",
   );
-  await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+  await dialog.getByRole("button", { name: "Copy to project", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent(fake)).toEqual([
     {
@@ -489,9 +491,11 @@ test.describe("copy refused", () => {
     fake.setGlobalExperts(settingsGlobalExperts());
     await open(page, fake);
     await chooseAll(page);
-    await row(page, "PostgreSQL DBA").getByRole("button", { name: "Copy", exact: true }).click();
-    const dialog = dialogNamed(page, "Copy PostgreSQL DBA");
-    await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+    await row(page, "PostgreSQL DBA")
+      .getByRole("button", { name: "Copy to project", exact: true })
+      .click();
+    const dialog = dialogNamed(page, "Copy PostgreSQL DBA to a project");
+    await dialog.getByRole("button", { name: "Copy to project", exact: true }).click();
     await expect(dialog).toContainText("Another expert already has this name.");
     await expect(dialog).toBeVisible();
   });
@@ -524,8 +528,10 @@ test("the Copy window has no accessibility violations", async ({ fake, page }) =
   fake.setGlobalExperts(settingsGlobalExperts());
   await open(page, fake);
   await chooseAll(page);
-  await row(page, "Mongo DBA").getByRole("button", { name: "Copy", exact: true }).click();
-  await expect(dialogNamed(page, "Copy Mongo DBA")).toBeVisible();
+  await row(page, "Mongo DBA")
+    .getByRole("button", { name: "Copy to project", exact: true })
+    .click();
+  await expect(dialogNamed(page, "Copy Mongo DBA to a project")).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
 });
