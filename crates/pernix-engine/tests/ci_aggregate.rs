@@ -25,6 +25,8 @@ fn agg(checks: &[(CheckState, bool)]) -> Ci {
     let cx = AggCtx {
         now: Millis(5_000),
         zero_since: Millis(0),
+        conflict: false,
+        repo_has_ci: Some(false),
     };
     aggregate(&checks, &cx)
 }
@@ -50,6 +52,8 @@ fn aggregate_zero_checks() {
             &AggCtx {
                 now: Millis(now),
                 zero_since: Millis(1_000),
+                conflict: false,
+                repo_has_ci: Some(false),
             },
         )
     };
@@ -58,6 +62,25 @@ fn aggregate_zero_checks() {
     assert_eq!(at(1_000 + ZERO_WAIT), Ci::Green);
     assert_eq!(at(1_000 + 3 * ZERO_WAIT), Ci::Green);
     assert_eq!(ZERO_WAIT, 10 * 60 * 1_000);
+}
+
+/// it_80e0f27af1: a conflicting PR, a repo with CI, or a repo not known yet: never green from
+/// zero checks.
+#[test]
+fn aggregate_zero_checks_pending_on_conflict_or_ci() {
+    let late = |conflict, repo_has_ci| {
+        let cx = AggCtx {
+            now: Millis(3 * ZERO_WAIT),
+            zero_since: Millis(0),
+            conflict,
+            repo_has_ci,
+        };
+        aggregate(&[], &cx)
+    };
+    assert_eq!(late(true, Some(false)), Ci::Pending, "conflict");
+    assert_eq!(late(false, Some(true)), Ci::Pending, "repo with CI");
+    assert_eq!(late(false, None), Ci::Pending, "repo not known");
+    assert_eq!(late(false, Some(false)), Ci::Green, "repo without CI");
 }
 
 #[test]
