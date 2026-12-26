@@ -42,6 +42,20 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
     ),
 ];
 
+/// Routes whose CLI forms come in a later task of the same spec, and why.
+const FORM_LATER: [(&str, &str, &str); 2] = [
+    (
+        "GET",
+        "/api/items/{id}/experts",
+        "pernix expert list --item reads it from it_6ecb454421 task 4",
+    ),
+    (
+        "POST",
+        "/api/items/{id}/experts",
+        "pernix expert assign, change and unassign come with it_6ecb454421 task 4",
+    ),
+];
+
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "validate"], None),
@@ -56,6 +70,11 @@ fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.on != On::Ui)
+        .filter(|r| {
+            !FORM_LATER
+                .iter()
+                .any(|(m, p, _)| (*m, *p) == (r.method, r.path))
+        })
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
@@ -102,7 +121,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 70);
+    assert_eq!(ROUTES.len(), 72);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
