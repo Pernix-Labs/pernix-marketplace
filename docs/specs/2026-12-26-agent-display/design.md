@@ -140,7 +140,7 @@ Round 1 pictures (`d1`-`d10`, `after-dark-board-item.png`) stay in `images/` as 
   - `AGENT_ONLY` ("Agent only, no model/effort choice") goes.
 - **D15. One layout for every agent (R3.5).**
   - Remove `.px-exp-form__picks:has([data-locked])` (`system/experts.css:101-104`). The Expert form (P10) stays three columns for every agent. On the phone it stays as today: Agent on its own row, Model and Effort in two columns.
-  - Role agent dialog (P6): `.px-roles__pickers` (`assign/roles.css:53-57`) becomes the same grid as the Expert form, with the same phone rule. `Confirm` (`item/ConfirmDialog.tsx`) gets a `size?: DialogSize` prop (default `sm`). `AgentDialog` passes `md` (560 px), so three fields fit with the agent name whole. The gap above the helper line is the grid gap only, the same as in the Expert form: the `Confirm` body adds no extra space under the fields (foreman correction).
+  - Role agent dialog (P6): `.px-roles__pickers` (`assign/roles.css:53-57`) becomes the same grid as the Expert form, with the same phone rule. `Confirm` (`item/ConfirmDialog.tsx`) gets a `size?: DialogSize` prop (default `sm`). `AgentDialog` passes `md` (560 px), so three fields fit with the agent name whole. The gap above the helper line is the grid gap only, the same as in the Expert form: today each field in `.px-roles__pickers` keeps an empty 16 px `.px-field__helper` slot, so `.px-roles__pickers .px-field__helper:empty { display: none; }` removes it (foreman correction).
   - Side panels P4 (Details inline editor), P21, P22 keep their single column for every agent, with the same locked text and helper line.
 
 ### E3 `TermLink` (Requirement 10)
