@@ -33,8 +33,6 @@ import {
 import { Line } from "./Row";
 import "./experts.css";
 
-// Mirrors EXPERT_AGENTS in crates/pernix-model/src/expert.rs.
-const EXPERT_AGENTS = ["claude"];
 const UNSAVED = "Your changes to this expert are not saved.";
 const ABOUT_HELP = "Agents read the name and this line to pick whom to ask.";
 const INSTRUCTIONS_HELP =
@@ -123,10 +121,11 @@ export function ExpertForm({
   const runRow = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
   const { m } = useMatrix();
+  // The default agent must be one Orca's matrix marks `expert` (EXPERT_AGENTS in pernix-model).
   useEffect(() => {
-    if (!isNew) return;
+    if (!isNew || !m) return;
     void roleAgents().then((r) => {
-      if (!r.ok || !EXPERT_AGENTS.includes(r.value.builtIn.agent)) return;
+      if (!r.ok || !m.agents.some((a) => a.name === r.value.builtIn.agent && a.expert)) return;
       const b = r.value.builtIn;
       const p = { agent: b.agent, model: b.model ?? "", effort: b.effort ?? "" };
       setPreset(p);
@@ -142,7 +141,7 @@ export function ExpertForm({
             },
       );
     });
-  }, []);
+  }, [m]);
   const [helpAgent, setHelpAgent] = useState<string | null>(null);
   useEffect(() => {
     if (!isNew) return;
@@ -354,7 +353,7 @@ export function ExpertForm({
               effort: { readOnly: !writable, error: fieldErr("effort") },
             }}
             size={size}
-            only={EXPERT_AGENTS}
+            only={m?.agents.filter((a) => a.expert).map((a) => a.name)}
             onChange={(patch) => update((x) => pick(x, patch))}
           />
         </div>
