@@ -233,13 +233,28 @@ pub struct End<'a> {
     pub cut: bool,
 }
 
+/// How a turn ended: its answer, or none when the text is blank (design D8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended<'a> {
+    Answered(End<'a>),
+    NoAnswer,
+}
+
 /// D6a 1: `row` ends the turn sent to `terminal` at `sent_at` when it is that terminal's row,
-/// `done`, and its turn started after the send. An older `done` is the previous turn.
-pub fn turn_end<'a>(row: &AgentRow<'a>, terminal: &str, sent_at: Millis) -> Option<End<'a>> {
+/// `done`, and its turn started after the send. An older `done` is the previous turn. Blank
+/// text after trim is no answer (D8), for every agent.
+pub fn turn_end<'a>(row: &AgentRow<'a>, terminal: &str, sent_at: Millis) -> Option<Ended<'a>> {
     (row.address == terminal && row.state == RowState::Done && row.state_started_at > sent_at).then(
-        || End {
-            a: row.last_assistant_message,
-            cut: row.last_assistant_message.encode_utf16().count() >= ORCA_ANSWER_CAP,
+        || {
+            let a = row.last_assistant_message;
+            if a.trim().is_empty() {
+                Ended::NoAnswer
+            } else {
+                Ended::Answered(End {
+                    a,
+                    cut: a.encode_utf16().count() >= ORCA_ANSWER_CAP,
+                })
+            }
         },
     )
 }

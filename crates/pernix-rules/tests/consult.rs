@@ -5,7 +5,7 @@ mod support;
 use pernix_model::text::{parse_handle, parse_machine_name, parse_project_key};
 use pernix_model::*;
 use pernix_rules::consult::{
-    Accept, AgentRow, End, Live, Refusal, RowState, check, live, turn_end,
+    Accept, AgentRow, End, Ended, Live, Refusal, RowState, check, live, turn_end,
 };
 use pernix_rules::project::fold;
 use support::*;
@@ -219,12 +219,25 @@ fn row(state: RowState, started_at: i64, a: &'static str) -> AgentRow<'static> {
 }
 
 /// The first row of `rows` that ends the turn sent at `sent_at`, as a reader sees them in order.
-fn first_end(rows: &[AgentRow<'static>], sent_at: i64) -> Option<End<'static>> {
+fn first_end(rows: &[AgentRow<'static>], sent_at: i64) -> Option<Ended<'static>> {
     rows.iter().find_map(|r| turn_end(r, T, Millis(sent_at)))
 }
 
-fn answer(a: &'static str) -> Option<End<'static>> {
-    Some(End { a, cut: false })
+fn answer(a: &'static str) -> Option<Ended<'static>> {
+    Some(Ended::Answered(End { a, cut: false }))
+}
+
+/// D8: blank text after trim is no answer; text is one, whatever its spaces.
+#[test]
+fn turn_end_blank_is_no_answer() {
+    for blank in ["", " ", "\n\t "] {
+        let rows = [row(RowState::Done, 5, blank)];
+        assert_eq!(first_end(&rows, 0), Some(Ended::NoAnswer), "{blank:?}");
+    }
+    assert_eq!(
+        first_end(&[row(RowState::Done, 5, " Yes. ")], 0),
+        answer(" Yes. ")
+    );
 }
 
 /// A.5 C2: the boot `done` before the send is no answer.
@@ -284,7 +297,7 @@ fn turn_end_boot_done() {
         row(RowState::Done, 5293, a),
     ];
     // Question as a start argument (sent at create): the boot row would answer it empty.
-    assert_eq!(first_end(&rows, 0), answer(""));
+    assert_eq!(first_end(&rows, 0), Some(Ended::NoAnswer));
     // Typed after the idle wait.
     assert_eq!(first_end(&rows, 1500), answer(a));
 }
@@ -341,11 +354,10 @@ fn turn_two_with_another_expert() {
 #[test]
 fn turn_end_cut_counts_utf16_units() {
     let emoji: &'static str = "\u{1F600}".repeat(ORCA_ANSWER_CAP / 2).leak();
-    assert!(
-        turn_end(&row(RowState::Done, 5, emoji), T, Millis(0))
-            .unwrap()
-            .cut
-    );
+    assert!(matches!(
+        turn_end(&row(RowState::Done, 5, emoji), T, Millis(0)),
+        Some(Ended::Answered(End { cut: true, .. }))
+    ));
 }
 
 /// Review DRY-2: Orca's state words.
@@ -365,14 +377,15 @@ fn row_state_words() {
 #[test]
 fn turn_end_cut_at_orca_cap() {
     let long: &'static str = "x".repeat(ORCA_ANSWER_CAP).leak();
-    let end = turn_end(&row(RowState::Done, 5, long), T, Millis(0)).unwrap();
-    assert!(end.cut);
+    assert!(matches!(
+        turn_end(&row(RowState::Done, 5, long), T, Millis(0)),
+        Some(Ended::Answered(End { cut: true, .. }))
+    ));
     let short = &long[1..];
-    assert!(
-        !turn_end(&row(RowState::Done, 5, short), T, Millis(0))
-            .unwrap()
-            .cut
-    );
+    assert!(matches!(
+        turn_end(&row(RowState::Done, 5, short), T, Millis(0)),
+        Some(Ended::Answered(End { cut: false, .. }))
+    ));
 }
 
 /// A.5 C7: a permission question waits for a person.

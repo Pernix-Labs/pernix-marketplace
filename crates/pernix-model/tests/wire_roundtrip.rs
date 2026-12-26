@@ -2901,6 +2901,20 @@ fn consult_lines_wire() {
             whole_wait: false,
         }
     );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Ended {
+            id,
+            turn: 2,
+            at: Millis(50),
+            outcome: TurnOutcome::Failed {
+                reason: FailReason::NoAnswer,
+            },
+            ms: 0,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    );
 }
 
 /// Review CTR-4: the posted body carries no server-owned field; one is refused.

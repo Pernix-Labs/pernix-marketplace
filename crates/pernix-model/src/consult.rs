@@ -60,6 +60,8 @@ pub enum FailReason {
     /// The question did not reach the live terminal (`terminal send` failed); the terminal
     /// stays for the next question (review R2-4).
     NotSent,
+    /// Orca's row ended the turn with no text (design D8); the terminal stays open.
+    NoAnswer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -14,7 +14,7 @@ use pernix_model::{
     ItemId, MachineName, Millis, RuleError, TurnOutcome,
 };
 use pernix_orca::Snapshot;
-use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
+use pernix_rules::consult::{AgentRow, Ended, Live, RowState, live, turn_end};
 use pernix_rules::expert::from_elsewhere;
 use pernix_rules::project::Fold;
 
@@ -105,17 +105,23 @@ fn listed(snap: &Snapshot, handle: &str) -> bool {
     snap.terminals.rows.iter().any(|t| &*t.handle == handle)
 }
 
-/// The `ended` line `row` gives a turn sent at `sent_at`, if it ended it (D6a 1).
+/// The `ended` line `row` gives a turn sent at `sent_at`, if it ended it (D6a 1): its answer, or
+/// `failed: no-answer` when the text is blank (D8).
 fn answered(id: ConsultId, turn: u32, row: &AgentRow<'_>, sent_at: Millis) -> Option<ConsultLine> {
-    let end = turn_end(row, row.address, sent_at)?;
+    let outcome = match turn_end(row, row.address, sent_at)? {
+        Ended::Answered(end) => TurnOutcome::Answered {
+            a: end.a.into(),
+            cut: end.cut,
+        },
+        Ended::NoAnswer => TurnOutcome::Failed {
+            reason: FailReason::NoAnswer,
+        },
+    };
     Some(ConsultLine::Ended {
         id,
         turn,
         at: row.state_started_at,
-        outcome: TurnOutcome::Answered {
-            a: end.a.into(),
-            cut: end.cut,
-        },
+        outcome,
         ms: u64::try_from(row.state_started_at.0.saturating_sub(sent_at.0)).unwrap_or(0),
         changed_while_working: None,
         whole_wait: false,

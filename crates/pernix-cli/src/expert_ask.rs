@@ -17,7 +17,7 @@ use pernix_model::{
     ConsultFile, ConsultId, ConsultLine, ConsultPost, FailReason, GitFile, GitSnapshot, ItemId,
     Millis, QUESTION_MAX, RoleAgent, TurnOutcome,
 };
-use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
+use pernix_rules::consult::{AgentRow, Ended, Live, RowState, live, turn_end};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -51,6 +51,8 @@ struct Turn<'a> {
     cs: ConsultId,
     turn: u32,
     name: &'a str,
+    /// The agent's key (`claude`); empty when the caller does not know it (`wait`).
+    agent: &'a str,
     handle: Option<Box<str>>,
     sent_at: Option<Millis>,
     git: Option<GitSnapshot>,
@@ -293,6 +295,7 @@ pub(crate) fn ask(
         cs,
         turn,
         name: &start.name,
+        agent: start.agent.agent.as_str(),
         handle: Some(handle.into()),
         sent_at: Some(sent_at),
         git,
@@ -722,6 +725,7 @@ pub(crate) fn wait(
         cs: w.session,
         turn: w.turn,
         name: &name,
+        agent: "",
         handle: s.and_then(|s| s.terminal).map(Into::into),
         sent_at: t.sent_at,
         git: t.sent_git.as_deref().cloned(),
@@ -766,7 +770,7 @@ pub(crate) fn stop(
         .iter()
         .find(|x| x.id == s.session)
         .map_or(String::new(), |x| x.expert_name.to_string());
-    print_end(d, item, &name, &end, false, false, out, err)
+    print_end(d, item, &name, "", &end, false, false, out, err)
 }
 
 // ---- the wait loop ----
@@ -801,6 +805,7 @@ fn follow(
                 d,
                 t.item,
                 t.name,
+                t.agent,
                 &end,
                 t.sent_here,
                 t.allow_changes,
@@ -812,9 +817,14 @@ fn follow(
             if let Some(row) = ps_row(exe, h) {
                 let r = row.rule();
                 if let Some(e) = turn_end(&r, h, sent_at) {
-                    let outcome = TurnOutcome::Answered {
-                        a: e.a.into(),
-                        cut: e.cut,
+                    let outcome = match e {
+                        Ended::Answered(e) => TurnOutcome::Answered {
+                            a: e.a.into(),
+                            cut: e.cut,
+                        },
+                        Ended::NoAnswer => TurnOutcome::Failed {
+                            reason: FailReason::NoAnswer,
+                        },
                     };
                     return end_turn(d, t, outcome, top, env, out, err);
                 }
@@ -947,6 +957,7 @@ fn end_turn(
         d,
         t.item,
         t.name,
+        t.agent,
         &rec,
         t.sent_here,
         t.allow_changes,
@@ -980,6 +991,27 @@ fn ended_of(t: &Turn<'_>, r: &ConsultTurnView<'_>) -> ConsultLine {
     }
 }
 
+/// The agent's name as people read it (design "Texts"); None for a key it does not know.
+fn agent_shown(agent: &str) -> Option<&'static str> {
+    [
+        ("claude", "Claude"),
+        ("codex", "Codex"),
+        ("opencode", "OpenCode"),
+        ("antigravity", "Antigravity"),
+    ]
+    .into_iter()
+    .find(|(key, _)| *key == agent)
+    .map(|(_, shown)| shown)
+}
+
+/// The text of a turn that ended without an answer: names the agent when `agent` is known.
+fn no_answer_text(agent: &str) -> String {
+    match agent_shown(agent) {
+        Some(shown) => format!("{shown} ended without an answer. Look at its terminal."),
+        None => "The expert ended without an answer. Look at its terminal.".to_owned(),
+    }
+}
+
 /// Prints a recorded end: the advice JSON (exit 0 or 52), or the failure line (exit 53).
 #[allow(
     clippy::too_many_arguments,
@@ -989,6 +1021,7 @@ fn print_end(
     d: &Daemon,
     item: ItemId,
     name: &str,
+    agent: &str,
     end: &ConsultLine,
     sent_here: bool,
     allow_changes: bool,
@@ -1057,6 +1090,12 @@ fn print_end(
             reason: FailReason::NotSent,
         } => {
             let _ = writeln!(err, "The question did not reach the expert. Ask again.");
+            Err(Code::Unavailable.code())
+        }
+        TurnOutcome::Failed {
+            reason: FailReason::NoAnswer,
+        } => {
+            let _ = writeln!(err, "{}", no_answer_text(agent));
             Err(Code::Unavailable.code())
         }
         TurnOutcome::Failed {

@@ -1526,6 +1526,23 @@ fn failed_send_ends_the_turn() {
     assert_eq!(chat["turns"][1]["failed"], "not-sent", "{chat}");
 }
 
+/// D8: a `done` row with no text ends the turn without an answer: exit 53, the agent named,
+/// and the terminal stays open.
+#[cfg(unix)]
+#[test]
+fn blank_done_row_is_no_answer() {
+    let w = world("ask-no-answer");
+    w.script(&turn(&w, &[ps("done", SENT + 100, " ")], &[list(true)]));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(53), "{}", dump(&o));
+    assert!(
+        text(&o.stderr).contains("Claude ended without an answer. Look at its terminal."),
+        "{}",
+        dump(&o)
+    );
+    assert!(!w.calls().contains(&close_key()), "{:#?}", w.calls());
+}
+
 /// Review R2-2: a follow-up whose new terminal is stuck on a trust prompt is closed by the
 /// next run of the printed `next`, which reopens the chat.
 #[cfg(unix)]
