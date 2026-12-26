@@ -21,8 +21,8 @@ test("no PR -> null", () => expect(prView(view(null))).toBeNull());
 
 test.each([
   ["green", false, "No checks", "PASS"],
-  ["pending", false, "No check has started", "Running"],
-  ["pending", true, "Checks do not run while the PR conflicts", "Running"],
+  ["pending", false, "No check has started", "Waiting"],
+  ["pending", true, "Checks do not run while the PR conflicts", "Waiting"],
   [{ red: "own" }, false, "CI", "FAIL"],
 ] as [Ci, boolean, string, string][])("ci %j conflict %s -> %s %s", (ci, conflict, name, result) =>
   expect(prView(view({ ...pr(ci), conflict }))).toEqual({

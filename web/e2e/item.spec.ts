@@ -202,7 +202,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     },
   },
   {
-    name: "PR CI running",
+    name: "PR CI waiting",
     v: view({ status: "pr", pr: pr() }),
     async check(page) {
       await expect(page.getByRole("heading", { name: "Pull request #42" })).toBeVisible();
@@ -211,8 +211,8 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
           .locator(".px-panel")
           .filter({ hasText: "Pull request #42" })
           .locator(".px-panel__meta"),
-      ).toContainText("CI running");
-      await expect(page.locator(".px-result")).toHaveText("Running");
+      ).toContainText("CI waiting");
+      await expect(page.locator(".px-result")).toHaveText("Waiting");
     },
   },
   {

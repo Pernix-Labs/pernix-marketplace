@@ -1,7 +1,7 @@
 import type { CheckState, Ci, ItemView, Millis } from "../api";
 import { assertNever } from "../text/never";
 
-type Result = "PASS" | "FAIL" | "Running";
+type Result = "PASS" | "FAIL" | "Running" | "Waiting";
 
 export type PrView = {
   rows: { name: string; result: Result; age: Millis | null; href: string | null }[];
@@ -16,7 +16,14 @@ export function prView(v: ItemView): PrView | null {
   const prHref = https(v.prUrl);
   if (!checks?.length)
     return {
-      rows: [{ name: noChecksName(ci, conflict), result: ciResult(ci), age: ciAt, href: null }],
+      rows: [
+        {
+          name: noChecksName(ci, conflict),
+          result: ci === "pending" ? "Waiting" : ciResult(ci),
+          age: ciAt,
+          href: null,
+        },
+      ],
       prHref,
       runHref: null,
       failing: null,

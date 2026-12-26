@@ -29,7 +29,7 @@ function lastPushAt(v: ItemView): number | null {
   return null;
 }
 
-type Res = "PASS" | "FAIL" | "Running";
+type Res = "PASS" | "FAIL" | "Running" | "Waiting";
 const Result = ({ r }: { r: Res }) => (
   <span class={`px-result px-result--${r.toLowerCase()}`}>{r}</span>
 );
@@ -99,7 +99,9 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
     : typeof pr.ci === "object"
       ? "CI failed"
       : pr.ci === "pending"
-        ? "CI running"
+        ? p.rows.some((c) => c.result === "Waiting")
+          ? "CI waiting"
+          : "CI running"
         : "Ready to merge";
   return (
     <>
