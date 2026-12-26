@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextKind, ContextView, ExpertView, HISTORY_PAGE_BYTES,
+    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertView, HISTORY_PAGE_BYTES,
     MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView, ProjectMigratePart,
     ProjectMigrateRequest, ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
@@ -165,11 +165,16 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     })
 }
 
-/// An expert as event `e` defines it; `reveal` = the reader gets the instructions (experts D7a).
-pub fn expert_view(id: ProjectEventId, e: &ProjectEvent, reveal: bool) -> Option<ExpertView<'_>> {
+/// An expert as event `e` defines it; `added` is its add event (experts D10). `reveal` = the
+/// reader gets the instructions (experts D7a).
+pub fn expert_view<'a>(
+    added: &'a ProjectEvent,
+    e: &'a ProjectEvent,
+    reveal: bool,
+) -> Option<ExpertView<'a>> {
     let d = rules::expert_def(e)?;
     Some(ExpertView {
-        id,
+        id: added.id,
         rev: e.id,
         name: d.name.as_str(),
         description: Cow::Borrowed(&d.description),
@@ -181,6 +186,13 @@ pub fn expert_view(id: ProjectEventId, e: &ProjectEvent, reveal: bool) -> Option
         by: actor_view(&e.by),
         at: e.at,
         reason: d.reason.as_deref().map(Cow::Borrowed),
+        added: ExpertAdded {
+            by: actor_view(&added.by),
+            at: added.at,
+            reason: rules::expert_def(added)
+                .and_then(|a| a.reason.as_deref())
+                .map(Cow::Borrowed),
+        },
     })
 }
 
@@ -839,7 +851,7 @@ impl Core {
                 .collect(),
             experts: Some(
                 fold.live_experts()
-                    .filter_map(|x| expert_view(x.id(), x.def_ev, reveal))
+                    .filter_map(|x| expert_view(x.added, x.def_ev, reveal))
                     .collect(),
             ),
         };
@@ -933,12 +945,16 @@ impl Core {
                     reason,
                 } => {
                     let id = expert.unwrap_or(e.id);
+                    let st = fold.experts.iter().find(|x| x.id() == id);
                     // A removal shows the last definition before it, with its own reason.
                     let shown = match def {
                         Some(_) => Some(*e),
-                        None => fold.experts.iter().find(|x| x.id() == id).map(|x| x.def_ev),
+                        None => st.map(|x| x.def_ev),
                     };
-                    v.expert = shown.and_then(|d| expert_view(id, d, reveal));
+                    // shortcut: an edit whose add is not in the fold shows itself as `added`,
+                    // the case the fold already ignores; upgrade when the fold keeps orphans.
+                    let added = st.map_or(*e, |x| x.added);
+                    v.expert = shown.and_then(|d| expert_view(added, d, reveal));
                     if let (None, Some(x)) = (def, v.expert.as_mut()) {
                         x.reason = reason.as_deref().map(Cow::Borrowed);
                     }

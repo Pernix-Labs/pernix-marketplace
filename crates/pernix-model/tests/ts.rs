@@ -13,14 +13,14 @@ use pernix_model::status::Status;
 use pernix_model::wire::{
     AddListenAddr, AgentMatrixView, AnswerMessage, Applied, AskMessage, AutoApproveDefault,
     AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag, ConsultSessionView,
-    Error, ErrorDetail, EventView, EventsQuery, FinishMessage, FocusTerminal, Health, ItemPath,
-    ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest, MarkRead, MessageEvent,
-    Messages, Notes, OwnLogins, PairLink, PairRequest, PauseRequest, Pauses, ProjectCommand,
-    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
-    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents,
-    SealChanges, SearchHits, SessionExchange, SessionToken, SetAutoApproveDefault,
-    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage,
-    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    Error, ErrorDetail, EventView, EventsQuery, ExpertAvailability, ExpertDraft, FinishMessage,
+    FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest,
+    MarkRead, MessageEvent, Messages, Notes, OwnLogins, PairLink, PairRequest, PauseRequest,
+    Pauses, ProjectCommand, ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy,
+    PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest, RepoSynced, Restored,
+    ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits, SessionExchange, SessionToken,
+    SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged,
+    SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -102,6 +102,8 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         PauseRequest,
         ResumeRequest,
         Pauses,
+        ExpertDraft,
+        ExpertAvailability,
     );
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
@@ -713,7 +715,7 @@ fn generated_types_additive() {
 
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
 /// members spec-engine (D6), project-store (D7), p119 P1, listen-addresses (DD7) and
-/// it_59e90fcbf6, it_d947492da5 and pause-agents (C2, C3) append:
+/// it_59e90fcbf6, it_d947492da5, pause-agents (C2, C3) and expert-settings (`ErrorKind`) append:
 /// (file, appended members, added imports).
 #[test]
 fn refusal_unions_unchanged() {
@@ -734,7 +736,7 @@ fn refusal_unions_unchanged() {
         // it_3402bde059 NAME-3: the machine label of a note.
         ("TextField.ts", r#" | "machine""#, &[]),
         ("ErrorDetail.ts", "", &[]),
-        ("ErrorKind.ts", "", &[]),
+        ("ErrorKind.ts", r#" | "draft-busy" | "claude-missing""#, &[]),
         (
             "Action.ts",
             r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed""#,
