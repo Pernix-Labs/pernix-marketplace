@@ -2424,6 +2424,7 @@ fn expert_assigns_append_and_reload() {
             expert,
             name: "PostgreSQL DBA".into(),
             agent: parse_agent_name("claude").unwrap(),
+            model: None,
             part: ItemPart::Design,
             computer: None,
         },

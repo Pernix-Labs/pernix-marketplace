@@ -1996,7 +1996,13 @@ export const itemExperts = (o: Partial<ItemExperts> = {}): ItemExperts => ({
       by: "human",
       at: T0,
       state: "here",
-      asked: { count: 2, lastBy: null, lastRole: "architect", lastAt: T0 + 60_000 },
+      // As pernixd sends it: a role only for the coordinator, every asker in `lastBy`.
+      asked: {
+        count: 2,
+        lastBy: { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } },
+        lastRole: null,
+        lastAt: T0 + 60_000,
+      },
     },
     {
       expert: peId("x", 3),

@@ -1,7 +1,7 @@
 //! Expert assignment on an item (it_6ecb454421 D2, D8, D9, D11, D12): fold of the lines, the
 //! checks of a write, the parts an item has, and suggestions by word match. Pure.
 
-use pernix_model::text::MachineName;
+use pernix_model::text::{MachineName, ModelName};
 use pernix_model::{
     Actor, ExpertAssignLine, ExpertAssignPost, Item, ItemPart, ItemType, Millis, ProjectEventId,
     RuleError, Stage, SuggestReason, SuggestedExpert,
@@ -22,6 +22,7 @@ pub struct Row {
     pub expert: ProjectEventId,
     pub name: Box<str>,
     pub agent: Box<str>,
+    pub model: Option<ModelName>,
     pub part: ItemPart,
     pub by: Actor,
     pub at: Millis,
@@ -60,20 +61,22 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                 expert,
                 name,
                 agent,
+                model,
                 part,
                 computer,
                 ..
             } => {
                 rows.retain(|r| r.expert != *expert);
-                rows.push(row(
-                    *expert,
-                    name,
-                    agent.as_str(),
-                    *part,
-                    *by,
-                    *at,
-                    *computer,
-                ));
+                rows.push(Row {
+                    expert: *expert,
+                    name: name.clone(),
+                    agent: agent.as_str().into(),
+                    model: *model,
+                    part: *part,
+                    by: *by,
+                    at: *at,
+                    computer: *computer,
+                });
             }
             ExpertAssignLine::Changed {
                 at,
@@ -82,45 +85,27 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                 expert,
                 name,
                 agent,
+                model,
                 part,
                 computer,
                 ..
             } => {
                 rows.retain(|r| r.expert != *from && r.expert != *expert);
-                rows.push(row(
-                    *expert,
-                    name,
-                    agent.as_str(),
-                    *part,
-                    *by,
-                    *at,
-                    *computer,
-                ));
+                rows.push(Row {
+                    expert: *expert,
+                    name: name.clone(),
+                    agent: agent.as_str().into(),
+                    model: *model,
+                    part: *part,
+                    by: *by,
+                    at: *at,
+                    computer: *computer,
+                });
             }
             ExpertAssignLine::Unassigned { expert, .. } => rows.retain(|r| r.expert != *expert),
         }
     }
     rows
-}
-
-fn row(
-    expert: ProjectEventId,
-    name: &str,
-    agent: &str,
-    part: ItemPart,
-    by: Actor,
-    at: Millis,
-    computer: Option<MachineName>,
-) -> Row {
-    Row {
-        expert,
-        name: name.into(),
-        agent: agent.into(),
-        part,
-        by,
-        at,
-        computer,
-    }
 }
 
 /// The parts an item has (R1.2, D12): Whole item always; Spec adds the four doc parts, Test

@@ -39,6 +39,9 @@ pub enum ExpertAssignLine {
         expert: ProjectEventId,
         name: Box<str>,
         agent: AgentName,
+        /// Absent: the agent's default, or a line of an older pernixd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<ModelName>,
         part: ItemPart,
         /// The computer of a global expert; absent for a project expert.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,6 +58,9 @@ pub enum ExpertAssignLine {
         expert: ProjectEventId,
         name: Box<str>,
         agent: AgentName,
+        /// Absent: the agent's default, or a line of an older pernixd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<ModelName>,
         part: ItemPart,
         /// The computer of a global expert; absent for a project expert.
         #[serde(default, skip_serializing_if = "Option::is_none")]

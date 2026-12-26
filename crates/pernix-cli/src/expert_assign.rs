@@ -33,7 +33,8 @@ struct Picked {
 
 /// The name step: `assign` and `--to` take what the shared lookup finds, a live project expert,
 /// else a live global one here; an expert only on another computer is refused with its text.
-/// `change` and `unassign` take an assigned row, the live one first.
+/// `change` and `unassign` take an assigned row by id, or by name: the one that lives here, then
+/// one only on another computer, then a removed one, the newest first (F6).
 fn resolve_name(among: &Among<'_, '_>, name: &str, err: &mut dyn Write) -> Result<Picked, u8> {
     match among {
         Among::Lookup(rows) => {
@@ -45,28 +46,23 @@ fn resolve_name(among: &Among<'_, '_>, name: &str, err: &mut dyn Write) -> Resul
             })
         }
         Among::Assigned(rows) => {
-            let hits: Vec<&AssignedExpert> =
-                rows.iter().filter(|a| same_name(&a.name, name)).collect();
-            let live: Vec<&AssignedExpert> = hits
+            let rank = |a: &AssignedExpert| match a.state {
+                ExpertRowState::Here => 0,
+                ExpertRowState::OnlyOn => 1,
+                ExpertRowState::RemovedProject | ExpertRowState::RemovedComputer => 2,
+            };
+            let row = rows
                 .iter()
-                .copied()
-                .filter(|a| a.state == ExpertRowState::Here)
-                .collect();
-            let row = match (live.len(), hits.len()) {
-                (1, _) => live[0],
-                (0, 1) => hits[0],
-                (0, 0) => {
-                    let text = RuleError::ExpertNotAssigned { name: name.into() }.to_string();
-                    let _ = writeln!(err, "{text}");
-                    return Err(exit::code(ErrorKind::Rule));
-                }
-                _ => {
-                    let _ = writeln!(
-                        err,
-                        "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
-                    );
-                    return Err(exit::code(ErrorKind::Rule));
-                }
+                .find(|a| a.expert.to_string() == name)
+                .or_else(|| {
+                    rows.iter()
+                        .filter(|a| same_name(&a.name, name))
+                        .min_by_key(|a| (rank(a), std::cmp::Reverse(a.at)))
+                });
+            let Some(row) = row else {
+                let text = RuleError::ExpertNotAssigned { name: name.into() }.to_string();
+                let _ = writeln!(err, "{text}");
+                return Err(exit::code(ErrorKind::Rule));
             };
             Ok(Picked {
                 expert: row.expert,
@@ -75,6 +71,31 @@ fn resolve_name(among: &Among<'_, '_>, name: &str, err: &mut dyn Write) -> Resul
             })
         }
     }
+}
+
+/// The assigned row `name` stands for. With `--key`, a row already gone (a rerun after a lost
+/// answer) is looked up among the live experts, so the key reaches pernixd, which answers a
+/// repeated request as the first time (F10).
+fn assigned_row(
+    d: &Daemon,
+    item: ItemId,
+    view: &ItemExperts,
+    name: &str,
+    global: &Global,
+    err: &mut dyn Write,
+) -> Result<Picked, u8> {
+    let among = Among::Assigned(&view.assigned);
+    if global.key.is_some() {
+        if let Ok(p) = resolve_name(&among, name, &mut std::io::sink()) {
+            return Ok(p);
+        }
+        let v = lookup(d, item, err)?;
+        let rows = expert::rows_of(&v, err)?;
+        if let Ok(p) = resolve_name(&Among::Lookup(&rows), name, &mut std::io::sink()) {
+            return Ok(p);
+        }
+    }
+    resolve_name(&among, name, err)
 }
 
 /// `GET /api/items/{id}/experts`, parsed.
@@ -158,7 +179,7 @@ pub(crate) fn change(
         return Err(project::usage(err, "change needs --to or --part"));
     }
     let view = item_view(d, a.item, err)?;
-    let from = resolve_name(&Among::Assigned(&view.assigned), &a.name, err)?;
+    let from = assigned_row(d, a.item, &view, &a.name, global, err)?;
     let (to, to_name) = match &a.to {
         None => (from.expert, from.name.clone()),
         Some(name) => {
@@ -169,7 +190,16 @@ pub(crate) fn change(
         }
     };
     // Without `--part` the row keeps its part (a `--to` change does not move it to whole item).
-    let part = a.part.or(from.part).unwrap_or(ItemPart::Whole);
+    let part = a
+        .part
+        .or(from.part)
+        .or_else(|| {
+            view.assigned
+                .iter()
+                .find(|x| x.expert == to)
+                .map(|x| x.part)
+        })
+        .unwrap_or(ItemPart::Whole);
     let post = ExpertAssignPost::Change {
         from: from.expert,
         to,
@@ -193,7 +223,7 @@ pub(crate) fn unassign(
     err: &mut dyn Write,
 ) -> Result<(), u8> {
     let view = item_view(d, a.item, err)?;
-    let from = resolve_name(&Among::Assigned(&view.assigned), &a.name, err)?;
+    let from = assigned_row(d, a.item, &view, &a.name, global, err)?;
     let post = ExpertAssignPost::Unassign {
         expert: from.expert,
     };
@@ -242,13 +272,21 @@ pub(crate) fn list_item(
                 v
             })
             .collect();
+        // Every assigned row no lookup row holds (F4), keyed as the lookup rows (F9).
+        let in_lookup = |id: ProjectEventId| rows.iter().any(|r| id_of(r) == Some(id));
         list.extend(
             view.assigned
                 .iter()
-                .filter(|a| a.state != ExpertRowState::Here)
+                .filter(|a| !in_lookup(a.expert))
                 .map(|a| {
+                    let scope = match a.state {
+                        ExpertRowState::RemovedProject => "project",
+                        ExpertRowState::OnlyOn => "elsewhere",
+                        ExpertRowState::Here | ExpertRowState::RemovedComputer => "global",
+                    };
                     json!({
-                        "expert": a.expert,
+                        "id": a.expert,
+                        "scope": scope,
                         "name": a.name,
                         "description": a.description,
                         "agent": a.agent,

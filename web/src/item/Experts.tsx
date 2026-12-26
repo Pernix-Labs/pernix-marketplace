@@ -56,19 +56,34 @@ const cantRun = (state: ExpertAvailability | undefined, agent: string): string |
 function useAvailability(): Availability {
   const [a, setA] = useState<Availability>({});
   useEffect(() => {
-    void call<Availability>("GET", "/api/experts/availability").then((r) => r.ok && setA(r.value));
+    const read = () =>
+      void call<Availability>("GET", "/api/experts/availability").then(
+        (r) => r.ok && setA(r.value),
+      );
+    const back = () => document.visibilityState === "visible" && read();
+    read();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, []);
   return a;
+}
+
+// The board knows only the coordinator's role; any other asker goes by name, as in Expert chats.
+function askerText(k: AssignedExpert["asked"]): string | null {
+  if (k.lastRole) return ROLE_NAMES[k.lastRole];
+  const b = k.lastBy;
+  if (b === null) return null;
+  if (typeof b === "object") return b.agent.foreman ? "Foreman" : agentLabel(b.agent.agent);
+  return b === "human" ? "You" : "Pernix";
 }
 
 function askedText(a: AssignedExpert): string {
   const k = a.asked;
   if (k.count === 0) return "Not asked yet";
-  const by =
-    k.lastRole && k.lastAt !== null
-      ? ` · last by ${ROLE_NAMES[k.lastRole]} at ${hhmm(k.lastAt)}`
-      : "";
-  return `Asked ${k.count} ${k.count === 1 ? "time" : "times"}${by}`;
+  const who = askerText(k);
+  const at = k.lastAt === null ? "" : ` at ${hhmm(k.lastAt)}`;
+  const last = who ? ` · last by ${who}${at}` : at && ` · last${at}`;
+  return `Asked ${k.count} ${k.count === 1 ? "time" : "times"}${last}`;
 }
 
 export function Experts({ view }: PartProps) {

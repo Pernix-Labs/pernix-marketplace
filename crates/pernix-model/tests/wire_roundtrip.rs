@@ -3059,6 +3059,7 @@ fn expert_assign_computer_wire() {
         expert: ProjectEventId::from_raw([1; 5]),
         name: "Release helper".into(),
         agent: parse_agent_name("claude").unwrap(),
+        model: None,
         part: ItemPart::Whole,
         computer: Some(text::parse_machine_name("mac-7f3a").unwrap()),
     };

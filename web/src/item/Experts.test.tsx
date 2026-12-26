@@ -28,7 +28,12 @@ const dba = {
   by: "human" as const,
   at: 0,
   state: "here" as const,
-  asked: { count: 2, lastBy: null, lastRole: "architect" as const, lastAt: 0 },
+  asked: {
+    count: 2,
+    lastBy: { agent: { handle: "w-1", agent: "claude", model: null, foreman: false } },
+    lastRole: "coordinator" as const,
+    lastAt: 0,
+  },
 };
 const render = () =>
   renderToString(<Experts view={item("it_e7e0000001")} set={() => {}} fresh={async () => null} />);
@@ -39,9 +44,17 @@ test("assigned row shows name, agent, part, asked text, Change and Unassign", ()
   expect(html).toContain("PostgreSQL DBA");
   expect(html).toContain(">Opus</span>");
   expect(html).toContain(">Design · Architect</span>");
-  expect(html).toContain("Asked 2 times · last by Architect at ");
+  expect(html).toContain("Asked 2 times · last by Coordinator at ");
   expect(html).toContain(">Change</button>");
   expect(html).toContain(">Unassign</button>");
+});
+
+test("an asker with no role is named, with the time (F1)", () => {
+  const foreman = { agent: { handle: "fm-1", agent: "claude", model: null, foreman: true } };
+  H.list = list({
+    assigned: [{ ...dba, asked: { count: 1, lastBy: foreman, lastRole: null, lastAt: 0 } }],
+  });
+  expect(render()).toContain("Asked 1 time · last by Foreman at ");
 });
 
 test("nothing assigned: the empty text, no count beside Assigned", () => {
