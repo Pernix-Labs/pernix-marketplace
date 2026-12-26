@@ -5,7 +5,7 @@
 }
 .px-exp__row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) 0;
 }
@@ -19,23 +19,45 @@
   min-width: 0;
 }
 .px-exp__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
   margin: 0;
   font: var(--type-label-13);
 }
-.px-exp__agent,
+.px-exp__name > strong {
+  font: var(--type-label-13-strong);
+}
+.px-exp__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
 .px-exp__added {
   margin: 0;
   color: var(--ink-2);
   font: var(--type-caption-12);
 }
 .px-exp__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   justify-self: start;
-  margin: var(--space-0-5) 0 0;
-  padding: 0 var(--space-2);
-  border-radius: var(--r-sm);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--r-full);
   background: var(--flag-waiting-wash);
   color: var(--flag-waiting-ink);
   font: var(--type-caption-12);
+  font-weight: 500;
+}
+.px-exp__mark::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .px-exp__act {
   display: flex;
@@ -55,6 +77,9 @@
   padding: var(--space-3) 0;
   color: var(--ink-2);
   font: var(--type-caption-12);
+}
+.px-exp__empty {
+  padding-top: 0;
 }
 @media (max-width: 639.98px) {
   .px-exp__row {
@@ -80,4 +105,38 @@
   .px-exp-form__picks > [data-field="agent"] {
     grid-column: 1 / -1;
   }
+}
+/* Fields take the dialog body's and the sheet's own gap. */
+.px-exp-form {
+  display: contents;
+}
+/* One line, as high as Name; grows with the text. */
+.px-exp-form [data-field="description"] .px-field__box {
+  padding-block: 6px;
+}
+.px-exp-form [data-field="description"] .px-field--touch .px-field__box {
+  padding-block: 10px;
+}
+.px-exp-form [data-field="description"] .px-field__input {
+  min-height: 0;
+}
+.px-exp-form__ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+.px-exp-form__ask .px-set__line {
+  padding-bottom: 0;
+}
+.px-exp-form__run {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.px-exp-form__filling {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
 }

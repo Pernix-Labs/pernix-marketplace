@@ -60,6 +60,13 @@ import * as fx from "./fixtures";
 /** "destroy" drops the socket without a reply (network failure). */
 export type CommandReply = { status: number; body?: unknown } | "destroy";
 
+export type DraftRun = {
+  started: Promise<void>;
+  closed: Promise<void>;
+  /** Writes `line` as the last JSON line, or nothing (connection lost), and ends the body. */
+  end(line?: unknown): void;
+};
+
 export type Mutation = {
   method: string;
   path: string;
@@ -139,6 +146,10 @@ export type Fake = {
   onProjectCommand(fn: (name: string, body: unknown) => CommandReply | undefined): void;
   /** `GET /api/experts/availability`: the agents' states; default every agent `ok`. */
   onExpertAvailability(fn: () => CommandReply): void;
+  /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
+  onExpertDraft(fn: () => CommandReply | undefined): void;
+  /** The next draft run sends one blank line and waits for `end`; default `{draft: fx.expertDraft}`. */
+  holdDraft(): DraftRun;
   emitProject(name: string): void;
   setMessages(m: Partial<Messages>): void;
   onMessage(
@@ -742,6 +753,8 @@ export async function startFake(opts: {
   const projectDone = new Map<string, { body: unknown; result: ProjectWriteResult }>();
   let onProjectCommand = (_name: string, _body: unknown): CommandReply | undefined => undefined;
   let onExpertAvailability = (): CommandReply => ({ status: 200, body: { claude: "ok" } });
+  let onExpertDraft = (): CommandReply | undefined => undefined;
+  const draftHolds: ((res: ServerResponse) => void)[] = [];
   const project = (
     url: URL,
   ): Refused | { name: string; view: ProjectView; events: ProjectEventView[] } => {
@@ -1450,7 +1463,19 @@ export async function startFake(opts: {
       return send(res, 200, w);
     }
     if (r === "GET /api/experts/availability") return reply(onExpertAvailability());
-    if (r === "POST /api/experts/draft") return send(res, 200, { draft: fx.expertDraft });
+    if (r === "POST /api/experts/draft") {
+      const o = onExpertDraft();
+      if (o) return reply(o);
+      res.writeHead(200, {
+        ...SECURITY,
+        "Cache-Control": "no-store",
+        "Content-Type": "application/x-ndjson",
+      });
+      const held = draftHolds.shift();
+      if (!held) return res.end(`\n${JSON.stringify({ draft: fx.expertDraft })}\n`);
+      res.write("\n");
+      return held(res);
+    }
     if (r === "POST /api/items") return reply(onCreate(parsed, k));
     if (r === "POST /api/render") return reply(onRender(parsed));
     if (r === "POST /api/repos/push-policy")
@@ -1741,6 +1766,29 @@ export async function startFake(opts: {
     },
     onProjectCommand(fn) {
       onProjectCommand = fn;
+    },
+    onExpertDraft(fn) {
+      onExpertDraft = fn;
+    },
+    holdDraft() {
+      let started = () => {};
+      let closed = () => {};
+      let out: ServerResponse | null = null;
+      let ended = false;
+      draftHolds.push((res) => {
+        out = res;
+        res.on("close", () => ended || closed());
+        started();
+      });
+      return {
+        started: new Promise<void>((ok) => (started = ok)),
+        closed: new Promise<void>((ok) => (closed = ok)),
+        end(line) {
+          if (!out) throw new Error("holdDraft: no request yet");
+          ended = true;
+          out.end(line === undefined ? undefined : `${JSON.stringify(line)}\n`);
+        },
+      };
     },
     emitProject,
     setMessages(m) {
