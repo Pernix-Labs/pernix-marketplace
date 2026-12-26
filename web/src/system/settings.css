@@ -276,7 +276,8 @@
   grid-column: -2;
   justify-self: end;
 }
-.px-set__role + .px-set__role {
+.px-set__role + .px-set__role,
+.px-set__role[data-ai-help] {
   border-top: 1px solid var(--hairline);
 }
 .px-set__role--own {

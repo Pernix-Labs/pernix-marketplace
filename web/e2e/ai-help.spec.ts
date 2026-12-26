@@ -38,6 +38,13 @@ test("the row shows the built-in default, its line, and no mark", async ({
   await expect(aiRow(page).getByText("Can't run")).toHaveCount(0);
 });
 
+test("the AI help row has a 1 px line above it", async ({ fake, page }) => {
+  await open(page, fake);
+  await expect(aiRow(page)).toContainText("Haiku");
+  const width = await aiRow(page).evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(width).toBe("1px");
+});
+
 test("change to codex, then back to the default", async ({ fake, page }) => {
   await open(page, fake);
   await change(page).click();
