@@ -71,7 +71,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: engine: edit by another actor keeps `added`. `capture.rs`: claude dir captured. `wire_roundtrip.rs` literal updated.
   - Gate: Rust gate, `pernix-model`, `pernix-engine` (`--test project`), `pernix-svc` (`--lib`), `pernix-cli` (`--lib`). Web: typecheck, lint, vitest `src/project/History.test.tsx`.
 
-- [ ] 3 Draft run: one slot, reply checks, errors, leftover, daemon stop
+- [x] 3 Draft run: one slot, reply checks, errors, leftover, daemon stop
   - Deps: 1, 2
   - Files: crates/pernix-store/src/assist.rs, crates/pernix-store/src/child.rs, crates/pernix-store/src/bin/fake-claude.rs, crates/pernix-store/tests/assist.rs, crates/pernix-api/src/assist.rs, crates/pernix-api/src/errors.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-daemon/tests/support/mod.rs, crates/pernix-daemon/tests/assist.rs
   - Agent: claude:claude-opus-5-5:medium
