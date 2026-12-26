@@ -88,7 +88,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: store: reply parsed, leftover with other start time not killed. Daemon: other form 409, same form replaces, slot free after closed connection, stop leaves no process, signed-out and bad-reply lines.
   - Gate: Rust gate, `pernix-store` (`--lib --test assist`), `pernix-api` (`--lib`), `pernix-daemon` (`--test assist --test stop --test nospawn`).
 
-- [ ] 4 Availability route
+- [x] 4 Availability route
   - Deps: 3
   - Files: crates/pernix-store/src/assist.rs, crates/pernix-store/src/bin/fake-claude.rs, crates/pernix-api/src/assist.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-daemon/tests/assist.rs
   - Agent: claude:claude-haiku-5-5:high
