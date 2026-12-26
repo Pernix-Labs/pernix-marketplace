@@ -658,6 +658,33 @@ mod tests {
         }
     }
 
+    /// Experts D5: without a model or effort, claude's command has neither flag, per permission choice.
+    #[test]
+    fn expert_command_claude_without_model_or_effort() {
+        use Permission::{AcceptEdits, Ask, Auto, FullAccess, Own};
+        for (p, flags) in [
+            (None, " --permission-mode auto"),
+            (Some(Own), ""),
+            (Some(Ask), " --permission-mode default"),
+            (Some(AcceptEdits), " --permission-mode acceptEdits"),
+            (Some(Auto), " --permission-mode auto"),
+            (Some(FullAccess), " --dangerously-skip-permissions"),
+        ] {
+            let l = ExpertLaunch {
+                model: None,
+                effort: None,
+                ..expert("You are a DBA.", "claude")
+            };
+            let cmd = expert_command(&l, p, false).unwrap().command;
+            assert!(!cmd.contains("--model"), "{p:?}: {cmd}");
+            assert!(!cmd.contains("--effort"), "{p:?}: {cmd}");
+            assert!(
+                cmd.ends_with(&format!("' --agent pernix-expert{flags}; exit")),
+                "{p:?}: {cmd}"
+            );
+        }
+    }
+
     /// D15: the frame comes first in the prompt, then the persona.
     #[test]
     fn expert_frame_comes_first() {
