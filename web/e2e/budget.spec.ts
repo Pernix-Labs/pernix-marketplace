@@ -96,6 +96,8 @@ test("B8 idle /items/:id: no /api/* requests, one stream, one item and no form, 
   await expect(page.locator(".px-conn--connected")).toBeVisible();
   await expect.poll(() => fake.requests).toContain(`GET /api/items/${id}`);
   await expect.poll(() => fake.requests).toContain("GET /api/system");
+  // The Expert chats panel reads once when the overview opens.
+  await expect.poll(() => fake.requests).toContain(`GET /api/items/${id}/consultations`);
   const before = api(fake);
   await advance(page, fake, 120_000);
   expect(api(fake)).toEqual(before);

@@ -37,7 +37,8 @@ fn cleared_at(item: &Item) -> Millis {
 pub const HEARTBEAT_GRACE: i64 = 300_000;
 
 /// Flags of `item` from the board, observations, running cap and `now` (R13.1).
-/// One flag per kind; when several reasons hold, the oldest `raised_at` wins.
+/// One flag per kind; when several reasons hold, a reason others do not handle beats one they
+/// handle ([`FlagReason::others_handle`]), and among equals the oldest `raised_at` wins.
 pub fn flags<B: Board>(
     item: &Item,
     board: &B,

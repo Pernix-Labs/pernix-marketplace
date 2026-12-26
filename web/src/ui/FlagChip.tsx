@@ -18,7 +18,7 @@ export function FlagChip({
   age,
   href,
 }: {
-  kind: FlagKind;
+  kind: FlagKind | "quiet";
   label: string;
   age: string;
   href?: string | null;

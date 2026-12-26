@@ -6,7 +6,7 @@ import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
-import { type Filters, projectNames, reposOf, TYPES } from "./filters";
+import { type Filters, loudFlags, projectNames, reposOf, TYPES } from "./filters";
 
 export type Dim = "project" | "repo" | "type" | "flag";
 export type MenuDim = Dim | "column";
@@ -61,7 +61,7 @@ export function rows(d: Dim, es: BoardEntry[], f: Filters, system: SystemStatus 
       .sort(byCount);
   }
   if (d === "type") return TYPES.map((t) => row(t, es.filter((e) => e.type === t).length));
-  return FLAGS.map((k) => row(k, es.filter((e) => e.flags.some((x) => x.kind === k)).length));
+  return FLAGS.map((k) => row(k, es.filter((e) => loudFlags(e).some((x) => x.kind === k)).length));
 }
 
 /** A new selection for one dimension; a project change drops repos of unchosen projects. */

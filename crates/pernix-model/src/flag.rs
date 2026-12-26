@@ -67,6 +67,37 @@ pub enum FlagReason {
     ExpertWaiting(ConsultId),
 }
 
+impl FlagReason {
+    /// An agent, Pernix or the foreman handles this reason by itself: it never hides one that does not.
+    pub const fn others_handle(self) -> bool {
+        match self {
+            Self::PrConflict | Self::CiStalled | Self::MergeRefused => true,
+            Self::Dependency { .. }
+            | Self::Capacity
+            | Self::DocApproval(_)
+            | Self::ThreadTurn(_)
+            | Self::MergePermission
+            | Self::Proposal
+            | Self::AgentBlocked
+            | Self::PrVerdict
+            | Self::RoundCap(_)
+            | Self::QaEnv
+            | Self::DispatchFailed
+            | Self::DispatchLost
+            | Self::TerminalGone
+            | Self::NoHeartbeat
+            | Self::Paused
+            | Self::SealMismatch
+            | Self::StartRequested
+            | Self::DagCap
+            | Self::SpikeReview
+            | Self::CiAuth
+            | Self::AgentUnreachable
+            | Self::ExpertWaiting(_) => false,
+        }
+    }
+}
+
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,10 +114,13 @@ pub struct FlagSet([Option<Flag>; 6]);
 impl FlagSet {
     pub const EMPTY: Self = Self([None; 6]);
 
-    /// Stores `flag` unless its kind already holds an older or equal `raised_at` (design: oldest reason wins).
+    /// Stores `flag` unless its kind already holds a flag that wins: a reason others do not handle
+    /// beats one they handle ([`FlagReason::others_handle`]); among equals the older `raised_at` wins
+    /// (design: oldest reason wins), a tie keeps the stored one.
     pub fn insert(&mut self, flag: Flag) {
+        let rank = |f: &Flag| (f.reason.others_handle(), f.raised_at);
         if let Some(slot) = self.0.get_mut(flag.kind as usize)
-            && slot.is_none_or(|old| flag.raised_at < old.raised_at)
+            && slot.is_none_or(|old| rank(&flag) < rank(&old))
         {
             *slot = Some(flag);
         }
@@ -198,6 +232,24 @@ mod tests {
             Some(Millis(3))
         );
         assert_eq!(s.get(FlagKind::Attention), None);
+    }
+
+    #[test]
+    fn a_reason_others_handle_never_hides_one_for_the_human() {
+        let at = |reason, at| Flag {
+            kind: FlagKind::Attention,
+            reason,
+            raised_at: Millis(at),
+        };
+        let (conflict, failed) = (
+            at(FlagReason::PrConflict, 1),
+            at(FlagReason::DispatchFailed, 5),
+        );
+        for order in [[conflict, failed], [failed, conflict]] {
+            let mut s = FlagSet::EMPTY;
+            order.into_iter().for_each(|f| s.insert(f));
+            assert_eq!(s.get(FlagKind::Attention), Some(failed), "{order:?}");
+        }
     }
 
     #[test]

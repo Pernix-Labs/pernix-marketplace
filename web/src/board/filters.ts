@@ -3,6 +3,7 @@ import type { FlagKind } from "../api/FlagKind";
 import type { ItemType } from "../api/ItemType";
 import type { SystemStatus } from "../api/SystemStatus";
 import { store } from "../store";
+import { quietLabel } from "../text/labels";
 
 export type Filters = {
   projects: string[];
@@ -27,6 +28,11 @@ export const TYPES = Object.keys({ spec: 0, task: 1, spike: 2 } satisfies Record
   ItemType,
   number
 >) as ItemType[];
+export const entryAssigned = (e: BoardEntry) => e.liveness !== undefined && e.liveness !== "gone";
+
+export const loudFlags = (e: BoardEntry) =>
+  e.flags.filter((x) => quietLabel(x, entryAssigned(e)) === null);
+
 const isMine = (e: BoardEntry) =>
   e.assignee === "human" || e.flags.some((f) => f.kind === "waiting-human");
 
@@ -73,7 +79,7 @@ export function applyFilters(
       (f.repos.length === 0 || f.repos.includes(e.repo)) &&
       (!f.mine || isMine(e)) &&
       (f.types.length === 0 || f.types.includes(e.type)) &&
-      (f.flags.length === 0 || e.flags.some((x) => f.flags.includes(x.kind))) &&
+      (f.flags.length === 0 || loudFlags(e).some((x) => f.flags.includes(x.kind))) &&
       (f.text.trim() === "" || (h?.ids ? h.ids.has(e.id) : matchesText(e, h ? h.text : f.text))),
   );
 }

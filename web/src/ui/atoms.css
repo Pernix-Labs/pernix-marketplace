@@ -32,7 +32,8 @@
 .px-flag--waiting-foreman {
   --dot: var(--info-600);
 }
-.px-flag--paused {
+.px-flag--paused,
+.px-flag--quiet {
   --dot: var(--ink-2);
 }
 .px-flag--tampered {

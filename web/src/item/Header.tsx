@@ -12,7 +12,7 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
-import { canStart, isGone, offReason, sendApplied } from "../assign/model";
+import { canStart, isGone, itemAssigned, offReason, sendApplied } from "../assign/model";
 import { sortedFlags } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
@@ -32,7 +32,6 @@ import {
 } from "../text/flags";
 import {
   docLabel,
-  flagLabel,
   projectHref,
   projectKey,
   type Seg,
@@ -523,7 +522,7 @@ export function Header({
     human.dag && askButton("dag", "danger", "Override"),
     human.restore && askButton("restore", "danger", "Restore sealed version", !!off),
   ].filter(Boolean);
-  const flags = sortedFlags(v);
+  const flags = sortedFlags(v.flags, itemAssigned(v));
   const inNotice = noticed(v, board);
   const say = (reason: FlagReason, kind?: FlagKind) =>
     flagReasonSegs(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
@@ -578,8 +577,8 @@ export function Header({
             {flags.map((f) => (
               <FlagChip
                 key={f.kind}
-                kind={f.kind}
-                label={flagLabel(f.kind)}
+                kind={f.look}
+                label={f.label}
                 age={age(f.raisedAt, now)}
                 href={f.kind === "waiting-human" ? waitHref(v.id, v.flags) : null}
               />

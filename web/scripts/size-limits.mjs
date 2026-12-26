@@ -17,7 +17,7 @@ export const SIZES = {
 
   "src/form/FormPage.tsx": 32204,
 
-  "src/item/ItemPage.tsx": 29741,
+  "src/item/ItemPage.tsx": 30803,
 
   "src/move/MoveTo.tsx": 7750,
 

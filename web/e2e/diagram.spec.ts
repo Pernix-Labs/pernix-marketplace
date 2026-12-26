@@ -312,7 +312,9 @@ test.describe("a URL in doc text is never requested", () => {
       await expect(diagrams(page)).toHaveCount(drawn ? 2 : 1);
       await page.screenshot();
       expect(asked).not.toEqual([]);
-      expect(asked.filter((p) => !/^\/(?:assets\/[\w.-]+\.js$|api\/)/.test(p))).toEqual([]);
+      // The page's own agent logo may load late; no other image is allowed.
+      const own = /^\/(?:assets\/[\w.-]+\.js|api\/.*|agents\/(?:claude|antigravity)\.png)$/;
+      expect(asked.filter((p) => !own.test(p))).toEqual([]);
     });
 });
 
