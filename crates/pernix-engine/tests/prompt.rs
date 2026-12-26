@@ -137,6 +137,7 @@ fn row(n: u8, name: &str, part: ItemPart, state: ExpertRowState) -> AssignedExpe
         by: Actor::Human,
         at: Millis(0),
         state,
+        computer: None,
         asked: ExpertAsked {
             count: 0,
             last_by: None,
@@ -194,6 +195,29 @@ fn no_expert_and_removed_expert_keep_bytes() {
         start_prompt(&item, None, &expert_lines(id, &gone, None)),
         base
     );
+}
+
+/// Task 7 step 6: an expert only on another computer or removed from this one gets no line; a
+/// global expert here keeps its line, as a project expert does.
+#[test]
+fn only_on_and_removed_computer_get_no_line() {
+    let item = support::fixture(ItemType::Spec, Status::Specifying);
+    let id = item.id;
+    let mut far = row(5, "Release helper", ItemPart::Whole, ExpertRowState::OnlyOn);
+    far.computer = Some("mac-7f3a".into());
+    let rows = [
+        far,
+        row(
+            6,
+            "Old helper",
+            ItemPart::Whole,
+            ExpertRowState::RemovedComputer,
+        ),
+        row(7, "Cache expert", ItemPart::Whole, ExpertRowState::Here),
+    ];
+    let lines = expert_lines(id, &rows, None);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].starts_with("Expert \"Cache expert\" is assigned to the whole item."));
 }
 
 /// R5.3: a spike gets the whole-item line but no pass-on line.

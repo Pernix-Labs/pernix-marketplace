@@ -1684,3 +1684,112 @@ fn log_names_the_computer_of_a_chat_from_elsewhere() {
     .expect("json");
     assert_eq!(log[0]["from"], machine.as_str(), "{log}");
 }
+
+/// Task 7 (design "Texts", CLI list states): an assigned global expert this computer removed
+/// shows "removed from this computer"; one whose id this computer's global history no longer
+/// knows shows "only on" the computer its line stored, in text and `--json`.
+#[test]
+fn list_item_shows_removed_computer_and_only_on() {
+    let (mut d, fakes, _orca, _main) = start_world_with("expert-list-states", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    for (name, about) in [
+        ("Mongo DBA", "Documents"),
+        ("Release helper", "Release notes"),
+    ] {
+        let add = [
+            "expert",
+            "add",
+            name,
+            "--global",
+            "--about",
+            about,
+            "--persona",
+            "b",
+        ];
+        expect(&d, &fakes, &env, &add, 0);
+    }
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "Mongo DBA", "--global"],
+        0,
+    ))
+    .expect("json");
+    let mongo = shown["id"].as_str().expect("id").to_owned();
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    // The harness clock stands still: lines fold in key order.
+    for (name, key) in [("Mongo DBA", "t01"), ("Release helper", "t02")] {
+        let assign = ["expert", "assign", name, "--item", &item, "--key", key];
+        expect(&d, &fakes, &env, &assign, 0);
+    }
+    let rm = ["expert", "rm", "Release helper", "--global"];
+    expect(&d, &fakes, &env, &rm, 0);
+    // This computer forgets "Mongo DBA": its events leave the global history.
+    d.stop();
+    let path = d.data.join("settings.json");
+    let mut settings: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("settings")).expect("json");
+    let kept: Vec<Value> = settings["experts"]
+        .as_array()
+        .expect("experts")
+        .iter()
+        .filter(|e| !e.to_string().contains(&mongo))
+        .cloned()
+        .collect();
+    settings["experts"] = json!(kept);
+    std::fs::write(&path, settings.to_string()).expect("settings");
+    d.start();
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let row = |name: &str| {
+        listed
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|r| r["name"] == name)
+            .cloned()
+            .expect("row")
+    };
+    let far = row("Mongo DBA");
+    assert_eq!(far["assignment"]["state"], "only-on", "{listed}");
+    let computer = far["assignment"]["computer"]
+        .as_str()
+        .expect("computer")
+        .to_owned();
+    assert_eq!(
+        row("Release helper")["assignment"]["state"],
+        "removed-computer",
+        "{listed}"
+    );
+    let text = expect(&d, &fakes, &[], &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        text,
+        format!(
+            "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n\
+             Assigned:\n  Mongo DBA (whole item, only on {computer})\n  \
+             Release helper (whole item, removed from this computer)\n"
+        )
+    );
+}

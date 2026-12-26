@@ -78,6 +78,35 @@ test("an item-experts event shows the new row", async ({ page, fake }) => {
   await expect(p.locator("[data-suggested]")).toHaveCount(0);
 });
 
+test("a global expert removed here and one only on another computer", async ({ page, fake }) => {
+  const v = itemExperts();
+  const row = v.assigned[0];
+  const gone = { ...row, expert: "pe_g000000001", name: "Release helper", description: "" };
+  const far = {
+    ...row,
+    expert: "pe_g000000002",
+    name: "Mongo DBA",
+    description: "",
+    part: "whole" as const,
+  };
+  await open(page, fake);
+  fake.setItemExperts(EXPERTS, {
+    ...v,
+    assigned: [
+      { ...gone, state: "removed-computer" },
+      { ...far, state: "only-on", computer: "mac-7f3a" },
+    ],
+  });
+  fake.emit(event(EXPERTS, "item-experts"));
+  const p = panel(page);
+  const removed = p.locator(`[data-expert="${gone.expert}"]`);
+  const only = p.locator(`[data-expert="${far.expert}"]`);
+  await expect(removed).toContainText("Removed from this computer");
+  await expect(removed.getByRole("button")).toHaveText(["Unassign"]);
+  await expect(only).toContainText("Only on mac-7f3a");
+  await expect(only.getByRole("button")).toHaveText(["Change", "Unassign"]);
+});
+
 const dialog = (page: Page, name: string) => page.getByRole("dialog", { name });
 const expertPosts = (fake: Fake) =>
   fake.mutations().filter((m) => m.path === `/api/items/${EXPERTS}/experts`);

@@ -16,4 +16,8 @@ description: string, agent: string,
 /**
  * None = the agent's own default, or a removed expert.
  */
-model: string | null, part: ItemPart, by: Actor, at: Millis, state: ExpertRowState, asked: ExpertAsked, };
+model: string | null, part: ItemPart, by: Actor, at: Millis, state: ExpertRowState, 
+/**
+ * The computer an `only-on` expert lives on, as its assignment line stored it.
+ */
+computer?: string, asked: ExpertAsked, };

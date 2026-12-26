@@ -94,8 +94,8 @@ fn flow(
         Expert::Edit(e) => edit(&d, &scope(err)?, e, global, out, err),
         Expert::Rm(r) => rm(&d, &scope(err)?, r, global, out, err),
         Expert::Copy(c) => copy(&d, &key(err)?, c, global, out, err),
-        Expert::Assign(x) => expert_assign::assign(&d, &key(err)?, x, global, out, err),
-        Expert::Change(x) => expert_assign::change(&d, &key(err)?, x, global, out, err),
+        Expert::Assign(x) => expert_assign::assign(&d, x, global, out, err),
+        Expert::Change(x) => expert_assign::change(&d, x, global, out, err),
         Expert::Unassign(x) => expert_assign::unassign(&d, x, global, out, err),
     }
 }
@@ -236,16 +236,6 @@ fn missing(global: bool, name: &str, err: &mut dyn Write) -> u8 {
             ),
         ),
     }
-}
-
-/// The project's own experts among lookup rows.
-pub(crate) fn project_experts<'a>(rows: &[ExpertLookup<'a>]) -> Vec<ExpertView<'a>> {
-    rows.iter()
-        .filter_map(|r| match r {
-            ExpertLookup::Project(e) => Some(e.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn show(
