@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-26T21:32:00Z
 updatedAt: 2026-12-26T21:32:00Z
-approvedAt: null
+approvedAt: 2026-12-26T21:33:33Z
 ---
 
 # Test cases: Agents look the same everywhere in Pernix
