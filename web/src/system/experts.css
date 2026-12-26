@@ -64,3 +64,20 @@
     flex-basis: 100%;
   }
 }
+.px-exp-form__picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.px-exp-form__picks > .px-pickers__notice {
+  grid-column: 1 / -1;
+}
+@media (max-width: 639.98px) {
+  .px-exp-form__picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .px-exp-form__picks > [data-field="agent"] {
+    grid-column: 1 / -1;
+  }
+}

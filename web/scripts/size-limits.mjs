@@ -85,7 +85,9 @@ export const SIZES = {
 
   "src/system/RoleDefaults.tsx": 15974,
 
-  "src/system/Experts.tsx": 28376,
+  "src/system/Experts.tsx": 28991,
+
+  "src/system/ExpertForm.tsx": 35447,
 
   "src/pause/PauseDialog.tsx": 4049,
 };
@@ -337,6 +339,8 @@ export const LAZY_IMPORTS = [
   "src/system/Network.tsx > src/item/ConfirmDialog.tsx",
 
   "src/system/RepoState.tsx > src/item/ConfirmDialog.tsx",
+
+  "src/system/Experts.tsx > src/system/ExpertForm.tsx",
 
   "src/system/SettingsPage.tsx > src/system/Experts.tsx",
   "src/system/SettingsPage.tsx > src/system/RoleDefaults.tsx",

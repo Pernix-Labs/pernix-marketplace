@@ -35,6 +35,7 @@ export function MatrixPickers({
   children,
   aim = false,
   asGiven = false,
+  only,
 }: {
   values: Saved;
   saved: Saved;
@@ -45,6 +46,8 @@ export function MatrixPickers({
   /** Focus the Agent field once its list is read, and keep it in view above the Save bar; "focus" does not scroll. */
   aim?: boolean | "focus";
   asGiven?: boolean;
+  /** Agents offered in the list; all of Orca's when absent. */
+  only?: readonly string[];
 }) {
   const { m, failed, retry } = useMatrix();
   const agentField = useRef<HTMLDivElement>(null);
@@ -105,7 +108,9 @@ export function MatrixPickers({
       <div data-field="agent" ref={agentField}>
         <Select
           label={fieldKeyLabel("agent")}
-          options={l ? l.agents : one(v.agent)}
+          options={
+            l ? (only ? l.agents.filter((o) => only.includes(o.value)) : l.agents) : one(v.agent)
+          }
           empty={NO_AGENTS}
           value={v.agent || null}
           avatar={v.agent || undefined}

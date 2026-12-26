@@ -55,7 +55,14 @@ function ExpertsPart({ mobile }: { mobile: boolean }) {
           Can't load the experts.
         </Line>
       ) : (
-        <ul class="px-set__list" aria-hidden="true" />
+        <ul class="px-set__list" aria-hidden="true">
+          <li class="px-set__row">
+            <Skeleton />
+          </li>
+          <li class="px-set__row">
+            <Skeleton />
+          </li>
+        </ul>
       )}
     </Group>
   );
