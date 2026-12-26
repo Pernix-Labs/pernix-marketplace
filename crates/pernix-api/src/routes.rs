@@ -107,8 +107,8 @@ pub struct App {
     pub listen: Arc<Listen>,
     /// `Core::paused_lines`: the `Pernix-Paused` header of a CLI caller (pause-agents C6).
     pub paused_lines: pernix_engine::core::PausedLines,
-    /// `Running::assist_hook` test seam of the draft route (expert-settings task 1).
-    pub assist: crate::assist::HookSlot,
+    /// Run slot of the draft route (expert-settings D4).
+    pub assist: Arc<crate::assist::Assist>,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.

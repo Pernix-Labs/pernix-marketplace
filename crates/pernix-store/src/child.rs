@@ -112,8 +112,8 @@ impl Spawned {
             cancel,
             self.tree.as_ref(),
         );
-        // After exit too: what the child left running ends with it.
-        if let Some(t) = &self.tree {
+        // `wait` failed before the reap: the leader's pid still holds the group id.
+        if let (Err(_), Some(t)) = (&waited, &self.tree) {
             t.kill();
         }
         let Some(code) = waited? else {
@@ -182,8 +182,17 @@ fn wait(
 ) -> std::io::Result<Option<Option<i32>>> {
     let start = Instant::now();
     loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status.code()));
+        let exited = match tree {
+            Some(t) => t.exited(child)?,
+            None => child.try_wait()?.is_some(),
+        };
+        if exited {
+            // What the child left running ends with it, before the reap: once reaped, the
+            // group id may belong to an unrelated new group.
+            if let Some(t) = tree {
+                t.kill();
+            }
+            return Ok(Some(child.wait()?.code()));
         }
         let left = limit.saturating_sub(start.elapsed());
         if left.is_zero() || cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -217,14 +226,36 @@ mod tree {
                 .map_err(std::io::Error::other)
         }
 
-        /// SIGKILL to the group. After the leader's reap the group lives on while a member
-        /// does, so its id is not reused; an empty group gets `ESRCH`, ignored.
+        /// Leader exited, not reaped (`WNOWAIT`): its pid, so the group id, stays taken.
+        pub(super) fn exited(&self, _: &mut Child) -> std::io::Result<bool> {
+            // SAFETY: all-zero is a valid value of this plain C struct.
+            let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+            let id = libc::id_t::try_from(self.0).map_err(std::io::Error::other)?;
+            let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+            // SAFETY: `info` lives for the call.
+            if unsafe { libc::waitid(libc::P_PID, id, &mut info, flags) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // SAFETY: zeroed above, set by a reported child: a zero pid means none.
+            Ok(unsafe { info.si_pid() } != 0)
+        }
+
+        /// SIGKILL to the group. Only while the leader is unreaped: its pid keeps the group id
+        /// from reuse. An empty group gets `ESRCH`, ignored.
         pub(super) fn kill(&self) {
-            // SAFETY: plain syscall on a pid value, no memory passed.
-            unsafe { libc::kill(-self.0, libc::SIGKILL) };
+            kill_group(self.0);
         }
     }
+
+    /// SIGKILL to group `pgid`.
+    pub(crate) fn kill_group(pgid: libc::pid_t) {
+        // SAFETY: plain syscall on a pid value, no memory passed.
+        unsafe { libc::kill(-pgid, libc::SIGKILL) };
+    }
 }
+
+#[cfg(unix)]
+pub(crate) use tree::kill_group;
 
 /// Windows: a job object with kill on close. The child starts suspended and runs only once it
 /// is in the job, so nothing it starts escapes.
@@ -252,6 +283,13 @@ mod tree {
     };
 
     pub(super) const SUSPENDED: u32 = CREATE_SUSPENDED;
+
+    impl Tree {
+        /// Not a reap: the job kills by handle, so no pid reuse can be hit.
+        pub(super) fn exited(&self, child: &mut Child) -> io::Result<bool> {
+            Ok(child.try_wait()?.is_some())
+        }
+    }
 
     /// Owned handle, closed on drop.
     struct Owned(HANDLE);

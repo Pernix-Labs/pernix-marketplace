@@ -1,12 +1,14 @@
-//! `POST /api/experts/draft` (expert-settings D3): the request is the run. The run waits on its
+//! `POST /api/experts/draft` (expert-settings D3, D4, D7): the request is the run. One slot per
+//! pernixd: the same `form` replaces its open run, another `form` gets 409. The run waits on its
 //! own thread (the blocking pool has 2); the response streams a blank line per keepalive, then
 //! one JSON line. A closed connection drops the body, whose guard cancels the run: the process
-//! tree ends, is reaped, its temp dir deleted.
+//! tree ends, is reaped, its temp dir deleted, and only then is the slot free. No clock ends a
+//! run. pernixd stop cancels and reaps it before exit.
 
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -19,38 +21,163 @@ use axum::response::Response;
 use bytes::Bytes;
 use hyper::body::{Body as HttpBody, Frame};
 use pernix_engine::CoreError;
-use pernix_model::RuleError;
-use pernix_store::assist::Run;
+use pernix_engine::identity::StartOf;
+use pernix_engine::rules::matrix::{Matrix, ModelEntry};
+use pernix_model::expert::{check_description, check_persona};
+use pernix_model::wire::ExpertDraft;
+use pernix_model::{EXPERT_AGENTS, Effort, ExpertName, RuleError};
+use pernix_store::assist::{self as run, Claude, Reply, Run};
 use pernix_store::child::Out;
 use serde::Deserialize;
-use tokio::sync::{mpsc, oneshot};
+use serde_json::json;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
 use crate::project::reveal_instructions;
-use crate::routes::{Conn, Gate, JSON_MAX, Who, only, parse};
+use crate::routes::{Conn, Gate, JSON_MAX, Who, only, parse, with_core};
 
 /// Blank line spacing: a write is how a closed connection is noticed, so this bounds how long
 /// a run outlives its closed request.
 pub const KEEPALIVE: Duration = Duration::from_secs(1);
-const SYSTEM: &str = "You write one Pernix expert from the person's request. \
-    Reply only with the structured output.";
-const SCHEMA: &str = r#"{"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string"},"instructions":{"type":"string"},"agent":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["name","description","instructions","agent"]}"#;
+const SYSTEM: &str = "You write one Pernix expert from the person's request: an agent other \
+    agents consult. name: 1-60 letters, digits, spaces, '.', '-' or '_'. description: what to \
+    ask it about, one line of at most 200 characters. instructions: who the expert is and how \
+    it answers. Reply only with the structured output.";
 
-/// Test seam (`Running::assist_hook`): the executable to run, and where the run's temp dir goes
-/// once it is reaped and deleted. `None` in production until claude is found (task 3).
+/// Test seam (`Running::assist_hook`): the claude to run, and where each run's temp dir goes
+/// once it is reaped and deleted and the slot is free.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct Hook {
-    pub exe: PathBuf,
+    pub claude: Claude,
     pub done: std::sync::mpsc::Sender<PathBuf>,
 }
 
-pub type HookSlot = Arc<std::sync::Mutex<Option<Hook>>>;
+/// The one run slot of this pernixd (D4) and its leftover record (D5).
+pub struct Assist {
+    hook: Mutex<Option<Hook>>,
+    slot: watch::Sender<Slot>,
+    data: PathBuf,
+    start_of: StartOf,
+}
+
+impl std::fmt::Debug for Assist {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Assist").finish_non_exhaustive()
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    open: Option<Open>,
+    /// pernixd stops: no run starts.
+    closed: bool,
+}
+
+struct Open {
+    form: Box<str>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Assist {
+    /// Ends a run a hard kill left behind, before any new one can start.
+    pub(crate) fn new(data: PathBuf, start_of: StartOf) -> Assist {
+        run::clear_leftover(&data, &*start_of);
+        Assist {
+            hook: Mutex::new(None),
+            slot: watch::Sender::new(Slot::default()),
+            data,
+            start_of,
+        }
+    }
+
+    pub(crate) fn set_hook(&self, hook: Hook) {
+        *self.hook.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
+    }
+
+    /// Hook's claude in tests, else the D2 finder.
+    fn claude(&self) -> Option<(Claude, Option<std::sync::mpsc::Sender<PathBuf>>)> {
+        match &*self.hook.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some(h) => Some((h.claude.clone(), Some(h.done.clone()))),
+            None => run::find_claude().map(|c| (c, None)),
+        }
+    }
+
+    /// Takes the slot for `form`. The same form's open run is cancelled first, and its reap
+    /// awaited; another form's is 409.
+    async fn take(&self, form: &str) -> Result<Arc<AtomicBool>, ApiError> {
+        let mut rx = self.slot.subscribe();
+        loop {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let mut got = Err(ApiError::DraftBusy);
+            let mut replace = false;
+            self.slot.send_if_modified(|s| match &s.open {
+                _ if s.closed => {
+                    got = Err(ApiError::Unavailable("stopping"));
+                    false
+                }
+                None => {
+                    s.open = Some(Open {
+                        form: form.into(),
+                        cancel: Arc::clone(&cancel),
+                    });
+                    got = Ok(Arc::clone(&cancel));
+                    true
+                }
+                Some(o) if *o.form == *form => {
+                    o.cancel.store(true, Ordering::Release);
+                    replace = true;
+                    false
+                }
+                Some(_) => false,
+            });
+            if !replace {
+                return got;
+            }
+            let freed = |s: &Slot| s.closed || s.open.as_ref().is_none_or(|o| *o.form != *form);
+            if rx.wait_for(freed).await.is_err() {
+                return Err(ApiError::Unavailable("stopping"));
+            }
+        }
+    }
+
+    /// Only after the reap.
+    fn release(&self) {
+        self.slot.send_modify(|s| s.open = None);
+    }
+
+    /// pernixd stop: no new run, the open one cancelled and reaped before this returns.
+    pub(crate) async fn close(&self) {
+        let mut rx = self.slot.subscribe();
+        self.slot.send_modify(|s| {
+            s.closed = true;
+            if let Some(o) = &s.open {
+                o.cancel.store(true, Ordering::Release);
+            }
+        });
+        let _ = rx.wait_for(|s| s.open.is_none()).await;
+    }
+}
+
+/// The slot and the run in it: dropped, the run ends and is reaped, then the slot is free.
+struct Held {
+    run: Option<Run>,
+    assist: Arc<Assist>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        drop(self.run.take());
+        self.assist.release();
+    }
+}
 
 #[derive(Deserialize)]
 struct DraftRequest {
     prompt: String,
+    /// Random id of the open form (D4).
+    form: String,
 }
 
 pub(crate) async fn draft(
@@ -64,23 +191,45 @@ pub(crate) async fn draft(
         return Err(ApiError::Core(CoreError::Rule(RuleError::ExpertsWho)));
     }
     let req: DraftRequest = parse(body, JSON_MAX)?;
-    let (exe, done) = match &*c.app.assist.lock().unwrap_or_else(|e| e.into_inner()) {
-        Some(h) => (h.exe.clone(), h.done.clone()),
-        None => return Err(ApiError::Unavailable("claude")),
+    let assist = Arc::clone(&c.app.assist);
+    let (claude, done) = assist.claude().ok_or(ApiError::ClaudeMissing)?;
+    let matrix: Arc<Matrix> = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+    let schema = schema(&matrix);
+    let cancel = assist.take(&req.form).await?;
+    let mut held = Held {
+        run: None,
+        assist: Arc::clone(&assist),
     };
-    let run = Run::start(&exe, SYSTEM, &req.prompt, SCHEMA)
-        .map_err(|_| ApiError::Unavailable("claude"))?;
-    let cancel = Arc::new(AtomicBool::new(false));
+    let mut run =
+        Run::start(&claude, SYSTEM, &req.prompt, &schema).map_err(|_| ApiError::ClaudeMissing)?;
+    if let Err(e) = run.record(&assist.data, &*assist.start_of) {
+        eprintln!("pernixd: assist.json not written: {e}");
+    }
+    held.run = Some(run);
     let (line_tx, line) = oneshot::channel();
     let flag = Arc::clone(&cancel);
-    // A failed spawn drops the closure and with it `run`, which ends the tree.
+    // A failed spawn drops the closure and with it `held`, which ends the tree and frees the slot.
     std::thread::Builder::new()
         .name("pernix-assist".into())
         .spawn(move || {
+            let Some(run) = held.run.take() else {
+                return;
+            };
             let dir = run.dir().to_path_buf();
             let out = run.wait(&flag);
-            let _ = line_tx.send(reply(out));
-            let _ = done.send(dir);
+            let l = match out {
+                Ok(Some(o)) => Some(reply_line(&o, &claude, &flag, &matrix)),
+                Ok(None) => None,
+                Err(_) => Some(json!({ "error": "bad-reply" })),
+            };
+            drop(held);
+            if let Some(done) = done {
+                let _ = done.send(dir);
+            }
+            // Cancelled: replaced, form closed or pernixd stopping. Nobody reads a line.
+            if let Some(l) = l.filter(|_| !flag.load(Ordering::Acquire)) {
+                let _ = line_tx.send(Bytes::from(format!("{l}\n")));
+            }
         })
         .map_err(|_| ApiError::Unavailable("thread"))?;
     let (tx, rx) = mpsc::channel(2);
@@ -96,19 +245,111 @@ pub(crate) async fn draft(
     Ok(r)
 }
 
-/// `{"draft": structured_output}` on exit 0 with one, else `{"error":"bad-reply"}`.
-fn reply(out: std::io::Result<Option<Out>>) -> Bytes {
-    let draft = match out {
-        Ok(Some(o)) if o.code == Some(0) => serde_json::from_slice::<serde_json::Value>(&o.stdout)
-            .ok()
-            .and_then(|mut v| v.get_mut("structured_output").map(serde_json::Value::take)),
-        _ => None,
+/// Models `agent` offers in the matrix; empty when none are known.
+fn models<'a>(m: &'a Matrix, agent: &str) -> &'a [ModelEntry] {
+    m.agent(agent).map_or(&[][..], |a| &a.models)
+}
+
+/// D7 schema: model and effort enums from the matrix, both left out when no models are known.
+fn schema(m: &Matrix) -> String {
+    let mut props = json!({
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "instructions": {"type": "string"},
+        "agent": {"type": "string", "enum": EXPERT_AGENTS},
+    });
+    let all: Vec<&ModelEntry> = EXPERT_AGENTS
+        .iter()
+        .flat_map(|a| models(m, a).iter())
+        .collect();
+    if !all.is_empty() {
+        let ids: Vec<&str> = all.iter().map(|x| x.id.as_str()).collect();
+        props["model"] = json!({"type": "string", "enum": ids});
+        let mut efforts: Vec<&str> = Vec::new();
+        for e in all.iter().flat_map(|x| x.efforts.iter()) {
+            if !efforts.contains(&e.as_str()) {
+                efforts.push(e.as_str());
+            }
+        }
+        if !efforts.is_empty() {
+            props["effort"] = json!({"type": "string", "enum": efforts});
+        }
+    }
+    json!({
+        "type": "object",
+        "properties": props,
+        "required": ["name", "description", "instructions", "agent"],
+        "additionalProperties": false,
+    })
+    .to_string()
+}
+
+/// The last line of a finished run: `{"draft"}`, or `{"error"}` `signed-out` or `bad-reply`.
+fn reply_line(out: &Out, claude: &Claude, cancel: &AtomicBool, m: &Matrix) -> serde_json::Value {
+    let bad = json!({ "error": "bad-reply" });
+    match run::reply(out) {
+        Reply::Draft(v) => check(v, m).map_or(bad, |d| json!({ "draft": d })),
+        Reply::Bad => bad,
+        Reply::Failed => match run::signed_in(claude, cancel) {
+            Some(false) => json!({ "error": "signed-out" }),
+            _ => bad,
+        },
+    }
+}
+
+#[derive(Deserialize)]
+struct Raw {
+    name: String,
+    description: String,
+    instructions: String,
+    agent: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+}
+
+/// D7 field checks; any miss is `None`. No models known: model and effort left out.
+fn check(v: serde_json::Value, m: &Matrix) -> Option<ExpertDraft> {
+    let r: Raw = serde_json::from_value(v).ok()?;
+    ExpertName::parse(&r.name).ok()?;
+    check_description(&r.description).ok()?;
+    check_persona(&r.instructions).ok()?;
+    if !EXPERT_AGENTS.contains(&r.agent.as_str()) {
+        return None;
+    }
+    let offered = models(m, &r.agent);
+    let (model, effort) = if offered.is_empty() {
+        (None, None)
+    } else {
+        let model = match &r.model {
+            Some(x) => Some(offered.iter().find(|e| e.id.as_str() == x)?),
+            None => None,
+        };
+        let effort = match &r.effort {
+            Some(x) => {
+                let e = Effort::parse(x)?;
+                let ok = match model {
+                    Some(me) => me.efforts.contains(&e),
+                    None => offered.iter().any(|me| me.efforts.contains(&e)),
+                };
+                if !ok {
+                    return None;
+                }
+                Some(e)
+            }
+            None => None,
+        };
+        (model.map(|me| me.id.as_str().to_owned()), effort)
     };
-    let v = match draft {
-        Some(d) => serde_json::json!({ "draft": d }),
-        None => serde_json::json!({ "error": "bad-reply" }),
-    };
-    Bytes::from(format!("{v}\n"))
+    Some(ExpertDraft {
+        name: r.name,
+        description: r.description,
+        instructions: r.instructions,
+        agent: r.agent,
+        model,
+        effort,
+    })
 }
 
 /// A blank line every `KEEPALIVE` until the run's line, which ends the body.
@@ -138,7 +379,7 @@ struct Cancel(Arc<AtomicBool>);
 
 impl Drop for Cancel {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.0.store(true, Ordering::Release);
     }
 }
 

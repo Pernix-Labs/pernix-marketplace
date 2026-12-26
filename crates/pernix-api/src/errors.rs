@@ -53,6 +53,10 @@ pub enum ApiError {
     NotFound(Box<str>),
     TooLarge(u64),
     Unavailable(&'static str),
+    /// Another form's prompt-box run is open (expert-settings D4): 409.
+    DraftBusy,
+    /// `claude` not found on this computer (expert-settings D2): 503.
+    ClaudeMissing,
     /// `Host` mismatch: 421, no body.
     Misdirected,
 }
@@ -167,7 +171,9 @@ impl ApiError {
             ApiError::Core(
                 CoreError::Unavailable(_) | CoreError::Pending(_) | CoreError::Closed(_),
             )
-            | ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            | ApiError::Unavailable(_)
+            | ApiError::ClaudeMissing => StatusCode::SERVICE_UNAVAILABLE,
+            ApiError::DraftBusy => StatusCode::CONFLICT,
             ApiError::Auth(AuthReason::BadOrigin) => StatusCode::FORBIDDEN,
             ApiError::Auth(_) => StatusCode::UNAUTHORIZED,
             ApiError::Image(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -309,6 +315,16 @@ impl ApiError {
                 ErrorKind::Unavailable,
                 ErrorDetail::Unavailable { reason: r },
                 "unavailable",
+            ),
+            ApiError::DraftBusy => (
+                ErrorKind::DraftBusy,
+                ErrorDetail::Unavailable { reason: "draft" },
+                "another fill-in is running",
+            ),
+            ApiError::ClaudeMissing => (
+                ErrorKind::ClaudeMissing,
+                ErrorDetail::Unavailable { reason: "claude" },
+                "claude is not found on this computer",
             ),
             ApiError::Core(CoreError::Pending(r)) => {
                 msg = format!("{r} (still opening, retry in a moment)");
@@ -497,6 +513,8 @@ mod tests {
             ),
             (ApiError::TooLarge(64), 413, "too-large"),
             (ApiError::Unavailable("orca"), 503, "unavailable"),
+            (ApiError::DraftBusy, 409, "draft-busy"),
+            (ApiError::ClaudeMissing, 503, "claude-missing"),
         ];
         for (e, status, kind) in cases {
             assert_eq!(e.status().as_u16(), status, "{e:?}");

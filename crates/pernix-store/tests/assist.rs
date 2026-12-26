@@ -9,17 +9,27 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use pernix_store::assist::Run;
+use pernix_store::assist::{self, Claude, Reply, Run};
 
 /// The built bin, found by an ancestor scan of the test exe; never copied.
-fn fake_claude() -> PathBuf {
+fn fake_claude() -> Claude {
     let exe = std::env::current_exe().expect("test exe");
     let name = format!("fake-claude{}", std::env::consts::EXE_SUFFIX);
-    exe.ancestors()
+    let exe = exe
+        .ancestors()
         .skip(1)
         .map(|d| d.join(&name))
         .find(|p| p.is_file())
-        .expect("fake-claude not built: cargo build -p pernix-store --features fake --bins")
+        .expect("fake-claude not built: cargo build -p pernix-store --features fake --bins");
+    Claude {
+        exe,
+        env: Vec::new(),
+    }
+}
+
+/// Never created: the fake processes block until killed.
+fn never(tag: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("pnx-assist-never-{tag}-{}", std::process::id()))
 }
 
 /// One fake process's hello line and its open socket.
@@ -58,8 +68,7 @@ fn name(p: &Path) -> String {
 fn assist_cancel_ends_child_and_grandchild() {
     let l = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = l.local_addr().expect("addr").port();
-    // Never created: both fake processes block until killed.
-    let release = std::env::temp_dir().join(format!("pnx-assist-never-{}", std::process::id()));
+    let release = never("cancel");
     let prompt = format!("{port}\n{}\n", release.display());
     let run = Run::start(&fake_claude(), "system", &prompt, "{}").expect("start");
     let dir = run.dir().to_path_buf();
@@ -123,4 +132,57 @@ fn assist_cancel_ends_child_and_grandchild() {
         child["pid"], grand["pid"]
     );
     assert!(gone, "temp dir {dir:?} left");
+}
+
+#[test]
+fn assist_reply_parsed() {
+    let draft = serde_json::json!({"name": "PostgreSQL DBA", "agent": "claude"});
+    let out = serde_json::json!({"type": "result", "is_error": false, "structured_output": draft});
+    let run =
+        Run::start(&fake_claude(), "system", &format!("-\n-\n0\n{out}\n"), "{}").expect("start");
+    let out = run
+        .wait(&AtomicBool::new(false))
+        .expect("wait")
+        .expect("exited");
+    assert_eq!(assist::reply(&out), Reply::Draft(draft));
+
+    let err = serde_json::json!({"type": "result", "is_error": true});
+    let run =
+        Run::start(&fake_claude(), "system", &format!("-\n-\n1\n{err}\n"), "{}").expect("start");
+    let out = run
+        .wait(&AtomicBool::new(false))
+        .expect("wait")
+        .expect("exited");
+    assert_eq!(assist::reply(&out), Reply::Failed);
+}
+
+#[test]
+fn assist_leftover_other_start_not_killed() {
+    let data = std::env::temp_dir().join(format!("pnx-assist-data-{}", std::process::id()));
+    std::fs::create_dir_all(&data).expect("data dir");
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = l.local_addr().expect("addr").port();
+    let prompt = format!("{port}\n{}\n", never("leftover").display());
+    let mut run = Run::start(&fake_claude(), "system", &prompt, "{}").expect("start");
+    run.record(&data, &|_| Ok(1)).expect("record");
+    let file = data.join("assist.json");
+    assert!(file.is_file(), "no assist.json while the run is open");
+    let (_, child_sock) = accept(&l);
+    let (_, grand_sock) = accept(&l);
+
+    // The pid now has another start time: another process, never killed.
+    assist::clear_leftover(&data, &|_| Ok(2));
+    assert!(!file.exists(), "assist.json left");
+    for s in [&child_sock, &grand_sock] {
+        s.set_nonblocking(true).expect("nonblocking");
+        let e = (&*s).read(&mut [0u8; 8]).expect_err("process ended");
+        assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{e}");
+        s.set_nonblocking(false).expect("blocking");
+    }
+
+    let cancel = AtomicBool::new(true);
+    assert!(run.wait(&cancel).expect("wait").is_none());
+    eof(child_sock);
+    eof(grand_sock);
+    std::fs::remove_dir_all(&data).expect("remove data");
 }
