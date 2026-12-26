@@ -675,9 +675,20 @@ fn post_line(
     l: &ConsultPost,
     err: &mut dyn Write,
 ) -> Result<ConsultLine, u8> {
+    post_as(d, item, l, l.kind(), err)
+}
+
+/// `post_line` with `what` as the last part of its idempotency key.
+fn post_as(
+    d: &Daemon,
+    item: ItemId,
+    l: &ConsultPost,
+    what: &str,
+    err: &mut dyn Write,
+) -> Result<ConsultLine, u8> {
     // shortcut: consultation lines have no fallible serialize path.
     let body = serde_json::to_vec(l).unwrap_or_default();
-    let key = format!("ex-{}-{}-{}", l.id(), l.turn(), l.kind());
+    let key = format!("ex-{}-{}-{what}", l.id(), l.turn());
     let path = format!("/api/items/{item}/consultations");
     let b = d.answer(Method::Post, &path, &body, Some(&key), err)?;
     serde_json::from_slice(&b).map_err(|_| project::internal(err))
@@ -784,7 +795,8 @@ fn follow(
             .and_then(|s| s.turns.iter().find(|x| x.turn == t.turn))
             .filter(|r| !open(r))
             .map(|r| ended_of(t, r));
-        if let Some(end) = rec {
+        if let Some(mut end) = rec {
+            add_list(d, t, &mut end, top, env);
             return print_end(
                 d,
                 t.item,
@@ -863,7 +875,48 @@ struct Advice<'a> {
     turn: u32,
     answer: &'a str,
     cut: bool,
-    changed_while_working: &'a [Box<str>],
+    /// `null`: nobody compared the snapshots.
+    changed_while_working: Option<&'a [Box<str>]>,
+}
+
+/// The paths changed since the send. Review DATA-5: only the worktree the send's snapshot came
+/// from, and only a read end snapshot, compares; otherwise nothing is known about changed files.
+fn compare(t: &Turn<'_>, top: &Path, env: &Env) -> Option<Vec<Box<str>>> {
+    let sent = t.git.as_ref().filter(|g| Path::new(&*g.root) == top)?;
+    Some(changed(sent, &snapshot(top, env)?))
+}
+
+/// pernixd often records the end first and can't compare (D3): fills the list `end` lacks and
+/// sends it to pernixd. A refused post (a sealed item) still prints the list here.
+fn add_list(d: &Daemon, t: &Turn<'_>, end: &mut ConsultLine, top: &Path, env: &Env) {
+    let ConsultLine::Ended {
+        id,
+        turn,
+        at,
+        outcome,
+        ms,
+        changed_while_working: list @ None,
+        whole_wait,
+    } = end
+    else {
+        return;
+    };
+    let Some(paths) = compare(t, top, env) else {
+        return;
+    };
+    *list = Some(paths);
+    *whole_wait = t.sent_here;
+    let post = ConsultPost::Ended {
+        id: *id,
+        turn: *turn,
+        at: *at,
+        outcome: outcome.clone(),
+        ms: *ms,
+        changed_while_working: list.clone(),
+        whole_wait: *whole_wait,
+    };
+    // Its own key: an `ended` without a list may already hold the turn's.
+    let _ = post_as(d, t.item, &post, "ended-list", &mut io::sink());
 }
 
 /// Posts this reader's `ended`, then prints the line pernixd recorded (the first one wins).
@@ -876,14 +929,7 @@ fn end_turn(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    // Review DATA-5: only the worktree the send's snapshot came from, and only a read end
-    // snapshot, compares; otherwise nothing is known about changed files.
-    let changed = t
-        .git
-        .as_ref()
-        .filter(|g| Path::new(&*g.root) == top)
-        .zip(snapshot(top, env))
-        .map(|(g, now)| changed(g, &now));
+    let changed = compare(t, top, env);
     let at = now();
     let end = ConsultPost::Ended {
         id: t.cs,
@@ -962,7 +1008,6 @@ fn print_end(
     };
     match outcome {
         TurnOutcome::Answered { a, cut } => {
-            let changed = changed_while_working.as_deref().unwrap_or_default();
             let v = Advice {
                 kind: "advice",
                 source: format!("expert {name}"),
@@ -970,7 +1015,7 @@ fn print_end(
                 turn: *turn,
                 answer: a,
                 cut: *cut,
-                changed_while_working: changed,
+                changed_while_working: changed_while_working.as_deref(),
             };
             line(out, &to_json(&v));
             if *cut {
@@ -979,6 +1024,7 @@ fn print_end(
                     "The answer was cut at 8000 characters. Ask a follow-up for the rest."
                 );
             }
+            let changed = changed_while_working.as_deref().unwrap_or_default();
             if changed.is_empty() {
                 return Ok(());
             }

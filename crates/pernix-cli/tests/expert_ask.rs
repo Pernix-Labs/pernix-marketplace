@@ -1250,61 +1250,75 @@ fn files_changed_while_the_expert_worked() {
     assert_eq!(std::fs::read_to_string(&file).expect("kept"), "three");
 }
 
-/// pernixd records the end before the CLI looks (the CLI's own rows never say `done`): `ask`
-/// and `wait` still compare the snapshots, and the list reaches the stored turn.
+/// pernixd records the end while the CLI's first row read is held (the CLI's own rows never
+/// say `done`): `ask` and `wait` still compare the snapshots, and the list reaches the stored
+/// turn.
 #[cfg(unix)]
 #[test]
 fn files_changed_when_pernixd_records_the_end_first() {
     let mut w = world("ask-files-daemon");
-    let file = w.main.join("notes.txt");
-    let working = turn(&w, &[ps("working", SENT + 5, "")], &[list(true)]);
+    let mut fx = fixture("worktree.ps.json");
+    fx["worktrees"][0]["agents"] = json!([{"paneKey": "tab-e1:leaf-e1", "state": "done",
+        "agentType": "claude", "address": exp(), "stateStartedAt": SENT + 300,
+        "lastAssistantMessage": "Index."}]);
+    std::fs::write(w.d.fixtures.join("worktree.ps.json"), fx.to_string()).expect("ps");
     let stored = |w: &W, cs: &str| -> Value {
         let s = w.sessions();
         let mut all = s.as_array().expect("sessions").iter();
         let x = all.find(|x| x["id"] == cs).expect("session");
         x["turns"][0].clone()
     };
-    let daemon_done = |w: &W| {
-        let mut fx = fixture("worktree.ps.json");
-        fx["worktrees"][0]["agents"] = json!([{"paneKey": "tab-e1:leaf-e1", "state": "done",
-            "agentType": "claude", "address": exp(), "stateStartedAt": SENT + 300,
-            "lastAssistantMessage": "Index."}]);
-        std::fs::write(w.d.fixtures.join("worktree.ps.json"), fx.to_string()).expect("ps");
-    };
-    let ask = |w: &W, extra: &[&str], f: &dyn Fn()| -> Output {
-        w.script(&working);
-        std::fs::write(w.dir().join("fake-orca.hold"), "").expect("hold");
-        std::thread::scope(|s| {
-            let h = s.spawn(|| w.ask(extra, "Which index?"));
-            at_send(w, f);
-            h.join().expect("ask")
-        })
-    };
-
-    let o = ask(&w, &["--wait", "0"], &|| {
-        std::fs::write(&file, "one").expect("change");
-    });
-    assert_eq!(code(&o), Some(50), "{}", dump(&o));
-    let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
-    daemon_done(&w);
-    restart(&mut w.d, &w.fakes);
-    until("pernixd records the end", || {
-        stored(&w, &cs)["answer"] == "Index."
-    });
-    let o = w.run(&w.asker(), &["expert", "wait", &cs, "--turn", "1"]);
-    assert_eq!(code(&o), Some(0), "{}", dump(&o));
-    assert_eq!(advice(&o)["changed_while_working"], json!(["notes.txt"]));
-    assert_eq!(stored(&w, &cs)["changedWhileWorking"], json!(["notes.txt"]));
-
-    // pernixd reads Orca right after the `sent` line.
-    let o = ask(&w, &[], &|| {
-        std::fs::write(&file, "two").expect("change");
-    });
-    assert_eq!(code(&o), Some(52), "{}", dump(&o));
-    let v = advice(&o);
-    assert_eq!(v["changed_while_working"], json!(["notes.txt"]));
-    let cs = v["consultation"].as_str().expect("cs");
-    assert_eq!(stored(&w, cs)["changedWhileWorking"], json!(["notes.txt"]));
+    for (extra, body, want) in [(&["--wait", "0"][..], "one", 50), (&[], "two", 52)] {
+        w.script(&turn(&w, &[ps("working", SENT + 5, "")], &[list(true)]));
+        let (hold, held) = (
+            w.dir().join("fake-orca.hold"),
+            w.dir().join("fake-orca.held"),
+        );
+        std::fs::write(&hold, "").expect("hold");
+        let mut args = vec!["expert", "ask", NAME, "--item", &w.item];
+        args.extend(extra);
+        args.push("Which index?");
+        let child = Command::new(env!("CARGO_BIN_EXE_pernix"))
+            .arg("--data-dir")
+            .arg(&w.d.data)
+            .args(&args)
+            .current_dir(&w.main)
+            .env_clear()
+            .env("HOME", w.d.scratch.root.join("home"))
+            .env("PATH", &w.fakes)
+            .envs(w.asker())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn ask");
+        at_send(&w, || {
+            std::fs::write(w.main.join("notes.txt"), body).expect("change");
+            std::fs::write(&hold, "").expect("hold");
+        });
+        until("the row read is held", || {
+            held.exists() && w.calls().last().is_some_and(|c| c == "worktree ps --json")
+        });
+        // The test clock stands still: pernixd reads Orca afresh only after a restart.
+        restart(&mut w.d, &w.fakes);
+        until("pernixd records the end", || {
+            let s = w.sessions();
+            let mut all = s.as_array().expect("sessions").iter();
+            all.all(|x| x["turns"][0]["answer"] == "Index.")
+        });
+        std::fs::remove_file(&held).expect("release");
+        let o = child.wait_with_output().expect("ask output");
+        assert_eq!(code(&o), Some(want), "{}", dump(&o));
+        let mut v = advice(&o);
+        let cs = v["consultation"].as_str().expect("cs").to_owned();
+        if want == 50 {
+            let o = w.run(&w.asker(), &["expert", "wait", &cs, "--turn", "1"]);
+            assert_eq!(code(&o), Some(0), "{}", dump(&o));
+            v = advice(&o);
+        }
+        assert_eq!(v["changed_while_working"], json!(["notes.txt"]));
+        assert_eq!(stored(&w, &cs)["changedWhileWorking"], json!(["notes.txt"]));
+    }
 }
 
 /// Review API-3: a question just under 1 MB whose bytes all need a JSON escape passes the
