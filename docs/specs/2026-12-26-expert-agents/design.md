@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-26T10:16:00Z
-updatedAt: 2026-12-26T11:12:00Z
-approvedAt: 2026-12-26T11:12:36Z
+updatedAt: 2026-12-26T15:51:37Z
+approvedAt: 2026-12-26T15:52:27Z
 ---
 
 # Design: Experts with Codex, OpenCode and Antigravity
@@ -78,7 +78,7 @@ Choice not readable: no flag, agent's own default. Claude keeps `auto` as today.
   agy --add-dir <dir> --agent pernix-expert [--model <m>] [--effort <e>] <permission>
   ```
 
-  - TOML text: `toml_string` of it_0554371ed7 (D3 there) moves from `pernix-store` to `pernix-rules`, CLI has no store dependency. No second copy.
+  - TOML text: `toml_string` of it_0554371ed7 moves from `pernix-store` to `pernix-model` (`crates/pernix-model/src/toml.rs`). `pernix-rules` has no `serde_json`, and `pernix-model` has `serde_json` as a dev-dependency only, so the escape is hand-written with the same output and no new dependency.
   - opencode effort without model: refused with today's role text (`RoleError::Value`), at add and edit too.
 - **D3. Agy's file (foreman 3).** Only agy needs one. `<data>/expert-run/<cs>.<ask pid>/.agents/agents/pernix-expert.md`, folder 0700, file 0600.
   - `ask` makes it before the terminal opens and deletes that folder once agent is idle, before the first question. Agy keeps its instructions after that, follow-up included (real run). `ask` also deletes it on each way out where the terminal closes.
@@ -199,3 +199,4 @@ None.
 - 2026-12-26: first draft, foreman's real runs folded in.
 - 2026-12-26: review round 1: no-answer text names each agent, locked Model and Effort fields stacked so text fits (D11a, P2 rendered again).
 - 2026-12-26: foreman's opencode 2.6.7 runs: lost first question (D9a, test in task 2), version in table, TC6 no longer waits for the human.
+- 2026-12-26: task 3: D2 `toml_string` target corrected to `pernix-model` with a hand-written escape.
