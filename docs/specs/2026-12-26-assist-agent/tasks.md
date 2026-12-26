@@ -90,7 +90,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
     - Existing tests for cancel (child, grandchild, temp dir gone) and leftover stay green.
   - Gate: Rust gate, `pernix-store` (`--lib --test assist`), `pernix-api` (`--lib`), `pernix-daemon` (`--test assist`), `pernix-cli` (`--test expert`).
 
-- [ ] 3 Engine: keep and check the setting
+- [x] 3 Engine: keep and check the setting
   - Deps: 1, 2
   - Files: crates/pernix-engine/src/settings.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs
   - Agent: claude:claude-haiku-5-5:high
