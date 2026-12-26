@@ -1,6 +1,7 @@
 import "./experts.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ExpertAvailability, ExpertView } from "../api";
+import { logoFor } from "../board/Card";
 import { call } from "../client/http";
 import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
@@ -9,7 +10,7 @@ import { loader } from "../pages/lazy";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { useProject } from "../project/useProject";
-import { agentLabel, type Seg } from "../text/labels";
+import { agentLabel, modelLabel, type Seg } from "../text/labels";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
@@ -51,10 +52,15 @@ export function ExpertRow({
   const size = mobile ? "touch" : "sm";
   return (
     <li class="px-exp__row">
-      <Avatar name={agentLabel(e.agent)} agent={e.agent} size="sm" />
       <div class="px-exp__text">
-        <p class="px-exp__name">{e.name}</p>
-        <p class="px-exp__agent">{[agentLabel(e.agent), e.model].filter(Boolean).join(" · ")}</p>
+        <p class="px-exp__name">
+          <strong>{e.name}</strong>
+          <span class="px-exp__agent">
+            <Avatar name={agentLabel(e.agent)} agent={logoFor(e.agent)} size="sm" />
+            {modelLabel(e.agent, e.model)}
+          </span>
+        </p>
+        <p class="px-exp__added">{e.description}</p>
         <p class="px-exp__added">{addedText(e)}</p>
         {mark && <p class="px-exp__mark">{mark}</p>}
       </div>
@@ -62,7 +68,7 @@ export function ExpertRow({
         <Button size={size} disabled={!writable} onClick={() => onEdit(e)}>
           Edit
         </Button>
-        <Button size={size} disabled={!writable} onClick={() => onRemove(e)}>
+        <Button variant="ghost" size={size} disabled={!writable} onClick={() => onRemove(e)}>
           Remove
         </Button>
       </div>
@@ -152,17 +158,6 @@ export function Experts({ mobile }: { mobile: boolean }) {
     </Line>
   ) : (
     <>
-      <div class="px-exp__add">
-        <Button
-          size={mobile ? "touch" : "md"}
-          variant="secondary"
-          disabled={!writable}
-          onClick={() => openForm(null)}
-        >
-          New expert
-        </Button>
-        {!writable && <p class="px-exp__why">Reconnect to save.</p>}
-      </div>
       {has ? (
         <ul class="px-exp__list">
           {experts.map((e) => (
@@ -180,6 +175,12 @@ export function Experts({ mobile }: { mobile: boolean }) {
       ) : (
         <p class="px-exp__empty">No experts yet. Add one so agents can ask it for advice.</p>
       )}
+      <div class="px-exp__add">
+        <Button size={mobile ? "touch" : "sm"} disabled={!writable} onClick={() => openForm(null)}>
+          New expert
+        </Button>
+        {!writable && <p class="px-exp__why">Reconnect to save.</p>}
+      </div>
       {gone && (
         <Confirm
           title={`Remove ${gone.e.name}?`}

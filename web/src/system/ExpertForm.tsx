@@ -1,8 +1,11 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ExpertView, ProjectCommand } from "../api";
+import type { ExpertDraft, ExpertView, ProjectCommand } from "../api";
+import { useMatrix } from "../assign/matrix";
 import { MatrixPickers } from "../assign/Pickers";
-import type { Fail } from "../client/http";
+import { call, type Fail } from "../client/http";
 import { newKey } from "../client/key";
+import { roleAgents } from "../client/settings";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { segsText } from "../text/labels";
@@ -11,7 +14,17 @@ import { Discard, useLeaveGuard } from "../ui/guard";
 import { Overlay } from "../ui/Overlay";
 import { Textarea } from "../ui/Textarea";
 import { TextField } from "../ui/TextField";
-import { dirty, type Fields, fresh, KEYS, type Key, payload, pick, typed } from "./expertFields";
+import {
+  apply,
+  dirty,
+  type Fields,
+  fresh,
+  KEYS,
+  type Key,
+  payload,
+  pick,
+  typed,
+} from "./expertFields";
 import { Line } from "./Row";
 import "./experts.css";
 
@@ -21,6 +34,31 @@ const UNSAVED = "Your changes to this expert are not saved.";
 const ABOUT_HELP = "Agents read the name and this line to pick whom to ask.";
 const INSTRUCTIONS_HELP =
   "Expert's system prompt or persona. Used to initialise the agent. No other agent sees this.";
+const PROMPT_HELP = "Claude fills in the form. You can change anything before you save.";
+const NOTHING = "Nothing changed. What you entered stays.";
+const LOST = "Lost the connection to Pernix. Try again.";
+const REPLY_ERRORS: Record<string, string> = {
+  "signed-out": "Claude is signed out on this computer. Sign in and try again.",
+  "bad-reply": "Claude's reply didn't fit the form. Try again or fill it in yourself.",
+};
+
+type Reply = { draft: ExpertDraft } | { error: string } | undefined;
+
+export function fillFailed(
+  r: { ok: true; value: Reply } | { ok: false; fail: Fail },
+): ComponentChildren {
+  if (r.ok) return (r.value && "error" in r.value && REPLY_ERRORS[r.value.error]) || LOST;
+  const f = r.fail;
+  if (f.type === "api" && f.error.kind === "claude-missing")
+    return (
+      <>
+        Pernix can't find Claude. Run <code>pernix daemon install</code> again.
+      </>
+    );
+  if (f.type === "api" && f.error.kind === "draft-busy")
+    return "Another fill-in is running. Try again when it ends.";
+  return f.type === "api" ? refused(f).text : LOST;
+}
 
 export function refused(f: Fail): { key?: Key; text: string } {
   if (f.type === "api" && "bad-request" in f.error.detail) {
@@ -53,6 +91,7 @@ export function ExpertForm({
   onClose(): void;
 }) {
   const isNew = expert === null;
+  const [preset, setPreset] = useState<Partial<Record<Key, string>>>({ agent: "claude" });
   const base: Fields = fresh(
     expert
       ? {
@@ -63,24 +102,102 @@ export function ExpertForm({
           model: expert.model ?? "",
           effort: expert.effort ?? "",
         }
-      : { agent: "claude" },
+      : preset,
   );
   const [f, setF] = useState<Fields>(base);
+  // Source of truth for Fill in: its reply reads the fields as they are when it arrives (D8).
+  const live = useRef(f);
+  const update = (fn: (x: Fields) => Fields) => {
+    live.current = fn(live.current);
+    setF(live.current);
+  };
+  const [prompt, setPrompt] = useState("");
+  const [run, setRun] = useState<AbortController | null>(null);
+  const runRef = useRef<AbortController | null>(null);
+  const [note, setNote] = useState<{ error: boolean; text: ComponentChildren } | null>(null);
+  const form = useRef(newKey());
+  const runRow = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const { m } = useMatrix();
+  useEffect(() => {
+    if (!isNew) return;
+    void roleAgents().then((r) => {
+      if (!r.ok || !EXPERT_AGENTS.includes(r.value.builtIn.agent)) return;
+      const b = r.value.builtIn;
+      const p = { agent: b.agent, model: b.model ?? "", effort: b.effort ?? "" };
+      setPreset(p);
+      // Presets stay untouched (not mine); a pick or fill-in made before the read wins.
+      update((x) =>
+        x.agent.value !== "claude" || x.model.value || x.effort.value || x.agent.mine
+          ? x
+          : {
+              ...x,
+              agent: { value: p.agent, mine: false },
+              model: { value: p.model, mine: false },
+              effort: { value: p.effort, mine: false },
+            },
+      );
+    });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ key?: Key; text: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const changed = dirty(f, base);
+  const changed = dirty(f, base) || prompt.trim() !== "";
   const guard = useLeaveGuard(changed, busy, undefined, undefined, UNSAVED);
   const size = mobile ? "touch" : "md";
 
   useEffect(() => {
     box.current
       ?.querySelector<HTMLElement>(
-        isNew ? '[data-field="description"] textarea' : '[data-field="name"] input',
+        isNew ? '[data-field="prompt"] textarea' : '[data-field="name"] input',
       )
       ?.focus();
   }, []);
+
+  useEffect(() => () => runRef.current?.abort(), []);
+  useEffect(() => {
+    if (run || refocus.current) runRow.current?.querySelector("button")?.focus();
+    refocus.current = false;
+  }, [run]);
+
+  const end = () => {
+    refocus.current = !!runRow.current?.contains(document.activeElement);
+    runRef.current = null;
+    setRun(null);
+  };
+
+  const stop = () => {
+    runRef.current?.abort();
+    end();
+  };
+
+  const fill = async () => {
+    const ctl = new AbortController();
+    runRef.current = ctl;
+    setRun(ctl);
+    setNote(null);
+    const r = await call<Reply>("POST", "/api/experts/draft", {
+      json: { prompt, form: form.current },
+      signal: ctl.signal,
+    });
+    // Stopped, closed or replaced: a late reply is dropped.
+    if (runRef.current !== ctl) return;
+    end();
+    if (r.ok && r.value && "draft" in r.value) {
+      const draft = r.value.draft;
+      const offered = (agent: string, model: string) =>
+        m
+          ? (m.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model)?.efforts ??
+            [])
+          : [draft.effort ?? ""];
+      const out = apply(live.current, draft, offered);
+      update(() => out.fields);
+      if (!out.changed) setNote({ error: false, text: NOTHING });
+      return;
+    }
+    setNote({ error: true, text: fillFailed(r) });
+  };
 
   const close = () => (changed ? setAsking(true) : onClose());
 
@@ -111,12 +228,62 @@ export function ExpertForm({
         <Button key="cancel" variant="secondary" size={size} onClick={close}>
           Cancel
         </Button>,
-        <Button key="save" size={size} disabled={!writable || busy} onClick={() => void save()}>
+        <Button
+          key="save"
+          variant="primary"
+          size={size}
+          disabled={!writable || busy}
+          onClick={() => void save()}
+        >
           {expert ? "Save" : "Create expert"}
         </Button>,
       ]}
     >
-      <div ref={box}>
+      <div class="px-exp-form" ref={box}>
+        {isNew && (
+          <div class="px-exp-form__ask">
+            <div data-field="prompt">
+              <Textarea
+                label="Describe the expert you need"
+                helper={PROMPT_HELP}
+                size={size}
+                value={prompt}
+                readOnly={!writable}
+                onInput={(e) => setPrompt(e.currentTarget.value)}
+              />
+            </div>
+            <div class="px-exp-form__run" ref={runRow}>
+              {run ? (
+                <>
+                  <span class="px-exp-form__filling" role="status">
+                    Filling in…
+                  </span>
+                  <Button size={mobile ? "touch" : "sm"} onClick={stop}>
+                    Stop
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size={mobile ? "touch" : "sm"}
+                  disabled={!writable || prompt.trim() === ""}
+                  onClick={() => void fill()}
+                >
+                  Fill in
+                </Button>
+              )}
+            </div>
+            {note?.error && (
+              <Line tone="error" alert>
+                {note.text}
+              </Line>
+            )}
+            {note && !note.error && (
+              <div role="status">
+                <Line>{note.text}</Line>
+              </div>
+            )}
+          </div>
+        )}
         {err && !err.key && (
           <Line tone="error" alert>
             {err.text}
@@ -129,7 +296,7 @@ export function ExpertForm({
             value={f.name.value}
             error={fieldErr("name")}
             {...inputs}
-            onInput={(e) => setF((x) => typed(x, "name", e.currentTarget.value))}
+            onInput={(e) => update((x) => typed(x, "name", e.currentTarget.value))}
           />
         </div>
         <div data-field="description">
@@ -142,18 +309,18 @@ export function ExpertForm({
             error={fieldErr("description")}
             {...inputs}
             onInput={(e) =>
-              setF((x) => typed(x, "description", e.currentTarget.value.replace(/\r?\n/g, " ")))
+              update((x) => typed(x, "description", e.currentTarget.value.replace(/\r?\n/g, " ")))
             }
           />
         </div>
         <Textarea
           label="Instructions"
           helper={INSTRUCTIONS_HELP}
-          size={mobile ? "touch-tall" : "tall"}
+          size={size}
           value={f.instructions.value}
           error={fieldErr("instructions")}
           {...inputs}
-          onInput={(e) => setF((x) => typed(x, "instructions", e.currentTarget.value))}
+          onInput={(e) => update((x) => typed(x, "instructions", e.currentTarget.value))}
         />
         <div class="px-exp-form__picks">
           <MatrixPickers
@@ -170,7 +337,7 @@ export function ExpertForm({
             }}
             size={size}
             only={EXPERT_AGENTS}
-            onChange={(patch) => setF((x) => pick(x, patch))}
+            onChange={(patch) => update((x) => pick(x, patch))}
           />
         </div>
       </div>

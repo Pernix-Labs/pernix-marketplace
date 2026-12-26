@@ -1,6 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { projectRow, projectView, settingsExperts, systemHealthy } from "./fake/fixtures";
+import {
+  expertDraft,
+  projectRow,
+  projectView,
+  settingsExperts,
+  systemHealthy,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -112,12 +118,14 @@ const sent = (fake: Fake) =>
     .map((m) => m.body);
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
-test("creates an expert by hand, with no prompt box", async ({ fake, page }) => {
+test("creates an expert by hand, without the prompt box", async ({ fake, page }) => {
   seed(fake, []);
   await open(page, fake);
   await group(page).getByRole("button", { name: "New expert", exact: true }).click();
   const dialog = dialogNamed(page, "New expert");
-  await expect(dialog.getByLabel("Ask it about")).toBeFocused();
+  await expect(dialog.getByLabel("Describe the expert you need")).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Fill in", exact: true })).toBeDisabled();
+  await expect(dialog.getByLabel("Model", { exact: true })).toContainText("Opus");
   await dialog.getByLabel("Name", { exact: true }).fill("Release Notes");
   await dialog.getByLabel("Ask it about").fill("Ask it about release notes");
   await dialog
@@ -131,7 +139,7 @@ test("creates an expert by hand, with no prompt box", async ({ fake, page }) => 
       name: "Release Notes",
       description: "Ask it about release notes",
       instructions: "You write release notes in plain words.",
-      agent: { agent: "claude", model: null, effort: null },
+      agent: { agent: "claude", model: "opus", effort: "medium" },
     },
   ]);
   await expect(row(page, "Release Notes")).toBeVisible();
@@ -163,7 +171,7 @@ test("edit opens in Name with no prompt box, and saves a rename and model", asyn
     instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
     agent: { agent: "claude", model: "sonnet", effort: null },
   });
-  await expect(row(page, "PostgreSQL Expert")).toContainText("Claude · sonnet");
+  await expect(row(page, "PostgreSQL Expert")).toContainText("Sonnet");
 });
 
 test.describe("refused by the server", () => {
@@ -210,4 +218,170 @@ test("the New expert form has no accessibility violations", async ({ fake, page 
   await expect(dialogNamed(page, "New expert")).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
+});
+
+async function newExpert(page: Page, fake: Fake) {
+  seed(fake, []);
+  await open(page, fake);
+  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+  const dialog = dialogNamed(page, "New expert");
+  await dialog.getByLabel("Describe the expert you need").fill("Someone for release notes");
+  return dialog;
+}
+const fillIn = (dialog: ReturnType<typeof dialogNamed>) =>
+  dialog.getByRole("button", { name: "Fill in", exact: true });
+const stopBtn = (dialog: ReturnType<typeof dialogNamed>) =>
+  dialog.getByRole("button", { name: "Stop", exact: true });
+const drafts = (fake: Fake) =>
+  fake
+    .mutations()
+    .filter((m) => m.path === "/api/experts/draft")
+    .map((m) => m.body as { prompt: string; form: string });
+
+test("Fill in writes the draft into the form and saves nothing", async ({ fake, page }) => {
+  const dialog = await newExpert(page, fake);
+  await fillIn(dialog).click();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(expertDraft.name);
+  await expect(dialog.getByLabel("Ask it about")).toHaveValue(expertDraft.description);
+  await expect(dialog.getByLabel("Instructions", { exact: true })).toHaveValue(
+    expertDraft.instructions,
+  );
+  const [body] = drafts(fake);
+  expect(body.prompt).toBe("Someone for release notes");
+  expect(body.form).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent(fake)).toEqual([]);
+});
+
+test("a field typed while filling in stays, focus moves to Stop and back", async ({
+  fake,
+  page,
+}) => {
+  const dialog = await newExpert(page, fake);
+  const run = fake.holdDraft();
+  await fillIn(dialog).click();
+  await run.started;
+  await expect(dialog.getByRole("status").filter({ hasText: "Filling in…" })).toBeVisible();
+  await expect(stopBtn(dialog)).toBeFocused();
+  await dialog.getByLabel("Name", { exact: true }).fill("My own name");
+  await stopBtn(dialog).focus();
+  run.end({ draft: expertDraft });
+  await expect(dialog.getByLabel("Ask it about")).toHaveValue(expertDraft.description);
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("My own name");
+  await expect(fillIn(dialog)).toBeFocused();
+});
+
+test("Stop ends the request and Fill in works again", async ({ fake, page }) => {
+  const dialog = await newExpert(page, fake);
+  const run = fake.holdDraft();
+  await fillIn(dialog).click();
+  await run.started;
+  await stopBtn(dialog).click();
+  await run.closed;
+  await expect(fillIn(dialog)).toBeFocused();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("");
+  await fillIn(dialog).click();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(expertDraft.name);
+  const [a, b] = drafts(fake);
+  expect(b.form).toBe(a.form);
+});
+
+test("closing the form ends the request", async ({ fake, page }) => {
+  const dialog = await newExpert(page, fake);
+  const run = fake.holdDraft();
+  await fillIn(dialog).click();
+  await run.started;
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Discard changes?", exact: true })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
+  await run.closed;
+  await expect(dialog).toHaveCount(0);
+  expect(sent(fake)).toEqual([]);
+});
+
+test("a second Fill in with nothing to change says so", async ({ fake, page }) => {
+  const dialog = await newExpert(page, fake);
+  await fillIn(dialog).click();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(expertDraft.name);
+  await fillIn(dialog).click();
+  await expect(dialog.getByRole("status")).toHaveText("Nothing changed. What you entered stays.");
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(expertDraft.name);
+});
+
+test.describe("Fill in fails", () => {
+  test.use({ allowed: [/status of (409|503) /] });
+
+  const cases: { cause: string; text: string; run: (fake: Fake) => void }[] = [
+    {
+      cause: "claude missing",
+      text: "Pernix can't find Claude. Run pernix daemon install again.",
+      run: (fake) =>
+        fake.onExpertDraft(() => ({
+          status: 503,
+          body: { kind: "claude-missing", detail: {}, message: "claude missing" },
+        })),
+    },
+    {
+      cause: "another run",
+      text: "Another fill-in is running. Try again when it ends.",
+      run: (fake) =>
+        fake.onExpertDraft(() => ({
+          status: 409,
+          body: { kind: "draft-busy", detail: {}, message: "busy" },
+        })),
+    },
+    {
+      cause: "signed out",
+      text: "Claude is signed out on this computer. Sign in and try again.",
+      run: (fake) => {
+        const r = fake.holdDraft();
+        void r.started.then(() => r.end({ error: "signed-out" }));
+      },
+    },
+    {
+      cause: "bad reply",
+      text: "Claude's reply didn't fit the form. Try again or fill it in yourself.",
+      run: (fake) => {
+        const r = fake.holdDraft();
+        void r.started.then(() => r.end({ error: "bad-reply" }));
+      },
+    },
+    {
+      cause: "lost connection",
+      text: "Lost the connection to Pernix. Try again.",
+      run: (fake) => {
+        const r = fake.holdDraft();
+        void r.started.then(() => r.end());
+      },
+    },
+  ];
+  for (const c of cases)
+    test(`${c.cause}: its text, prompt and fields stay, retry works`, async ({ fake, page }) => {
+      const dialog = await newExpert(page, fake);
+      await dialog.getByLabel("Name", { exact: true }).fill("Kept");
+      c.run(fake);
+      await fillIn(dialog).click();
+      await expect(dialog.getByRole("alert")).toHaveText(c.text);
+      await expect(dialog.getByLabel("Describe the expert you need")).toHaveValue(
+        "Someone for release notes",
+      );
+      await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("Kept");
+      await expect(dialog.getByLabel("Ask it about")).toHaveValue("");
+      fake.onExpertDraft(() => undefined);
+      await fillIn(dialog).click();
+      await expect(dialog.getByLabel("Ask it about")).toHaveValue(expertDraft.description);
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+    });
+});
+
+test("the form has no accessibility violations while filling in", async ({ fake, page }) => {
+  const dialog = await newExpert(page, fake);
+  const run = fake.holdDraft();
+  await fillIn(dialog).click();
+  await run.started;
+  await expect(stopBtn(dialog)).toBeFocused();
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  run.end({ draft: expertDraft });
 });
