@@ -84,3 +84,30 @@ test("A1 page shows the project banner only, other flags stay", async ({ page, f
   await expect(page.getByText("The agent is paused.")).toHaveCount(0);
   await expect(page.getByText("Messages from Pernix have not reached the agent")).toBeVisible();
 });
+
+test("top bar follows the projects on screen without reload", async ({ page, fake }) => {
+  // alpha and beta paused, gamma not: filtered to alpha the top bar offers Resume, like the banner.
+  await open(page, fake, "/board?project=orca-alpha");
+  const bar = page.locator(".px-topbar__end").getByRole("button", { name: /agents/ });
+  const banner = page.locator(".px-board__paused").getByRole("button");
+  await expect(bar).toHaveAccessibleName("Resume agents");
+  fake.setRestart(restartStates.SA);
+  await expect(banner).toHaveAccessibleName("Resume agents, 2 agents are still stopping");
+  await expect(bar).toHaveAccessibleName("Resume agents, 2 agents are still stopping");
+  await expect(bar).toHaveAttribute("aria-busy", "true");
+  fake.setRestart(restartStates.SS);
+  // No filter: gamma still runs, so the top bar offers Pause.
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(bar).toHaveAccessibleName("Pause agents");
+  await expect(banner).toHaveAccessibleName("Resume agents");
+  expect(await notReloaded(page)).toBe(true);
+  await page.goto(`/items/${PAUSE_ITEMS.A1.id}`);
+  await expect(bar).toHaveAccessibleName("Resume agents");
+  await page.goto(`/items/${PAUSE_ITEMS.G1.id}`);
+  await expect(bar).toHaveAccessibleName("Pause agents");
+  // Repo filter only: the repos' projects count, so alpha's repo alone offers Resume.
+  await page.goto("/board?repo=repo-alpha");
+  await expect(bar).toHaveAccessibleName("Resume agents");
+  await page.goto("/board?repo=repo-alpha&repo=repo-gamma");
+  await expect(bar).toHaveAccessibleName("Pause agents");
+});

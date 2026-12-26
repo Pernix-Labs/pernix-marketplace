@@ -2233,7 +2233,15 @@ export const PAUSE_PROJECTS: ProjectRow[] = ["alpha", "beta", "gamma"].map((name
   key: `orca-${name}`,
   name,
 }));
-export const pauseSystem = withProjects(system, PAUSE_PROJECTS);
+export const pauseSystem = {
+  ...withProjects(system, PAUSE_PROJECTS),
+  repos: PAUSE_PROJECTS.map(({ name }) => ({
+    ...system.repos[0],
+    repo: `repo-${name}`,
+    name,
+    project: name,
+  })),
+} satisfies SystemStatus;
 export const PAUSES = {
   alpha: { project: "alpha", name: "alpha", reason: "Orca Restart", by: "human", at: at(14, 0) },
   beta: { project: "beta", name: "beta", by: "foreman", at: at(14, 5) },
