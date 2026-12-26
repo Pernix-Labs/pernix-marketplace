@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).

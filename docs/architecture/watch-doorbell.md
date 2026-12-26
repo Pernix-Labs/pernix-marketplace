@@ -77,7 +77,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Protocol
 
-`PROTOCOL` 12 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 13 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 
@@ -90,6 +90,8 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 10 -> 11 by docs/specs/2026-12-25-pause-agents: the watch stream has a new `pause` frame and line, which an older CLI does not know.
 
 11 -> 12 by docs/specs/2026-12-24-experts: items and board reads carry the new `expert-waiting` flag reason, project history the three expert event kinds and project commands the `instructions` field, which an older CLI does not decode.
+
+12 -> 13 by docs/specs/2026-12-26-global-experts: `ExpertStartView.expert` becomes an `ExpertRef` (a global expert is named by its `rev`), which an older CLI does not decode.
 
 ## Limits
 
