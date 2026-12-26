@@ -1,7 +1,7 @@
 import { openMessage, prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
-import { barControl } from "../pause/lazy";
-import { goBack, navigate } from "../router";
+import { barControl, shownProjects } from "../pause/lazy";
+import { goBack, navigate, useRoute } from "../router";
 import { Connection, type ConnectionState } from "../ui/Connection";
 import { Copyable } from "../ui/Copyable";
 import { IconButton } from "../ui/IconButton";
@@ -28,8 +28,9 @@ const Back = ({ to, inHistory = false }: { to: string; inHistory?: boolean }) =>
 
 export function MobileHeader(props: MobileHeaderProps) {
   const { login, board, system } = useLive();
+  const m = useRoute();
   const k = useKeys();
-  const { open, ...bar } = barControl(board, system);
+  const { open, ...bar } = barControl(board, system, shownProjects(m, board, system));
   switch (props.variant) {
     case "none":
       return (

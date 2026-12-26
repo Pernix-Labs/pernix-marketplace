@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-25T09:34:38Z
-updatedAt: 2026-12-25T09:43:13Z
+updatedAt: 2026-12-26T19:00:00Z
 approvedAt: 2026-12-25T09:44:10Z
 ---
 
@@ -56,7 +56,7 @@ Pause = per-project state stored by the local pernixd plus one message to the pr
 ### Requirement 1: Pause control and dialog
 
 1. THE web app SHALL show the Pause control on every page: desktop top bar Secondary Md icon button between connection and New item, phone header Ghost Touch icon button beside +, icon `pause`, accessible name and tooltip "Pause agents".
-2. WHEN every project is paused THEN the control SHALL be the `play` icon button "Resume agents" and open the Resume dialog (R5), busy as R9.7. WHILE at least one project is not paused it SHALL stay "Pause agents".
+2. WHEN every project the page shows is paused THEN the control SHALL be the `play` icon button "Resume agents" and open the Resume dialog (R5), with the busy state, name and tooltip of the board banner's Resume button (R9.7). WHILE at least one shown project is not paused it SHALL stay "Pause agents". The shown projects: the board's project filter, an item page's project, a project page's project. A page without its own project (board without a filter, Needs you, System, Settings) shows all projects. The control SHALL follow a change of filter, page or pause without a reload. To pause another project from a page whose projects are all paused, the human clears the filter or opens a page that shows that project.
 3. WHEN human activates "Pause agents" THEN web app SHALL open dialog "Pause agents" with summary "Agents in the chosen projects get a message to pause. Their work and branches stay.", a bottom sheet on a phone.
 4. THE Projects field SHALL be the app's multi-select listing every project of the Projects page. Each row SHALL show "<n> agents working" or "No agents working", n = items of the project with an open agent assignment.
 5. WHEN dialog opens THEN projects with at least one working agent and not paused SHALL be chosen.
@@ -164,3 +164,4 @@ How agents are counted (foreman's O2 or O4) and how the indicator looks are desi
 - 2026-12-25: foreman change request: pause is local (R2, R8), daemon still merges (R4.6), Q3 texts (R6.7, R6.8), Paused flag only on open agent assignments (R6.1), start request kept during pause (R4.4), unreachable agents (R3.2), Q4 added.
 - 2026-12-25: Q4 ruled by human: restart-safe sentence and busy Resume button (R9, R1.2, R5.1, R7.6, F11, G6).
 - 2026-12-25: foreman change request: restart safe only when no agent on this computer works (R9.5), count by Orca turn state, unknown state blocks safe sentence (R9.1 to R9.3), one status sentence by priority (R9.6), Q5 ruled.
+- 2026-12-26: item it_afe9727a8e: the top bar control follows the projects the page shows, not every project (R1.2).
