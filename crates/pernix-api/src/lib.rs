@@ -9,6 +9,7 @@ mod consult;
 pub mod dag;
 pub mod errors;
 pub mod headers;
+mod item_experts;
 pub mod limit;
 pub mod listen;
 pub mod markdown;

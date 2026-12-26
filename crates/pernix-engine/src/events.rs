@@ -396,6 +396,35 @@ impl EventLog {
         })
     }
 
+    /// The expert assignments of `item` changed (it_6ecb454421 D2): an `ev` frame for UI streams,
+    /// kind `item-experts`. No history line, no `Meta`, so `pernix watch` and the doorbell never
+    /// see it.
+    pub fn item_experts(&mut self, item: ItemId, at: Millis) -> u64 {
+        let pos = self.next;
+        let v = EventView {
+            id: EventId {
+                item,
+                key: "",
+                group: 0,
+            },
+            pos,
+            boot: self.boot,
+            at,
+            actor: ActorView::System,
+            channel: Channel::System,
+            kind: EventKind::ItemExperts,
+            summary: "".into(),
+            detail: EventDetail::ItemExperts { item },
+            thread: None,
+        };
+        let frame = encode(self.boot, pos, &v);
+        self.push(Ev {
+            pos,
+            frame,
+            audience: Audience::All,
+        })
+    }
+
     /// `event: message` with `{}`: UI streams reread the foreman messages (foreman-messages C4,
     /// C8). A ring position like `project`.
     pub fn message(&mut self) -> u64 {
