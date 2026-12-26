@@ -66,7 +66,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: whole workspace and web compile, behaviour same as before except renamed kind.
   - Gate: Rust gate, `pernix-model`, `pernix-svc` (`--lib`), `pernix-api` (`--lib`), `pernix-cli` (`--lib`). Web gate without build (Playwright `experts.spec.ts`).
 
-- [ ] 2 Store: agent table, codex run, upper limit
+- [x] 2 Store: agent table, codex run, upper limit
   - Deps: 1
   - Files: crates/pernix-store/src/assist.rs, crates/pernix-store/src/bin/fake-claude.rs, crates/pernix-store/tests/assist.rs, crates/pernix-api/src/assist.rs, crates/pernix-daemon/tests/assist.rs, crates/pernix-cli/tests/expert.rs
   - Agent: claude:claude-haiku-5-5:high
