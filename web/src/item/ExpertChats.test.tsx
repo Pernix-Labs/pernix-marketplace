@@ -95,3 +95,15 @@ test("a read-only viewer sees the owner, not you", () => {
   expect(html).toContain("Waiting for the owner");
   expect(html).not.toContain("Waiting for you");
 });
+
+test("the chat says Expert from <computer> only when the expert lives elsewhere", () => {
+  const dialog = (from?: string) => {
+    H.next = [[session({ from })], "cs_3f9a12bc04", NOW, false, null];
+    const html = renderToString(
+      <ExpertChats view={item("it_c4a7000001")} set={() => {}} fresh={async () => null} />,
+    );
+    return [...html.matchAll(/<strong>PostgreSQL DBA<\/strong> <span>([^<]*)</g)].map((m) => m[1]);
+  };
+  expect(dialog("mac-7f3a")).toEqual(["Expert from mac-7f3a · 14:05"]);
+  expect(dialog()).toEqual(["Expert · 14:05"]);
+});

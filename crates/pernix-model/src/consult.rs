@@ -90,7 +90,8 @@ pub enum ConsultLine {
         at: Millis,
         by: Actor,
         expert: ExpertRef,
-        /// Id of the expert's last add or edit event; None for a global expert.
+        /// Id of the expert's last add or edit event; None in a global line from before
+        /// global-experts D5.
         rev: Option<ProjectEventId>,
         name: Box<str>,
         agent: RoleAgent,
@@ -141,6 +142,10 @@ pub enum ConsultPost {
         turn: u32,
         at: Millis,
         expert: ExpertRef,
+        /// `rev` of the start view: required for a global expert, it tells pernixd which one
+        /// (global-experts D5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rev: Option<ProjectEventId>,
         terminal: Handle,
         q: Box<str>,
         files: Vec<ConsultFile>,

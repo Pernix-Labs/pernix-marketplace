@@ -189,9 +189,19 @@ function Session({
   );
 }
 
-function From({ name, agent, rest }: { name: string; agent?: string; rest: unknown[] }) {
+function From({
+  name,
+  agent,
+  rest,
+  long,
+}: {
+  name: string;
+  agent?: string;
+  rest: unknown[];
+  long?: boolean;
+}) {
   return (
-    <p class="px-xc__from">
+    <p class={long ? "px-xc__from px-xc__from--long" : "px-xc__from"}>
       {agent && <Avatar name={agent} agent={agent} size="sm" />}
       <strong>{name}</strong> <span>{rest.filter(Boolean).join(" · ")}</span>
     </p>
@@ -209,7 +219,12 @@ const ExpertFrom = ({ s, at }: { s: ConsultSessionView; at: number | null }) => 
   <From
     name={s.expertName}
     agent="claude"
-    rest={["Expert", s.expertModel && modelLabel("claude", s.expertModel), at && hhmm(at)]}
+    long={!!s.from}
+    rest={[
+      s.from ? `Expert from ${s.from}` : "Expert",
+      s.expertModel && modelLabel("claude", s.expertModel),
+      at && hhmm(at),
+    ]}
   />
 );
 

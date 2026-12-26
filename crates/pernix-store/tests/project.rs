@@ -461,6 +461,22 @@ fn experts_file_round_trip() {
     }
 }
 
+/// global experts D1: one expert event to a JSON object and back; any other op is refused.
+#[test]
+fn expert_json_round_trip() {
+    for e in [
+        expert(2, None, Some("PostgreSQL DBA")),
+        expert(3, Some(2), Some("Postgres DBA")),
+        expert(4, Some(2), None),
+    ] {
+        let v = pernix_store::expert_to_json(&e).unwrap();
+        assert!(v.is_object(), "{v}");
+        assert_eq!(pernix_store::expert_from_json(&v).unwrap(), e);
+    }
+    let c = context(1, "docs/a.md");
+    assert!(pernix_store::expert_to_json(&c).is_err());
+}
+
 /// experts D4: experts added on two clones between syncs: both kept by line union.
 #[test]
 fn two_clones_experts_union() {

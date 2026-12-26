@@ -2893,6 +2893,10 @@ pub struct ConsultSessionView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub terminal: Option<&'a str>,
+    /// Computer of a global expert's chat when it is not this one (global experts D12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub from: Option<&'a str>,
 }
 
 /// One question and its end.
@@ -2973,8 +2977,8 @@ pub struct ExpertAdded<'a> {
     pub reason: Option<Cow<'a, str>>,
 }
 
-/// One project expert. `instructions` is null, and `instructionsHidden` true, for every reader
-/// but the human and the foreman (experts D7a).
+/// One expert, of a project or for all projects on this computer. `instructions` is null, and
+/// `instructionsHidden` true, for every reader but the human and the foreman (experts D7a).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3000,6 +3004,32 @@ pub struct ExpertView<'a> {
     pub reason: Option<Cow<'a, str>>,
     /// Who added the expert, kept by its edits (expert-settings D10).
     pub added: ExpertAdded<'a>,
+}
+
+/// One expert as a name finds it (global-experts R3): flat JSON, `scope` says which kind.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "kebab-case")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub enum ExpertLookup<'a> {
+    /// The project's own expert.
+    Project(ExpertView<'a>),
+    /// This computer's expert for all projects.
+    Global(ExpertView<'a>),
+    /// Known only from this item's record. Exists on `machine`.
+    Elsewhere(ExpertElsewhere<'a>),
+}
+
+/// A global expert known only from an item's record, on another computer (global-experts D6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ExpertElsewhere<'a> {
+    pub name: Cow<'a, str>,
+    pub machine: Cow<'a, str>,
+    pub agent: crate::role_agent::RoleAgent,
+    pub last_asked: Millis,
 }
 
 /// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.
@@ -3035,8 +3065,8 @@ pub enum ExpertAvailability {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpertStartView {
-    /// Id of the expert's add event.
-    pub expert: ProjectEventId,
+    /// The expert: a project expert by its add event, or this computer's global one.
+    pub expert: crate::consult::ExpertRef,
     /// Id of its last add or edit event.
     pub rev: ProjectEventId,
     pub name: Box<str>,
@@ -3348,7 +3378,8 @@ pub struct RoleAgents {
     pub built_in: crate::role_agent::RoleAgent,
 }
 
-/// Reply of a project write (D5): how many of the project's repos hold the event.
+/// Reply of a project write (D5): how many of the project's repos hold the event. 0 and 0 for
+/// an expert for all projects on this computer: no repo holds it.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

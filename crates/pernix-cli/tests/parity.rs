@@ -102,7 +102,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 70);
+    assert_eq!(ROUTES.len(), 72);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -588,9 +588,6 @@ fn project_forms_map_routes() {
                 "project rulings",
                 "project context",
                 "project context show",
-                // experts D14: the project's experts, read from the same view.
-                "expert show",
-                "expert list"
             ],
             None
         )
@@ -607,6 +604,7 @@ fn project_forms_map_routes() {
         ("expert add", "add-expert"),
         ("expert edit", "edit-expert"),
         ("expert rm", "rm-expert"),
+        ("expert copy", "add-expert"),
     ]
     .map(|(w, g)| (w.to_owned(), Some(g)))
     .to_vec();
