@@ -1132,14 +1132,14 @@ impl Core {
     }
 
     /// Shares the open-assignment handles with the Orca thread's `TermIndex` (R4.6).
-    /// The daemon's pid probe for the expert agent file sweep (expert-agents D3).
-    pub fn set_pid_alive(&mut self, alive: Arc<dyn Fn(u32) -> bool + Send + Sync>) {
-        self.pid_alive = alive;
-    }
-
     pub fn set_assignees(&mut self, a: crate::verify::Assignees) {
         self.assignees = a;
         self.note_assignees();
+    }
+
+    /// The daemon's pid probe for the expert agent file sweep (expert-agents D3).
+    pub fn set_pid_alive(&mut self, alive: Arc<dyn Fn(u32) -> bool + Send + Sync>) {
+        self.pid_alive = alive;
     }
 
     fn derive_ids(&mut self, ids: &[ItemId], seen_too: bool) {
