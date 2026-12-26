@@ -212,6 +212,18 @@ const badRequest = (field: string): Refused => ({
   status: 400,
   body: { kind: "bad-request", detail: { "bad-request": { field } }, message: "bad request" },
 });
+const nameTaken = (): Refused => ({
+  status: 400,
+  body: {
+    kind: "bad-request",
+    detail: {
+      "bad-request": { field: "name", reason: "Another expert already has this name." },
+    },
+    message: "bad request",
+  },
+});
+const takenName = (v: { experts?: ExpertView[] }, name: string, self?: string): boolean =>
+  (v.experts ?? []).some((x) => x.id !== self && x.name.toLowerCase() === name.toLowerCase());
 // Engine project.rs `summary` (D5 step 6).
 const savedIn = (held: number, repos: number) =>
   held === repos
@@ -823,6 +835,7 @@ export async function startFake(opts: {
         break;
       }
       case "add-expert": {
+        if (takenName(v, b.name)) return nameTaken();
         const expert: ExpertView = {
           id,
           rev: id,
@@ -845,6 +858,7 @@ export async function startFake(opts: {
       case "edit-expert": {
         const cur = (v.experts ?? []).find((x) => x.id === b.expert);
         if (!cur) return missing("expert");
+        if (b.name !== undefined && takenName(v, b.name, cur.id)) return nameTaken();
         const expert: ExpertView = {
           ...cur,
           rev: id,
@@ -852,6 +866,8 @@ export async function startFake(opts: {
           description: b.description ?? cur.description,
           instructions: b.instructions ?? cur.instructions,
           agent: b.agent?.agent ?? cur.agent,
+          model: b.agent ? b.agent.model : cur.model,
+          effort: b.agent ? b.agent.effort : cur.effort,
           by,
           at,
           reason: b.reason,

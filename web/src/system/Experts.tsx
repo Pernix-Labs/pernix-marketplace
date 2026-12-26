@@ -5,6 +5,7 @@ import { call } from "../client/http";
 import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
 import { useLive } from "../live";
+import { loader } from "../pages/lazy";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { useProject } from "../project/useProject";
@@ -69,8 +70,7 @@ export function ExpertRow({
   );
 }
 
-// Task 8 replaces this: New expert (null) and Edit both come here.
-function openForm(_expert: ExpertView | null): void {}
+const formPart = loader(() => import("./ExpertForm"));
 
 type Gone = { e: ExpertView; key: string };
 
@@ -103,6 +103,16 @@ export function Experts({ mobile }: { mobile: boolean }) {
   useEffect(() => {
     if (has) read();
   }, [has]);
+
+  const [editing, setEditing] = useState<{
+    mod: typeof import("./ExpertForm");
+    expert: ExpertView | null;
+  } | null>(null);
+  const openForm = (expert: ExpertView | null) =>
+    formPart.load().then(
+      (mod) => setEditing({ mod, expert }),
+      () => toast("error", "Can't open the form. Try again."),
+    );
 
   const [gone, setGone] = useState<Gone | null>(null);
   const [busy, setBusy] = useState(false);
@@ -181,6 +191,20 @@ export function Experts({ mobile }: { mobile: boolean }) {
           error={err}
           onConfirm={() => void remove(gone)}
           onClose={() => setGone(null)}
+        />
+      )}
+      {editing && (
+        <editing.mod.ExpertForm
+          project={name}
+          expert={editing.expert}
+          writable={writable}
+          mobile={mobile}
+          onClose={() => setEditing(null)}
+          onSaved={(summary) => {
+            setEditing(null);
+            toast("success", summary);
+            void pd.reread();
+          }}
         />
       )}
     </>
