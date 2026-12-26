@@ -132,7 +132,7 @@ approvedAt: 2026-12-26T01:08:12Z
   - Tests: `ui.test.tsx`: Close focused with option. `controls.test.tsx`: item shows avatar. `expert-chats.spec.ts`: existing cases stay green.
   - Gate: Web gate (vitest `src/ui/ui.test.tsx src/ui/controls.test.tsx`; Playwright `expert-chats.spec.ts pickers.spec.ts form-guard.spec.ts`).
 
-- [ ] 7 Web: Experts group in Settings
+- [x] 7 Web: Experts group in Settings
   - Deps: 2, 6
   - Files: web/src/system/Experts.tsx, web/src/system/Experts.test.tsx, web/src/system/experts.css, web/src/system/SettingsPage.tsx, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/experts.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-haiku-5-5:high
