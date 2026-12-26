@@ -8,7 +8,7 @@ use pernix_cli::forms::FORMS;
 use pernix_model::wire::CmdTag;
 
 /// UI-only routes and why (R4.3).
-const UI_ONLY: [(&str, &str, &str); 9] = [
+const UI_ONLY: [(&str, &str, &str); 7] = [
     ("POST", "/api/session", "UI-only token exchange (P5 R5.7)"),
     (
         "POST",
@@ -39,16 +39,6 @@ const UI_ONLY: [(&str, &str, &str); 9] = [
         "GET",
         "/api/messages/{id}/images/{n}",
         "UI-only image of a foreman message, shown by the web app (foreman-messages C5)",
-    ),
-    (
-        "POST",
-        "/api/experts/draft",
-        "UI-only until `pernix expert draft` (expert-settings task 5)",
-    ),
-    (
-        "GET",
-        "/api/experts/availability",
-        "UI-only until `pernix expert list` shows availability (expert-settings task 5)",
     ),
 ];
 

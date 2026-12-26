@@ -246,3 +246,34 @@ fn assist_signed_out_and_bad_reply_lines() {
     assert_eq!(code, 200, "{line}");
     assert_eq!(line, serde_json::json!({"error": "bad-reply"}));
 }
+
+/// An item agent's draft is refused with 403 before any run starts: experts are the human's and
+/// the foreman's (experts D6).
+#[test]
+fn assist_item_agent_gets_403() {
+    let mut d = Daemon::new("assist-agent");
+    support::world::one_repo(&d, "alice", &["01"]);
+    d.start();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let worker = d
+        .cli()
+        .header(
+            "x-pernix-terminal",
+            &format!("{} tab-01:leaf-01 wt-01", support::world::handle("01")),
+        )
+        .header("x-pernix-agent", "claude opus-5");
+    let reply = rt.block_on(worker.post_json(
+        "/api/experts/draft",
+        &serde_json::json!({ "prompt": "a DBA", "form": "f1" }),
+    ));
+    assert_eq!(reply.status, 403, "{:?}", reply.json());
+    assert_eq!(
+        reply.json()["message"],
+        "Only the human or the foreman can change experts. Ask the foreman.",
+        "{:?}",
+        reply.json()
+    );
+}
