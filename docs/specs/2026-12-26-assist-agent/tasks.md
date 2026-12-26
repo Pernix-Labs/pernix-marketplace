@@ -108,7 +108,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: bad last change gives default and survives a save; no array refuses write; restart keeps setting; worker refused, foreman without quote refused, with quote kept in history; agent outside list, unknown model, unknown effort refused and nothing changed; built-in allowed when list lacks it.
   - Gate: Rust gate, `pernix-engine` (`--lib --test settings --test limit`).
 
-- [ ] 4 API and CLI: routes, draft runs the chosen agent, `pernix settings ai-help`, skill
+- [x] 4 API and CLI: routes, draft runs the chosen agent, `pernix settings ai-help`, skill
   - Deps: 2, 3
   - Files: crates/pernix-api/src/assist.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/errors.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/tests/settings.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/alloc.rs, crates/pernix-daemon/tests/assist.rs, crates/pernix-daemon/tests/support/mod.rs, docs/architecture/experts.md, src/pernix/skills/pernix/SKILL.src.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md
   - Agent: claude:claude-haiku-5-5:high
