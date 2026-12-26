@@ -279,13 +279,13 @@ fn merge_readiness() {
     let mut i = fixture(ItemType::Task, Status::Pr);
     i.pr.as_mut().unwrap().merged = None;
     let b = board_with(&i, &[(2, Status::InProgress, &[])]);
-    assert_eq!(merge_ready(&i, &b, true), Ok(()));
+    assert_eq!(merge_ready(&i, &b), Ok(()));
     i.deps.push(Dependency {
         target: id(2),
         until: Until::Merge,
         added_at: Millis(1),
     });
-    let r = merge_ready(&i, &b, true).unwrap_err();
+    let r = merge_ready(&i, &b).unwrap_err();
     assert_eq!(r.failed, PreSet::of(Pre::MergeEdges));
     assert_eq!(r.checked.len(), 7);
     assert_eq!(
@@ -300,13 +300,13 @@ fn merge_readiness() {
     pr.conflict = true;
     pr.verdict = PrVerdict::Pending;
     pr.permission = None;
-    let r = merge_ready(&i, &b, true).unwrap_err();
+    let r = merge_ready(&i, &b).unwrap_err();
     assert_eq!(r.failed.len(), 5);
     assert_eq!(r.primary, PreFailure::CiNotGreen);
     // Auto Merge implies permission (R8.10), for every type (R9.2).
     i.auto_merge = Some(true);
     assert!(
-        !merge_ready(&i, &b, true)
+        !merge_ready(&i, &b)
             .unwrap_err()
             .failed
             .contains(Pre::MergePermission)
@@ -319,8 +319,9 @@ fn merge_readiness() {
 fn merge_ready_green_without_checks_needs_no_ci() {
     let mut i = fixture(ItemType::Task, Status::Pr);
     i.pr.as_mut().unwrap().merged = None;
-    let b = board_with(&i, &[]);
-    let r = merge_ready(&i, &b, false).unwrap_err();
+    let mut b = board_with(&i, &[]);
+    b.known_no_ci = false;
+    let r = merge_ready(&i, &b).unwrap_err();
     assert_eq!((r.failed.len(), r.primary), (1, PreFailure::CiNotGreen));
     let pass = Check {
         name: "build".into(),
@@ -329,7 +330,7 @@ fn merge_ready_green_without_checks_needs_no_ci() {
         at: Millis(1),
     };
     i.pr.as_mut().unwrap().checks = Some(Box::new([pass]));
-    assert_eq!(merge_ready(&i, &b, false), Ok(()));
+    assert_eq!(merge_ready(&i, &b), Ok(()));
 }
 
 /// R8.3, R8.4: the verdict must be on the current head and a merge requested; each pre alone.
@@ -338,9 +339,9 @@ fn merge_ready_needs_verdict_on_head_and_request() {
     let mut i = fixture(ItemType::Task, Status::Pr);
     i.pr.as_mut().unwrap().merged = None;
     let b = board_with(&i, &[]);
-    assert_eq!(merge_ready(&i, &b, true), Ok(()));
+    assert_eq!(merge_ready(&i, &b), Ok(()));
     let only = |i: &Item| {
-        let r = merge_ready(i, &b, true).unwrap_err();
+        let r = merge_ready(i, &b).unwrap_err();
         assert_eq!(r.failed.len(), 1, "{r:?}");
         r.primary
     };
@@ -378,7 +379,7 @@ fn t14_follows_resolved_only() {
                 i.auto_merge = own;
                 let mut b = board_with(&i, &[]);
                 b.auto_merge_default = default;
-                let failed = merge_ready(&i, &b, true).unwrap_err().failed;
+                let failed = merge_ready(&i, &b).unwrap_err().failed;
                 let resolved = own.unwrap_or(default);
                 let mut want = PreSet::of(Pre::CiGreen);
                 if !resolved {

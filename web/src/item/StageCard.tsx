@@ -6,7 +6,7 @@ import { Copyable } from "../ui/Copyable";
 import { Kv } from "./Details";
 import { Panel } from "./HistoryList";
 import { Panel as Part, stages } from "./panels";
-import { prView } from "./pr";
+import { ciWaiting, prView } from "./pr";
 
 const short = (sha: string) => sha.slice(0, 7);
 const ago = (ms: number, now: number) => {
@@ -99,7 +99,7 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
     : typeof pr.ci === "object"
       ? "CI failed"
       : pr.ci === "pending"
-        ? p.rows.some((c) => c.result === "Waiting")
+        ? ciWaiting(v)
           ? "CI waiting"
           : "CI running"
         : "Ready to merge";

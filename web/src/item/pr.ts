@@ -41,6 +41,11 @@ export function prView(v: ItemView): PrView | null {
   };
 }
 
+/** CI is pending and no check is recorded yet: the PR waits for its first check (it_80e0f27af1). */
+export function ciWaiting(v: ItemView): boolean {
+  return v.pr?.ci === "pending" && !v.pr.checks?.length;
+}
+
 // External links only to plain https URLs with a host and no credentials.
 export function https(u: string | undefined): string | null {
   if (u === undefined) return null;

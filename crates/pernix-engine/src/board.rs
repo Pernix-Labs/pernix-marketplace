@@ -22,6 +22,8 @@ pub struct IndexBoard<'a> {
     pub auto_approve_default: bool,
     /// Project and global role agents (it_59e90fcbf6).
     pub roles: RoleDefaults<'a>,
+    /// What the CI recorder knows about each repo's CI (it_80e0f27af1).
+    pub ci: &'a crate::ci::Recorder,
 }
 
 /// Where the project and global role agents are read from.
@@ -104,6 +106,9 @@ impl Board for IndexBoard<'_> {
     fn role_defaults(&self, project: &ProjectKey, role: AgentRole) -> [Option<RoleAgent>; 2] {
         self.roles.get(project, role)
     }
+    fn known_no_ci(&self, item: ItemId) -> bool {
+        self.ci.known_no_ci(item)
+    }
 }
 
 /// Owned copy of what `pernix_rules::moves` reads from a board (DS13): the agent-viewer board
@@ -116,6 +121,8 @@ pub struct SnapBoard {
     by_id: Vec<(ItemId, u32)>,
     /// Ids some item relates to, sorted (Spike follow-up, R2.4).
     related: Vec<ItemId>,
+    /// Ids whose repo is known to have no CI, sorted (it_80e0f27af1).
+    no_ci: Vec<ItemId>,
     in_progress: u16,
     /// `in_progress` over the whole daemon, and the leased ids it counts by lease only (D18).
     total: u16,
@@ -140,10 +147,16 @@ impl SnapBoard {
             .map(|r| r.0)
             .filter(|&id| b.related_to(id))
             .collect();
+        let no_ci = by_id
+            .iter()
+            .map(|r| r.0)
+            .filter(|&id| b.known_no_ci(id))
+            .collect();
         SnapBoard {
             rows,
             by_id,
             related,
+            no_ci,
             in_progress: b.in_progress(),
             total: b.in_progress(),
             leased,
@@ -181,6 +194,9 @@ impl Board for SnapBoard {
     }
     fn related_to(&self, target: ItemId) -> bool {
         self.related.binary_search(&target).is_ok()
+    }
+    fn known_no_ci(&self, item: ItemId) -> bool {
+        self.no_ci.binary_search(&item).is_ok()
     }
     fn auto_merge_default(&self) -> bool {
         self.auto_merge_default

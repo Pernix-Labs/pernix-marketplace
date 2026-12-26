@@ -29,7 +29,7 @@ const FIND: &str = "i#:repository(owner:$o#,name:$r#){pullRequests(headRefName:$
 // `#` = ask index. `isRequired` always fetched so Q2(b) is a filter change only.
 const ALIAS: &str = "i#:repository(owner:$o#,name:$r#){pullRequest(number:$n#){state headRefOid mergeable mergeCommit{oid}}object(oid:$s#){...on Commit{statusCheckRollup{contexts(first:100){nodes{__typename ...on CheckRun{name status conclusion detailsUrl startedAt completedAt isRequired(pullRequestNumber:$n#) checkSuite{workflowRun{url}}}...on StatusContext{context state targetUrl createdAt isRequired(pullRequestNumber:$n#)}}}}}}@}";
 
-/// The default branch's workflow files, read into `PrObs::workflows` (it_80e0f27af1).
+/// The default branch's workflow files, read into `PrObs::pr_workflow` (it_80e0f27af1).
 const WF: &str = " wf:object(expression:\"HEAD:.github/workflows\"){...on Tree{entries{name object{...on Blob{text}}}}}";
 
 /// One GraphQL request for every ask (R2.4): `{query, variables}`, ask data in variables only.
@@ -91,7 +91,7 @@ pub struct PrObs {
     pub conflict: Option<bool>,
     pub checks: Vec<RawCheck>,
     /// Read only on a probe: some workflow file runs on pull requests.
-    pub workflows: Option<bool>,
+    pub pr_workflow: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,14 +158,21 @@ pub fn parse(body: &[u8], n: usize) -> Result<Parsed, Fail> {
                 _ if not_found => Ok(Obs::Missing),
                 None => Err(bad),
                 Some(Value::Null) => Ok(Obs::Missing),
-                Some(repo) => pr_obs(repo),
+                Some(repo) => {
+                    // A failed workflow read is also null: unknown, never "no CI" (it_80e0f27af1).
+                    let wf_failed = errors.iter().any(|e| {
+                        e.pointer("/path/0").and_then(Value::as_str) == Some(&key)
+                            && e.pointer("/path/1").and_then(Value::as_str) == Some("wf")
+                    });
+                    pr_obs(repo, wf_failed)
+                }
             }
         })
         .collect::<Result<_, _>>()?;
     Ok(Parsed { obs, rate })
 }
 
-fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
+fn pr_obs(repo: &Value, wf_failed: bool) -> Result<Obs, Fail> {
     let bad = Fail::BadOutput;
     if let Some(found) = repo.get("pullRequests") {
         let nodes = found.get("nodes").and_then(Value::as_array).ok_or(bad)?;
@@ -214,7 +221,7 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
         Some(_) => return Err(bad),
     };
     // No `.github/workflows` tree: `wf` is null.
-    let workflows = repo.get("wf").map(|wf| {
+    let pr_workflow = repo.get("wf").filter(|_| !wf_failed).map(|wf| {
         wf.get("entries")
             .and_then(Value::as_array)
             .is_some_and(|es| {
@@ -232,7 +239,7 @@ fn pr_obs(repo: &Value) -> Result<Obs, Fail> {
         merge,
         conflict,
         checks,
-        workflows,
+        pr_workflow,
     }))
 }
 
@@ -415,7 +422,7 @@ pub struct AggCtx {
     /// The PR conflicts with its base: GitHub runs no pull request checks on it.
     pub conflict: bool,
     /// The repo has CI (`Some(true)`), has none (`Some(false)`), or is not known yet.
-    pub repo_ci: Option<bool>,
+    pub repo_has_ci: Option<bool>,
 }
 
 /// fail > running > pass over the counted checks; none counted -> `zero_checks`. The held decision point (Q1, Q2).
@@ -446,7 +453,7 @@ fn counts(_c: &RawCheck) -> bool {
 /// green 10 min after the first zero-check poll; otherwise pending (A3).
 fn zero_checks(cx: &AggCtx) -> Ci {
     if !cx.conflict
-        && cx.repo_ci == Some(false)
+        && cx.repo_has_ci == Some(false)
         && cx.now.0.saturating_sub(cx.zero_since.0) >= ZERO_WAIT
     {
         Ci::Green
@@ -579,7 +586,7 @@ pub(crate) mod tests {
             merge: None,
             conflict: None,
             checks,
-            workflows: None,
+            pr_workflow: None,
         })
     }
 
@@ -587,7 +594,7 @@ pub(crate) mod tests {
         now: Millis(5_000),
         zero_since: Millis(0),
         conflict: false,
-        repo_ci: Some(false),
+        repo_has_ci: Some(false),
     };
 
     /// Stored state after recording `obs` (what `record-ci` would leave).
@@ -727,6 +734,20 @@ pub(crate) mod tests {
         };
         assert!(o.checks.iter().all(|c| c.state == CheckState::Fail));
         assert_eq!(aggregate(&o.checks, &CX), Ci::Red(RedCause::Own));
+    }
+
+    /// CTR-2 of review round 1 (it_80e0f27af1): a `wf` that failed is null with an error on its
+    /// path. That is unknown, not a repo without CI.
+    #[test]
+    fn parse_failed_workflow_read_is_unknown() {
+        let pr = r#"{"state":"OPEN","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mergeable":"MERGEABLE"}"#;
+        let failed = format!(
+            r#"{{"data":{{"i0":{{"pullRequest":{pr},"object":null,"wf":null}}}},"errors":[{{"type":"INTERNAL","path":["i0","wf"]}}]}}"#
+        );
+        let Obs::Pr(o) = &parse(failed.as_bytes(), 1).unwrap().obs[0] else {
+            panic!()
+        };
+        assert_eq!(o.pr_workflow, None);
     }
 
     #[test]
@@ -945,7 +966,7 @@ pub(crate) mod tests {
                 merge,
                 conflict: None,
                 checks: vec![raw("a", CheckState::Pass)],
-                workflows: None,
+                pr_workflow: None,
             })
         };
         let open = pr(Ci::Pending);
@@ -1011,7 +1032,7 @@ pub(crate) mod tests {
                 now: Millis(n * 600_000),
                 zero_since: Millis(0),
                 conflict: false,
-                repo_ci: Some(true),
+                repo_has_ci: Some(true),
             };
             if let Decision::Record {
                 kind:

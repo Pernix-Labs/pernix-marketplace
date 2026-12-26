@@ -478,7 +478,12 @@ fn pr_ready(env: &Env, k: &str, own: Option<bool>) -> ItemId {
         merged: None,
         closed_at: None,
         cleanup_done: false,
-        checks: None,
+        checks: Some(Box::new([pernix_model::Check {
+            name: "build".into(),
+            state: pernix_model::CheckState::Pass,
+            url: None,
+            at: Millis(NOW),
+        }])),
         run_url: None,
         verdict_head: Some(head),
         merge_request: Some(pernix_model::MergeRequest {
@@ -503,12 +508,13 @@ fn assert_fresh(core: &mut Core, id: ItemId) {
     let board = IndexBoard {
         index: core.index(),
         matrix: core.matrix(),
+        ci: &pernix_engine::ci::Recorder::default(),
         in_progress: core.in_progress(),
         auto_merge_default: core.auto_merge_default(),
         auto_approve_default: true,
         roles: Default::default(),
     };
-    pernix_rules::merge_ready(&item, &board, true).expect("merge ready");
+    pernix_rules::merge_ready(&item, &board).expect("merge ready");
     let md = std::fs::read_to_string(dir.join("item.md")).unwrap();
     assert!(!md.contains("autoMerge"), "{md}");
 }
@@ -789,6 +795,7 @@ fn assert_sets_fresh(env: &Env, core: &Core, id: ItemId, at: &str) {
     let board = IndexBoard {
         index: core.index(),
         matrix: core.matrix(),
+        ci: &pernix_engine::ci::Recorder::default(),
         in_progress: core.in_progress(),
         auto_merge_default: core.auto_merge_default(),
         auto_approve_default: core.auto_approve_default(),
@@ -830,7 +837,12 @@ fn both_ready(env: &Env, k: &str, approve: Option<DocSet>, merge: Option<bool>) 
         merged: None,
         closed_at: None,
         cleanup_done: false,
-        checks: None,
+        checks: Some(Box::new([pernix_model::Check {
+            name: "build".into(),
+            state: pernix_model::CheckState::Pass,
+            url: None,
+            at: Millis(NOW),
+        }])),
         run_url: None,
         verdict_head: Some(head),
         merge_request: Some(pernix_model::MergeRequest {

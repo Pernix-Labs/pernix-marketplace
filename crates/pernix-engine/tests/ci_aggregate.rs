@@ -26,7 +26,7 @@ fn agg(checks: &[(CheckState, bool)]) -> Ci {
         now: Millis(5_000),
         zero_since: Millis(0),
         conflict: false,
-        repo_ci: Some(false),
+        repo_has_ci: Some(false),
     };
     aggregate(&checks, &cx)
 }
@@ -53,7 +53,7 @@ fn aggregate_zero_checks() {
                 now: Millis(now),
                 zero_since: Millis(1_000),
                 conflict: false,
-                repo_ci: Some(false),
+                repo_has_ci: Some(false),
             },
         )
     };
@@ -68,12 +68,12 @@ fn aggregate_zero_checks() {
 /// zero checks.
 #[test]
 fn aggregate_zero_checks_pending_on_conflict_or_ci() {
-    let late = |conflict, repo_ci| {
+    let late = |conflict, repo_has_ci| {
         let cx = AggCtx {
             now: Millis(3 * ZERO_WAIT),
             zero_since: Millis(0),
             conflict,
-            repo_ci,
+            repo_has_ci,
         };
         aggregate(&[], &cx)
     };

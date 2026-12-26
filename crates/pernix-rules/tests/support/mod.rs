@@ -156,6 +156,9 @@ pub struct VecBoard {
     pub related: Vec<(ItemId, ItemId)>,
     /// `Board::role_defaults` of every role: project, global.
     pub role_defaults: [Option<RoleAgent>; 2],
+    /// `Board::known_no_ci` of every item: true by default, so the fixture's green without
+    /// checks counts.
+    pub known_no_ci: bool,
 }
 
 impl Default for VecBoard {
@@ -168,6 +171,7 @@ impl Default for VecBoard {
             auto_approve_default: true,
             related: Vec::new(),
             role_defaults: [None, None],
+            known_no_ci: true,
         }
     }
 }
@@ -245,6 +249,9 @@ impl Board for VecBoard {
     }
     fn role_defaults(&self, _project: &ProjectKey, _role: AgentRole) -> [Option<RoleAgent>; 2] {
         self.role_defaults
+    }
+    fn known_no_ci(&self, _item: ItemId) -> bool {
+        self.known_no_ci
     }
 }
 
