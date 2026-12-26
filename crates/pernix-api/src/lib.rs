@@ -2,6 +2,7 @@
 
 pub mod added;
 pub mod alloc_count;
+pub mod assist;
 pub mod auth;
 mod bell;
 mod consult;
@@ -114,6 +115,7 @@ pub struct Running {
     pub boot: u64,
     minter: routes::Minter,
     listen: Arc<added::Listen>,
+    assist: assist::HookSlot,
     loaded: tokio::sync::watch::Receiver<bool>,
     core: std::sync::Weak<Mutex<Core>>,
     orca: Arc<Shared>,
@@ -207,6 +209,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 
     let (wake_tx, sync_rx) = mpsc::unbounded_channel();
     let (loaded_tx, loaded) = tokio::sync::watch::channel(false);
+    let assist = assist::HookSlot::default();
     let parts = Parts {
         core: Arc::clone(&core),
         shared: Arc::clone(&shared),
@@ -227,6 +230,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         web,
         host,
         listen: Arc::clone(&listen),
+        assist: Arc::clone(&assist),
         loaded: loaded_tx,
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -255,6 +259,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             boot,
             minter,
             listen,
+            assist,
             loaded,
             core: Arc::downgrade(&core),
             orca: shared,
@@ -292,6 +297,13 @@ impl Running {
         while self.listen.passes() == n && t0.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Test hook: the executable `POST /api/experts/draft` runs, and where each run's deleted
+    /// temp dir is reported once it is reaped.
+    #[doc(hidden)]
+    pub fn assist_hook(&self, hook: assist::Hook) {
+        *self.assist.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
     }
 
     /// Test hook: blocks until the repos are open, or the daemon ended before that.
@@ -364,6 +376,7 @@ struct Parts {
     web: &'static web::Site,
     host: Option<Box<str>>,
     listen: Arc<added::Listen>,
+    assist: assist::HookSlot,
     loaded: tokio::sync::watch::Sender<bool>,
 }
 
@@ -709,6 +722,7 @@ async fn serve(
         stop: Notify::new(),
         focus: Arc::new(Mutex::new(pernix_engine::pernix_orca::Focus::new(&p.orca))),
         listen: p.listen,
+        assist: p.assist,
         paused_lines: lock(&p.core).paused_lines(),
     });
     let router = routes::router();

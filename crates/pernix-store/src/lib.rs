@@ -1,5 +1,6 @@
 //! Pernix item storage: file format, worktree, index, sync.
 
+pub mod assist;
 mod attach;
 pub mod child;
 mod crash;

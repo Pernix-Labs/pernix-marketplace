@@ -369,6 +369,17 @@ pub fn fake_gh_exe() -> PathBuf {
         .expect("fake-gh not built: cargo build -p pernix-store --features fake --bin fake-gh")
 }
 
+/// The cargo-built `fake-claude` (ancestor scan of the test exe), run in place, never copied.
+pub fn fake_claude_exe() -> PathBuf {
+    let exe = std::env::current_exe().expect("test exe");
+    let name = format!("fake-claude{}", std::env::consts::EXE_SUFFIX);
+    exe.ancestors()
+        .skip(1)
+        .map(|d| d.join(&name))
+        .find(|p| p.is_file())
+        .expect("fake-claude not built: cargo build -p pernix-store --features fake --bins")
+}
+
 /// Writes `cfg` to `<dir>/fake-gh.cfg` and returns its path (`FAKE_GH_CFG`).
 pub fn fake_gh_cfg(dir: &Path, cfg: &str) -> PathBuf {
     std::fs::create_dir_all(dir).expect("gh dir");

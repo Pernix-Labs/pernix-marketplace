@@ -396,6 +396,7 @@ dependencies = [
  "pernix-engine",
  "pernix-model",
  "pernix-orca",
+ "pernix-store",
  "pulldown-cmark",
  "qrcodegen",
  "serde",
@@ -498,6 +499,7 @@ dependencies = [
 name = "pernix-store"
 version = "0.0.27"
 dependencies = [
+ "libc",
  "pernix-model",
  "pernix-rules",
  "pernix-store",
@@ -505,6 +507,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "windows-sys",
 ]
 
 [[package]]
