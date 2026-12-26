@@ -46,7 +46,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 Model, rules and store: assignment lines, fold, parts, suggestions
+- [x] 1 Model, rules and store: assignment lines, fold, parts, suggestions
   - Files: crates/pernix-model/src/expert_assign.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/src/history.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/expert_assign.rs, crates/pernix-rules/src/lib.rs, crates/pernix-rules/tests/expert_assign.rs, crates/pernix-store/src/layout.rs, crates/pernix-store/src/item_io.rs, crates/pernix-store/src/repo.rs, crates/pernix-store/src/lib.rs, crates/pernix-store/src/lines.rs, crates/pernix-store/src/text.rs, crates/pernix-store/tests/roundtrip.rs, crates/pernix-engine/src/kind.rs, crates/pernix-api/src/errors.rs, crates/pernix-cli/src/out.rs, web/src/api/ItemPart.ts, web/src/api/ItemExperts.ts, web/src/api/AssignedExpert.ts, web/src/api/SuggestedExpert.ts, web/src/api/ExpertChoice.ts, web/src/api/ExpertRowState.ts, web/src/api/ExpertAsked.ts, web/src/api/SuggestReason.ts, web/src/api/Op.ts, web/src/api/EventKind.ts, web/src/api/EventDetail.ts, web/src/api/RuleError.ts, web/src/api/index.ts, web/src/text/history.ts, web/src/text/history.test.ts, web/src/text/rules.ts, web/src/text/rules.test.ts, web/e2e/fake/fixtures.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
