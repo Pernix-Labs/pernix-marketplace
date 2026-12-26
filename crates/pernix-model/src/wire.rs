@@ -1506,6 +1506,12 @@ pub struct RoleStartPlan {
     /// The caller's current Orca handle, `--from`; absent: the environment handle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Handle>,
+    /// Start lines of the experts of the role's part and of the whole item (R5.1, R5.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub experts: Vec<Box<str>>,
+    /// The experts file can't be read: the start goes on without lines, and the CLI says so.
+    #[serde(default)]
+    pub experts_unread: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

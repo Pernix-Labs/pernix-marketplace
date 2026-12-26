@@ -3,12 +3,41 @@
 
 use std::fmt::Write as _;
 
-use pernix_model::{Item, ItemType};
+use pernix_model::{AssignedExpert, ExpertRowState, Item, ItemId, ItemPart, ItemType};
+
+/// One start line per `here` expert of the whole item and of `part` (R5.1, R5.2, D10, design
+/// "Texts"). `assigned` is the item view's rows; a removed expert gets no line.
+pub fn expert_lines(
+    item: ItemId,
+    assigned: &[AssignedExpert],
+    part: Option<ItemPart>,
+) -> Vec<Box<str>> {
+    assigned
+        .iter()
+        .filter(|a| {
+            a.state == ExpertRowState::Here && (a.part == ItemPart::Whole || Some(a.part) == part)
+        })
+        .map(|a| {
+            let at = if a.part == ItemPart::Whole {
+                "the whole item"
+            } else {
+                "this part"
+            };
+            format!(
+                "Expert \"{}\" is assigned to {at}. Ask it when it can help. Ask it about: {} Run: pernix expert ask \"{}\" --item {item} \"<question>\"\n",
+                a.name, a.description, a.name
+            )
+            .into()
+        })
+        .collect()
+}
 
 /// Spec items get the coordinator prompt (R7.1). Task items get the coordinator prompt too
 /// (oneoff-coordinator R1, supersedes spec-engine R7.2); Spike items get the assignee prompt
-/// with the spike report steps. All end with the repo standards when given (R7.3).
-pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
+/// with the spike report steps. Whole-item expert lines (`experts`) come before the standards; a
+/// coordinator also gets the pass-on line after them (R5.3). All end with the repo standards when
+/// given (R7.3).
+pub fn start_prompt(item: &Item, standards: Option<&str>, experts: &[Box<str>]) -> String {
     let agent = item.agent.as_ref().map_or("unknown", |a| a.as_str());
     let model = item.model.as_ref().map_or("unknown", |m| m.as_str());
     let id = item.id;
@@ -72,6 +101,12 @@ pub fn start_prompt(item: &Item, standards: Option<&str>) -> String {
         .any(|n| n.target.is_none() && n.sent.is_some())
     {
         let _ = writeln!(s, "Notes:     pernix item notes {id} --description");
+    }
+    for line in experts {
+        s.push_str(line);
+    }
+    if !experts.is_empty() && item.ty != ItemType::Spike {
+        s.push_str("Name such an expert in the brief of a worker that needs it.\n");
     }
     if let Some(std) = standards.filter(|s| !s.trim().is_empty()) {
         let _ = write!(s, "\nSTANDARDS (human feedback — binding):\n{std}");
