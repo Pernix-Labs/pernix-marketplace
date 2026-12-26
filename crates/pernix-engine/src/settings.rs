@@ -64,6 +64,9 @@ pub struct Settings {
     pub experts: Vec<ProjectEvent>,
     /// `experts` present but not an array: no global experts, writes refused, value stays (D2).
     pub experts_bad: bool,
+    /// `settings.json` exists but the read at start failed: `save` refuses, so the file and the
+    /// global experts it alone holds stay until a restart reads it.
+    pub unread: bool,
     /// The file's object as read; `save` writes it back with the stored keys overwritten.
     pub file: Map<String, Value>,
 }
@@ -95,7 +98,10 @@ pub fn load(data: &DataDir, now: Millis) -> Settings {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::default(),
         Err(e) => {
             eprintln!("pernixd: {}: {e}", path.display());
-            return bad_off;
+            return Settings {
+                unread: true,
+                ..bad_off
+            };
         }
         Ok(b) => b,
     };
@@ -188,6 +194,7 @@ fn parse(b: &[u8]) -> Option<Settings> {
     Some(Settings {
         experts,
         experts_bad,
+        unread: false,
         role_agents: list(&m, "roleAgents", "built-in", serde_json::from_value),
         pauses: list(&m, "projectPauses", "none", serde_json::from_value),
         cards_changes: list(&m, "cardsPerColumnChanges", "none", serde_json::from_value),
@@ -226,14 +233,22 @@ fn list<T>(
 }
 
 /// Readable global expert events of `experts`, and whether the key is there but no array (D2).
+/// An entry of another project is unreadable too. The log names the index and the reason, never
+/// the entry: its instructions are for the human and the foreman only (experts D7a).
 fn experts(m: &Map<String, Value>) -> (Vec<ProjectEvent>, bool) {
     match m.get("experts") {
         None => (Vec::new(), false),
         Some(Value::Array(v)) => {
-            let ok = v.iter().filter_map(|e| {
+            let ok = v.iter().enumerate().filter_map(|(i, e)| {
                 pernix_store::expert_from_json(e)
-                    .inspect_err(|_| {
-                        eprintln!("pernixd: settings.json experts entry {e} unreadable, kept")
+                    .and_then(|ev| match ev.project.as_str() {
+                        GLOBAL => Ok(ev),
+                        _ => Err(pernix_store::Corruption::Schema),
+                    })
+                    .inspect_err(|c| {
+                        eprintln!(
+                            "pernixd: settings.json experts entry {i} unreadable ({c:?}), kept"
+                        )
                     })
                     .ok()
             });
@@ -267,6 +282,11 @@ pub fn push_expert(s: &mut Settings, ev: ProjectEvent) -> Option<()> {
 
 /// Atomic write of the file as read, stored keys overwritten.
 pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
+    if s.unread {
+        return Err(io::Error::other(
+            "settings.json could not be read at start, not overwritten",
+        ));
+    }
     let mut m = s.file.clone();
     if let Some(n) = s.in_progress {
         m.insert("inProgressLimit".into(), n.into());

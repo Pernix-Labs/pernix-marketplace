@@ -1068,6 +1068,56 @@ fn global_with_project_is_refused() {
             "{text}"
         );
     }
+    // `--project` before the verb escapes clap's check: still exit 2, and nothing is removed.
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Files",
+            "--global",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+        ],
+        0,
+    );
+    let text = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "--project", KEY, "rm", "Files", "--global"],
+        2,
+    );
+    assert_eq!(text, "--global cannot be used with --project.\n");
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--global"],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
+    // `--item` names the item's project: another `--project` is refused (API-3).
+    let text = refused(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "list",
+            "--item",
+            "it_0123456789",
+            "--project",
+            KEY,
+        ],
+        2,
+    );
+    assert_eq!(text, "--item cannot be used with --project.\n");
 }
 
 /// `copy` adds the expert for all projects to the project with its fields, and the original stays
@@ -1316,6 +1366,23 @@ fn show_item_of_an_expert_elsewhere() {
     .expect("json");
     assert_eq!(shown["scope"], "elsewhere", "{shown}");
     assert_eq!(shown["machine"], machine.as_str(), "{shown}");
+}
+
+/// `copy --item` of an expert only on another computer gives the rule exit of `ask` (R5.6).
+#[test]
+fn copy_of_an_expert_elsewhere_is_a_rule_refusal() {
+    let (d, fakes, item, machine) = elsewhere("expert-copy-elsewhere");
+    let text = refused(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["expert", "copy", "Mongo DBA", "--item", &item]),
+        10,
+    );
+    assert_eq!(
+        text,
+        format!("Mongo DBA lives only on {machine}. Run the copy there.\n")
+    );
 }
 
 /// Global-experts R4.3: `log` names the computer of a global expert's chat from another

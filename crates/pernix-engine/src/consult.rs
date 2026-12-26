@@ -766,19 +766,19 @@ impl crate::core::Core {
                         let events = self.projects.iter().flat_map(|p| &p.events);
                         let fold = pernix_rules::project::fold(events, &item.project);
                         let x = fold.experts.iter().find(|x| x.id() == pe && x.live());
-                        let d = x
-                            .and_then(|x| Some((x.def_ev.id, x.def()?)))
+                        let (rev, d) = x
+                            .and_then(|x| posted_def(&fold, x, asked))
                             .ok_or(CoreError::NoEntry("expert"))?;
-                        (Some(d.0), d.1.name.as_str().into(), d.1.agent)
+                        (Some(rev), d.name.as_str().into(), d.agent)
                     }
                     (None, pernix_model::ExpertRef::Global) => {
                         let x = asked
                             .and_then(|r| pernix_rules::consult::global_expert(r, &global))
                             .filter(|x| x.live());
-                        let d = x
-                            .and_then(|x| Some((x.def_ev.id, x.def()?)))
+                        let (rev, d) = x
+                            .and_then(|x| posted_def(&global, x, asked))
                             .ok_or(CoreError::NoEntry("expert"))?;
-                        (Some(d.0), d.1.name.as_str().into(), d.1.agent)
+                        (Some(rev), d.name.as_str().into(), d.agent)
                     }
                 };
                 L::Started {
@@ -1100,6 +1100,26 @@ fn consult_refusal(r: pernix_rules::consult::Refusal) -> CoreError {
         Refusal::OtherExpert => C::OtherExpert,
     };
     CoreError::Rule(RuleError::Consult { code })
+}
+
+/// The definition the terminal got: that of the posted `rev` when it is an add or edit of `x`,
+/// else none; without a `rev` (an older CLI) the newest one (review CTR-2).
+fn posted_def<'a>(
+    fold: &pernix_rules::project::Fold<'a>,
+    x: &pernix_rules::project::ExpertState<'a>,
+    rev: Option<pernix_model::ProjectEventId>,
+) -> Option<(pernix_model::ProjectEventId, &'a pernix_model::ExpertDef)> {
+    let Some(rev) = rev else {
+        return Some((x.def_ev.id, x.def()?));
+    };
+    let ev = fold.history.iter().find(|e| e.id == rev)?;
+    let of_x = match ev.op {
+        pernix_model::ProjectOp::Expert { expert, .. } => expert.unwrap_or(ev.id) == x.id(),
+        _ => false,
+    };
+    of_x.then(|| pernix_rules::project::expert_def(ev))
+        .flatten()
+        .map(|d| (rev, d))
 }
 
 #[cfg(test)]

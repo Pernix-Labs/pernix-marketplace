@@ -3071,10 +3071,15 @@ impl Core {
             return Err(CoreError::BadRequest("command"));
         }
         pernix_rules::project::authorize(cmd, actor).map_err(crate::project::refused)?;
+        // A broken `experts` is the server's state, not the request's: one answer for all three.
+        if self.settings.experts_bad {
+            return Err(CoreError::Unavailable("experts"));
+        }
+        // No repo holds a global expert.
         let done = |id| wire::ProjectWriteResult {
             id,
-            held: 1,
-            repos: 1,
+            held: 0,
+            repos: 0,
             summary: "Saved.".into(),
         };
         let key = settings::global_key();
@@ -3085,6 +3090,7 @@ impl Core {
         };
         let id = ev.id;
         let mut next = self.settings.clone();
+        // shortcut: no cap, each add or edit keeps up to 100 KB of instructions; cap it when settings.json grows.
         settings::push_expert(&mut next, ev).ok_or(CoreError::BadValue {
             field: "experts",
             reason: "settings.json experts is unreadable",
