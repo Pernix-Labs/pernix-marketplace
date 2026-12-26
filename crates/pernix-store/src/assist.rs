@@ -391,6 +391,8 @@ impl Run {
         let Some(pid) = self.pid() else {
             return Ok(());
         };
+        // Before the overwrite: an earlier run's dir that stayed would lose its record here.
+        clear_leftover(data, start_of);
         let l = Leftover {
             pid,
             start: start_of(pid).ok(),
