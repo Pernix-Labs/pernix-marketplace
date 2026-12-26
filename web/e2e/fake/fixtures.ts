@@ -1981,6 +1981,40 @@ export const settingsExperts = (): ExpertView[] => {
   return [dba, notes];
 };
 
+/** Experts for all projects on this computer. "PostgreSQL DBA" takes the name of settingsExperts()[0]. */
+export const settingsGlobalExperts = (): ExpertView[] => {
+  const foreman = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };
+  const dba = {
+    id: peId("g", 1),
+    rev: peId("g", 1),
+    name: "PostgreSQL DBA",
+    description: "Ask it about indexes and query plans",
+    instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
+    instructionsHidden: false,
+    agent: "claude",
+    model: "opus",
+    effort: null,
+    by: foreman,
+    at: T0 + 3000,
+    added: { by: foreman, at: T0 + 3000 },
+  } satisfies ExpertView;
+  const mongo = {
+    id: peId("g", 2),
+    rev: peId("g", 2),
+    name: "Mongo DBA",
+    description: "Ask it about document models",
+    instructions: "You are a MongoDB DBA. Answer with the document shape to use.",
+    instructionsHidden: false,
+    agent: "claude",
+    model: "opus",
+    effort: null,
+    by: foreman,
+    at: T0 + 4000,
+    added: { by: foreman, at: T0 + 4000 },
+  } satisfies ExpertView;
+  return [dba, mongo];
+};
+
 /** What the prompt box fills in, for the fake draft route. */
 export const expertDraft = {
   name: "Release Notes",
