@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-26T10:39:24Z
-updatedAt: 2026-12-26T10:39:24Z
-approvedAt: 2026-12-26T10:40:32Z
+updatedAt: 2026-12-26T11:14:30Z
+approvedAt: 2026-12-26T11:14:59Z
 ---
 
 <!--
@@ -61,13 +61,14 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: rules: blank gives no-answer, text gives answered. Engine: `done` row without text records `failed: no-answer`, no close. CLI: `ask` with blank `done` row exits 53 with text, no terminal close call.
   - Gate: Rust gate, `pernix-model`, `pernix-rules` (`--test consult`), `pernix-engine` (`--test consult`), `pernix-cli` (`--test expert_ask`). Web: typecheck.
 
-- [ ] 2 Start table with claude, opencode and agy, agy's file
+- [ ] 2 Start table with claude, opencode and agy, agy's file, lost first question
   - Deps: 1
-  - Files: crates/pernix-cli/src/role.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/tests/expert_ask.rs
+  - Files: crates/pernix-model/src/consult.rs, crates/pernix-cli/src/role.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/tests/expert_ask.rs
   - Agent: claude:claude-opus-5-5:medium
   - Verify: standard
   - Isolation: worktree
-  - Purpose: one entry per agent holds all that differs (R1.3, R1.8, R2.1, R2.4, R2.5, R2.9, R5.4). Opus: instructions file must go on every way out of `ask`, and quoting must survive the shell. Read design D1, D2, D3, D5, D6, D7, D13 and the two tables.
+  - Purpose: one entry per agent holds all that differs (R1.3, R1.8, R2.1, R2.4, R2.5, R2.9, R5.4). A question that got lost ends the turn and is never sent twice (R4.3, R4.4). Opus: instructions file must go on every way out of `ask`, and quoting must survive the shell. Read design D1, D2, D3, D5, D6, D7, D9a, D13 and the two tables.
+  - State: steps 1-6 and their tests are in 5a707bb41 and b3aad4d3d. Rework builds only steps 7-10 and test `first_question_lost` on top, changes nothing else of 1-6.
   - Steps:
     1. `EXPERT_LAUNCH` in `role.rs`, entry: `name`, `start`, optional own sign-in check, optional model fallback. `Start` = command plus text of agy's file or none. claude's command stays byte for byte, with its `opus` fallback and `signed_in` check as fields of its entry.
     2. opencode and agy commands of D2, permission flags of the design table. Effort without model on opencode: today's `RoleError::Value`. Windows: refused as today.
@@ -75,7 +76,12 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
     4. `ask` writes `<data>/expert-run/<cs>.<ask pid>/.agents/agents/pernix-expert.md`, folder 0700, file 0600, before terminal opens. Can't write: exit 5, no terminal. It deletes the folder `<cs>.<ask pid>` once agent is idle and before the question, and on each way out where the terminal closes or never opened. Prompt still open at `--wait` end or asker gone: file stays, next ask deletes it in `close_unrecorded` with the terminal.
     5. `ask`: model fallback, sign-in and permission come from the expert's own agent (`agent_permission(cfg, <stored name>)`). No model and no fallback: no model flag. Entry without own check: read `GET /api/experts/availability`. Only `signed-out` refuses, with "<agent> is signed out on this computer. The human must sign in again.". Agent missing in reply, `unknown` or failed read: go on.
     6. `EXPERT_AGENTS` stays `claude`. codex entry comes in 3.
-  - Tests: `role.rs`: each entry's command with and without model and effort, per permission choice; shell round trip for opencode of quotes, `$`, backticks, backslashes, line breaks; every `EXPERT_AGENTS` name has an entry; `tools:` line is there and has `run_command`. Existing claude tests stay green unchanged. Runs of `ask` with agy: task 6.
+    7. (D9a) Entry field `settle: Duration` in `ExpertAgent`: 2 s for opencode, zero for claude and antigravity. Comment at the field says why: idle and boot row both come before opencode's input box takes text. `open_terminal` waits it after idle and after agy's file is deleted, before it returns the handle, in `caller.sleep()` steps. Asker gone: exit 50, nothing sent. `fake` builds skip it. Follow-up into a live terminal: no pause.
+    8. (D9a) Lost-turn rule in `follow`, so `ask` and `wait` both have it, same for all agents and every turn. Check only when the row just read is still `done` with `stateStartedAt` <= `sent_at`. Lost when all hold, in this order: more than 10 s since `sent_at`, compared in ms; `terminal_wait` says idle without `blockedReason` (timeout bounded by `--wait` as in `open_terminal`); row read again after that is still such an old `done`. A `blockedReason`: report `waiting` as D9 does. Wait timed out or failed, row missing or unread, any other row: go on with the loop, never lost.
+    9. (D9a) Lost: record `failed: not-sent` through `end_turn`, then close the terminal, also one from an earlier turn. Record first, so pernixd doesn't record `closed`. Close even if the record fails. Text and exit 53 of `not-sent` exist, reuse them. No second send anywhere. `fail_turn` (send itself failed) stays as is.
+    10. Comment on `FailReason::NotSent` in `crates/pernix-model/src/consult.rs`: after a failed `terminal send` a live terminal stays, after a lost question (D9a) it is closed. Comment only.
+  - Tests (steps 7-10): one, `first_question_lost` in `tests/expert_ask.rs`, with claude. Fake send returns ok, every `ps` row stays `done` before `SENT`, idle wait satisfied. Expect exit 53 with the not-sent text, exactly one `terminal send`, turn recorded `not-sent`, `terminal close` after the re-read row. `SENT` lies in 1970, so 10 s are over at once, no wait. Existing tests with an old `done` row right after the send see one idle wait more: adapt only their fake rules or call lists, no weaker expectation. Pause itself has no test (`fake` skips it), verifier reads the code.
+  - Tests (steps 1-6, there already): `role.rs`: each entry's command with and without model and effort, per permission choice; shell round trip for opencode of quotes, `$`, backticks, backslashes, line breaks; every `EXPERT_AGENTS` name has an entry; `tools:` line is there and has `run_command`. Existing claude tests stay green unchanged. Runs of `ask` with agy: task 6.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert_ask --test role --test role_start`).
 
 - [ ] 3 Codex entry, one TOML quoting function
@@ -156,8 +162,9 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## After the tasks
 
-Coordinator: full suites, push, review. Then foreman's real runs, before merge (R5.1, R5.2), one per new agent, steps in design "Real runs before merge". OpenCode's run waits for the human's answer in thread th_6f46c620d6. A failing agent: tell foreman, never drop it (R5.3).
+Coordinator: full suites, push, review. Then foreman's real runs, before merge (R5.1, R5.2), one per new agent, steps in design "Real runs before merge". OpenCode's run (TC6) uses the human's default model and runs on the reviewed head like TC5 and TC7, it waits for nobody. A failing agent: tell foreman, never drop it (R5.3).
 
 ## Changelog
 
 - 2026-12-26: first draft. Foreman notes folded: D8 checked for claude (task 1 step 4), killed ask tested once (task 6), 1 and 2 start on approval.
+- 2026-12-26: design D9a folded into task 2 as steps 7-10 with test `first_question_lost`, `consult.rs` (model) added to its Files. OpenCode's real run no longer waits for the human.
