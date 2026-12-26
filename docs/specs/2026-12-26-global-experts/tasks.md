@@ -145,7 +145,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: Playwright `experts.spec.ts`: global chosen, New, then row shown; no project; copy, and copy refused for a taken name; list updates after resync; axe on list and Copy window, desktop and phone.
   - Gate: Web gate (vitest `src/system/Experts.test.tsx`; Playwright `experts.spec.ts settings.spec.ts`).
 
-- [ ] 7 Web: chat label, then compare every design picture
+- [x] 7 Web: chat label, then compare every design picture
   - Deps: 6
   - Files: web/src/item/ExpertChats.tsx, web/src/item/ExpertChats.test.tsx, web/src/item/expert-chats.css, web/src/system/Experts.tsx, web/src/system/ExpertForm.tsx, web/src/system/experts.css, web/src/system/settings.css, web/e2e/fake/fixtures.ts, web/e2e/expert-chats.spec.ts, web/scripts/size-limits.mjs
   - Agent: claude:claude-opus-5-5:medium
