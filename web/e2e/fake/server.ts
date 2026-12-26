@@ -767,7 +767,7 @@ export async function startFake(opts: {
     const b = body as { op?: string; expert?: string } | null;
     if (b?.op !== "unassign" || typeof b.expert !== "string") return badRequest("op");
     if (["done", "abandoned"].includes(view(id).status))
-      return { status: 409, body: fx.ruleError("item-terminal") };
+      return { status: 409, body: fx.ruleError("expert-item-closed") };
     const v = expertsOf(id);
     if (!v.assigned.some((a) => a.expert === b.expert))
       return { status: 409, body: fx.ruleError({ "expert-not-assigned": { name: b.expert } }) };

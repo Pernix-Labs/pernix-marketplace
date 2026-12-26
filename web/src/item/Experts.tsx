@@ -4,11 +4,11 @@ import type { AssignedExpert, ExpertAvailability, ItemPart, SuggestedExpert } fr
 import { call, refusal } from "../client/http";
 import { useItemExperts, useLive } from "../live";
 import { Link } from "../router";
-import { agentLabel } from "../text/labels";
+import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { RECONNECT, readOnlyText } from "../threads/title";
 import { hhmm } from "../time";
-import { Avatar } from "../ui/Avatar";
+import { Avatar, logoFor } from "../ui/Avatar";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
@@ -118,7 +118,7 @@ export function Experts({ view }: PartProps) {
           </Button>
         )}
         <Button
-          variant="secondary"
+          variant="ghost"
           size={size}
           disabled={!!off || busy === a.expert}
           onClick={() => void unassign(a.expert)}
@@ -130,9 +130,20 @@ export function Experts({ view }: PartProps) {
 
   return (
     <section class="px-panel px-ex" aria-label={TITLE}>
-      <header class="px-panel__head">
+      <header class="px-panel__head px-ex__top">
         <h2 class="px-panel__title">{TITLE}</h2>
+        {!none && !closed && (
+          <Button
+            variant="secondary"
+            size={size}
+            disabled={!!assignOff}
+            onClick={() => openAssign()}
+          >
+            Assign an expert
+          </Button>
+        )}
       </header>
+      {!none && !closed && assignOff && <p class="px-ex__empty">{assignOff}</p>}
       <div class="px-ex__group">
         <h3 class="px-ex__head">
           Assigned
@@ -146,12 +157,15 @@ export function Experts({ view }: PartProps) {
               const mark = a.state === "here" ? cantRun(avail[a.agent], a.agent) : null;
               return (
                 <li key={a.expert} class="px-ex__row" data-expert={a.expert}>
-                  <Avatar name={a.agent} agent={a.agent} size="sm" />
                   <div class="px-ex__text">
-                    <span class="px-ex__name">{a.name}</span>
-                    <span class="px-ex__meta">
-                      {agentLabel(a.agent)} · {PART[a.part]}
+                    <span class="px-ex__line">
+                      <span class="px-ex__name">{a.name}</span>
+                      <span class="px-ex__agent">
+                        <Avatar name={agentLabel(a.agent)} agent={logoFor(a.agent)} size="sm" />
+                        {modelLabel(a.agent, a.model)}
+                      </span>
                     </span>
+                    <span class="px-ex__meta">{PART[a.part]}</span>
                     {a.state === "removed-project" ? (
                       <span class="px-ex__meta">Removed from the project</span>
                     ) : (
@@ -167,25 +181,19 @@ export function Experts({ view }: PartProps) {
         )}
       </div>
       {suggested.length > 0 && (
-        <div class="px-ex__group">
+        <div class="px-ex__group px-ex__group--sug">
           <h3 class="px-ex__head">
             Suggested<span class="px-ex__count">{suggested.length}</span>
           </h3>
           <ul class="px-ex__list">
             {suggested.map((s) => (
               <li key={s.expert} class="px-ex__row px-ex__row--sug" data-suggested={s.expert}>
-                <Avatar name={s.agent} agent={s.agent} size="sm" />
                 <div class="px-ex__text">
                   <span class="px-ex__name">{s.name}</span>
                   <span class="px-ex__meta">{`The ${s.reason.in} mentions ${s.reason.word}.`}</span>
                 </div>
                 <div class="px-ex__btns">
-                  <Button
-                    variant="secondary"
-                    size={size}
-                    disabled={!!off}
-                    onClick={() => openAssign()}
-                  >
+                  <Button variant="ghost" size={size} disabled={!!off} onClick={() => openAssign()}>
                     Assign
                   </Button>
                 </div>
@@ -199,24 +207,10 @@ export function Experts({ view }: PartProps) {
           {err}
         </p>
       )}
-      {none ? (
+      {none && (
         <p class="px-ex__empty">
           No experts yet. Add one in <Link href="/settings#px-set-experts">Settings</Link>.
         </p>
-      ) : (
-        !closed && (
-          <div class="px-ex__foot">
-            <Button
-              variant="secondary"
-              size={size}
-              disabled={!!assignOff}
-              onClick={() => openAssign()}
-            >
-              Assign an expert
-            </Button>
-            {assignOff && <p class="px-ex__empty">{assignOff}</p>}
-          </div>
-        )
       )}
     </section>
   );
