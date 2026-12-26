@@ -47,6 +47,18 @@ sequenceDiagram
 - **Stop**: `pernix expert stop` or the dialog's Stop; pernixd closes the recorded terminal (`terminal.close`). Exit 53 when the agent, terminal or turn is gone.
 - **Verify**: every blockquote whose first line is `**Consulted** <name>, \`cs_<10 hex>#<turn>\``; the quote, whitespace collapsed and split on `…`, must occur in order in the recorded answer. Exit 13 unless all are verified.
 
+## Global experts
+
+A global expert is one expert for all projects on this computer. It is an `expert` project event with the project key `global` (`settings::global_key`), kept in `<data>/settings.json` under `experts`: an array, oldest first, every change with `by`, `at` and `reason`. Nothing is written to a repo. Sync is by copy only (`pernix expert copy`).
+
+- **Storage**: an entry that can't be read is logged and kept, and the next save keeps it. An `experts` value that is not an array is logged, gives no global experts, and refuses writes. A pernixd of v0.0.28 ignores the key and keeps it on save.
+- **Lookup**: `pernix_rules::expert::find` (pure), served by `GET /api/experts` with `?item=<id>`, `?project=<key>` or `?scope=global`. Order: the live project expert of the item's project, else the live global expert here, else an expert that the item's record shows only on another computer. Two live experts of one scope are `Ambiguous` and never fall through.
+- **Elsewhere**: a global `started` line is from another computer when its `rev` is not in the global history here and its `machine` is not this clone's name. The machine name alone is no test, because each data clone has its own. `rev` alone is no test either: a lost `settings.json` would show this computer as another.
+- **rev**: a global `started` line carries `rev`, the id of the expert's last add or edit event. `ConsultPost::Started` requires it for a global expert and answers 400 without it. The global history keeps every event, so `rev` finds the expert after a rename, edit or removal.
+- **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
+- **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
+- **Protocol**: `PROTOCOL` 13 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
+
 ## Prompt box
 
 `POST /api/experts/draft {prompt, form}`: the open request is the run. No run id, no stop route.
@@ -64,5 +76,5 @@ No store `SCHEMA` bump and no write gate (D10): `experts.jsonl` and `consultatio
 ## Limits
 
 - Expert agent `claude` only, and not on Windows.
-- Project experts only. Global experts, the item Experts panel, required consultation, other agents and a setting for the prompt-box agent are later items.
+- Global experts never sync between computers (copy into a project is the way). The item Experts panel, assigning a global expert, required consultation, other agents and a setting for the prompt-box agent are later items.
 - The write guard is in the `pernix` CLI, keyed on `PERNIX_EXPERT_RUN` that the start command sets (D9), not in pernixd.
