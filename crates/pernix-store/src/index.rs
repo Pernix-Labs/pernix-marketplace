@@ -592,9 +592,11 @@ impl Index {
 /// Whether the history at `path` has an `op: priority` line to `medium` (see `legacy_priority`).
 fn medium_line(path: &Path) -> bool {
     fs::read_to_string(path).is_ok_and(|t| {
+        // The writer is compact serde_json with the tag `op`: a priority line holds this text.
         t.lines().any(|l| {
-            serde_json::from_str::<serde_json::Value>(l)
-                .is_ok_and(|v| v["op"] == "priority" && v["to"] == "medium")
+            l.contains(r#""op":"priority""#)
+                && serde_json::from_str::<serde_json::Value>(l)
+                    .is_ok_and(|v| v["op"] == "priority" && v["to"] == "medium")
         })
     })
 }
