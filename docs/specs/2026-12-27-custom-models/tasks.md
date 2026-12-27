@@ -207,7 +207,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Web gate, vitest `src/assign/matrix.test.ts`, e2e `assign.spec.ts choose-agent.spec.ts`.
   - Acceptance: tests green; size check passes without raising a line and without adding to the entry's static graph (else ask with numbers).
 
-- [ ] 7.2 Web: Settings Models section and e2e spec
+- [x] 7.2 Web: Settings Models section and e2e spec
   - Deps: 7.1
   - Files: web/src/system/OwnModels.tsx, web/src/system/SettingsPage.tsx, web/src/system/settings.css, web/e2e/own-models.spec.ts
   - Agent: claude:claude-haiku-5-5:high
