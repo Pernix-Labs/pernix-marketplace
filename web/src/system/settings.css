@@ -411,6 +411,10 @@
 .px-set__models + .px-set__models {
   border-top: 1px solid var(--hairline);
 }
+.px-set__models .px-set__main {
+  min-height: 0;
+  padding: var(--space-1) 0;
+}
 .px-set__model-agent {
   margin: 0;
   color: var(--ink);
