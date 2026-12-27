@@ -6,12 +6,14 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use pernix_model::Millis;
 use pernix_model::text::{
     DispatchId, Handle, TaskId, parse_dispatch_id, parse_handle, parse_task_id,
 };
 use pernix_model::wire::Placement;
+use pernix_rules::consult::{AgentRow, RowState};
 use serde_json::Value;
 
 use crate::Env;
@@ -524,6 +526,125 @@ pub fn task_list(exe: &Path, timeout: Duration) -> Result<HashMap<TaskId, Box<st
         }
     }
     Ok(out)
+}
+
+// ---- D9a: the first question, shared with role start ----
+
+/// The pause a fresh terminal of `agent` takes after idle, before its first question. No signal
+/// says the input box takes text: opencode reports idle and its boot row before the box is
+/// ready, and a question sent then is lost. Zero in `fake` builds: no fixed waits in tests.
+pub(crate) fn settle(agent: &str) -> Duration {
+    crate::role::expert_agent(agent)
+        .filter(|_| !cfg!(feature = "fake"))
+        .map_or(Duration::ZERO, |a| a.settle)
+}
+
+/// The fields of a `worktree ps` agent row the turn rule reads.
+pub(crate) struct Row {
+    pub(crate) state: String,
+    address: String,
+    pub(crate) started: i64,
+    pub(crate) last: String,
+    kind: Option<String>,
+    message: Option<String>,
+}
+
+impl Row {
+    pub(crate) fn rule(&self) -> AgentRow<'_> {
+        AgentRow {
+            address: &self.address,
+            state: RowState::parse(&self.state),
+            state_started_at: Millis(self.started),
+            last_assistant_message: &self.last,
+            program_kind: self.kind.as_deref(),
+            program_message: self.message.as_deref(),
+        }
+    }
+}
+
+/// The `orca worktree ps --json` agent row of terminal `h`; None when absent or unread.
+pub(crate) fn ps_row(exe: &Path, h: &str) -> Option<Row> {
+    let v = orca_json(
+        exe,
+        &["worktree", "ps", "--json"].map(OsStr::new),
+        ORCA_CALL_KILL,
+    )
+    .ok()?;
+    let rows = v.pointer("/result/worktrees")?.as_array()?;
+    let a = rows
+        .iter()
+        .filter_map(|w| w["agents"].as_array())
+        .flatten()
+        .find(|a| a["address"] == h)?;
+    let s = |k: &str| a[k].as_str().map(str::to_owned);
+    Some(Row {
+        state: s("state")?,
+        address: h.to_owned(),
+        started: a["stateStartedAt"].as_i64().unwrap_or(0),
+        last: s("lastAssistantMessage").unwrap_or_default(),
+        kind: a
+            .pointer("/programStatus/kind")
+            .and_then(Value::as_str)
+            .map(Into::into),
+        message: a
+            .pointer("/programStatus/message")
+            .and_then(Value::as_str)
+            .map(Into::into),
+    })
+}
+
+/// The turn has not begun: the row is still the `done` from before the send at `sent_at`.
+pub(crate) fn old_done(row: &Row, sent_at: Millis) -> bool {
+    row.state == "done" && row.started <= sent_at.0
+}
+
+/// Orca's own wait for the expert's idle prompt, and our kill after it.
+pub(crate) const IDLE_MS: u128 = 60_000;
+/// The shortest bounded idle wait near `--wait` (review R2-6).
+pub(crate) const IDLE_MIN_MS: u128 = 5_000;
+/// A turn not begun this long after the send may be a lost question.
+pub(crate) const LOST_AFTER_MS: i64 = 10_000;
+/// The kill of a `terminal wait` call: its own timeout plus this.
+pub(crate) const IDLE_KILL_MARGIN: Duration = Duration::from_secs(10);
+
+/// The [`settle`] pause of `agent`, in steps of the caller's `sleep`, which returns true when the
+/// caller is gone; then this returns true at once.
+pub(crate) fn pause(agent: &str, mut sleep: impl FnMut() -> bool) -> bool {
+    let until = Instant::now() + settle(agent);
+    while Instant::now() < until {
+        if sleep() {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) enum Lost {
+    Yes,
+    /// The idle wait names a `blockedReason`: `waiting` as expert-agents D9.
+    Waiting(String),
+    No,
+}
+
+/// The question sent at `sent_at` got lost when, in this order, more than 10 s have passed by
+/// `now`, Orca says the agent is idle and nothing blocks it, and its row read again is still an
+/// old `done`. Anything unread or unclear goes on. `until`: the caller's `--wait` deadline.
+pub(crate) fn lost(exe: &Path, h: &str, sent_at: Millis, now: Millis, until: Instant) -> Lost {
+    if now.0 - sent_at.0 <= LOST_AFTER_MS {
+        return Lost::No;
+    }
+    let left = until.saturating_duration_since(Instant::now()).as_millis();
+    let ms = left.clamp(IDLE_MIN_MS, IDLE_MS);
+    let kill = Duration::from_millis(u64::try_from(ms).unwrap_or(u64::MAX)) + IDLE_KILL_MARGIN;
+    match terminal_wait(exe, h, ms, kill) {
+        Ok(None) => {}
+        Ok(Some(why)) => return Lost::Waiting(why.into()),
+        Err(_) => return Lost::No,
+    }
+    match ps_row(exe, h) {
+        Some(row) if old_done(&row, sent_at) => Lost::Yes,
+        _ => Lost::No,
+    }
 }
 
 #[cfg(test)]

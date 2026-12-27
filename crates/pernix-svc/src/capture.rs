@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use crate::paths::Os;
 
 /// Tools the daemon spawns, in lookup order. `claude` runs the experts and the prompt box
-/// (expert-settings D2); `codex` is the second agent of AI help (assist-agent D3). They come
-/// last so the other tools keep their dirs.
-const TOOLS: [&str; 5] = ["orca", "git", "gh", "claude", "codex"];
+/// (expert-settings D2); `codex` is the second agent of AI help (assist-agent D3); `agy` checks
+/// sign-in for experts (expert-agents D6). They come last so the other tools keep their dirs.
+const TOOLS: [&str; 6] = ["orca", "git", "gh", "claude", "codex", "agy"];
 
 fn defaults(os: Os) -> &'static [&'static str] {
     match os {
@@ -19,7 +19,7 @@ fn defaults(os: Os) -> &'static [&'static str] {
     }
 }
 
-/// Dirs of the first `orca`, `git`, `gh`, `claude`, `codex` on `installer_path` (as found, no
+/// Dirs of the first `orca`, `git`, `gh`, `claude`, `codex`, `agy` on `installer_path` (as found, no
 /// realpath, so symlinked app dirs survive upgrades), minus the OS defaults, deduped, then the
 /// defaults. `None` when no hit lies outside the defaults (the definition then sets no `PATH`),
 /// and on Windows (Task Scheduler and `Run` get no env).

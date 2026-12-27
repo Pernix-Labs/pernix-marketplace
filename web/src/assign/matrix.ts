@@ -166,19 +166,22 @@ export const savedOf = (v: ItemView): Saved => ({
   effort: v.effort ?? "",
 });
 
-/** R2.1: one read per mount, no polling; a failed read keeps the last matrix. */
-export function useMatrix() {
+/** R2.1: one read per mount, no polling; a failed read keeps the last matrix. `read` false: no
+ * read, for a part handed its parent's state. */
+export function useMatrix(read = true) {
   const [s, setS] = useState<{ m: AgentMatrixView | null; failed: boolean }>({
     m: null,
     failed: false,
   });
-  const read = useCallback(() => {
+  const load = useCallback(() => {
     setS((x) => ({ ...x, failed: false }));
     void agents().then((r) => {
       if (r.ok) last = r.value;
       setS((x) => (r.ok ? { m: r.value, failed: false } : { ...x, failed: true }));
     });
   }, []);
-  useEffect(read, []);
-  return { ...s, retry: read };
+  useEffect(() => {
+    if (read) load();
+  }, []);
+  return { ...s, retry: load };
 }

@@ -37,6 +37,7 @@ export function MatrixPickers({
   aim = false,
   asGiven = false,
   only,
+  matrix,
 }: {
   values: Saved;
   saved: Saved;
@@ -49,8 +50,11 @@ export function MatrixPickers({
   asGiven?: boolean;
   /** Agents offered in the list; all of Orca's when absent. */
   only?: readonly string[];
+  /** The parent's `useMatrix()`, so its Retry refreshes the parent too; own read when absent. */
+  matrix?: ReturnType<typeof useMatrix>;
 }) {
-  const { m, failed, retry } = useMatrix();
+  const own = useMatrix(!matrix);
+  const { m, failed, retry } = matrix ?? own;
   const agentField = useRef<HTMLDivElement>(null);
   const aimed = useRef(false);
   useEffect(() => {
@@ -68,8 +72,8 @@ export function MatrixPickers({
   const label = (os: SelectOption[], x: string) => os.find((o) => o.value === x)?.label ?? x;
   // R2.8: until the list is read, the selects show the held values read-only.
   const ro = (k: Key) => ({ ...state[k], readOnly: state[k].readOnly || !l });
-  const fixed = (k: Key, text: string, helper: string | undefined) => (
-    <div data-field={k}>
+  const fixed = (k: Key, text: string, helper: string | undefined, locked = false) => (
+    <div data-field={k} data-locked={locked ? "" : undefined}>
       <Select
         label={fieldKeyLabel(k)}
         options={[{ value: "", label: text }]}
@@ -122,8 +126,8 @@ export function MatrixPickers({
       </div>
       {l?.agentOnly ? (
         <>
-          {fixed("model", AGENT_ONLY, noModels(label(l.agents, v.agent)))}
-          {fixed("effort", AGENT_ONLY, state.effort.helper)}
+          {fixed("model", AGENT_ONLY, noModels(label(l.agents, v.agent)), true)}
+          {fixed("effort", AGENT_ONLY, state.effort.helper, true)}
         </>
       ) : (
         <>

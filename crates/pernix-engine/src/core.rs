@@ -474,6 +474,9 @@ pub struct Core {
     waits: crate::waits::Waits,
     /// `terminal.close` writer for expert terminals (D16), made on first use.
     pub(crate) closer: Option<crate::consult::Closer>,
+    /// Whether a pid runs, for the sweep of expert agent files (expert-agents D3). Default: every
+    /// pid runs, so nothing is deleted until the daemon sets its probe.
+    pub(crate) pid_alive: Arc<dyn Fn(u32) -> bool + Send + Sync>,
     /// Each read item's `experts.jsonl` lines (it_6ecb454421 D2), memory only: kept by every
     /// read, append and merge of the file, so a warm item read never opens it.
     pub(crate) expert_lines: HashMap<ItemId, Vec<pernix_model::ExpertAssignLine>>,
@@ -839,6 +842,7 @@ impl Core {
             consults: crate::consult::Consults::default(),
             waits: crate::waits::Waits::default(),
             closer: None,
+            pid_alive: Arc::new(|_| true),
             expert_lines: HashMap::new(),
             start_lines: HashMap::new(),
             last_wait: HashMap::new(),
@@ -1144,6 +1148,11 @@ impl Core {
     pub fn set_assignees(&mut self, a: crate::verify::Assignees) {
         self.assignees = a;
         self.note_assignees();
+    }
+
+    /// The daemon's pid probe for the expert agent file sweep (expert-agents D3).
+    pub fn set_pid_alive(&mut self, alive: Arc<dyn Fn(u32) -> bool + Send + Sync>) {
+        self.pid_alive = alive;
     }
 
     fn derive_ids(&mut self, ids: &[ItemId], seen_too: bool) {

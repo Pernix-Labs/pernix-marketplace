@@ -33,8 +33,6 @@ import {
 import { Line } from "./Row";
 import "./experts.css";
 
-// Mirrors EXPERT_AGENTS in crates/pernix-model/src/expert.rs.
-const EXPERT_AGENTS = ["claude"];
 const UNSAVED = "Your changes to this expert are not saved.";
 const ABOUT_HELP = "Agents read the name and this line to pick whom to ask.";
 const INSTRUCTIONS_HELP =
@@ -42,6 +40,8 @@ const INSTRUCTIONS_HELP =
 const PROMPT_HELP = "AI fills in the form. You can change anything before you save.";
 const NOTHING = "Nothing changed. What you entered stays.";
 const LOST = "Lost the connection to Pernix. Try again.";
+const NO_EXPERT_AGENT =
+  "No expert agent is installed on this computer. Install Claude, Codex, OpenCode or Antigravity.";
 const FILL_FAILED = "Couldn't fill in the form. Try again or fill it in yourself.";
 // Each text names the agent the reply line carries, which is the agent that ran (assist-agent D11).
 const REPLY_ERRORS: Record<string, (agent: string) => string> = {
@@ -72,6 +72,12 @@ export function fillFailed(
     );
   if (f.type === "api" && f.error.kind === "ai-help-agent")
     return `AI help no longer works with ${unavailable(f.error.detail)}. Choose another agent in Settings.`;
+  if (
+    f.type === "api" &&
+    "unavailable" in f.error.detail &&
+    f.error.detail.unavailable.reason === "expert-agents"
+  )
+    return NO_EXPERT_AGENT;
   if (f.type === "api" && f.error.kind === "draft-busy")
     return "Another fill-in is running. Try again when it ends.";
   return f.type === "api" ? FILL_FAILED : LOST;
@@ -122,11 +128,13 @@ export function ExpertForm({
   const form = useRef(newKey());
   const runRow = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
-  const { m } = useMatrix();
+  const matrix = useMatrix();
+  const { m } = matrix;
+  // The default agent must be one Orca's matrix marks `expert` (EXPERT_AGENTS in pernix-model).
   useEffect(() => {
-    if (!isNew) return;
+    if (!isNew || !m) return;
     void roleAgents().then((r) => {
-      if (!r.ok || !EXPERT_AGENTS.includes(r.value.builtIn.agent)) return;
+      if (!r.ok || !m.agents.some((a) => a.name === r.value.builtIn.agent && a.expert)) return;
       const b = r.value.builtIn;
       const p = { agent: b.agent, model: b.model ?? "", effort: b.effort ?? "" };
       setPreset(p);
@@ -142,7 +150,7 @@ export function ExpertForm({
             },
       );
     });
-  }, []);
+  }, [m]);
   const [helpAgent, setHelpAgent] = useState<string | null>(null);
   useEffect(() => {
     if (!isNew) return;
@@ -225,7 +233,7 @@ export function ExpertForm({
     const r = await write(cmd, newKey());
     if (r.ok) return onSaved(r.value.summary);
     setBusy(false);
-    setErr(refused(r.fail));
+    setErr(refused(r.fail, body.agent.agent));
   };
 
   const fieldErr = (k: Key) => (err?.key === k ? err.text : undefined);
@@ -354,7 +362,8 @@ export function ExpertForm({
               effort: { readOnly: !writable, error: fieldErr("effort") },
             }}
             size={size}
-            only={EXPERT_AGENTS}
+            only={m?.agents.filter((a) => a.expert).map((a) => a.name)}
+            matrix={matrix}
             onChange={(patch) => update((x) => pick(x, patch))}
           />
         </div>
