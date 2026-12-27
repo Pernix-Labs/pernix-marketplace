@@ -275,7 +275,7 @@ describe("notice precedence", () => {
     );
     const s = html(n?.title as VNode);
     expect(s).toContain('aria-label="Focus terminal term_8ca9cf0a"');
-    expect(s).toContain('aria-label="Copy term_8ca9cf0a"');
+    expect(s).toContain('aria-label="Copy handle"');
     expect(text(n?.body)).toBe("“Superseded by it_c41d9e2b07.” This item is read-only.");
   });
   test("dropped: Abandoned by, the date and the quoted reason stay", () => {
