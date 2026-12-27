@@ -3162,6 +3162,60 @@ impl Core {
         Ok(self.role_agents_global())
     }
 
+    /// `GET /api/settings/models`: the saved names of every own-model agent, in table order.
+    pub fn own_models_view(&self) -> wire::OwnModelsView {
+        let agents = pernix_model::own_model::OWN_MODELS
+            .iter()
+            .map(|row| wire::OwnModelNames {
+                agent: row.agent.into(),
+                names: self
+                    .settings
+                    .own_models
+                    .get(row.agent)
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+            .collect();
+        wire::OwnModelsView { agents }
+    }
+
+    /// Saves a name for an own-model agent (custom-models R2.2, R2.3): the human, or the foreman
+    /// with the human's quote.
+    pub fn set_own_model(
+        &mut self,
+        req: &wire::OwnModelChange,
+        actor: &Actor,
+    ) -> Result<wire::OwnModelsView, CoreError> {
+        Self::check_global_set(
+            actor,
+            req.quote.as_deref(),
+            pernix_model::Action::SetRoleAgent,
+        )?;
+        let mut next = self.settings.clone();
+        settings::add_own_model(&mut next, &req.agent, &req.name).map_err(CoreError::Rule)?;
+        self.save_settings(next)?;
+        Ok(self.own_models_view())
+    }
+
+    /// Forgets a saved name (custom-models R2.4): the human, or the foreman with the human's
+    /// quote. A name not saved changes nothing.
+    pub fn remove_own_model(
+        &mut self,
+        req: &wire::OwnModelChange,
+        actor: &Actor,
+    ) -> Result<wire::OwnModelsView, CoreError> {
+        Self::check_global_set(
+            actor,
+            req.quote.as_deref(),
+            pernix_model::Action::SetRoleAgent,
+        )?;
+        let mut next = self.settings.clone();
+        if settings::remove_own_model(&mut next, &req.agent, &req.name) {
+            self.save_settings(next)?;
+        }
+        Ok(self.own_models_view())
+    }
+
     /// `GET /api/settings/ai-help` (assist-agent D5).
     pub fn ai_help_view(&self) -> wire::AiHelpView {
         wire::AiHelpView {

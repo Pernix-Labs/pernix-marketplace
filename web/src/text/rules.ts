@@ -554,6 +554,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return assertNever(c, fallback);
     }
   }
+  if ("model-not-known" in e)
+    return `Model name not known on this computer yet: ${e["model-not-known"].token}`;
   // A listen, consult or AI help refusal's daemon message is its text (listen-addresses DD7,
   // experts, assist-agent D6).
   if ("dag" in e || "listen" in e || "consult" in e || "ai-help" in e || "own-model" in e)
