@@ -49,7 +49,7 @@
   }
 }
 
-/* Copyable: the button always keeps its space; it shows on hover or focus, and always on touch. */
+/* Copyable: the button always keeps its space; it shows on hover or focus, and always on touch or with `shown`. */
 .px-copyable {
   display: inline-flex;
   align-items: center;
