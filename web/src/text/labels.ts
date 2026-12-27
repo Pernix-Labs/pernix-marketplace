@@ -209,6 +209,12 @@ export function modelLabel(agent: string, model: string | null | undefined): str
   return m;
 }
 
+/** D21: agent name, then its model; the model is left out when none or `default`. */
+export const agentModel = (agent: string, model: string | null | undefined) =>
+  model && model !== "default"
+    ? `${agentLabel(agent)} · ${modelLabel(agent, model)}`
+    : agentLabel(agent);
+
 /** Shown for a missing value (priority, size, category, history `from`). */
 export const NOT_SET = "Not set";
 

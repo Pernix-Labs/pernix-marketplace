@@ -265,7 +265,7 @@ test("design strings (01 Move to, 09 Failed precondition)", () => {
     assignee: { agent: { handle: "term_1", agent: "claude", model: "opus-5.5" } },
     deps: [{ target: "it_e2d94a0c6b", until: "implement", addedAt: 0 }],
   };
-  expect(preText("assignee-resolved", { item: it })).toBe("An assignee: claude · opus-5.5");
+  expect(preText("assignee-resolved", { item: it })).toBe("An assignee: Claude · Opus 5.5");
   expect(preText("implement-edges", { item: it })).toBe(
     "it_e2d94a0c6b implemented (dependency, until implement)",
   );
