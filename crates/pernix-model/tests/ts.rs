@@ -18,13 +18,13 @@ use pernix_model::wire::{
     AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag,
     ConsultSessionView, Error, ErrorDetail, EventView, EventsQuery, ExpertAvailability,
     ExpertDraft, FinishMessage, FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound,
-    LoginRequest, LoginsRequest, MarkRead, MessageEvent, Messages, Notes, OwnLogins, PairLink,
-    PairRequest, PauseRequest, Pauses, ProjectCommand, ProjectEventView, ProjectView,
-    ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
-    RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits,
-    SessionExchange, SessionToken, SetAiHelp, SetAutoApproveDefault, SetAutoMergeDefault,
-    SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage, SystemStatus, TasksCheck,
-    WatchAck, WatchHello, WatchLine,
+    LoginRequest, LoginsRequest, MarkRead, MessageEvent, Messages, Notes, OwnLogins,
+    OwnModelChange, OwnModelsView, PairLink, PairRequest, PauseRequest, Pauses, ProjectCommand,
+    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
+    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents,
+    SealChanges, SearchHits, SessionExchange, SessionToken, SetAiHelp, SetAutoApproveDefault,
+    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage,
+    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -114,6 +114,8 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ExpertAvailability,
         ItemExperts,
         MissingExperts,
+        OwnModelsView,
+        OwnModelChange,
     );
     all!(ExpertLookup<'static>);
     let dir = root.join(API);
@@ -710,11 +712,14 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal };"#,
         ),
         ("Action.ts", r#" | "record-closed";"#),
         ("Pre.ts", r#" | "pr-not-linked";"#),
-        ("PreFailure.ts", r#" | "pr-linked";"#),
+        (
+            "PreFailure.ts",
+            r#" | "pr-linked" | { "own-model": { kind: "pattern" | "effort" | "suffix", } };"#,
+        ),
         (
             "FlagReason.ts",
             r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled" | "agent-unreachable" | { "expert-waiting": string };"#,
@@ -750,13 +755,14 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal }"#,
             &[
                 r#"import type { AiHelpRefusal } from "./AiHelpRefusal";"#,
                 r#"import type { ConsultRefusal } from "./ConsultRefusal";"#,
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
                 r#"import type { MessageRefusal } from "./MessageRefusal";"#,
+                r#"import type { OwnModelRefusal } from "./OwnModelRefusal";"#,
             ][..],
         ),
         ("TextError.ts", "", &[]),

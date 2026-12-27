@@ -1582,6 +1582,7 @@ fn agent_matrix_and_start_route() {
                         is_default: true,
                         efforts: vec![Effort::Low, Effort::parse("xhigh").unwrap()],
                         recommended: true,
+                        saved: false,
                     },
                     ModelEntryView {
                         id: "haiku-5-5",
@@ -1589,8 +1590,10 @@ fn agent_matrix_and_start_route() {
                         is_default: false,
                         efforts: vec![],
                         recommended: false,
+                        saved: false,
                     },
                 ],
+                own: None,
             },
             AgentEntryView {
                 name: "opencode",
@@ -1598,6 +1601,7 @@ fn agent_matrix_and_start_route() {
                 is_default: false,
                 expert: false,
                 models: vec![],
+                own: None,
             },
         ],
     };

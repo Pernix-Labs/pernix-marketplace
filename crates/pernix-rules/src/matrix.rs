@@ -74,7 +74,7 @@ impl Matrix {
     pub fn placeholder() -> Matrix {
         let model = |id: &str, is_default| {
             Some(ModelEntry {
-                id: InlineStr::new(id)?,
+                id: ModelName::new(id)?,
                 label: id.into(),
                 is_default,
                 efforts: Box::new([Effort::Low, Effort::Medium, Effort::High]),

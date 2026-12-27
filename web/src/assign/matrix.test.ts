@@ -23,6 +23,7 @@ const m: AgentMatrixView = {
       label: "Codex",
       isDefault: false,
       expert: false,
+      own: null,
       models: [
         {
           id: "gpt-5",
@@ -30,16 +31,25 @@ const m: AgentMatrixView = {
           isDefault: true,
           efforts: ["high", "low"],
           recommended: false,
+          saved: false,
         },
-        { id: "mini", label: "Mini", isDefault: false, efforts: [], recommended: true },
+        {
+          id: "mini",
+          label: "Mini",
+          isDefault: false,
+          efforts: [],
+          recommended: true,
+          saved: false,
+        },
       ],
     },
-    { name: "agy", label: "Antigravity", isDefault: true, expert: false, models: [] },
+    { name: "agy", label: "Antigravity", isDefault: true, expert: false, own: null, models: [] },
     {
       name: "claude",
       label: "Claude",
       isDefault: false,
       expert: true,
+      own: null,
       models: [
         {
           id: "sonnet",
@@ -47,8 +57,16 @@ const m: AgentMatrixView = {
           isDefault: false,
           efforts: ["medium"],
           recommended: false,
+          saved: false,
         },
-        { id: "opus", label: "Opus", isDefault: true, efforts: ["max", "low"], recommended: true },
+        {
+          id: "opus",
+          label: "Opus",
+          isDefault: true,
+          efforts: ["max", "low"],
+          recommended: true,
+          saved: false,
+        },
       ],
     },
   ],

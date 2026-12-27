@@ -1385,6 +1385,8 @@ pub struct AgentEntryView<'a> {
     pub expert: bool,
     #[serde(borrow)]
     pub models: Vec<ModelEntryView<'a>>,
+    /// Set for an own-model agent: what its names take (custom-models D15).
+    pub own: Option<OwnModelView>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1398,6 +1400,52 @@ pub struct ModelEntryView<'a> {
     pub is_default: bool,
     pub efforts: Vec<Effort>,
     pub recommended: bool,
+    /// A name the human saved for its agent (`ownModels`), not one Orca lists.
+    pub saved: bool,
+}
+
+/// What an own-model agent takes, for its name field (custom-models D1, D15). `efforts` empty
+/// for OpenCode.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnModelView {
+    pub placeholder: String,
+    pub hint: String,
+    pub pattern: String,
+    pub efforts: Vec<Effort>,
+}
+
+/// The saved names of one own-model agent, in order of adding. Inline in `OwnModelsView`: no
+/// file of its own.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnModelNames {
+    pub agent: String,
+    pub names: Vec<String>,
+}
+
+/// `GET /api/settings/models`, and the answer of `POST` and `DELETE` (custom-models D20).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnModelsView {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub agents: Vec<OwnModelNames>,
+}
+
+/// `POST` (add) or `DELETE` (remove) `/api/settings/models`. The human, or the foreman with the
+/// human's `quote` (custom-models D20).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OwnModelChange {
+    pub agent: Box<str>,
+    pub name: Box<str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quote: Option<Box<str>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

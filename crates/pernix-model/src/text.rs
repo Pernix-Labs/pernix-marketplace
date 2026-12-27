@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use core::fmt;
 
 use crate::id::decode_hex;
+use crate::models;
 
 /// Text field a validator checks. Named in every `TextError`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -88,8 +89,6 @@ impl<const N: usize> fmt::Display for InlineStr<N> {
 pub type Handle = InlineStr<48>;
 /// `[a-z0-9-]{1,24}`.
 pub type AgentName = InlineStr<24>;
-/// `[a-z0-9.-]{1,32}`.
-pub type ModelName = InlineStr<32>;
 /// `ctx_` + 12 lowercase hex.
 pub type DispatchId = InlineStr<16>;
 /// `task_` + 12 lowercase hex.
@@ -135,10 +134,60 @@ pub fn parse_agent_name(s: &str) -> Result<AgentName, TextError> {
     })
 }
 
+/// Model name (custom-models D3). `Copy`, 33 bytes: the name inline when it has the old shape
+/// `[a-z0-9.-]{1,32}`, else the token of the name (`models::intern`). `as_str` and `Display` give
+/// the name, inside `models::stored` the token.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ModelName(InlineStr<32>);
+
+impl ModelName {
+    /// `parse_model_name` without the reason of a refusal.
+    pub fn new(s: &str) -> Option<Self> {
+        parse_model_name(s).ok()
+    }
+
+    pub fn as_str(&self) -> &str {
+        let stored = self.0.as_str();
+        if models::is_stored() {
+            return stored;
+        }
+        models::name_of(stored).unwrap_or(stored)
+    }
+}
+
+impl fmt::Debug for ModelName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl fmt::Display for ModelName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The old shape `[a-z0-9.-]{1,32}` stays as it is. Any other name of 1-128 printable ASCII
+/// chars without a space is interned and held as its token.
 pub fn parse_model_name(s: &str) -> Result<ModelName, TextError> {
-    shaped(TextField::ModelName, s, "", 1, 32, |c| {
-        c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'.'
-    })
+    let field = TextField::ModelName;
+    if !s.is_empty()
+        && s.len() <= 32
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'.')
+    {
+        return InlineStr::new(s)
+            .map(ModelName)
+            .ok_or(TextError::TooLong { field, max: 32 });
+    }
+    bytes_in(field, s, 1, 128)?;
+    if !s.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err(TextError::Shape { field });
+    }
+    let token = models::intern(s);
+    InlineStr::new(&token)
+        .map(ModelName)
+        .ok_or(TextError::Shape { field })
 }
 
 pub fn parse_dispatch_id(s: &str) -> Result<DispatchId, TextError> {
@@ -437,6 +486,7 @@ impl<const N: usize> Serialize for InlineStr<N> {
 }
 
 crate::ts_as!([const N: usize] InlineStr<N> => String);
+crate::ts_as!(ModelName => String);
 crate::ts_as!(GitSha => String);
 crate::ts_as!(ContentHash => String);
 
@@ -448,7 +498,6 @@ impl<'de, const N: usize> serde::Deserialize<'de> for InlineStr<N> {
             let parsed = match N {
                 48 => parse_handle(s).map(|v| v.as_str().len()),
                 24 => parse_agent_name(s).map(|v| v.as_str().len()),
-                32 => parse_model_name(s).map(|v| v.as_str().len()),
                 16 => parse_dispatch_id(s).map(|v| v.as_str().len()),
                 17 => parse_task_id(s).map(|v| v.as_str().len()),
                 64 => parse_repo_key(s).map(|v| v.as_str().len()),
@@ -457,6 +506,20 @@ impl<'de, const N: usize> serde::Deserialize<'de> for InlineStr<N> {
             };
             parsed.map_err(|e| format!("invalid text: {e:?}"))?;
             Self::new(s).ok_or_else(|| format!("invalid text: not ASCII or over {N} bytes"))
+        }))
+    }
+}
+
+impl Serialize for ModelName {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ModelName {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_str(StrVisitor(|s: &str| {
+            parse_model_name(s).map_err(|e| format!("invalid text: {e:?}"))
         }))
     }
 }
@@ -590,12 +653,13 @@ mod tests {
         let f = TextField::ModelName;
         assert!(parse_model_name("claude-opus-5.5").is_ok());
         assert!(parse_model_name(&"a".repeat(32)).is_ok());
+        assert!(parse_model_name("openrouter/anthropic/claude-sonnet-5.5").is_ok());
         assert_eq!(
-            parse_model_name(&"a".repeat(33)),
-            Err(TooLong { field: f, max: 32 })
+            parse_model_name(&"a".repeat(129)),
+            Err(TooLong { field: f, max: 128 })
         );
         assert_eq!(parse_model_name(""), Err(TooShort { field: f, min: 1 }));
-        assert_eq!(parse_model_name("a_b"), Err(Shape { field: f }));
+        assert_eq!(parse_model_name("a b"), Err(Shape { field: f }));
     }
 
     #[test]
@@ -798,7 +862,7 @@ mod tests {
 
         let m: ModelName = serde_json::from_str("\"claude-opus-5.5\"").unwrap();
         assert_eq!(serde_json::to_string(&m).unwrap(), "\"claude-opus-5.5\"");
-        assert!(serde_json::from_str::<ModelName>("\"Opus\"").is_err());
+        assert!(serde_json::from_str::<ModelName>("\"a b\"").is_err());
         assert!(serde_json::from_str::<Handle>("\"tty_1\"").is_err());
         assert!(serde_json::from_str::<IdemKey>("\"a.b\"").is_err());
         assert!(serde_json::from_str::<RepoKey>("\"a b\"").is_err());
