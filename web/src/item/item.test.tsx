@@ -587,12 +587,12 @@ describe("details", () => {
       />,
     );
     for (const want of [
-      "claude · opus-5.5 · effort medium",
+      "Claude, Opus 5.5, effort medium",
       "pernix",
       "repo-1",
       "pernix/watch",
       "QA, PR",
-      `by you · ${dayTimeText(9)}`,
+      `by you · <span style="white-space:nowrap;">${dayTimeText(9)}</span>`,
       "Auto Approve",
       "Auto Merge",
     ])

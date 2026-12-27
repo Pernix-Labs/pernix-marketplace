@@ -1,7 +1,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CommandKind, EventView, ItemView, SystemStatus } from "../api";
-import { agentLine, dayTimeText, LEVEL, livenessLine, openAssignment } from "../assign/model";
+import { dayTimeText, LEVEL, livenessLine, openAssignment } from "../assign/model";
 import { KINDS } from "../board/Card";
 import type { Keys } from "../client/assign";
 import { locksOf } from "../form/locks";
@@ -9,7 +9,7 @@ import type { FieldKey, FormValues } from "../form/state";
 import { lockedIn, RECONNECT as RECONNECT_SAVE } from "../form/text";
 import { useLive } from "../live";
 import { Link } from "../router";
-import { actorText, refText } from "../text/history";
+import { actorName, refText } from "../text/history";
 import {
   categoryLabel,
   docLabel,
@@ -24,7 +24,7 @@ import {
   typeLabel,
 } from "../text/labels";
 import { RECONNECT } from "../threads/title";
-import { Assignee } from "../ui/Assignee";
+import { AgentTag, Assignee, whoTip } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
@@ -33,7 +33,6 @@ import { Radio } from "../ui/Radio";
 import { TermLink } from "../ui/TermLink";
 import { TextField } from "../ui/TextField";
 import { toast } from "../ui/toasts";
-import { Who } from "../ui/Who";
 import type { Msg } from "./editSave";
 import { terminal } from "./Header";
 import { Panel } from "./HistoryList";
@@ -48,22 +47,59 @@ const approvals = part<typeof import("./approvals")>("Approvals", () => import("
 const editor = part<typeof import("./edit")>("Editor", () => import("./edit"));
 type EditMod = typeof import("./edit");
 
-/** The item's own agent; without one, the Coordinator's chosen agent and where it comes from. */
-export function agentText(v: ItemView): string {
-  const own = agentLine(v.agent, v.model, v.effort);
-  if (own) return own;
+type AgentRow = {
+  agent: { agent: string; model: string | null } | null;
+  effort: string | null;
+  level?: string;
+};
+
+function agentRow(v: ItemView): AgentRow | null {
+  if (v.agent || v.model || v.effort)
+    return { agent: v.agent ? { agent: v.agent, model: v.model } : null, effort: v.effort };
   const c = v.roleAgents?.find((r) => r.role === "coordinator");
-  if (!c) return "None";
-  return `${agentLine(c.entry.agent, c.entry.model, c.entry.effort)} (${LEVEL[c.level]})`;
+  if (!c) return null;
+  const { agent, model, effort } = c.entry;
+  return { agent: agent ? { agent, model } : null, effort, level: LEVEL[c.level] };
+}
+
+export function agentText(v: ItemView): string {
+  const r = agentRow(v);
+  if (!r) return "None";
+  const tip = whoTip(r.agent, r.effort);
+  return r.level ? `${tip} (${r.level})` : tip;
+}
+
+function agentShown(v: ItemView): ComponentChildren {
+  const r = agentRow(v);
+  if (!r) return "None";
+  return (
+    <>
+      <AgentTag who={r.agent} size="sm" effort={r.effort} />
+      {r.level && ` (${r.level})`}
+    </>
+  );
 }
 
 export function createdText(v: ItemView): ComponentChildren {
+  const a = v.createdBy;
   const at = v.history[0]?.at;
   return (
-    <>
-      by <Who a={v.createdBy} text={actorText} />
-      {at === undefined ? "" : ` · ${dayTimeText(at)}`}
-    </>
+    <div class="px-kv__by">
+      <div>
+        by {actorName(a)}
+        {at !== undefined && (
+          <>
+            {" · "}
+            <span style={{ whiteSpace: "nowrap" }}>{dayTimeText(at)}</span>
+          </>
+        )}
+      </div>
+      {typeof a === "object" && (
+        <div>
+          <TermLink handle={a.agent.handle} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -349,7 +385,7 @@ export function rowState(
 }
 
 /** A value that is no control; a locked one holds its reason for screen readers, the visible reason is the lock line. */
-function Shown({ text, state }: { text: string; state: RowState }) {
+function Shown({ text, state }: { text: ComponentChildren; state: RowState }) {
   if (typeof state !== "object") return <>{text}</>;
   return (
     <>
@@ -362,6 +398,7 @@ function Shown({ text, state }: { text: string; state: RowState }) {
 function Value({
   field,
   text,
+  shown = text,
   state,
   mobile,
   open,
@@ -374,6 +411,8 @@ function Value({
 }: {
   field: Key;
   text: string;
+  /** What the row shows when it is not a plain string; `text` still names it for screen readers. */
+  shown?: ComponentChildren;
   state: RowState;
   mobile: boolean;
   open: boolean;
@@ -405,7 +444,7 @@ function Value({
     dd.current.tabIndex = -1;
     dd.current.focus();
   }, [editable]);
-  if (!editable) return <Shown text={text} state={state} />;
+  if (!editable) return <Shown text={shown} state={state} />;
   const popup = mobile || ROWS[field].save ? "dialog" : "menu";
   return (
     <>
@@ -428,7 +467,7 @@ function Value({
             if (!busy) onOpen();
           }}
         >
-          <span class="px-kv__text">{text}</span>
+          <span class="px-kv__text">{shown}</span>
           {busy ? <span class="px-edit__spin" aria-hidden="true" /> : <Icon name="chevron-down" />}
         </button>
         {open && ed(opener)}
@@ -545,11 +584,12 @@ function Rows({
       void send(m, "needsQa", { ...base, needsQa: needs }, base, false);
     });
 
-  const value = (field: Key, text: string) => (
+  const value = (field: Key, text: string, shown?: ComponentChildren) => (
     <Kv k={ROWS[field].name}>
       <Value
         field={field}
         text={text}
+        shown={shown}
         state={state(field)}
         mobile={mobile}
         open={open?.field === field && !!mod}
@@ -612,7 +652,7 @@ function Rows({
           />
           {assignment && <span class="px-kv__detail">{livenessLine(assignment, now)}</span>}
         </Kv>
-        {value("agent", agentText(v))}
+        {value("agent", agentText(v), agentShown(v))}
         <Kv k="Project">
           {pkey === null ? project : <Link href={projectHref(pkey)}>{project}</Link>}
         </Kv>
