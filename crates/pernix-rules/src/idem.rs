@@ -7,9 +7,10 @@ use pernix_model::{
     AgentActor, AgentRole, AssignmentStart, CaseOutcome, CaseResult, Category, Check, CheckState,
     Ci, CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind,
     DocSet, Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType,
-    LineRange, MaterializeResult, MediaType, Millis, MoveArgs, NewAttachment, NewDependency,
-    NewPost, Pick, PrVerdict, Priority, RedCause, RoleAgent, Round, RuleError, Size, Skips, Stage,
-    StartArgs, StartAssignee, Status, Until, Verdict, VerifyMode, Via, Waiver, WorktreeFate,
+    LineRange, MaterializeResult, MediaType, Millis, ModelName, MoveArgs, NewAttachment,
+    NewDependency, NewPost, Pick, PrVerdict, Priority, RedCause, RoleAgent, Round, RuleError, Size,
+    Skips, Stage, StartArgs, StartAssignee, Status, Until, Verdict, VerifyMode, Via, Waiver,
+    WorktreeFate,
 };
 
 use crate::Applied;
@@ -151,6 +152,11 @@ impl<K> Fingerprint for Id<K> {
     }
 }
 impl<const N: usize> Fingerprint for InlineStr<N> {
+    fn write(&self, h: &mut Fnv) {
+        self.as_str().write(h);
+    }
+}
+impl Fingerprint for ModelName {
     fn write(&self, h: &mut Fnv) {
         self.as_str().write(h);
     }

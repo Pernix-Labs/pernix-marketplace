@@ -124,6 +124,7 @@ const errors = variants<RuleError>()(
   { "project-already-paused": { project: "pernix" } },
   { "project-not-paused": { project: "pernix" } },
   { "ai-help": { code: { agent: { agent: "opencode" } } } },
+  { "own-model": { pattern: { agent: "codex" } } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -216,6 +217,7 @@ const failures = variants<PreFailure>()(
   "follow-up-missing",
   "review-not-on-head",
   "pr-linked",
+  { "own-model": { kind: "pattern" } },
 );
 true satisfies Covers<PreFailure, typeof failures>;
 

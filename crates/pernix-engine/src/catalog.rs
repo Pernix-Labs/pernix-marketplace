@@ -127,6 +127,7 @@ pub fn view(m: &Matrix) -> AgentMatrixView<'_> {
                 label: Cow::Borrowed(&a.label),
                 is_default: a.is_default,
                 expert: EXPERT_AGENTS.contains(&a.name.as_str()),
+                own: None,
                 models: a
                     .models
                     .iter()
@@ -136,6 +137,7 @@ pub fn view(m: &Matrix) -> AgentMatrixView<'_> {
                         is_default: x.is_default,
                         efforts: x.efforts.to_vec(),
                         recommended: x.recommended,
+                        saved: false,
                     })
                     .collect(),
             })

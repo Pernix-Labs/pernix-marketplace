@@ -22,6 +22,7 @@ const agent = (name: string, label: string, isDefault = false): AgentEntryView =
   label,
   isDefault,
   expert: name === "claude",
+  own: null,
   models: [],
 });
 const ALL = [
