@@ -93,7 +93,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-model` (lib tests, `--test ts`); `cargo check --workspace --all-targets --all-features -j 4`. Web: `pnpm run typecheck`.
   - Acceptance: tests green, workspace compiles, at most 8 new generated files, `web/src/api` matches `write_ts`.
 
-- [ ] 2 Store: write wide names as tokens, repo dictionary
+- [x] 2 Store: write wide names as tokens, repo dictionary
   - Deps: 1
   - Files: crates/pernix-store/src/repo.rs, crates/pernix-store/src/layout.rs, crates/pernix-store/tests/models.rs
   - Agent: claude:claude-haiku-5-5:high
