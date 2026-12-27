@@ -264,7 +264,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests: `flag-matrix.test.tsx` and `header-actions.test.tsx`: one and two waits (rows, order, no "Open assignments"); `needs/model.test.ts`: row with `wait`.
   - Gate: Web gates, vitest the three test files.
 
-- [ ] 11 e2e fake server: wait states and specs for the QA cases
+- [x] 11 e2e fake server: wait states and specs for the QA cases
   - Deps: 10
   - Files: web/e2e/fake/fixtures.ts, web/e2e/item.spec.ts, web/e2e/needs.spec.ts, web/e2e/axe.spec.ts
   - Agent: claude:claude-haiku-5-5:high
