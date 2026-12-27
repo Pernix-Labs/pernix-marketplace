@@ -155,11 +155,10 @@ pub(crate) fn assign(
     let v = lookup(d, a.item, err)?;
     let rows = expert::rows_of(&v, err)?;
     let pick = resolve_name(&Among::Lookup(&rows), &a.name, err)?;
-    // The required flag comes with the CLI flag (required-consult task 3).
     let post = ExpertAssignPost::Assign {
         expert: pick.expert,
         part: a.part,
-        required: false,
+        required: a.required.unwrap_or(false),
     };
     let done = format!(
         "Assigned \"{}\" to {} on {}",
@@ -177,8 +176,11 @@ pub(crate) fn change(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
-    if a.to.is_none() && a.part.is_none() {
-        return Err(project::usage(err, "change needs --to or --part"));
+    if a.to.is_none() && a.part.is_none() && a.required.is_none() {
+        return Err(project::usage(
+            err,
+            "change needs --to, --part or --required",
+        ));
     }
     let view = item_view(d, a.item, err)?;
     let from = assigned_row(d, a.item, &view, &a.name, global, err)?;
@@ -206,7 +208,7 @@ pub(crate) fn change(
         from: from.expert,
         to,
         part,
-        required: None,
+        required: a.required,
     };
     let done = format!(
         "Changed \"{}\" to \"{}\" for {} on {}",
@@ -328,9 +330,10 @@ pub(crate) fn list_item(
             } else {
                 format!(": {}", a.description)
             };
+            let req = if a.required { ", required" } else { "" };
             let _ = writeln!(
                 s,
-                "  {} ({}{state}){cant}{desc}",
+                "  {} ({}{req}{state}){cant}{desc}",
                 a.name,
                 part_label(a.part),
             );
@@ -365,7 +368,8 @@ fn id_of(r: &ExpertLookup<'_>) -> Option<ProjectEventId> {
 
 /// `assignment` of a `--json` entry (it_6ecb454421 "Data and wire changes").
 fn assignment_json(a: &AssignedExpert) -> Value {
-    let mut v = json!({"part": a.part, "by": a.by, "at": a.at, "state": a.state});
+    let mut v =
+        json!({"part": a.part, "by": a.by, "at": a.at, "state": a.state, "required": a.required});
     if let (Some(c), Some(o)) = (&a.computer, v.as_object_mut()) {
         o.insert("computer".into(), json!(c));
     }
