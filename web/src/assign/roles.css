@@ -47,6 +47,9 @@
 .px-roles__pickers > .px-pickers__helper {
   grid-column: 1 / -1;
 }
+.px-roles__pickers .px-field__helper:empty {
+  display: none;
+}
 @media (max-width: 639.98px) {
   .px-roles__pickers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
