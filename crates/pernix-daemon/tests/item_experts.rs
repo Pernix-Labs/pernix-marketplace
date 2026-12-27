@@ -560,3 +560,35 @@ async fn answered_question_clears_missing() {
     assert!(v.get("missingExperts").is_none(), "{v}");
     assert_eq!(view(&h, &id).await["assigned"][0]["answered"], true);
 }
+
+/// R1.2 with a stand-in: a project row and a later required global row meet; the view shows the
+/// global row's mark, and a Change without `required` keeps that mark.
+#[tokio::test(flavor = "current_thread")]
+async fn change_keeps_the_mark_of_the_shown_row() {
+    let (d, session) = world("ie-stand-in-mark").await;
+    let h = human(&d, &session);
+    let p = add_expert(&h, "e1", "Alpha", "Indexes").await;
+    let g = add_global(&h, "g1", "Mongo DBA", "Documents").await;
+    let id = spec(&h, "i1", "Plan").await;
+    ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": p, "part": "whole"}),
+    )
+    .await);
+    let assign = json!({"op": "assign", "expert": g, "part": "whole", "required": true});
+    ok(&post(&h, &id, "a2", &assign).await);
+    let edit = json!({"kind": "edit-expert", "expert": p, "name": "Mongo DBA"});
+    ok(&idem(&h, "e2")
+        .post_json(&format!("/api/project/commands?project={KEY}"), &edit)
+        .await);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(v["assigned"][0]["expert"], json!(p), "{v}");
+    assert_eq!(v["assigned"][0]["required"], true, "{v}");
+    let change = json!({"op": "change", "from": p, "to": p, "part": "design"});
+    let v = ok(&post(&h, &id, "a3", &change).await);
+    assert_eq!(v["assigned"][0]["part"], "design", "{v}");
+    assert_eq!(v["assigned"][0]["required"], true, "{v}");
+}

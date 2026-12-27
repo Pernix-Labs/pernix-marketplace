@@ -364,10 +364,11 @@ fn key_of(line: &ExpertAssignLine) -> (&IdemKey, pernix_model::Millis) {
 }
 
 /// The line a checked post writes: names and agent unit of the live expert, or as the row stored
-/// them (D4).
+/// them (D4). `was_required`: the mark of the shown row a Change starts from.
 #[allow(clippy::too_many_arguments)]
 fn line_of(
     post: &ExpertAssignPost,
+    was_required: bool,
     rows: &[Row],
     project: &Fold<'_>,
     global: &Fold<'_>,
@@ -432,8 +433,7 @@ fn line_of(
             required,
         } => {
             let (name, agent, model, computer) = unit(to)?;
-            // Absent `required` keeps the mark the row had (R1.2).
-            let was_required = row(from).is_some_and(|r| r.required);
+            // Absent `required` keeps the mark the shown row had (R1.2).
             ExpertAssignLine::Changed {
                 key,
                 at,
@@ -649,6 +649,13 @@ impl Core {
                 .filter(|&e| mapped(&stand, e) == shown_id)
                 .collect()
         };
+        // Before the remap below: a stood-in row keeps the mark the view shows.
+        let was_required = match *post {
+            ExpertAssignPost::Change { from, .. } => {
+                rows.iter().any(|r| r.expert == from && r.required)
+            }
+            _ => false,
+        };
         let (first, rest) = match *post {
             ExpertAssignPost::Assign { .. } => (post.clone(), Vec::new()),
             ExpertAssignPost::Change {
@@ -687,7 +694,16 @@ impl Core {
         let mut new = Vec::new();
         for p in posts {
             new.push(line_of(
-                &p, &raw, &f, &global, here, key, at, *actor, channel,
+                &p,
+                was_required,
+                &raw,
+                &f,
+                &global,
+                here,
+                key,
+                at,
+                *actor,
+                channel,
             )?);
         }
         let repo = open_repo_mut(&mut self.repos[slot])?;
