@@ -660,6 +660,12 @@ pub(crate) fn first_turn(
         if !old_done(&row, sent_at) {
             return Turn::Began;
         }
+        // `lost` waits at least `IDLE_MIN_MS`, then reads a row: too near `until` it would end past
+        // it, and past the start lease (review F1).
+        let need = Duration::from_millis(IDLE_MIN_MS as u64) + IDLE_KILL_MARGIN + ORCA_CALL_KILL;
+        if until.saturating_duration_since(Instant::now()) < need {
+            return Turn::Unseen;
+        }
         match lost(exe, h, sent_at, crate::expert_ask::now(), until) {
             Lost::Yes => return Turn::NotSent,
             Lost::Waiting(why) => return Turn::Waiting(why),
@@ -1050,6 +1056,29 @@ mod tests {
             matches!(&got, Err(CallError::Failed(m)) if &**m == "timed out"),
             "{got:?}"
         );
+    }
+
+    /// Review F1: with less time left than an idle wait and a row read take, the first turn is
+    /// `Unseen` at once, without the idle wait.
+    #[test]
+    fn first_turn_near_deadline_skips_idle_wait() {
+        let f = verbs("worktree ps --json\tps.json\t0\n");
+        let row = format!(
+            r#"{{"ok":true,"result":{{"worktrees":[{{"agents":[{{"address":"{TERM}","state":"done","stateStartedAt":0}}]}}]}}}}"#
+        );
+        fs::write(f.dir.join("ps.json"), row).unwrap();
+        let r = Receipt {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: t(1),
+            state: "ready".into(),
+            terminal: parse_handle(TERM).unwrap(),
+            turn_start: Some("unsupported".into()),
+            entered_at: Some(Millis(0)),
+        };
+        let turn = first_turn(&f.exe, &r, Millis(0), Instant::now(), || {});
+        assert_eq!(turn, Turn::Unseen);
+        assert!(log(&f).contains("worktree ps"), "{}", log(&f));
+        assert!(!log(&f).contains("terminal wait"), "{}", log(&f));
     }
 
     #[test]
