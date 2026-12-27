@@ -253,6 +253,33 @@ fn agent_blocked_from_liveness() {
 }
 
 #[test]
+fn agent_waiting_raises_agent_blocked_at_the_older_wait() {
+    let item = fixture(ItemType::Task, Status::InProgress);
+    let board = VecBoard::of(&[&item]);
+    let at = |obs: Observations| {
+        let f = run(&item, &board, &obs)
+            .get(FlagKind::WaitingHuman)
+            .unwrap();
+        (f.reason, f.raised_at)
+    };
+    let waiting = |t| Observations {
+        agent_waiting: Some(Millis(t)),
+        ..quiet()
+    };
+    let blocked = |t| Observations {
+        liveness: Some((Liveness::BlockedOnInput, Millis(t))),
+        ..quiet()
+    };
+    assert_eq!(at(waiting(700)), (FlagReason::AgentBlocked, Millis(700)));
+    assert_eq!(at(blocked(500)), (FlagReason::AgentBlocked, Millis(500)));
+    let both = Observations {
+        liveness: Some((Liveness::BlockedOnInput, Millis(500))),
+        ..waiting(700)
+    };
+    assert_eq!(at(both), (FlagReason::AgentBlocked, Millis(500)));
+}
+
+#[test]
 fn expert_waiting_while_observed() {
     let item = fixture(ItemType::Task, Status::InProgress);
     let cs = ConsultId::from_raw([7; 5]);
@@ -421,6 +448,7 @@ fn terminal_item_yields_only_tampered() {
         ci_auth: Some(Millis(850)),
         ci_stalled: Some(Millis(840)),
         expert_waiting: Some((ConsultId::from_raw([1; 5]), Millis(860))),
+        agent_waiting: Some(Millis(870)),
     };
     let board = VecBoard::of(&[&item]);
     let got: Vec<_> = run(&item, &board, &obs).iter().collect();

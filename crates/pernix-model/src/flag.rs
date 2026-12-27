@@ -153,6 +153,8 @@ pub struct Observations {
     pub ci_stalled: Option<Millis>,
     /// The oldest open consultation turn whose expert waits for a person, since when (D6a 5a).
     pub expert_waiting: Option<(ConsultId, Millis)>,
+    /// The oldest non-expert wait of the item, since when (D9).
+    pub agent_waiting: Option<Millis>,
 }
 
 /// Assignee terminal state.

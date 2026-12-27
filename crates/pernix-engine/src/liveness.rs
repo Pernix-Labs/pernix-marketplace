@@ -98,6 +98,7 @@ impl Track {
             ci_auth: None,
             ci_stalled: None,
             expert_waiting: None,
+            agent_waiting: None,
         }
     }
 

@@ -153,10 +153,15 @@ pub fn flags<B: Board>(
         }
     }
 
-    match obs.liveness {
-        Some((Liveness::BlockedOnInput, at)) => raise(K::WaitingHuman, R::AgentBlocked, at),
-        Some((Liveness::TerminalGone, at)) => raise(K::Attention, R::TerminalGone, at),
-        _ => {}
+    let input_wait = match obs.liveness {
+        Some((Liveness::BlockedOnInput, at)) => Some(at),
+        _ => None,
+    };
+    if let Some(at) = obs.agent_waiting.into_iter().chain(input_wait).min() {
+        raise(K::WaitingHuman, R::AgentBlocked, at);
+    }
+    if let Some((Liveness::TerminalGone, at)) = obs.liveness {
+        raise(K::Attention, R::TerminalGone, at);
     }
     if let Some((id, at)) = obs.expert_waiting {
         raise(K::WaitingHuman, R::ExpertWaiting(id), at);
