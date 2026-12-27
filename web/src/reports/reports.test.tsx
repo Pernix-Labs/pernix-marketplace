@@ -112,7 +112,7 @@ test("F1: a row's link holds its name only; the terminal and copy buttons sit be
   const h = tab({ ...full, qa: { ...full.qa, caseReviewer: CODEX } });
   const links = [...h.matchAll(/<a [^>]*report=[^>]*>(.*?)<\/a>/g)].map((m) => m[1]);
   expect(links).toEqual(["Round 1", "Phase 1 · cases", "Phase 2 · run 1"]);
-  expect(h).toContain('aria-label="Copy h2"');
+  expect(h).toContain('aria-label="Copy handle"');
 });
 
 test("rendered html passed through unchanged", () => {
@@ -221,7 +221,7 @@ test("Test cases card for the case review report, stacked on mobile", () => {
   const url = `/items/${ID}/reports?report=${cr.id}`;
   const h = tab(v, url);
   expect(h).toContain("Test cases · 3");
-  expect(h).toContain("Case review by codex · gpt-5.5 · ");
+  expect(h).toContain("Case review by Codex · GPT-5.5 · ");
   expect(h).toContain(">h2</button>");
   expect(h).toContain('<th scope="col">Folder</th><th scope="col">Case review</th>');
   expect(h).not.toContain(">Title<");
@@ -230,7 +230,7 @@ test("Test cases card for the case review report, stacked on mobile", () => {
   );
   expect(h).toMatch(/env<button[^>]*>.*?<\/button><\/span><\/td><td>—<\/td>/);
   expect(h).toMatch(
-    /<p class="px-reports__note"><span class="px-copyable">offline<button[^>]*aria-label="Copy offline"[^>]*><\/button><\/span>: “&lt;b>No&lt;\/b> expected result” codex · gpt-5.5 · <span class="px-copyable"><button[^>]*>h2<\/button><button[^>]*><\/button><\/span>, [^<]+<\/p>/,
+    /<p class="px-reports__note"><span class="px-copyable">offline<button[^>]*aria-label="Copy offline"[^>]*><\/button><\/span>: “&lt;b>No&lt;\/b> expected result” Codex · GPT-5.5 · <span class="px-copyable[^"]*"><button[^>]*>h2<\/button><button[^>]*><\/button><\/span>, [^<]+<\/p>/,
   );
   expect(h.match(/px-reports__note/g)).toHaveLength(1);
   // other reports and no case reviews: no card

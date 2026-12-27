@@ -24,7 +24,7 @@ import {
   typeLabel,
 } from "../text/labels";
 import { age } from "../time";
-import { Avatar, logoFor } from "../ui/Avatar";
+import { type AgentState, AgentTag, type Who as AgentWho } from "../ui/Assignee";
 import { Copyable } from "../ui/Copyable";
 import { FlagChip, waitHref } from "../ui/FlagChip";
 import { StatusChip } from "../ui/StatusChip";
@@ -79,15 +79,13 @@ type Tip = { text: string; tip: string };
 const valueTip = (word: string, value: string): Tip => ({ text: `${word} ${value}`, tip: value });
 
 type Mark = { letter: string; gate: DocGate; kind: DocKind; tip: string };
-type AvatarSpec = { name: string; agent?: string };
 type Who = {
   cls: "planned" | "started" | "missing" | "human";
-  avatar: AvatarSpec | null;
-  visible: string;
+  tag: AgentWho;
+  state: AgentState | undefined;
   short: string;
   agentSpoken: string | null;
-  tip: string;
-  word: string | null;
+  tip: string | null;
   dot: LivenessState | null;
 };
 
@@ -100,12 +98,11 @@ function whoOf(e: BoardEntry): Who | null {
     return e.assignee === "human"
       ? {
           cls: "human",
-          avatar: { name: "You" },
-          visible: "You",
+          tag: "human",
+          state: undefined,
           short: "You",
           agentSpoken: null,
-          tip: "You",
-          word: null,
+          tip: null,
           dot: null,
         }
       : null;
@@ -114,32 +111,28 @@ function whoOf(e: BoardEntry): Who | null {
     const hint =
       sa.agent === null
         ? "No agent chosen for the next start. Choose one on the item page."
-        : `Orca does not list ${sa.agent}. Choose another agent on the item page.`;
+        : `Orca does not list ${agentLabel(sa.agent)}. Choose another agent on the item page.`;
     return {
       cls: "missing",
-      avatar: null,
-      visible: "No agent",
+      tag: null,
+      state: undefined,
       short: "No agent",
       agentSpoken: null,
       tip: hint,
-      word: null,
       dot: null,
     };
   }
   const agent = sa.agent ?? "";
-  const name = agentLabel(agent);
   const model = sa.model && sa.model !== "default" ? sa.model : null;
   const planned = sa.state === "planned";
   const live = !planned && open(e) && e.liveness && e.liveness !== "unknown" ? e.liveness : null;
-  const word = planned ? "not started yet" : live;
   return {
     cls: planned ? "planned" : "started",
-    avatar: { name, agent: logoFor(agent) },
-    visible: model ? modelLabel(agent, model) : name,
-    short: model ? modelLabel(agent, model) : name,
-    agentSpoken: model ? name : null,
-    tip: [name, model, word].filter(Boolean).join(", "),
-    word,
+    tag: { agent, model },
+    state: planned ? "planned" : (live ?? undefined),
+    short: model ? modelLabel(agent, model) : agentLabel(agent),
+    agentSpoken: model ? agentLabel(agent) : null,
+    tip: null,
     dot: live,
   };
 }
@@ -330,29 +323,30 @@ function CardView({ entry: e, now }: CardProps) {
         <span class="px-card__foot" aria-hidden="true">
           {who && (
             <span class="px-card__agent">
-              <span class={`px-who px-who--${who.cls}`} data-tip={who.tip}>
-                <span class="px-who__av" aria-hidden="true">
-                  {who.avatar && (
-                    <Avatar name={who.avatar.name} size="sm" agent={who.avatar.agent} />
-                  )}
-                  {who.dot && <span class={`px-who__dot px-who__dot--${who.dot}`} />}
-                </span>
-                <span class="px-who__name">{who.visible}</span>
-              </span>{" "}
-              {v.effort &&
-                (LEVELS.includes(v.effort) ? (
-                  <span
-                    class="px-glyph px-glyph--effort"
-                    data-tip={v.effortTip?.tip}
-                    aria-hidden="true"
-                  >
-                    <EffortIcon level={v.effort} />
+              {who.cls === "missing" ? (
+                <>
+                  <span class="px-who px-who--missing" data-tip={who.tip}>
+                    <span class="px-who__av" aria-hidden="true" />
+                    <span class="px-who__name">{who.short}</span>
                   </span>
-                ) : (
-                  <span class="px-who__eff" data-tip={v.effortTip?.tip}>
-                    {v.effort}
-                  </span>
-                ))}
+                  {v.effort &&
+                    (LEVELS.includes(v.effort) ? (
+                      <span
+                        class="px-glyph px-glyph--effort"
+                        data-tip={v.effortTip?.tip}
+                        aria-hidden="true"
+                      >
+                        <EffortIcon level={v.effort} />
+                      </span>
+                    ) : (
+                      <span class="px-who__eff" data-tip={v.effortTip?.tip}>
+                        {v.effort}
+                      </span>
+                    ))}
+                </>
+              ) : (
+                <AgentTag who={who.tag} size="sm" effort={v.effort} state={who.state} />
+              )}
             </span>
           )}
           {v.marks.length > 0 && (

@@ -95,7 +95,7 @@ const STATES: State[] = [
     async check(page) {
       await expect(head(page)).toContainText("DesignApproved verbally");
       await expect(record(page)).toHaveText(
-        /^Approved by foreman for you · quote: “Ship it” · .+$/,
+        /^Approved by the foreman for you · quote: “Ship it” · .+$/,
       );
       await expect(approve(page)).toHaveCount(0);
     },
@@ -114,7 +114,7 @@ const STATES: State[] = [
     async check(page) {
       await expect(head(page)).toContainText("RequirementsChanged after approval");
       await expect(record(page)).toHaveText(
-        "Edited by claude after approval · back to Pending review · approval kept in history",
+        "Edited by Claude after approval · back to Pending review · approval kept in history",
       );
       await expect(page.getByRole("link", { name: "Request changes" })).toBeVisible();
       await approve(page).click();

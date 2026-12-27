@@ -2,12 +2,11 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import type { AgentMatrixView, CommandKind, Effort, ItemView, MatrixSource } from "../api";
 import { agents } from "../client/assign";
 import { NO_EFFORT } from "../form/text";
-import { effortLabel } from "../text/labels";
+import { agentLabel, effortLabel, modelLabel } from "../text/labels";
 import { logoFor } from "../ui/Avatar";
 import type { SelectOption } from "../ui/Select";
 
 export const RECOMMENDED = "Recommended for orchestration";
-export const AGENT_ONLY = "Agent only, no model/effort choice";
 export const noModels = (agent: string) => `Orca lists no models for ${agent}.`;
 export const NO_AGENTS = "No agents from Orca yet";
 export const AGENT_FIRST = "Choose an agent first";
@@ -60,9 +59,10 @@ const keep = (
   here: boolean,
   os: SelectOption[],
   helper: string | undefined = UNLISTED,
+  name: (x: string) => string = (x) => x,
 ): SelectOption[] =>
   here && saved && !os.some((o) => o.value === saved)
-    ? [{ value: saved, label: saved, helper }, ...os]
+    ? [{ value: saved, label: name(saved), helper }, ...os]
     : os;
 
 /** `asGiven`: a role entry, whose model and effort go to the agent unchecked, so an alias Orca does not list (`opus`) is a plain choice. */
@@ -95,8 +95,9 @@ export function lists(
     agents: keep(
       saved.agent,
       sameAgent,
-      m.agents.map((x) => ({ value: x.name, label: x.label, avatar: logoFor(x.name) })),
+      m.agents.map((x) => ({ value: x.name, label: agentLabel(x.name), avatar: logoFor(x.name) })),
       asGiven && m.source === "unavailable" ? "" : UNLISTED,
+      agentLabel,
     ),
     models: [
       ...(asGiven && agent ? [{ value: "", label: AGENT_DEFAULT }] : []),
@@ -105,8 +106,8 @@ export function lists(
         asGiven ? sameAgent : sameModel,
         (a?.models ?? []).map((x) =>
           x.recommended
-            ? { value: x.id, label: x.label, helper: RECOMMENDED }
-            : { value: x.id, label: x.label },
+            ? { value: x.id, label: modelLabel(agent, x.id), helper: RECOMMENDED }
+            : { value: x.id, label: modelLabel(agent, x.id) },
         ),
         unlisted,
       ),

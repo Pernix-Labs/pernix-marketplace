@@ -1,6 +1,15 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import type { AttachmentView, Board, EventView, FlagReason, ItemView, Op, Stage } from "../api";
+import type {
+  ActorView,
+  AttachmentView,
+  Board,
+  EventView,
+  FlagReason,
+  ItemView,
+  Op,
+  Stage,
+} from "../api";
 import { isGone, itemAssigned, offReason, openAssignment, sendApplied } from "../assign/model";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
@@ -10,7 +19,7 @@ import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
-import { quietLabel } from "../text/labels";
+import { agentLabel, agentModel, quietLabel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";
 import { hhmm, useNow } from "../time";
 import { Banner, type BannerTone } from "../ui/Banner";
@@ -39,6 +48,10 @@ export type NoticeData = {
   action?: NoticeAction;
   resume?: true;
 };
+
+/** D22: inside a sentence the foreman reads "the foreman". */
+const inSentence = (a: ActorView) =>
+  typeof a === "object" && a.agent.foreman ? `the foreman · ${a.agent.handle}` : actorText(a);
 
 function lastStatusTo(v: ItemView, to: string) {
   for (let i = v.history.length - 1; i >= 0; i--) {
@@ -69,11 +82,11 @@ function goneNotice(v: ItemView): NoticeData {
   const l = open?.liveness;
   const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
   const at = l ? (l.heartbeat ?? l.since) : (flag?.raisedAt ?? v.statusSince);
-  const agent = typeof open?.actor === "object" ? open.actor.agent.agent : (v.agent ?? "The agent");
+  const agent = typeof open?.actor === "object" ? open.actor.agent.agent : v.agent;
   const stays = v.type === "spike" ? "" : " The branch and its pushed commits stay.";
   return {
     tone: "error",
-    title: `${agent}'s terminal is gone`,
+    title: `${agent ? agentLabel(agent) : "The agent"}'s terminal is gone`,
     body: `No heartbeat since ${hhmm(at)}.${closing(v) ? "" : stays}`,
     action: { label: "Open History", href: `/items/${v.id}/history` },
   };
@@ -162,7 +175,7 @@ export function noticeFor(
     };
   const req = v.startRequest;
   if (r === "start-requested" && req) {
-    const am = [v.agent, v.model].filter(Boolean).join(" · ") || "it";
+    const am = v.agent ? agentModel(v.agent, v.model) : "it";
     return {
       tone: "info",
       title: req.restart ? "Restart requested" : "Start requested",
@@ -211,7 +224,12 @@ export function noticeFor(
     return {
       tone: "sealed",
       title: `Closed without a pull request · ${dayText(h?.at ?? v.statusSince)}`,
-      body: `Closed by ${by === "human" ? "you" : "the foreman"}.${reason}${words} This item is read-only.`,
+      body: (
+        <>
+          Closed by <Who a={by} text={inSentence} />.{reason}
+          {words} This item is read-only.
+        </>
+      ),
       action: { label: "New follow-up", href: `/items/new?from=${v.id}` },
     };
   }
@@ -240,7 +258,7 @@ export function noticeFor(
         ),
         body: (
           <>
-            Closed by <Who a={by} text={actorText} />
+            Closed by <Who a={by} text={inSentence} />
             {forYou}. {said}This item is read-only.
           </>
         ),
@@ -250,7 +268,7 @@ export function noticeFor(
       tone: "sealed",
       title: (
         <>
-          Abandoned by <Who a={by} text={actorText} />
+          Abandoned by <Who a={by} text={inSentence} />
           {forYou} · {when}
         </>
       ),

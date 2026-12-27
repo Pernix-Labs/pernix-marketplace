@@ -26,7 +26,7 @@ test("viaText and approverText give 04 record parts", () => {
     "verbally",
     "auto approve",
   ]);
-  expect((["human", "foreman"] as const).map(approverText)).toEqual(["you", "foreman"]);
+  expect((["human", "foreman"] as const).map(approverText)).toEqual(["you", "the foreman"]);
 });
 
 test("verdictText and phaseText give 06 chips and rows", () => {

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { DocKind } from "../api";
 import type { PartProps } from "../item/panels";
 import { Link, navigate, useRoute } from "../router";
+import { agentLabel } from "../text/labels";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
@@ -94,7 +95,7 @@ export function DocsTab({ view, set, fresh }: PartProps) {
               </Link>
             }
           >
-            {afterBody(doc, prev, view.agent ?? "The agent")}
+            {afterBody(doc, prev, view.agent ? agentLabel(view.agent) : "The agent")}
           </EmptyState>
         ) : (
           <EmptyState title={noDoc(doc)} size={size} />

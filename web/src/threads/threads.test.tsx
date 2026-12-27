@@ -52,8 +52,8 @@ const html = (v: VNode) => renderToString(v);
 const claude: ActorView = {
   agent: { handle: "term_8ca9cf", agent: "claude", model: "opus-5.5", foreman: false },
 };
-const codex: ActorView = {
-  agent: { handle: "term_2", agent: "codex", model: "gpt", foreman: false },
+const aider: ActorView = {
+  agent: { handle: "term_2", agent: "aider", model: "deepseek-r1", foreman: false },
 };
 const NOW = Date.UTC(2026, 10, 23, 14, 0);
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), writable: true, ...o });
@@ -95,9 +95,9 @@ describe("ThreadList", () => {
     expect(out).toContain("20m");
     expect(out.match(/Waiting on you/g)).toHaveLength(1);
     expect(out).toContain('<span class="px-tlist__text">Beta</span>');
-    expect(out.replace(/<[^>]*>/g, "")).toContain("claude · opus-5.5 · term_8ca9cf");
+    expect(out.replace(/<[^>]*>/g, "")).toContain("Claude · Opus 5.5 · term_8ca9cf");
     expect(out).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<button/);
-    expect(out).toContain('aria-label="Copy term_8ca9cf"');
+    expect(out).toContain('aria-label="Copy handle"');
     expect(out).toContain("Resolved");
     expect(out).toContain('href="/items/it_0123456789/threads?thread=th_a"');
   });
@@ -193,16 +193,18 @@ describe("Post", () => {
   test("agent with a logo shows model only; desktop meta has handle", () => {
     const out = P(post({ author: claude, at: NOW, needsReply: false }));
     expect(out).toContain('src="/agents/claude.png"');
-    expect(out).toContain('<span class="px-post__name">opus-5.5</span>');
-    expect(out).toContain('aria-label="Focus terminal term_8ca9cf">term_8ca9cf</button>');
+    expect(out).toContain('<span class="px-agent__name">Opus 5.5</span>');
+    expect(out).toContain(
+      'aria-label="Focus terminal term_8ca9cf" title="term_8ca9cf">term_8ca9cf</button>',
+    );
     expect(out).toContain("</span> · ");
     expect(out).toContain("No reply needed");
-    expect(out).toContain('aria-label="claude · opus-5.5, ');
+    expect(out).toContain('aria-label="Claude · Opus 5.5, ');
   });
 
   test("agent without a logo shows agent · model; mobile drops handle", () => {
-    const out = P(post({ author: codex, at: NOW, needsReply: true }), true);
-    expect(out).toContain('<span class="px-post__name">codex · gpt</span>');
+    const out = P(post({ author: aider, at: NOW, needsReply: true }), true);
+    expect(out).toContain('<span class="px-agent__name">aider · deepseek-r1</span>');
     expect(out).not.toContain("term_2");
     expect(out).not.toContain("No reply needed");
   });
@@ -264,7 +266,7 @@ describe("Thread", () => {
       <Thread t={t} io={io(v({ threads: [t] }))} ro={false} online now={NOW} mobile={false} />,
     );
     expect(out).toContain("2 posts");
-    expect(out).toContain("claude's turn");
+    expect(out).toContain("Claude's turn");
     const mine = html(
       <Thread
         t={t1()}

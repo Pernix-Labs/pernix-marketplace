@@ -13,8 +13,8 @@ test("C8, R1.1: a charter version row shows its handle as a TermLink", () => {
   });
   const html = renderToString(<Version c={c} />);
   expect(html).toContain(
-    `<button type="button" class="px-link px-link--mono" aria-label="${label(H)}">${H}</button>`,
+    `<button type="button" class="px-link px-link--mono" aria-label="${label(H)}" title="${H}">term_0b1c2d3e…</button>`,
   );
-  expect(html.replace(/<[^>]+>/g, "")).toBe(versionText(c));
+  expect(html.replace(/<[^>]+>/g, "")).toBe(versionText(c).replace(H, "term_0b1c2d3e…"));
   expect(renderToString(<Version c={charterView(1)} />)).not.toContain("<button");
 });
