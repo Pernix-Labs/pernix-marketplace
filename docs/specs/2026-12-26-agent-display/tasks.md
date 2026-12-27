@@ -79,7 +79,7 @@ roots: 1, 3
   - Acceptance: TC3 and TC9 parts that need only E1 hold in the test render; `codex.png` identical to the asset (`cmp`).
   - Gate: web gate; vitest `src/ui/atoms.test.tsx src/move/move.test.tsx src/item/item.test.tsx`; e2e `a11y assign`.
 
-- [ ] 2 E3 `TermLink`: short handle, always-visible "Copy handle" icon
+- [x] 2 E3 `TermLink`: short handle, always-visible "Copy handle" icon
   - Deps: 1
   - Files: web/src/ui/TermLink.tsx, web/src/ui/Copyable.tsx, web/src/ui/link.css, web/src/ui/TermLink.test.tsx, web/src/ui/Copyable.test.tsx, web/src/ui/Who.test.tsx, web/src/ui/controls.test.tsx, web/src/threads/threads.test.tsx, web/src/item/item.test.tsx, web/e2e/term-links.spec.ts, web/e2e/copy.spec.ts, web/e2e/stages.spec.ts, web/e2e/reports.spec.ts
   - Agent: claude:claude-haiku-5-5:high
