@@ -111,6 +111,18 @@
 .px-copy:hover {
   color: var(--ink);
 }
+/* E3 (TermLink): the copy icon always shows, and the handle and icon never wrap apart. */
+.px-copyable--shown,
+.px-copyable--shown .px-link {
+  white-space: nowrap;
+}
+.px-copyable--shown .px-copy {
+  opacity: 1;
+  color: var(--ink-2);
+}
+.px-copyable--shown .px-copy:hover {
+  color: var(--ink);
+}
 .px-copyable:hover .px-copy,
 .px-copy:focus-visible,
 .px-copy[aria-disabled="true"] {

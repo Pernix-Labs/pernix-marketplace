@@ -47,7 +47,7 @@ test("03 Code Review · round 2: rounds, verdict, reviewer, report link", async 
   await expect(c.locator(".px-stage__row").nth(1)).toContainText("Running");
   // F1: each button does only its own action; the rest of the row opens the report.
   const item = page.url();
-  await row1.getByRole("button", { name: "Copy codex-1" }).click();
+  await row1.getByRole("button", { name: "Copy handle" }).click();
   await expect(row1.locator(".px-copy--done")).toBeVisible();
   expect(page.url()).toBe(item);
   await row1.getByRole("button", { name: "Focus terminal codex-1" }).click();

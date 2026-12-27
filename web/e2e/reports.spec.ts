@@ -50,7 +50,7 @@ async function checkRounds(page: Page) {
   await expect(r1.getByRole("link")).toHaveAttribute("href", `${BASE}?report=${AT.review1}`);
   await expect(r1.getByRole("link")).toHaveAttribute("aria-current", "true");
   await expect(r1).toContainText("Changes requested");
-  await expect(r1).toContainText("codex · gpt-5");
+  await expect(r1).toContainText("Codex, GPT-5");
   await expect(r1).toContainText("review-1.md");
   const r2 = row(page, /^Round 2/);
   await expect(r2).toContainText("Running");
@@ -151,7 +151,7 @@ test("F1: in the cases and run rows each button does only its own action, the re
   await signIn(page, fake, { ...spec, qa: { ...spec.qa, phase: "cases" } });
   const cases = row(page, /^Phase 1 · cases/);
   const run = row(page, /run 1/);
-  await cases.getByRole("button", { name: "Copy codex-1" }).click();
+  await cases.getByRole("button", { name: "Copy handle" }).click();
   await run.getByRole("button", { name: "Copy bbbbbbb2cccc" }).click();
   await expect(page.locator(".px-rlist .px-copy--done")).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("bbbbbbb2cccc");
