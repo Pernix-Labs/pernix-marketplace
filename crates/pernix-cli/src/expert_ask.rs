@@ -961,7 +961,7 @@ fn follow(
                     Live::Answering => None,
                 };
                 if old_done(&row, sent_at) {
-                    match lost(exe, h, sent_at, now(), until) {
+                    match lost(exe, h, sent_at, now(), until, |r| old_done(r, sent_at)) {
                         Lost::Yes => {
                             // expert-agents D9a: recorded first, so pernixd doesn't record
                             // `closed`.

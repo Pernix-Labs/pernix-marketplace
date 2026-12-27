@@ -510,6 +510,8 @@ pub(crate) struct Row {
     address: String,
     pub(crate) started: i64,
     pub(crate) last: String,
+    /// The text of the agent's turn: empty before its first turn, missing in an older Orca.
+    prompt: Option<String>,
     kind: Option<String>,
     message: Option<String>,
 }
@@ -547,6 +549,7 @@ pub(crate) fn ps_row(exe: &Path, h: &str) -> Option<Row> {
         address: h.to_owned(),
         started: a["stateStartedAt"].as_i64().unwrap_or(0),
         last: s("lastAssistantMessage").unwrap_or_default(),
+        prompt: s("prompt"),
         kind: a
             .pointer("/programStatus/kind")
             .and_then(Value::as_str)
@@ -593,8 +596,16 @@ pub(crate) enum Lost {
 
 /// The question sent at `sent_at` got lost when, in this order, more than 10 s have passed by
 /// `now`, Orca says the agent is idle and nothing blocks it, and its row read again is still an
-/// old `done`. Anything unread or unclear goes on. `until`: the caller's `--wait` deadline.
-pub(crate) fn lost(exe: &Path, h: &str, sent_at: Millis, now: Millis, until: Instant) -> Lost {
+/// `not_begun` (an old `done` for a reused terminal). Anything unread or unclear goes on.
+/// `until`: the caller's `--wait` deadline.
+pub(crate) fn lost(
+    exe: &Path,
+    h: &str,
+    sent_at: Millis,
+    now: Millis,
+    until: Instant,
+    not_begun: impl Fn(&Row) -> bool,
+) -> Lost {
     if now.0 - sent_at.0 <= LOST_AFTER_MS {
         return Lost::No;
     }
@@ -607,8 +618,77 @@ pub(crate) fn lost(exe: &Path, h: &str, sent_at: Millis, now: Millis, until: Ins
         Err(_) => return Lost::No,
     }
     match ps_row(exe, h) {
-        Some(row) if old_done(&row, sent_at) => Lost::Yes,
+        Some(row) if not_begun(&row) => Lost::Yes,
         _ => Lost::No,
+    }
+}
+
+/// Whether the agent of a new terminal has not begun its first turn: `done` with an empty prompt.
+/// The terminal is new on both start paths, so its boot `done` may come after the send. None when
+/// the row has no prompt (an older Orca): unknown, never `not_sent`.
+fn fresh_idle(row: &Row) -> Option<bool> {
+    if row.state != "done" {
+        return Some(false);
+    }
+    row.prompt.as_deref().map(str::is_empty)
+}
+
+/// What came of a `ready` start, read with the D9a rule.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    Began,
+    /// The agent sat idle with no turn begun: the task was not sent.
+    NotSent,
+    /// A prompt blocks the agent (`blockedReason`).
+    Waiting(String),
+    /// Not known by `until`, or the agent's row was not readable.
+    Unseen,
+}
+
+/// Whether the turn of the `ready` start `r` of `agent` began. Orca says `ready` also when it
+/// cannot watch the agent's turn start, and its concise receipt does not say so: for an agent
+/// with a settle pause (opencode, D9a) the row is read with the D9a rule ([`lost`], [`fresh_idle`])
+/// until `until`, `sleep` between reads; every other agent's `ready` stands. `sent_at`: the time
+/// before the call. Never types: a second send could run the task twice.
+pub(crate) fn first_turn(
+    exe: &Path,
+    r: &Receipt,
+    agent: &str,
+    sent_at: Millis,
+    until: Instant,
+    mut sleep: impl FnMut(),
+) -> Turn {
+    // The table's own value: `settle` is zero in `fake` builds.
+    let unwatched = crate::role::expert_agent(agent).is_some_and(|a| !a.settle.is_zero());
+    if &*r.state != "ready" || !unwatched {
+        return Turn::Began;
+    }
+    let h = r.terminal.as_str();
+    loop {
+        let Some(row) = ps_row(exe, h) else {
+            return Turn::Unseen;
+        };
+        match fresh_idle(&row) {
+            None => return Turn::Unseen,
+            Some(false) => return Turn::Began,
+            Some(true) => {}
+        }
+        // `lost` waits at least `IDLE_MIN_MS`, then reads a row: too near `until` it would end past
+        // it, and past the start lease (review F1).
+        let need = Duration::from_millis(IDLE_MIN_MS as u64) + IDLE_KILL_MARGIN + ORCA_CALL_KILL;
+        if until.saturating_duration_since(Instant::now()) < need {
+            return Turn::Unseen;
+        }
+        let now = crate::expert_ask::now();
+        match lost(exe, h, sent_at, now, until, |r| fresh_idle(r) == Some(true)) {
+            Lost::Yes => return Turn::NotSent,
+            Lost::Waiting(why) => return Turn::Waiting(why),
+            Lost::No => {}
+        }
+        if Instant::now() >= until {
+            return Turn::Unseen;
+        }
+        sleep();
     }
 }
 
@@ -983,6 +1063,53 @@ mod tests {
             matches!(&got, Err(CallError::Failed(m)) if &**m == "timed out"),
             "{got:?}"
         );
+    }
+
+    /// Review F1: with less time left than an idle wait and a row read take, the first turn is
+    /// `Unseen` at once, without the idle wait.
+    #[test]
+    fn first_turn_near_deadline_skips_idle_wait() {
+        let f = verbs("worktree ps --json\tps.json\t0\n");
+        let row = format!(
+            r#"{{"ok":true,"result":{{"worktrees":[{{"agents":[{{"address":"{TERM}","state":"done","stateStartedAt":0,"prompt":""}}]}}]}}}}"#
+        );
+        fs::write(f.dir.join("ps.json"), row).unwrap();
+        let r = Receipt {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: t(1),
+            state: "ready".into(),
+            terminal: parse_handle(TERM).unwrap(),
+        };
+        let turn = first_turn(&f.exe, &r, "opencode", Millis(0), Instant::now(), || {});
+        assert_eq!(turn, Turn::Unseen);
+        assert!(log(&f).contains("worktree ps"), "{}", log(&f));
+        assert!(!log(&f).contains("terminal wait"), "{}", log(&f));
+    }
+
+    /// The foreman's OpenCode rows: a boot `done` after the send with a filled prompt is a turn;
+    /// a row without a prompt key (older Orca) is unknown, never `not_sent`.
+    #[test]
+    fn first_turn_reads_the_prompt() {
+        let r = Receipt {
+            dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+            task: t(1),
+            state: "ready".into(),
+            terminal: parse_handle(TERM).unwrap(),
+        };
+        for (prompt, want) in [
+            (r#","prompt":"You are working""#, Turn::Began),
+            ("", Turn::Unseen),
+        ] {
+            let f = verbs("worktree ps --json\tps.json\t0\n");
+            let row = format!(
+                r#"{{"ok":true,"result":{{"worktrees":[{{"agents":[{{"address":"{TERM}","state":"done","stateStartedAt":5000{prompt}}}]}}]}}}}"#
+            );
+            fs::write(f.dir.join("ps.json"), row).unwrap();
+            let later = Instant::now() + Duration::from_secs(60);
+            let turn = first_turn(&f.exe, &r, "opencode", Millis(1000), later, || {});
+            assert_eq!(turn, want, "{prompt}");
+            assert!(!log(&f).contains("terminal wait"), "{}", log(&f));
+        }
     }
 
     #[test]
