@@ -51,7 +51,7 @@ export type NoticeData = {
 
 /** D22: inside a sentence the foreman reads "the foreman". */
 const inSentence = (a: ActorView) =>
-  typeof a === "object" && a.agent.foreman ? "the foreman" : actorText(a);
+  typeof a === "object" && a.agent.foreman ? `the foreman · ${a.agent.handle}` : actorText(a);
 
 function lastStatusTo(v: ItemView, to: string) {
   for (let i = v.history.length - 1; i >= 0; i--) {
@@ -258,7 +258,7 @@ export function noticeFor(
         ),
         body: (
           <>
-            Closed by <Who a={by} text={actorText} />
+            Closed by <Who a={by} text={inSentence} />
             {forYou}. {said}This item is read-only.
           </>
         ),
@@ -268,7 +268,7 @@ export function noticeFor(
       tone: "sealed",
       title: (
         <>
-          Abandoned by <Who a={by} text={actorText} />
+          Abandoned by <Who a={by} text={inSentence} />
           {forYou} · {when}
         </>
       ),
