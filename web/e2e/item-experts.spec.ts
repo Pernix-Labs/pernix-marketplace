@@ -123,6 +123,8 @@ test("an older answer that arrives last keeps the newer view (F14)", async ({ pa
   await open(page, fake);
   const v = itemExperts();
   const removed = page.locator(`[data-expert="${v.assigned[1].expert}"]`);
+  // `open` sees the skeleton region; wait for the first read so the route holds only the reread.
+  await expect(removed).toBeVisible();
   // The first reread is answered late, after the second one.
   let held = 0;
   let late = false;
