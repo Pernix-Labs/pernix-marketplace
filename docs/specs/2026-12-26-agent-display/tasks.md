@@ -192,7 +192,7 @@ roots: 1, 3
   - Acceptance: TC1 for P6, TC4 Agents panel part.
   - Gate: web gate; e2e `role-agents`.
 
-- [ ] 9 Settings rows and Experts list use E1
+- [x] 9 Settings rows and Experts list use E1
   - Deps: 1, 7
   - Files: web/src/system/RoleDefaults.tsx, web/src/system/AiHelp.tsx, web/src/system/settings.css, web/src/system/Experts.tsx, web/src/system/RoleDefaults.test.tsx, web/src/system/AiHelp.test.tsx, web/src/system/Experts.test.tsx, web/e2e/ai-help.spec.ts, web/e2e/settings.spec.ts, web/e2e/experts.spec.ts
   - Agent: claude:claude-haiku-5-5:high
