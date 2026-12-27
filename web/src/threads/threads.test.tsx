@@ -193,18 +193,18 @@ describe("Post", () => {
   test("agent with a logo shows model only; desktop meta has handle", () => {
     const out = P(post({ author: claude, at: NOW, needsReply: false }));
     expect(out).toContain('src="/agents/claude.png"');
-    expect(out).toContain('<span class="px-post__name">opus-5.5</span>');
+    expect(out).toContain('<span class="px-agent__name">Opus 5.5</span>');
     expect(out).toContain(
       'aria-label="Focus terminal term_8ca9cf" title="term_8ca9cf">term_8ca9cf</button>',
     );
     expect(out).toContain("</span> · ");
     expect(out).toContain("No reply needed");
-    expect(out).toContain('aria-label="claude · opus-5.5, ');
+    expect(out).toContain('aria-label="Claude · Opus 5.5, ');
   });
 
   test("agent without a logo shows agent · model; mobile drops handle", () => {
     const out = P(post({ author: aider, at: NOW, needsReply: true }), true);
-    expect(out).toContain('<span class="px-post__name">aider · deepseek-r1</span>');
+    expect(out).toContain('<span class="px-agent__name">aider · deepseek-r1</span>');
     expect(out).not.toContain("term_2");
     expect(out).not.toContain("No reply needed");
   });
@@ -266,7 +266,7 @@ describe("Thread", () => {
       <Thread t={t} io={io(v({ threads: [t] }))} ro={false} online now={NOW} mobile={false} />,
     );
     expect(out).toContain("2 posts");
-    expect(out).toContain("claude's turn");
+    expect(out).toContain("Claude's turn");
     const mine = html(
       <Thread
         t={t1()}

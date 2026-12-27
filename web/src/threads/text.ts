@@ -1,4 +1,5 @@
 import type { ActorView, ThreadStateView } from "../api";
+import { agentLabel, agentModel } from "../text/labels";
 import { assertNever } from "../text/never";
 import { ruleText } from "../text/rules";
 
@@ -15,7 +16,8 @@ export function threadStateText(s: ThreadStateView): string {
 }
 
 export function authorText(a: ActorView): string {
-  if (typeof a === "object") return [a.agent.agent, a.agent.model].filter(Boolean).join(" · ");
+  if (typeof a === "object")
+    return a.agent.foreman ? "Foreman" : agentModel(a.agent.agent, a.agent.model);
   switch (a) {
     case "human":
       return "You";
@@ -28,8 +30,12 @@ export function authorText(a: ActorView): string {
 
 export const postsText = (n: number) => (n === 1 ? "1 post" : `${n} posts`);
 export const turnText = (t: "you" | { agent: string | null }) =>
-  t === "you" ? "Your turn" : `${t.agent ?? "Agent"}'s turn`;
-export const newPostText = (a: ActorView) => `New post from ${authorText(a)}`;
+  t === "you" ? "Your turn" : `${t.agent === null ? "Agent" : agentLabel(t.agent)}'s turn`;
+// R4.4: the foreman reads "the foreman" inside a sentence.
+export const newPostText = (a: ActorView) =>
+  typeof a === "object" && a.agent.foreman
+    ? "New post from the foreman"
+    : `New post from ${authorText(a)}`;
 
 export const EMPTY_TITLE = "No threads yet";
 export const EMPTY_BODY =
