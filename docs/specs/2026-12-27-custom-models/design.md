@@ -1,7 +1,7 @@
 ---
 status: pending-review
 createdAt: 2026-12-27T17:10:00Z
-updatedAt: 2026-12-27T17:12:00Z
+updatedAt: 2026-12-27T17:40:00Z
 approvedAt: null
 ---
 
@@ -17,7 +17,7 @@ approvedAt: null
 3. The open list has a "New model" line: type a name, press Use. It is used there and saved in Settings. Pictures 4-10.
 4. A wrong name is refused with the form it needs, e.g. "OpenCode takes provider/model".
 5. Next to a logo only the model shows ("Sonnet 5.5"), never the agent name.
-6. OpenCode: Pernix checks the name and effort level against OpenCode's own list before it starts. Not listed: the start fails and says so.
+6. OpenCode: Pernix checks the name against OpenCode's own list before it starts. Not listed: the start fails and says so. OpenCode offers no effort in this item.
 7. Codex: an unknown name starts and fails at its first question, in its terminal, as Codex does today.
 8. Older Pernix stays readable: a new name is stored as a short code plus a file older Pernix never opens.
 9. Your choices: C1 and C2 below.
@@ -55,7 +55,7 @@ The "Next to the logo:" words in 7 and 10 label the picture only; they are not U
 - One pattern table in Pernix code per own-model agent (R1). Rules check it in one place (`Matrix::check`) and drop `ModelMissing` for these agents (R5).
 - `ModelName` keeps its old stored shape `[a-z0-9.-]{1,32}`. A name outside that shape (OpenCode `/`, upper case, over 32 B) is stored as a **token** `px-` + 29 base32 chars of its SHA-256, and the name goes to a **dictionary** an older pernixd never reads (R8). In memory, on the wire and on screen the name is used.
 - Saved names: `settings.json` key `ownModels`. Web: Settings section + "New model" line in E2's model list. CLI: `pernix settings models`.
-- Starts: OpenCode always through the terminal path (`role_start`), model in `OPENCODE_CONFIG_CONTENT`, checked first against OpenCode's own model list, variants included (R6.4, R6.7, D9). Codex and Antigravity: as today, model passed as given.
+- Starts: OpenCode always through the terminal path (`role_start`), model in `OPENCODE_CONFIG_CONTENT`, checked first against `opencode models` (R6.4, R6.7, D9). Codex and Antigravity: as today, model passed as given.
 
 ```mermaid
 graph LR
@@ -75,7 +75,7 @@ graph LR
 - **Quoting `word`** (`role.rs:566-589`): single-quote shell word. Moved to `pernix-model` as the one helper for every start and the prompt line (R9, D-d).
 - **`role_start`** (`crates/pernix-cli/src/start.rs:891-`): worktree create, then terminal, idle wait, task. It is the "create the worktree first" path; OpenCode Spikes join it (D8).
 - **`first_turn`** of PR #288 (`it_ffafdcd595-opencode-send`, `start.rs`, `orca_write.rs`): kept as is; D8-D10 build on top. Implementation waits for #288 to merge.
-- **`spawn::run_in(Prog::OpenCode, ..)`** (`crates/pernix-cli/src/spawn.rs:167-178`): CLI PATH and env, `OPENCODE_CONFIG_CONTENT` removed, kill after `Prog::OpenCode.timeout()` 30 s. Used for the OpenCode list call of D9 (D-b).
+- **`spawn::run_in(Prog::OpenCode, ..)`** (`crates/pernix-cli/src/spawn.rs:167-178`): CLI PATH and env, `OPENCODE_CONFIG_CONTENT` removed, kill after `Prog::OpenCode.timeout()` 30 s. Used for `opencode models` (D9, D-b).
 - **`Matrix::check`** (`crates/pernix-rules/src/matrix.rs:114-142`): single rule point for item, role, start entries.
 - **`Menu` `head` slot** (`web/src/ui/Menu.tsx`, E2 branch): a line inside the open list, outside the menu role. Holds "New model".
 - **`SelectOption.group`** (`web/src/ui/Select.tsx`): "Saved" / "Orca" groups, no new list code.
@@ -98,14 +98,14 @@ graph LR
   ```
   | agent | placeholder (UI field) | hint (UI refusal: the form) | pattern (CLI text) | max | efforts | suffixes |
   |---|---|---|---|---|---|---|
-  | `opencode` | `provider/model` | provider/model | `<provider>/<model>`: provider `[a-z0-9][a-z0-9-]*`, model `[A-Za-z0-9._:@/-]+` | 128 | D13 | none |
+  | `opencode` | `provider/model` | provider/model | `<provider>/<model>`: provider `[a-z0-9][a-z0-9-]*`, model `[A-Za-z0-9._:@/-]+` | 128 | none (D13) | none |
   | `codex` | `model` | A-Z, a-z, 0-9, . _ : / and - | `[A-Za-z0-9][A-Za-z0-9._:/-]*` | 128 | low medium high xhigh max (C2) | none |
   | `antigravity` | `model` | a-z, 0-9, . and - | `[a-z0-9][a-z0-9.-]*` | 64 | low medium high xhigh max (C2) | `-low -medium -high -xhigh -max` |
 
   OpenCode `#` is not in the pattern: the variant is the effort (R7.4). A new agent = one row (R1.1). Names of the token shape `px-[a-z2-7]{29}` are refused for every agent.
 - **D2. `check` refusals** (`OwnModelRefusal`, a `RuleError` variant; text names agent and pattern, R1.2, R7.2, R7.5):
   - `Pattern`: web "<Agent> takes <hint>": "OpenCode takes provider/model", "Codex takes A-Z, a-z, 0-9, . _ : / and -", "Antigravity takes a-z, 0-9, . and -" (picture 1). CLI: "opencode takes `<provider>/<model>`", with the pattern.
-  - `Effort`: "codex takes effort low, medium, high, xhigh or max".
+  - `Effort`: "codex takes effort low, medium, high, xhigh or max"; "opencode takes no effort" (D13). Only on a new choice, never for a stored entry (D13).
   - `Suffix`: "gemini-helium-high names an effort already: choose no effort, or gemini-helium".
   - Agent without a row, model outside the old shape: today's `[a-z0-9.-]{1,32}` refusal (R1.4).
 - **D3. `ModelName`** becomes a newtype over `InlineStr<32>` (Copy, same size) in `crates/pernix-model/src/text.rs`:
@@ -149,16 +149,9 @@ No switch (D-a). C1 O2 would add `OWN_MODEL_WRITES: bool = false` in `own_model.
   - Spike (no role, today `worker_start` without model): `launch_of` takes `Option<Role>`; `None` + OpenCode builds `OPENCODE_CONFIG_CONTENT='{"agents":{"build":{"model":"<m>[#<e>]"}}}' opencode --standalone` (OpenCode's own default agent `build`). New worktree: `role_start`'s `Place::New` creates it first, then the terminal (`start.rs:916-929`).
   - Expert: as today (`role.rs:522-538`).
   - No fallback that drops the model: the `RoleError::Agent | Shell` fallback (`start.rs:390-395`) fails the start for an own-model agent with a model: "opencode with model openai/gpt-6-luna cannot start here: <why>".
-- **D9. OpenCode list check (R6.4, D-b, D13)** `crates/pernix-cli/src/opencode_check.rs`: `listed(model, effort, dir, env) -> Result<(), String>`:
-  - Call: `spawn::run_in(Prog::OpenCode, ["api","GET","/api/model","--standalone"], dir, env)`: CLI PATH, killed after 30 s.
-  - Why not `opencode models`: in OpenCode 2.6.7 it takes no flag but the server ones, so there is no `--verbose` ([`commands.ts` L349-352](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/commands/commands.ts#L349-L352)), and it prints only `providerID/id` lines ([`handlers/models.ts`](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/commands/handlers/models.ts)). Its data comes from the same `GET /api/model` call.
-  - `opencode api <method> <path>` prints the server's JSON body, exit 1 on a non-2xx answer ([`commands.ts` L133-149](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/commands/commands.ts#L133-L149), [`handlers/api.ts`](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/commands/handlers/api.ts)).
-  - Shape relied on ([`api/model.md`](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/plugin/skill/opencode/api/model.md)): `{ "location": {..}, "data": [ { "providerID": "opencode", "id": "deepseek-v4.1-flash-free", "variants": [ { "id": "high", .. } ], .. } ] }`. Pernix reads only `data[].providerID`, `data[].id`, `data[].variants[].id`.
-  - Name: `providerID + "/" + id` equals the name. Level: a `variants[].id` equals the effort. OpenCode's own check of `<m>#<v>` uses the same two fields ([`model.ts` L109-136](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/model.ts#L109-L136)), and its `run` refusal matches the foreman's run (a).
-  - Refusals, exit `StartFailed`, nothing created:
-    - name not listed: "OpenCode does not list model openai/gpt-6-lunaa. Check the name: opencode models".
-    - level not listed: "OpenCode model opencode/deepseek-v4.1-flash-free has no effort xhigh. It has: high, max" (or "has no effort levels").
-    - exit ≠ 0, timeout, not on PATH, body not this shape (an OpenCode without `api`): "OpenCode model check failed: <why>".
+- **D9. OpenCode list check (R6.4, D-b)** `crates/pernix-cli/src/opencode_check.rs`: `listed(model, dir, env) -> Result<(), String>`:
+  - `spawn::run_in(Prog::OpenCode, ["models","--standalone"], dir, env)`: CLI PATH, killed after 30 s. Gives all models at once, one `provider/model` a line (foreman: 77 ids, 1.2 s); it starts no background service.
+  - Exact line match of the name. Not found: "OpenCode does not list model openai/gpt-6-lunaa. Check the name: opencode models". Exit ≠ 0, timeout, not found on PATH, empty output: "OpenCode model check failed: <why>". All: exit `StartFailed`, nothing created.
   - Called first in `role_start` (before worktree create) when the agent is OpenCode with a model, and in `expert_ask::open_terminal` before `terminal_create`. `dir`: repo path for a new worktree, else the worktree.
 - **D10. Other agents.**
   - Codex, Antigravity via `worker_start` (Spike, no role launch): `worker_args` (`crates/pernix-api/src/start.rs:241-255`) passes the model of an own-model agent always, and the effort when in D1's set, also when Orca lists none. Orca takes `--effort` with a Codex model it does not list: `worker-start --agent codex --model gpt-pernix-unlisted --effort high` was accepted, state ready, model and effort in the receipt (foreman run (b), 2026-12-27).
@@ -170,9 +163,18 @@ No switch (D-a). C1 O2 would add `OWN_MODEL_WRITES: bool = false` in `own_model.
 ### Effort (R7)
 
 - **D12.** Saved and typed names get D1's effort set in the view (`ModelEntryView.efforts`). Orca-listed models keep Orca's efforts. `check` refuses an effort outside the set for own names and the agy suffix conflict.
-- **D13. OpenCode (R7.6, D-e).** Set: `minimal low medium high xhigh max` (Orca's OpenCode levels without `none` and `default`). Delivery: agent entry `model: "<m>#<effort>"` (`role.rs:284-299`, already built).
-  - Foreman run (a), OpenCode 2.6.7: `opencode run` with this agent entry takes `#high` and refuses `#pernix-no-such-variant` ("Variant unavailable …", exit 1). The interactive screen starts silently with either, no variant shown.
-  - So the interactive start never tells: D9 checks the level against the model's `variants` before anything is created. Variants differ per model; the fixed set only limits what Pernix offers and stores.
+- **D13. OpenCode (R7.6 second sentence).** Level set empty: the Effort field shows "None offered" for OpenCode, the CLI refuses an OpenCode effort (D2 `Effort`: "opencode takes no effort"). Why, from the foreman's runs on OpenCode 2.6.7 (2026-12-27):
+  - Variants differ per model (deepseek-v4.1-flash-free: low, high, max; others none, only max, or minimal to max). A fixed set per agent offers levels many models refuse.
+  - The interactive screen starts silently with any variant, also an unknown one: only a check before the start can catch it.
+  - `opencode models` prints no variants and has no `--verbose` ([`commands.ts` L349-352](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/commands/commands.ts#L349-L352), [`handlers/models.ts`](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/commands/handlers/models.ts)).
+  - `opencode api GET /api/model --standalone` returns `data: []` every time (3 of 3): the private server answers before its list is loaded.
+  - Without `--standalone` the call lists variants but starts `opencode serve --service`, which stays alive on the person's computer.
+  - An own `opencode serve --port <p>` polled until the list fills worked once, but Pernix cannot guarantee it ends on every error or timeout.
+  - Entries that already hold an OpenCode model with an effort (role and expert starts pass `"<model>#<effort>"` today, `role.rs:284-299`): kept and passed as today.
+    - Stored shape unchanged, so they stay readable (D5).
+    - `own_model::check` refuses an OpenCode effort only when a value is set or changed (item edit, `role-agent`, `expert add|edit`, settings). `Matrix::check` at start (`at_start`) and reads of stored entries skip it, so the start sends `<model>#<effort>` as today after D9's name check.
+    - Web: the held effort shows read-only in the locked Effort field, as E2 shows held values (D11 of it_e72ec900de); no level is offered, so the person can only clear it by choosing another model or agent.
+  - Basis for a later item: delivery through the agent entry `model: "<m>#<variant>"` (`role.rs:284-299`, already built) works (`opencode run` takes `#high`, refuses `#pernix-no-such-variant` with "Variant unavailable …", exit 1); the variants per model are `GET /api/model` → `data[].variants[].id`, the same fields OpenCode checks ([`model.ts` L109-136](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/model.ts#L109-L136)).
 
 ### Rules (R1, R5)
 
@@ -184,7 +186,7 @@ No switch (D-a). C1 O2 would add `OWN_MODEL_WRITES: bool = false` in `own_model.
   - `ModelEntryView.saved: bool`.
   - `AgentEntryView.own: OwnModelView | null`, `OwnModelView = { placeholder: string, hint: string, pattern: string }`.
   - Engine merges `ownModels` into the matrix view at read time (`crates/pernix-engine/src/catalog.rs`), saved first, each id once (R3.1). Never into `agents.json`.
-- **D16. Model list (E2).** `lists()` (`web/src/assign/matrix.ts`): for an agent with `own`, options get group "Saved" or "Orca", saved names shown as given, `agentOnly` false (R3.5). `Select` gets `head?: ComponentChildren`, passed to `Menu head`. `MatrixPickers` passes `<NewModel>` as `head` for own agents, and `helper` "Saved in Settings" after a typed pick until the next change.
+- **D16. Model list (E2).** `lists()` (`web/src/assign/matrix.ts`): for an agent with `own`, options get group "Saved" or "Orca", saved names shown as given, `agentOnly` false (R3.5). An own agent with an empty effort set (OpenCode, D13): Effort is the locked "None offered" field, with no helper line (the `noEfforts` "Orca lists …" text does not fit). `Select` gets `head?: ComponentChildren`, passed to `Menu head`. `MatrixPickers` passes `<NewModel>` as `head` for own agents, and `helper` "Saved in Settings" after a typed pick until the next change.
 - **D17. `NewModel`** (`web/src/assign/NewModel.tsx`): `TextField` "New model", placeholder `own.placeholder`, button "Use", Enter = Use. Use → `POST /api/settings/models {agent, name}`; ok → `onChange(modelChange(..))`, menu closes, matrix re-read; refused → refusal text under the field, nothing saved (R3.3). Saving twice saves one (R2.3).
 - **D18. Settings section** `web/src/system/OwnModels.tsx`, lazy like `Experts` (`SettingsPage.tsx:28-66`), after "Experts": `Group` "Models", help "Your own model names. Pernix offers them wherever you choose a model." One block per own-model agent in the matrix (R2.1; none found → no section): names one a line with remove (`IconButton` "Remove <name>"), "None yet", `TextField` "New <Agent> model" + "Add". Phone: one column (picture 3).
 - **D19. Texts.** "Models", "Saved", "Orca", "New model", "Use", "Add", "None yet", "Saved in Settings", "<Agent> takes <hint>", "Remove <name>". No agent name next to a logo (K26): E1 shows `modelLabel` ("Sonnet 5.5", "gpt-6-luna").
@@ -224,8 +226,7 @@ Files per part, disjoint, for task split. P1 first; P2-P7 after P1; P6 after PR 
 | Effort outside set; agy suffix + effort | refused, D2 text |
 | Name already saved | no second copy, ok (R2.3) |
 | Remove a name in use | removed from `ownModels` only; entries keep it and start with it (R2.4) |
-| `opencode api GET /api/model` missing, exit ≠ 0, over 30 s, other shape | start fails "OpenCode model check failed: <why>", nothing created |
-| OpenCode model lacks the chosen level | start fails naming model and level, nothing created |
+| `opencode models` missing, exit ≠ 0, over 30 s, empty output | start fails "OpenCode model check failed: <why>", nothing created |
 | OpenCode name not listed | start fails naming agent and model, nothing created |
 | Antigravity exits at start | start fails, line names agent and model |
 | Codex unknown name | starts; Codex's own error at first question |
@@ -241,7 +242,7 @@ Few (ruling "do not add more tests than necessary"):
 - `own_model.rs`: one table test: good and bad name per agent, token-shape refusal, effort set, agy suffix conflict.
 - `models.rs`: wide name → token → name; narrow name stays itself; `stored` scope switches `Serialize` and `as_str`.
 - `shell.rs`: `shell_word` of a name with `'`, space, `$( )`, backtick round-trips through `/bin/sh -c 'printf %s <word>'` unchanged (D-d).
-- `opencode_check.rs`: name listed / not listed, level listed / not listed, non-zero exit, against a fake `opencode` script on a scratch PATH that prints a `GET /api/model` body.
+- `opencode_check.rs`: listed / not listed / non-zero exit, against a fake `opencode` script on a scratch PATH.
 - `lists()` in `web/src/assign/matrix.test.ts`: groups and `agentOnly` false for an own agent.
 
 ## Integration tests
@@ -261,3 +262,4 @@ None.
 
 - 2026-12-27: first draft.
 - 2026-12-27: foreman runs (a), (b): D13 takes the OpenCode level set; D9 reads models and variants from `opencode api GET /api/model` (no `--verbose` in 2.6.7) and fails a start on an unlisted level; D10 states Orca takes `--effort` for an unlisted Codex model; D1/D2 refusal hint names the form. Open points closed.
+- 2026-12-27: coordinator V2 after the foreman's `/api/model` runs: D9 back to `opencode models --standalone`, name only; D13 OpenCode level set empty, "None offered", reasons and the later-item basis recorded; D1, D16, error table, tests follow; stored OpenCode entries with an effort are kept and passed as today.
