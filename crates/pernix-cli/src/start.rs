@@ -353,6 +353,8 @@ pub fn run(
             lease: plan.lease.clone(),
             reason,
             blocked: None,
+            terminal: None,
+            dispatch: None,
         };
         // Unreachable: the lease expires on its own (design Error Handling 3).
         let _ = d.call(

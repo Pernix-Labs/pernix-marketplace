@@ -1490,6 +1490,14 @@ pub enum StartPhase {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         blocked: Option<Box<str>>,
+        /// Terminal of that start, from the failed `worker-start` reply (wait-permission D13).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        terminal: Option<Handle>,
+        /// Dispatch of that start, from the failed `worker-start` reply (wait-permission D13).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        dispatch: Option<DispatchId>,
     },
 }
 

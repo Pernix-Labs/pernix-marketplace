@@ -477,6 +477,11 @@ pub struct Core {
     /// Each read item's `experts.jsonl` lines (it_6ecb454421 D2), memory only: kept by every
     /// read, append and merge of the file, so a warm item read never opens it.
     pub(crate) expert_lines: HashMap<ItemId, Vec<pernix_model::ExpertAssignLine>>,
+    /// Each read item's `starts.jsonl` lines (wait-permission D14), memory only, as `expert_lines`.
+    start_lines: HashMap<ItemId, Vec<pernix_model::StartBlockedLine>>,
+    /// Last wait of each assignment or run-worker dispatch (wait-permission D13), memory only: a
+    /// pernixd restart forgets it, so a later failure writes no line.
+    last_wait: HashMap<pernix_model::DispatchId, (ItemId, wire::AgentWait)>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
     /// Handles of `open`, shared with every `TermIndex` (R4.6).
@@ -835,6 +840,8 @@ impl Core {
             waits: crate::waits::Waits::default(),
             closer: None,
             expert_lines: HashMap::new(),
+            start_lines: HashMap::new(),
+            last_wait: HashMap::new(),
             paused_lines: PausedLines::default(),
             assignees: crate::verify::Assignees::default(),
             orca_pub: None,
@@ -1059,6 +1066,7 @@ impl Core {
         self.src = open.iter().map(|(i, _)| *i).collect();
         self.index = index;
         self.expert_lines.clear(); // slots changed: cached lines may name another repo's file
+        self.start_lines.clear();
         for e in errors {
             if let Some(s) = self.repos.first_mut() {
                 s.reports.push(e);
@@ -2466,6 +2474,7 @@ impl Core {
             }
         }
         let experts = self.expert_lines(slot, item.id);
+        let starts = cached_starts(&mut self.repos, &mut self.start_lines, slot, item.id).to_vec();
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
@@ -2485,6 +2494,7 @@ impl Core {
             files,
             moves: moves(item, viewer, &board, self.limit()),
             experts,
+            starts,
         }
     }
 
@@ -2956,8 +2966,9 @@ impl Core {
                     })
                     .collect();
                 // D7: assignment lines join History by time; item events first on a tie.
-                if !t.experts.is_empty() {
+                if !t.experts.is_empty() || !t.starts.is_empty() {
                     v.extend(t.experts.iter().map(|l| expert_history(item.id, l)));
+                    v.extend(t.starts.iter().map(|l| start_history(item.id, l)));
                     v.sort_by_key(|e| e.at);
                 }
                 v
@@ -3823,6 +3834,7 @@ impl Core {
             if self.expert_lines_fresh(slot, id) {
                 self.log.item_experts(id, now);
             }
+            self.start_lines.remove(&id); // a merge may bring another computer's lines
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
             self.watch.reopen(&item, &fresh);
@@ -4023,8 +4035,15 @@ impl Core {
             orca: None,
             entropy: &*self.cfg.entropy,
         };
-        let (repos, src) = (&mut self.repos, &self.src);
-        let mut load = |id| load_from(repos, ctx.index, src, id).map(|(_, i)| i);
+        let (repos, src, starts) = (&mut self.repos, &self.src, &mut self.start_lines);
+        // Start-blocked lines replay as item events (wait-permission D15); this copy is never saved.
+        let mut load = |id| {
+            let (slot, mut item) = load_from(repos, ctx.index, src, id)?;
+            for l in cached_starts(repos, starts, slot, id) {
+                fold_start(&mut item, l);
+            }
+            Ok(item)
+        };
         self.watch.arm_slice(sid, &ctx, &mut load, budget)
     }
 
@@ -4243,8 +4262,7 @@ impl Core {
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
-        // Waits per item (wait-permission D8). Hook for task 8 (last wait per dispatch): compare
-        // `self.waits` before and after this call.
+        // Waits per item (wait-permission D8).
         let waited = self.waits.refresh(
             p,
             &self.open,
@@ -4265,6 +4283,7 @@ impl Core {
                 (id, v.collect())
             });
             self.watch.waits(&self.index, frames);
+            self.failed_waits(p, &waited, now);
         }
         for &id in changed
             .iter()
@@ -4303,6 +4322,125 @@ impl Core {
                 eprintln!("pernixd: end {id} {d} refused: {e:?}");
             }
         }
+    }
+
+    /// Wait-permission D13: keeps the last wait of each dispatch in `waited`, then writes one
+    /// start-blocked line for each remembered dispatch whose worker row turned `failed`. A
+    /// dispatch never seen waiting writes nothing.
+    fn failed_waits(&mut self, p: &Published, waited: &[ItemId], now: Millis) {
+        for &id in waited {
+            for w in self.waits.of(id) {
+                if let Some(d) = w.wait.dispatch {
+                    self.last_wait.insert(d, (id, w.wait.clone()));
+                }
+            }
+        }
+        if self.last_wait.is_empty() {
+            return;
+        }
+        let mut failed = Vec::new();
+        for r in p.snap.workers.rows.iter() {
+            let Ok(d) = pernix_model::text::parse_dispatch_id(&r.dispatch_id) else {
+                continue;
+            };
+            if !self.last_wait.contains_key(&d) {
+                continue;
+            }
+            match liveness::dispatch_health(r) {
+                Some(pernix_model::DispatchHealth::Failed) => {
+                    let reason = r.dispatch_status.as_deref().unwrap_or("failed");
+                    failed.push((d, Box::<str>::from(reason)));
+                }
+                // Lost or completed: it can no longer fail as a start.
+                Some(_) => {
+                    self.last_wait.remove(&d);
+                }
+                None if r.dispatch_status.as_deref() == Some("completed") => {
+                    self.last_wait.remove(&d);
+                }
+                None => {}
+            }
+        }
+        for (d, reason) in failed {
+            let Some((id, w)) = self.last_wait.remove(&d) else {
+                continue;
+            };
+            let line = pernix_model::StartBlockedLine {
+                key: start_key(id, d.as_str()),
+                at: now,
+                role: w.role,
+                agent: w.agent,
+                dispatch: Some(d),
+                reason,
+                kind: w.kind,
+                terminal: w.terminal,
+            };
+            self.start_block(id, line, now);
+        }
+    }
+
+    /// `pernix item start` aborted on a start that failed while it waited (wait-permission D13):
+    /// releases the lease, then writes the coordinator's start-blocked line. The agent is the
+    /// one the start check picked; no pick left (lease gone) writes no line.
+    pub fn start_blocked(
+        &mut self,
+        id: ItemId,
+        lease: &str,
+        reason: &str,
+        terminal: Handle,
+        dispatch: Option<pernix_model::DispatchId>,
+    ) {
+        let now = self.cfg.clock.now();
+        let agent = self.leases.pick(id, lease, now).and_then(|p| p.0);
+        self.lease_release(id, LeaseRef::Token(lease));
+        let Some(agent) = agent else {
+            return;
+        };
+        let kind = match pernix_orca::wait_kind(None, Some(reason), false) {
+            pernix_orca::WaitKind::Trust => wire::WaitKind::Trust,
+            pernix_orca::WaitKind::Permission => wire::WaitKind::Permission,
+            pernix_orca::WaitKind::SignIn => wire::WaitKind::SignIn,
+            pernix_orca::WaitKind::Other => wire::WaitKind::Other,
+        };
+        let line = pernix_model::StartBlockedLine {
+            key: start_key(id, dispatch.as_ref().map_or(lease, |d| d.as_str())),
+            at: now,
+            role: wire::WaitRole::Coordinator,
+            agent,
+            dispatch,
+            reason: reason.into(),
+            kind,
+            terminal,
+        };
+        self.start_block(id, line, now);
+    }
+
+    /// Appends `line` to `id`'s `starts.jsonl` and sends it as one item event to UI streams and
+    /// watchers (D15). A key already there, a sealed item or a refused write sends nothing (R4.5).
+    fn start_block(&mut self, id: ItemId, line: pernix_model::StartBlockedLine, now: Millis) {
+        let Ok((slot, mut item)) = load_from(&mut self.repos, &self.index, &self.src, id) else {
+            return;
+        };
+        if cached_starts(&mut self.repos, &mut self.start_lines, slot, id)
+            .iter()
+            .any(|l| l.key == line.key)
+        {
+            return;
+        }
+        let Some(repo) = self.repos[slot].repo.as_mut() else {
+            return;
+        };
+        match repo.append_start_block(id, &line, now) {
+            Ok(()) => {}
+            Err(StoreError::Sealed { .. }) => return,
+            Err(e) => {
+                eprintln!("pernixd: start-blocked line of {id} not written: {e:?}");
+                return;
+            }
+        }
+        fold_start(&mut item, &line);
+        self.start_lines.entry(id).or_default().push(line);
+        self.append(&item, item.history.len() - 1);
     }
 
     /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5), agent-unreachable and
@@ -4978,6 +5116,77 @@ fn load_from(
     Ok((slot, repo.load(id).map_err(CoreError::Store)?))
 }
 
+/// `id`'s `starts.jsonl` lines as the last read or write left them; read on the first use. An
+/// unreadable file shows no lines and is read again next time.
+fn cached_starts<'c>(
+    repos: &mut [Slot],
+    cache: &'c mut HashMap<ItemId, Vec<pernix_model::StartBlockedLine>>,
+    slot: usize,
+    id: ItemId,
+) -> &'c [pernix_model::StartBlockedLine] {
+    match cache.entry(id) {
+        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::hash_map::Entry::Vacant(e) => {
+            let Some(lines) = repos[slot]
+                .repo
+                .as_mut()
+                .and_then(|r| r.start_blocks(id).ok())
+            else {
+                return &[];
+            };
+            e.insert(lines)
+        }
+    }
+}
+
+/// `sb-` + 16 hex of `fnv(item, id)`; `id` = the dispatch, else the CLI's lease token (D14).
+fn start_key(item: ItemId, id: &str) -> IdemKey {
+    let mut h = pernix_rules::Fnv::new();
+    h.bytes(&item.raw()).bytes(id.as_bytes());
+    // 19 chars of `[a-z0-9-]` always fit the idem key shape.
+    pernix_model::text::parse_idem_key(&format!("sb-{:016x}", h.finish()))
+        .unwrap_or_else(|_| unreachable!())
+}
+
+fn start_op(l: &pernix_model::StartBlockedLine) -> Op {
+    Op::StartBlocked(Box::new(pernix_model::StartBlockedOp {
+        role: l.role,
+        agent: l.agent,
+        dispatch: l.dispatch,
+        reason: l.reason.clone(),
+        kind: l.kind,
+        terminal: l.terminal,
+    }))
+}
+
+/// Appends line `l` to a loaded copy of the item as a `system` event (D15), for the watch only.
+fn fold_start(item: &mut Item, l: &pernix_model::StartBlockedLine) {
+    let op = start_op(l);
+    item.history.append(
+        l.at,
+        pernix_model::ActorRef::System,
+        Channel::System,
+        l.key,
+        0,
+        op,
+    );
+}
+
+/// History row of one start-blocked line (wait-permission D15), actor `system`.
+fn start_history(item: ItemId, l: &pernix_model::StartBlockedLine) -> HistoryView<'_> {
+    HistoryView {
+        id: wire::EventId {
+            item,
+            key: l.key.as_str(),
+            group: 0,
+        },
+        at: l.at,
+        actor: ActorView::System,
+        channel: Channel::System,
+        op: Cow::Owned(start_op(l)),
+    }
+}
+
 pub(crate) fn save_error(e: StoreError) -> CoreError {
     match &e {
         StoreError::Io {
@@ -5003,6 +5212,8 @@ struct Texts {
     moves: [pernix_rules::MoveOption; 9],
     /// Expert assignment lines, shown in History (it_6ecb454421 D7).
     experts: Vec<pernix_model::ExpertAssignLine>,
+    /// `starts.jsonl` lines (wait-permission D15), folded into History.
+    starts: Vec<pernix_model::StartBlockedLine>,
 }
 
 /// History row of one assignment line (it_6ecb454421 D7).

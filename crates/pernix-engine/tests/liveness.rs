@@ -867,6 +867,33 @@ fn key_of(core: &Core, hd: &str) -> u64 {
 
 #[test]
 fn observations_write_nothing() {
+    // A wait alone writes nothing (wait-permission R1.6).
+    {
+        let env = Env::new();
+        let mut core = env.core();
+        let id = started(&mut core, "a", 1, H1);
+        let journal = env.s.root.join("data/watch.jsonl");
+        let snap = |core: &Core| {
+            let mut files = Vec::new();
+            tree(&env.s.root, &mut files);
+            files.retain(|f| f.0 != journal);
+            let e = core.index().get(core.index().index(id).unwrap()).clone();
+            let log = match core.log().since(core.log().boot(), 0) {
+                pernix_engine::events::Since::Replay(it) => it.count(),
+                pernix_engine::events::Since::Resync => 0,
+            };
+            (files, e.status, e.rev, e.wrote, log)
+        };
+        let before = snap(&core);
+        let pane = "tab1:leaf1";
+        core.observe_orca(&live(
+            vec![term(H1, pane, "pty1", Some(NOW))],
+            vec![],
+            vec![agent_row(pane, "idle", Some(true))],
+        ));
+        assert!(before == snap(&core), "a wait wrote");
+    }
+    // A failed dispatch never seen waiting writes nothing (wait-permission D13).
     let env = Env::new();
     let mut core = env.core();
     let id = started(&mut core, "a", 1, H1);
@@ -888,7 +915,7 @@ fn observations_write_nothing() {
     core.observe_orca(&live(
         vec![term(H1, pane, "pty1", Some(NOW))],
         vec![],
-        vec![agent_row(pane, "idle", Some(true))],
+        vec![agent_row(pane, "idle", None)],
     ));
     let mut w = worker(&d(1), Some(H1));
     w.dispatch_status = Some("failed".into());

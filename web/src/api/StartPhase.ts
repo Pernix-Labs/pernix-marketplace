@@ -13,4 +13,12 @@ createdWorktree?: string | null, }, } | { "phase": "abort", lease: string, reaso
 /**
  * Orca's `blockedReason` of a start that failed while it waited (wait-permission D13).
  */
-blocked?: string, };
+blocked?: string, 
+/**
+ * Terminal of that start, from the failed `worker-start` reply (wait-permission D13).
+ */
+terminal?: string, 
+/**
+ * Dispatch of that start, from the failed `worker-start` reply (wait-permission D13).
+ */
+dispatch?: string, };
