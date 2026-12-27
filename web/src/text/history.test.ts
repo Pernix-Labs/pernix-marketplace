@@ -141,7 +141,6 @@ const ops = variants<Op>()(
     "start-blocked": {
       role: "architect",
       agent: "claude",
-      dispatch: null,
       reason: "trust prompt",
       kind: "trust",
       terminal: "term_0b7a11",
