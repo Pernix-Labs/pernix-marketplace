@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "preact/hooks";
-import { Avatar } from "./Avatar";
+import { Avatar, logoFor } from "./Avatar";
 import { BottomSheet } from "./BottomSheet";
 import { Icon } from "./Icon";
 import { Menu, type MenuGroup } from "./Menu";
@@ -66,7 +66,7 @@ export function Select(props: SelectProps) {
   }
   const av = props.avatar !== undefined && (
     <span class="px-select__avatar" aria-hidden="true">
-      <Avatar name={props.avatar} agent={props.avatar} size="sm" />
+      <Avatar name={props.avatar} agent={logoFor(props.avatar)} size="sm" />
     </span>
   );
   const menu = open && (
