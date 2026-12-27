@@ -264,7 +264,7 @@ test("Drop assignment opens the Move back to Planned confirm", async ({ fake, pa
   await expect(d).toBeVisible();
   await expect(d).toContainText("This drops the current assignment.");
   await expect(d).toContainText(
-    "claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
+    "Claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
   );
   await d.getByRole("button", { name: "Move to Planned" }).click();
   await expect
