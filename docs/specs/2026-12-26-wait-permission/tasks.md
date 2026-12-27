@@ -245,7 +245,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: `crates/pernix-daemon/tests/nospawn.rs` stays green (no Orca write, nothing answers a prompt).
   - Gate: Rust gates, crate `pernix-daemon` (`--test waits --test nospawn`), crate `pernix-orca` if `fake-orca.rs` changed.
 
-- [ ] 10 Web: item notice, Needs you line, card tip
+- [x] 10 Web: item notice, Needs you line, card tip
   - Deps: 2
   - Files: web/src/item/Notice.tsx, web/src/item/Header.tsx, web/src/item/item.css, web/src/needs/NeedsPage.tsx, web/src/needs/model.ts, web/src/needs/needs.css, web/src/text/flags.ts, web/src/board/Card.tsx, web/src/item/flag-matrix.test.tsx, web/src/item/header-actions.test.tsx, web/src/needs/model.test.ts
   - Agent: claude:claude-opus-5-5:medium
