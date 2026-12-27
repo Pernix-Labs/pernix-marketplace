@@ -235,7 +235,7 @@ roots: 1, 3
   - Acceptance: TC6.
   - Gate: web gate; vitest `src/threads/threads.test.tsx`; e2e `threads`.
 
-- [ ] 12 Assignments tab, drop dialog, Reports actor
+- [x] 12 Assignments tab, drop dialog, Reports actor
   - Deps: 1, 2, 5
   - Files: web/src/assign/AssignTab.tsx, web/src/move/dialogs.tsx, web/src/reports/ReportsTab.tsx, web/src/move/move.test.tsx, web/src/reports/reports.test.tsx, web/e2e/assign.spec.ts, web/e2e/reports.spec.ts, web/e2e/needs.spec.ts
   - Agent: claude:claude-haiku-5-5:high
