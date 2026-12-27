@@ -2729,6 +2729,7 @@ impl Core {
             .filter(|&i| match crate::events::audience(item, i) {
                 crate::events::Audience::All => true,
                 crate::events::Audience::Author(k) => Some(k) == me,
+                crate::events::Audience::Foreman => false,
             })
             .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
@@ -4242,8 +4243,8 @@ impl Core {
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
-        // Waits per item (wait-permission D8). Hook for task 7 (a new `wt-` key: foreman notice)
-        // and task 8 (last wait per dispatch): compare `self.waits` before and after this call.
+        // Waits per item (wait-permission D8). Hook for task 8 (last wait per dispatch): compare
+        // `self.waits` before and after this call.
         let waited = self.waits.refresh(
             p,
             &self.open,
@@ -4252,6 +4253,19 @@ impl Core {
             &self.cfg.data.0,
             now,
         );
+        // A new `wt-` key: one foreman line (D17). Orca down keeps the last waits (R3.3).
+        if !matches!(
+            p.state,
+            pernix_orca::OrcaState::Unavailable { .. } | pernix_orca::OrcaState::Unsupported { .. }
+        ) {
+            let (waits, boot) = (&self.waits, self.log.boot());
+            let frames = waited.iter().map(|&id| {
+                let v = waits.of(id).iter();
+                let v = v.map(|w| crate::watch::wait_frame(boot, id, w.key, &w.wait, now));
+                (id, v.collect())
+            });
+            self.watch.waits(&self.index, frames);
+        }
         for &id in changed
             .iter()
             .chain(waited.iter().filter(|w| !changed.contains(w)))
