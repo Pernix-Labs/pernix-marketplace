@@ -238,6 +238,17 @@ pub(crate) fn ask(
             (h.to_owned(), false)
         }
         None => {
+            // OpenCode with a model: its own list first, nothing created on a refusal (D9).
+            if let Some(m) = start
+                .agent
+                .model
+                .filter(|_| start.agent.agent.as_str() == "opencode")
+            {
+                crate::opencode_check::listed(m.as_str(), Path::new(wt), env).map_err(|e| {
+                    let _ = writeln!(err, "{e}");
+                    Code::Unavailable.code()
+                })?;
+            }
             if prior.is_none() {
                 let text = chats
                     .as_deref()
