@@ -547,7 +547,7 @@ impl Repo {
     /// The checks `create` runs before writing (`writable`, `check_md`); writes nothing.
     pub fn check_create(&mut self, item: &Item) -> Result<(), StoreError> {
         self.writable()?;
-        item_io::check_md(item, &mut self.buf)
+        models::stored(|| item_io::check_md(item, &mut self.buf))
     }
 
     /// Start of a new review range (R2-10): `from` when it is an ancestor of `to`, else the
@@ -585,7 +585,7 @@ impl Repo {
     /// Writes a new item under the own dir (R7.4).
     pub fn create(&mut self, item: &Item, now: Millis) -> Result<(), StoreError> {
         self.writable()?;
-        item_io::check_md(item, &mut self.buf)?;
+        models::stored(|| item_io::check_md(item, &mut self.buf))?;
         self.keep_machine()?;
         let rel = item_dir(&self.login, item.id);
         let dir = self.paths.data.join(&rel);
@@ -610,7 +610,7 @@ impl Repo {
         if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
             return Err(StoreError::Sealed { item: item.id }); // before the intent (R12.3)
         }
-        item_io::check_md(item, &mut self.buf)?;
+        models::stored(|| item_io::check_md(item, &mut self.buf))?;
         self.keep_machine()?;
         let cached = match self.persisted.remove(&item.id) {
             Some((l, p)) if l == login => Some(p),
@@ -1411,7 +1411,7 @@ impl Repo {
         };
         let dict = self.dictionary_lines(&touched)?;
         if !dict.is_empty() {
-            // The intent names the dictionary too, so an interrupted write completes its lines.
+            // The intent names the dictionary too, so recovery stages the dictionary file.
             let rel = layout::project_models(&self.login);
             fs::write(&intent, [&body[..], rel.as_bytes(), b"\0"].concat())
                 .map_err(io_err(&intent))?;
