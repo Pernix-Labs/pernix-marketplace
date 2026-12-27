@@ -1653,11 +1653,22 @@ fn agent_matrix_and_start_route() {
             lease: "00ff00ff00ff00ff".into(),
             reason: StartAbort::BadReceipt,
             blocked: None,
+            terminal: None,
+            dispatch: None,
         },
         StartPhase::Abort {
             lease: "00ff00ff00ff00ff".into(),
             reason: StartAbort::Failed,
             blocked: Some(TRICKY.into()),
+            terminal: None,
+            dispatch: None,
+        },
+        StartPhase::Abort {
+            lease: "00ff00ff00ff00ff".into(),
+            reason: StartAbort::Failed,
+            blocked: Some("agent-trust-workspace".into()),
+            terminal: Some(parse_handle("term_0b7a11").unwrap()),
+            dispatch: Some(text::parse_dispatch_id("ctx_0123456789ab").unwrap()),
         },
     ] {
         roundtrip!(

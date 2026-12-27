@@ -90,10 +90,20 @@ pub async fn start(
             })
             .await
         }
-        StartPhase::Abort { lease, reason, .. } => {
+        StartPhase::Abort {
+            lease,
+            reason,
+            blocked,
+            terminal,
+            dispatch,
+        } => {
             eprintln!("pernixd: start of {id} aborted by the CLI: {reason:?}");
             with_core(app, move |core, _| {
-                core.lease_release(id, LeaseRef::Token(&lease));
+                // An older CLI sends no terminal: no start-blocked line (wait-permission D13).
+                match (blocked, terminal) {
+                    (Some(r), Some(t)) => core.start_blocked(id, &lease, &r, t, dispatch),
+                    _ => core.lease_release(id, LeaseRef::Token(&lease)),
+                }
                 Ok(())
             })
             .await?;
