@@ -4820,6 +4820,14 @@ impl Core {
             head,
             res,
         } = done;
+        // Every failed try shows the waiting text from its first failure (goal 5); only
+        // `BadOutput` and `Auth` count toward the bound, the other failures stay unbounded.
+        if !matches!(res, Ok(_) | Err(Fail::GhMissing | Fail::Cancelled)) {
+            let t = self.merge_tries.entry(id).or_insert((head, 0, now));
+            if t.0 != head {
+                *t = (head, 0, now);
+            }
+        }
         let retry = match res {
             Ok(Outcome::Merged(sha)) => {
                 self.merge_tries.remove(&id);
@@ -4835,9 +4843,6 @@ impl Core {
             // Also a failed token read, before GitHub was asked.
             Err(f @ (Fail::BadOutput | Fail::Auth)) => {
                 let t = self.merge_tries.entry(id).or_insert((head, 0, now));
-                if t.0 != head {
-                    *t = (head, 0, now);
-                }
                 t.1 += 1;
                 let (tries, first) = (t.1, t.2);
                 let Some(pause) = PAUSES.get(usize::from(tries) - 1) else {
@@ -4912,6 +4917,7 @@ impl Core {
         self.ci.off();
         self.merge_off = true;
         self.merges.clear();
+        self.merge_tries.clear();
     }
 
     /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many, and the wait when

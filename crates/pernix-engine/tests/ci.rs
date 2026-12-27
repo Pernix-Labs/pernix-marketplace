@@ -1237,6 +1237,32 @@ fn retry_never_merges_another_head() {
     assert_eq!((merged_lines(&core, id), mutations(&w)), (0, 0));
 }
 
+/// Goal 5 for the failures of the incident: offline, a token stall and a rate limit show the
+/// waiting text from the first failure, stay unbounded, and a mix with counted failures does
+/// not refuse before the 5th counted one. A CI lane that is gone clears the waiting text.
+#[test]
+fn unbounded_failures_wait_and_mix_does_not_refuse_early() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let first = w.now();
+    let (off, st) = (Fail::Offline, Fail::TokenStall);
+    let (rl, auth, bad) = (
+        Fail::RateLimited { until: None },
+        Fail::Auth,
+        Fail::BadOutput,
+    );
+    let fails = [off, st, rl, st, st, st, auth, st, bad, rl, auth, bad];
+    for f in fails {
+        assert!(run_merge(&w, &mut core, vec![Err(f)]), "{f:?}");
+        assert_eq!(refused(&core, id), None, "{f:?}");
+        assert_eq!(view(&mut core, id)["mergeWaiting"], json!(first.0), "{f:?}");
+        w.advance(8 * MIN);
+    }
+    core.ci_off();
+    assert_eq!(view(&mut core, id).get("mergeWaiting"), None);
+}
+
 /// Offline, rate limit, token stall and cancel requeue without a record.
 #[test]
 fn transient_failures_requeue() {
