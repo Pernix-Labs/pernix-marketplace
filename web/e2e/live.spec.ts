@@ -154,7 +154,7 @@ test("project change re-reads the open board without an item event", async ({ fa
   const e = of("planned");
   await ready(page, fake);
   await showStatus(page, "planned");
-  const name = card(page, e.id).locator(".px-who__name");
+  const name = card(page, e.id).locator(".px-agent__name");
   await expect(name).toHaveText("Opus");
   const boardN = reads(fake, "GET /api/board");
   change(e.id, {

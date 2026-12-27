@@ -341,12 +341,12 @@
   display: inline-flex;
   flex: none;
 }
-:is(.px-card, .px-iconsheet) .px-who--planned,
 :is(.px-card, .px-iconsheet) .px-who--missing,
-:is(.px-card, .px-iconsheet) .px-who__eff {
+:is(.px-card, .px-iconsheet) .px-who__eff,
+.px-iconsheet .px-who--planned {
   color: var(--ink-2);
 }
-:is(.px-card, .px-iconsheet) .px-who--planned .px-who__av,
+.px-iconsheet .px-who--planned .px-who__av,
 :is(.px-card, .px-iconsheet) .px-who--missing .px-who__av {
   align-items: center;
   justify-content: center;
@@ -355,14 +355,14 @@
   border: 1px dashed var(--ink-2);
   border-radius: 6px;
 }
-:is(.px-card, .px-iconsheet) .px-who--planned .px-avatar {
+.px-iconsheet .px-who--planned .px-avatar {
   width: 14px;
   height: 14px;
   border-radius: 3px;
   font-size: 9px;
   line-height: 1;
 }
-:is(.px-card, .px-iconsheet) .px-who__dot {
+.px-iconsheet .px-who__dot {
   position: absolute;
   right: -4px;
   bottom: -4px;
@@ -372,12 +372,12 @@
   border-radius: 50%;
   background: var(--positive-600);
 }
-:is(.px-card, .px-iconsheet) .px-who__dot--idle {
+.px-iconsheet .px-who__dot--idle {
   background: var(--surface);
   box-shadow: inset 0 0 0 1.5px var(--ink-2);
 }
-:is(.px-card, .px-iconsheet) .px-who__dot--blocked,
-:is(.px-card, .px-iconsheet) .px-who__dot--gone {
+.px-iconsheet .px-who__dot--blocked,
+.px-iconsheet .px-who__dot--gone {
   background: var(--negative-600);
 }
 .px-card--ended .px-who {
@@ -441,7 +441,7 @@
   border-style: dashed;
   background: var(--surface-inset);
 }
-.px-board--dim .px-card .px-who .px-avatar {
+.px-board--dim .px-card .px-agent .px-avatar {
   filter: grayscale(1);
 }
 

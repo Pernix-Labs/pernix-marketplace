@@ -13,7 +13,7 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 57176,
+  entry: 58661,
 
   "src/form/FormPage.tsx": 33277,
 
@@ -161,6 +161,7 @@ export const ENTRY_MODULES = [
   "src/text/rules.ts",
   "src/theme.ts",
   "src/time.ts",
+  "src/ui/Assignee.tsx",
   "src/ui/Avatar.tsx",
   "src/ui/Banner.tsx",
   "src/ui/BottomSheet.tsx",
@@ -203,7 +204,6 @@ export const ENTRY_MODULES = [
  * @type {string[]}
  */
 export const ENTRY_PRELOADS = [
-  "Assignee.js",
   "FormPage.css",
   "FormPage.js",
   "IconSheet.css",
