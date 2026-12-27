@@ -119,6 +119,9 @@ impl Matrix {
         at_start: bool,
     ) -> Result<(), PreFailure> {
         let Some(a) = agent else { return Ok(()) };
+        if wide_without_row(a, model) {
+            return Err(PreFailure::ModelMissing);
+        }
         let Some(e) = self.agent(a) else {
             return match self.source {
                 MatrixSource::Unavailable => Ok(()),
@@ -133,9 +136,6 @@ impl Matrix {
         let Some(m) = model.filter(|_| !e.models.is_empty()) else {
             return Ok(());
         };
-        if !old_shape(m) {
-            return Err(PreFailure::ModelMissing);
-        }
         let fresh = self.source == MatrixSource::Orca;
         let Some(listed) = e.models.iter().find(|x| x.id.as_str() == m) else {
             // FD6: a start outside `orca` passes the stored model as-is (R12.8).
@@ -171,6 +171,11 @@ pub(crate) fn own_check(
         }
     };
     Some(own_model::check(agent, model.as_ref(), effort))
+}
+
+/// R1.4: a model of an agent without an own-model row keeps the old shape, listed or not.
+pub(crate) fn wide_without_row(agent: &str, model: Option<&str>) -> bool {
+    own_model::of(agent).is_none() && model.is_some_and(|m| !old_shape(m))
 }
 
 /// The old name shape `[a-z0-9.-]{1,32}`: the only shape a name of an agent without a row takes.

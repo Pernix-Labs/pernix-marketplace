@@ -16,6 +16,7 @@ use pernix_model::{
     RoleAgent, RuleError, RulingSource, own_model,
 };
 
+use crate::matrix::wide_without_row;
 use crate::roles::{creation_roles, primary};
 
 /// A ruling and the earliest retire naming it.
@@ -315,6 +316,7 @@ pub const DESCRIPTION_LINE: &str = "Keep it on one line.";
 pub const PERSONA_BIG: &str = "The instructions are over 100 KB. Shorten them.";
 /// expert-agents D2, the CLI's role text.
 pub const EFFORT_WITHOUT_MODEL: &str = "opencode takes an effort only with a model";
+pub const MODEL_SHAPE: &str = "Use up to 32 characters: a-z, 0-9, . and -.";
 
 /// Refusals of a note's fields, each naming the field and its limit (`check_note_*`).
 const NOTE_TITLE_LIMIT: Refusal = Refusal::BadValue {
@@ -590,6 +592,15 @@ fn live_expert<'a>(fold: &Fold<'a>, id: ProjectEventId) -> Result<&'a ExpertDef,
 fn own_model_set(agent: RoleAgent, stored: Option<RoleAgent>) -> Result<(), Refusal> {
     if stored == Some(agent) {
         return Ok(());
+    }
+    if wide_without_row(
+        agent.agent.as_str(),
+        agent.model.as_ref().map(|m| m.as_str()),
+    ) {
+        return Err(Refusal::BadValue {
+            field: "model",
+            reason: MODEL_SHAPE,
+        });
     }
     own_model::check(agent.agent.as_str(), agent.model.as_ref(), agent.effort)
         .map_err(|r| Refusal::Rule(RuleError::OwnModel(r)))
