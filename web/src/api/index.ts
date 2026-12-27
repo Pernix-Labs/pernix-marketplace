@@ -149,6 +149,8 @@ export type * from "./MessageView";
 export type * from "./Messages";
 export type * from "./MethodReason";
 export type * from "./Millis";
+export type * from "./MissingExpert";
+export type * from "./MissingExperts";
 export type * from "./ModelEntryView";
 export type * from "./MoveArgs";
 export type * from "./MoveVerdictView";

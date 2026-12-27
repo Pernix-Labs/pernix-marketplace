@@ -2427,6 +2427,7 @@ fn expert_assigns_append_and_reload() {
             model: None,
             part: ItemPart::Design,
             computer: None,
+            required: true,
         },
         ExpertAssignLine::Unassigned {
             key: parse_idem_key("ea-2").unwrap(),
@@ -2445,10 +2446,24 @@ fn expert_assigns_append_and_reload() {
     assert_eq!(load_expert_assigns(&dir, &mut buf).unwrap(), lines);
     assert_eq!(load(&dir).0, item);
 
+    // A line kind this version lacks is skipped; a field it lacks is ignored and the line stays.
+    let later = ExpertAssignLine::Unassigned {
+        key: parse_idem_key("ea-3").unwrap(),
+        at: Millis(40),
+        by: Actor::Human,
+        channel: Channel::Ui,
+        expert,
+        name: "PostgreSQL DBA".into(),
+    };
+    let mut future = serde_json::to_value(&later).unwrap();
+    future["futureField"] = true.into();
     let mut more = fs::read(dir.join("experts.jsonl")).unwrap();
     more.extend_from_slice(b"{\"line\":\"later-kind\",\"key\":\"ea-9\"}\n");
+    more.extend_from_slice(format!("{future}\n").as_bytes());
     fs::write(dir.join("experts.jsonl"), &more).unwrap();
-    assert_eq!(load_expert_assigns(&dir, &mut buf).unwrap(), lines);
+    let mut want = lines.to_vec();
+    want.push(later);
+    assert_eq!(load_expert_assigns(&dir, &mut buf).unwrap(), want);
 
     fs::write(dir.join("seal"), b"").unwrap();
     let before = fs::read(dir.join("experts.jsonl")).unwrap();

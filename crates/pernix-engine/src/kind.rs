@@ -65,9 +65,10 @@ pub const fn kind(op: &Op) -> EventKind {
         Op::Ruling { .. } => K::Ruling,
         Op::Lww(_) => K::Lww,
         Op::Dag(_) => K::Dag,
-        Op::ExpertAssigned { .. } | Op::ExpertChanged { .. } | Op::ExpertUnassigned { .. } => {
-            K::ItemExperts
-        }
+        Op::ExpertAssigned { .. }
+        | Op::ExpertChanged { .. }
+        | Op::ExpertUnassigned { .. }
+        | Op::DocApprovedWithout { .. } => K::ItemExperts,
     }
 }
 
@@ -187,6 +188,14 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
             part_label(*part)
         ),
         Op::ExpertUnassigned { name, .. } => write!(out, "unassigned {name}"),
+        Op::DocApprovedWithout { doc, experts } => {
+            let names: Vec<&str> = experts.iter().map(|e| &*e.name).collect();
+            write!(
+                out,
+                "{doc:?} approved without an answer from {}",
+                names.join(", ")
+            )
+        }
         Op::Assignee { to, .. } => match to {
             Assignee::None => write!(out, "assignee cleared"),
             Assignee::Human => write!(out, "assignee human"),

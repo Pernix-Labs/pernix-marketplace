@@ -3002,6 +3002,7 @@ impl Core {
             needs_qa: item.needs_qa,
             spike: item.spike.as_deref().map(Cow::Borrowed),
             role_agents: Some(pernix_rules::role_agent::all(item, &self.role_board())),
+            missing_experts: None,
         }
     }
 
@@ -4979,7 +4980,7 @@ struct Texts {
 /// History row of one assignment line (it_6ecb454421 D7).
 fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryView<'_> {
     use pernix_model::ExpertAssignLine as L;
-    let (key, at, by, channel, op) = match l {
+    let (key, at, by, channel, group, op) = match l {
         L::Assigned {
             key,
             at,
@@ -4988,16 +4989,19 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
             expert,
             name,
             part,
+            required,
             ..
         } => (
             key,
             at,
             by,
             channel,
+            0,
             Op::ExpertAssigned {
                 expert: *expert,
                 name: name.clone(),
                 part: *part,
+                required: *required,
             },
         ),
         L::Changed {
@@ -5010,18 +5014,23 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
             expert,
             name,
             part,
+            required,
+            was_required,
             ..
         } => (
             key,
             at,
             by,
             channel,
+            0,
             Op::ExpertChanged {
                 from: *from,
                 from_name: from_name.clone(),
                 expert: *expert,
                 name: name.clone(),
                 part: *part,
+                required: *required,
+                was_required: *was_required,
             },
         ),
         L::Unassigned {
@@ -5036,9 +5045,29 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
             at,
             by,
             channel,
+            0,
             Op::ExpertUnassigned {
                 expert: *expert,
                 name: name.clone(),
+            },
+        ),
+        // The approval holds group 0 of its key, so the record takes group 1 (required-consult D7).
+        L::ApprovedWithout {
+            key,
+            at,
+            by,
+            channel,
+            doc,
+            experts,
+        } => (
+            key,
+            at,
+            by,
+            channel,
+            1,
+            Op::DocApprovedWithout {
+                doc: *doc,
+                experts: experts.clone(),
             },
         ),
     };
@@ -5046,7 +5075,7 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
         id: wire::EventId {
             item,
             key: key.as_str(),
-            group: 0,
+            group,
         },
         at: *at,
         actor: crate::project::actor_view(by),

@@ -70,6 +70,8 @@ test("an item-experts event shows the new row", async ({ page, fake }) => {
         at: 0,
         state: "here",
         asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+        required: false,
+        answered: false,
       },
     ],
   });

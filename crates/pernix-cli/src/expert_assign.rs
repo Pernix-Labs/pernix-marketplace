@@ -155,9 +155,11 @@ pub(crate) fn assign(
     let v = lookup(d, a.item, err)?;
     let rows = expert::rows_of(&v, err)?;
     let pick = resolve_name(&Among::Lookup(&rows), &a.name, err)?;
+    // The required flag comes with the CLI flag (required-consult task 3).
     let post = ExpertAssignPost::Assign {
         expert: pick.expert,
         part: a.part,
+        required: false,
     };
     let done = format!(
         "Assigned \"{}\" to {} on {}",
@@ -204,6 +206,7 @@ pub(crate) fn change(
         from: from.expert,
         to,
         part,
+        required: None,
     };
     let done = format!(
         "Changed \"{}\" to \"{}\" for {} on {}",

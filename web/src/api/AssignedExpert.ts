@@ -20,4 +20,8 @@ model: string | null, part: ItemPart, by: Actor, at: Millis, state: ExpertRowSta
 /**
  * The computer an `only-on` expert lives on, as its assignment line stored it.
  */
-computer?: string, asked: ExpertAsked, };
+computer?: string, asked: ExpertAsked, required: boolean, 
+/**
+ * An answered question to this expert on the item, any part (required-consult Q1).
+ */
+answered: boolean, };
