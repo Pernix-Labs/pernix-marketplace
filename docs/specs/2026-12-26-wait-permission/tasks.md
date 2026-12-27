@@ -211,7 +211,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`tests/watch.rs`): `Audience::Foreman` passes a foreman key, not an assignee key; a `wt-` note whose wait is gone is dropped at drain; the same key noticed twice owes once.
   - Gate: Rust gates, crate `pernix-engine`.
 
-- [ ] 8 Engine and API: start failed while waiting, history and watch line
+- [x] 8 Engine and API: start failed while waiting, history and watch line
   - Deps: 4, 7
   - Files: crates/pernix-engine/src/core.rs, crates/pernix-engine/src/events.rs, crates/pernix-api/src/start.rs
   - Agent: claude:claude-opus-5-5:medium
