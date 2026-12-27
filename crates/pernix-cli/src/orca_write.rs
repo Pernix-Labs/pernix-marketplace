@@ -609,6 +609,22 @@ mod tests {
         fs::read_to_string(f.dir.join("fake-orca.log")).unwrap()
     }
 
+    /// wait-permission D13: a reply that names a blocked wait gives its reason, terminal and
+    /// dispatch; a reply without one gives none.
+    #[test]
+    fn blocked_of_reads_reason_terminal_and_dispatch() {
+        let v = serde_json::json!({"result": {
+            "wait": {"blockedReason": "agent-trust-workspace"},
+            "terminal": TERM,
+            "dispatchId": "ctx_000000000001",
+        }});
+        let b = blocked_of(&v).unwrap();
+        assert_eq!(&*b.reason, "agent-trust-workspace");
+        assert_eq!(b.terminal.unwrap().as_str(), TERM);
+        assert_eq!(b.dispatch.unwrap().as_str(), "ctx_000000000001");
+        assert!(blocked_of(&serde_json::json!({"ok": false, "error": "x"})).is_none());
+    }
+
     #[test]
     fn argv_matches_d2() {
         let spec = Path::new("/s/spec.md");
