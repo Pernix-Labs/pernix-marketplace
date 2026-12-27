@@ -1,8 +1,8 @@
 ---
-status: pending-review
+status: approved
 createdAt: 2026-12-27T18:00:00Z
-updatedAt: 2026-12-27T20:00:00Z
-approvedAt: null
+updatedAt: 2026-12-27T16:50:12Z
+approvedAt: 2026-12-27T16:50:12Z
 ---
 
 # Requirements: Add your own models for agents like OpenCode, Codex and Antigravity
