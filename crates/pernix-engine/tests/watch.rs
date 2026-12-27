@@ -2713,3 +2713,94 @@ fn no_resume_owed_after_heard_resume() {
     assert!(!owed.contains(&pz(3)), "{owed:?}");
     assert!(got.is_empty(), "{got:?}");
 }
+
+// --- required-consult D8 ----------------------------------------------------------------------
+
+/// A replayed submit of a waiting doc names its required expert without an answer, read now.
+#[test]
+fn replayed_submit_names_missing_expert() {
+    use pernix_model::{DocKind, ExpertAssignPost, ItemPart, wire::ProjectCommand};
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let mut snap = Snapshot::empty();
+    snap.projects.rows = vec![pernix_orca::Project {
+        id: "id-proj".into(),
+        name: "proj".into(),
+        repo_ids: vec![REPO.into()].into(),
+    }]
+    .into();
+    core.observe_projects(&Arc::new(snap));
+    let add = ProjectCommand::AddExpert {
+        name: "PostgreSQL DBA".into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    let pe = core
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &add,
+            key("x1"),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap()
+        .id;
+    let mut c = new_item(Status::Draft, "Spec");
+    c.ty = ItemType::Spec;
+    let mut out = Vec::new();
+    let id = core
+        .create(
+            c,
+            key("sc"),
+            &Actor::Human,
+            Channel::Ui,
+            &mut render(),
+            &mut out,
+        )
+        .unwrap();
+    let assign = ExpertAssignPost::Assign {
+        expert: pe,
+        part: ItemPart::Requirements,
+        required: true,
+    };
+    core.item_experts_post(id, key("a1"), &assign, &Actor::Human, Channel::Ui)
+        .unwrap();
+    let s = core
+        .stage(id, b"# R\n", &pernix_model::MediaType::Markdown)
+        .unwrap();
+    let file = pernix_model::NewAttachment {
+        name: "requirements.md".into(),
+        media: pernix_model::MediaType::Markdown,
+        size: s.size,
+        hash: s.hash,
+        lines: s.lines,
+    };
+    let doc = DocKind::Requirements;
+    let up = CommandKind::UploadDoc {
+        doc,
+        file,
+        cases: None,
+    };
+    assert!(run(&mut core, id, "ru", up, &Actor::Human));
+    assert!(run(
+        &mut core,
+        id,
+        "rs",
+        CommandKind::SubmitDoc { doc },
+        &Actor::Human
+    ));
+    let s = arm(&mut core, &agent("term_fa"), None, items(&[id]));
+    let got: Vec<&Value> = s
+        .replay
+        .iter()
+        .filter(|f| f.0 == "ev" && f.1["id"]["key"] == "rs")
+        .map(|f| &f.1["summary"])
+        .collect();
+    assert_eq!(
+        got,
+        ["Spec: Requirements submitted; no answer yet from required expert PostgreSQL DBA"]
+    );
+}

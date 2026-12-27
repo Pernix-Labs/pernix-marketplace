@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use pernix_model::wire::EventKind;
 use pernix_model::{
-    Assignee, Ci, DagChange, DagVerdict, EndReason, Event, Item, ItemPart, Op, PrVerdict, Status,
-    Until, Verdict,
+    Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemPart, MissingExpert,
+    Op, PrVerdict, Status, Until, Verdict,
 };
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
@@ -65,9 +65,10 @@ pub const fn kind(op: &Op) -> EventKind {
         Op::Ruling { .. } => K::Ruling,
         Op::Lww(_) => K::Lww,
         Op::Dag(_) => K::Dag,
-        Op::ExpertAssigned { .. } | Op::ExpertChanged { .. } | Op::ExpertUnassigned { .. } => {
-            K::ItemExperts
-        }
+        Op::ExpertAssigned { .. }
+        | Op::ExpertChanged { .. }
+        | Op::ExpertUnassigned { .. }
+        | Op::DocApprovedWithout { .. } => K::ItemExperts,
     }
 }
 
@@ -187,6 +188,14 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
             part_label(*part)
         ),
         Op::ExpertUnassigned { name, .. } => write!(out, "unassigned {name}"),
+        Op::DocApprovedWithout { doc, experts } => {
+            let names: Vec<&str> = experts.iter().map(|e| &*e.name).collect();
+            write!(
+                out,
+                "{doc:?} approved without an answer from {}",
+                names.join(", ")
+            )
+        }
         Op::Assignee { to, .. } => match to {
             Assignee::None => write!(out, "assignee cleared"),
             Assignee::Human => write!(out, "assignee human"),
@@ -349,6 +358,35 @@ fn dag(item: &Item, c: &DagChange, out: &mut String) {
             write!(out, "{coord} override: one more round ({reason})")
         }
     };
+}
+
+/// Summary of a `doc-submitted` whose doc waits for required experts without an answer
+/// (required-consult D8): `<title>: Design submitted; no answer yet from required expert A and
+/// B`. The title is shortened first, so the names stay inside `SUMMARY_MAX`.
+pub fn submitted_missing(item: &Item, doc: DocKind, experts: &[MissingExpert], out: &mut String) {
+    out.clear();
+    let _ = write!(
+        out,
+        ": {doc:?} submitted; no answer yet from required expert "
+    );
+    for (i, e) in experts.iter().enumerate() {
+        if i > 0 {
+            out.push_str(if i + 1 == experts.len() {
+                " and "
+            } else {
+                ", "
+            });
+        }
+        out.push_str(&e.name);
+    }
+    let room = SUMMARY_MAX.saturating_sub(out.chars().count());
+    let title = item
+        .title
+        .char_indices()
+        .nth(room)
+        .map_or(&*item.title, |(at, _)| &item.title[..at]);
+    out.insert_str(0, title);
+    clean(out);
 }
 
 /// CR/LF/TAB -> space, then cut at `SUMMARY_MAX` chars.

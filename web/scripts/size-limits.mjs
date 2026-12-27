@@ -75,7 +75,7 @@ export const SIZES = {
 
   "src/project/History.tsx": 902,
 
-  "src/system/SystemPage.tsx": 22559,
+  "src/system/SystemPage.tsx": 23921,
 
   "src/assign/AssignTab.tsx": 13667,
 
@@ -85,13 +85,13 @@ export const SIZES = {
 
   "src/item/Experts.tsx": 2661,
 
-  "src/item/ExpertAssign.tsx": 3356,
+  "src/item/ExpertAssign.tsx": 4511,
 
   "src/system/RoleDefaults.tsx": 17842,
 
-  "src/system/Experts.tsx": 30025,
+  "src/system/Experts.tsx": 31463,
 
-  "src/system/ExpertForm.tsx": 37624,
+  "src/system/ExpertForm.tsx": 38975,
 
   "src/pause/PauseDialog.tsx": 4049,
 };
@@ -253,6 +253,8 @@ export const ENTRY_PRELOADS = [
   "rolldown-runtime.js",
   "tips.js",
   "title.js",
+  "Toggle.css",
+  "Toggle.js",
   "useItem.js",
   "useProject.js",
 ];
