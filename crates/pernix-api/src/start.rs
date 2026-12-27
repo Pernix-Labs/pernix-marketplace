@@ -23,7 +23,9 @@ use pernix_model::wire::{
     Placement, RoleStartPlan, RoleStartRequest, StartFlowRequest, StartPhase, StartPlan,
     StartReceipt, VerifyReason,
 };
-use pernix_model::{Actor, Item, ItemType, RoleAgentLevel, RoleAgentView, models, own_model};
+use pernix_model::{
+    Actor, Item, ItemType, RoleAgent, RoleAgentLevel, RoleAgentView, models, own_model,
+};
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -73,7 +75,7 @@ pub async fn start(
                     cause.as_deref(),
                     once.as_ref(),
                 )?;
-                if let Err(e) = model_known(&r.entry) {
+                if let Err(e) = model_known(&r.entry.entry) {
                     core.lease_release(id, LeaseRef::Token(&r.lease));
                     return Err(CoreError::Rule(e).into());
                 }
@@ -160,6 +162,7 @@ pub async fn role_start(
     let part = item_experts::role_part(req.role);
     let (entry, (experts, experts_unread)) = with_core(&c.app, move |core, _| {
         let entry = core.role_start_check(id, &req, &actor)?;
+        model_known(&entry).map_err(CoreError::Rule)?;
         Ok((entry, core.start_lines(id, part)?))
     })
     .await?;
@@ -268,8 +271,8 @@ fn worker_args(matrix: &Matrix, chosen: &RoleAgentView) -> (Option<Box<str>>, bo
 
 /// A model the start cannot name yet: a token with no dictionary line on this computer (custom-models
 /// D6, R8). Refused before the plan, so the start names it instead of dropping it.
-fn model_known(chosen: &RoleAgentView) -> Result<(), RuleError> {
-    match chosen.entry.model.as_ref() {
+fn model_known(entry: &RoleAgent) -> Result<(), RuleError> {
+    match entry.model.as_ref() {
         Some(m) if models::is_token(m.as_str()) => Err(RuleError::ModelNotKnown {
             token: m.as_str().into(),
         }),
