@@ -349,7 +349,7 @@ describe("edit", () => {
       assignee: { agent: { handle: "h1", agent: "claude", model: "opus" } },
       locks: ["type", "agent", "model", "effort", "assignee"],
     });
-    expect(html).toContain("Assigned to claude");
+    expect(html).toContain("Assigned to Claude");
     expect(html).toContain("Move to Planned");
     expect(count(html, "Locked in In Progress.")).toBeGreaterThanOrEqual(4);
     expect(html).toMatch(/value="Fixture[^"]*"(?! readonly)/);
