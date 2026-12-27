@@ -336,14 +336,6 @@ fn codex_want(dir: &Path, extra: &[&str]) -> Vec<String> {
     want
 }
 
-#[test]
-fn assist_toml_string_escapes() {
-    assert_eq!(
-        assist::toml_string("\"\\\n\t\u{1}\u{7f}é"),
-        "\"\\\"\\\\\\n\\t\\u0001\\u007fé\""
-    );
-}
-
 /// A finished codex run with `stdout` lines.
 fn codex_out(code: Option<i32>, stdout: &str) -> Out {
     Out {

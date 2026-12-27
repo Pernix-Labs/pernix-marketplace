@@ -124,6 +124,8 @@ function Session({
   const { writable } = useLive();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // The last turn ended without an answer and its expert terminal is still open (it_4dffe2cdb3 D8).
+  const noAnswer = s.turns.at(-1)?.failed === "no-answer";
   const stop = async () => {
     setBusy(true);
     setErr(null);
@@ -154,7 +156,7 @@ function Session({
       onClose={onClose}
       closeOnOutside
       footer={
-        s.live && (
+        (s.live || (noAnswer && s.terminal)) && (
           <>
             {s.terminal && (
               <Button
@@ -164,13 +166,15 @@ function Session({
                 Open terminal
               </Button>
             )}
-            <Button
-              variant="secondary"
-              disabled={!writable || busy || s.live === "stopping"}
-              onClick={stop}
-            >
-              Stop
-            </Button>
+            {s.live && (
+              <Button
+                variant="secondary"
+                disabled={!writable || busy || s.live === "stopping"}
+                onClick={stop}
+              >
+                Stop
+              </Button>
+            )}
           </>
         )
       }
@@ -214,21 +218,22 @@ function Asker({ t }: { t: ConsultTurnView }) {
   return <From name={askerName(t)} agent={a?.agent} rest={[model, hhmm(t.at)]} />;
 }
 
-// Experts run on claude only in this Spec (other agents: it_4dffe2cdb3).
 const ExpertFrom = ({ s, at }: { s: ConsultSessionView; at: number | null }) => (
   <From
     name={s.expertName}
-    agent="claude"
+    agent={s.expertAgent}
     long={!!s.from}
     rest={[
       s.from ? `Expert from ${s.from}` : "Expert",
-      s.expertModel && modelLabel("claude", s.expertModel),
+      s.expertModel && modelLabel(s.expertAgent, s.expertModel),
       at && hhmm(at),
     ]}
   />
 );
 
-function pernixText(t: ConsultTurnView): string[] {
+function pernixText(s: ConsultSessionView, t: ConsultTurnView): string[] {
+  if (t.failed === "no-answer")
+    return [`${agentLabel(s.expertAgent)} ended without an answer. Look at its terminal.`];
   if (t.failed === "closed") return ["No answer: the expert stopped without reporting back."];
   if (t.failed === "not-sent") return ["The question did not reach the expert. Ask again."];
   if (t.failed === "stopped") {
@@ -244,7 +249,7 @@ function pernixText(t: ConsultTurnView): string[] {
 
 function Turn({ s, t, own }: { s: ConsultSessionView; t: ConsultTurnView; own: boolean }) {
   const openTurn = t.endedAt === null;
-  const pernix = pernixText(t);
+  const pernix = pernixText(s, t);
   const files = t.files?.length
     ? `Files to read: ${t.files.map((f) => `${f.name} (${bytes(f.bytes)})`).join(", ")}`
     : null;

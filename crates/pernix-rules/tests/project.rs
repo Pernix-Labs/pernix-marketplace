@@ -855,16 +855,16 @@ fn experts_who_may_write() {
             "{d:?}"
         );
     }
-    let codex = ProjectCommand::AddExpert {
+    let other = ProjectCommand::AddExpert {
         name: "C".into(),
         description: "d".into(),
         instructions: "p".into(),
         agent: Some(RoleAgent {
-            agent: text::parse_agent_name("codex").unwrap(),
+            agent: text::parse_agent_name("cursor").unwrap(),
             model: None,
             effort: None,
         }),
         reason: None,
     };
-    assert_eq!(run(&f, &codex, &H), Err(Refusal::BadRequest("agent")));
+    assert_eq!(run(&f, &other, &H), Err(Refusal::BadRequest("agent")));
 }

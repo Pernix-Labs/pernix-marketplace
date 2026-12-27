@@ -1,6 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { CHAT_TERMINAL, CHATS, CHATS_NOW, chatStopped, chats, NO_CHATS } from "./fake/fixtures";
+import {
+  CHAT_TERMINAL,
+  CHATS,
+  CHATS_NOW,
+  chatCodex,
+  chatNoAnswer,
+  chatStopped,
+  chats,
+  NO_CHATS,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -177,4 +186,29 @@ shared.describe("refused Stop", () => {
     await d.getByRole("button", { name: "Stop" }).click();
     await expect(d.getByRole("alert")).toHaveText(message);
   });
+});
+
+test("a Codex expert shows the Codex logo and no model name", async ({ page, fake }) => {
+  fake.setConsults(CHATS, [chatCodex]);
+  await open(page, fake);
+  await row(page, chatCodex.id).click();
+  const d = dialog(page);
+  // Both answered turns show the expert's line with the Codex logo.
+  await expect(d.getByRole("img", { name: "codex" })).toHaveCount(2);
+  await expect(d.getByText("Expert · 14:05", { exact: true })).toBeVisible();
+});
+
+test("a chat whose last turn has no answer names its agent and keeps Open terminal", async ({
+  page,
+  fake,
+}) => {
+  fake.setConsults(CHATS, [chatNoAnswer]);
+  await open(page, fake);
+  await row(page, chatNoAnswer.id).click();
+  const d = dialog(page);
+  await expect(
+    d.getByText("OpenCode ended without an answer. Look at its terminal.", { exact: true }),
+  ).toBeVisible();
+  await expect(d.getByRole("button", { name: "Open terminal" })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });

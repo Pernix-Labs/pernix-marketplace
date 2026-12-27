@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import {
   expertDraft,
+  expertMatrix,
   projectRow,
   projectView,
   settingsExperts,
@@ -602,4 +603,110 @@ test("the Copy window has no accessibility violations", async ({ fake, page }) =
   await expect(dialogNamed(page, "Copy Mongo DBA to a project")).toBeVisible();
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
+});
+
+const AGENT_ONLY = "Agent only, no model/effort choice";
+
+test("New expert offers the four agents experts run on", async ({ fake, page }) => {
+  fake.onAgents(() => ({ status: 200, body: expertMatrix() }));
+  seed(fake, []);
+  await open(page, fake);
+  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+  const dialog = dialogNamed(page, "New expert");
+  await dialog.getByLabel("Agent", { exact: true }).click();
+  await expect(page.getByRole("menuitemradio")).toHaveText([
+    "Claude",
+    "Codex",
+    "OpenCode",
+    "Antigravity",
+  ]);
+});
+
+test("Codex is saved without a model, and its locked fields stack and fit", async ({
+  fake,
+  page,
+}) => {
+  fake.onAgents(() => ({ status: 200, body: expertMatrix() }));
+  seed(fake, []);
+  await open(page, fake);
+  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+  const dialog = dialogNamed(page, "New expert");
+  await dialog.getByLabel("Name", { exact: true }).fill("Schema Advisor");
+  await dialog.getByLabel("Ask it about").fill("Ask it about schemas");
+  await dialog.getByLabel("Instructions", { exact: true }).fill("You review schemas.");
+  await dialog.getByLabel("Agent", { exact: true }).click();
+  await page
+    .getByRole("menuitemradio")
+    .filter({ hasText: /^Codex/ })
+    .click();
+  const field = (k: string) => dialog.locator(`[data-field="${k}"]`);
+  // The locked texts are read-only input values.
+  await expect(field("model").locator("input")).toHaveValue(AGENT_ONLY);
+  await expect(field("effort").locator("input")).toHaveValue(AGENT_ONLY);
+  const [agent, model, effort] = await Promise.all(
+    ["agent", "model", "effort"].map((k) => field(k).boundingBox()),
+  );
+  expect(agent && model && effort).toBeTruthy();
+  if (!agent || !model || !effort) return;
+  expect(model.y).toBeGreaterThanOrEqual(agent.y + agent.height);
+  expect(effort.y).toBeGreaterThanOrEqual(model.y + model.height);
+  expect(Math.abs(model.x - agent.x)).toBeLessThan(1);
+  expect(Math.abs(effort.width - agent.width)).toBeLessThan(1);
+  // The text fits the field's room between its padding, so no end is cut.
+  for (const k of ["model", "effort"])
+    expect(
+      await field(k)
+        .locator("input")
+        .evaluate((el: HTMLInputElement) => {
+          const cs = getComputedStyle(el);
+          const ctx = document.createElement("canvas").getContext("2d");
+          if (!ctx) return false;
+          ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          return ctx.measureText(el.value).width <= room;
+        }),
+    ).toBe(true);
+  await dialog.getByRole("button", { name: "Create expert", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent(fake)).toEqual([
+    {
+      kind: "add-expert",
+      name: "Schema Advisor",
+      description: "Ask it about schemas",
+      instructions: "You review schemas.",
+      agent: { agent: "codex", model: null, effort: null },
+    },
+  ]);
+});
+
+test.describe("a failed first agent list read", () => {
+  test.use({ allowed: [/status of 503 /] });
+  test("Retry fills the form too: only expert agents, with the default model", async ({
+    fake,
+    page,
+  }) => {
+    let ok = false;
+    const other = { name: "gemini", label: "Gemini", isDefault: false, expert: false, models: [] };
+    fake.onAgents(() =>
+      ok
+        ? { status: 200, body: { ...expertMatrix(), agents: [...expertMatrix().agents, other] } }
+        : { status: 503, body: { error: "unavailable" } },
+    );
+    seed(fake, []);
+    await open(page, fake);
+    await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+    const dialog = dialogNamed(page, "New expert");
+    const retry = dialog.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    ok = true;
+    await retry.click();
+    await expect(dialog.getByLabel("Model", { exact: true })).toContainText("Opus");
+    await dialog.getByLabel("Agent", { exact: true }).click();
+    await expect(page.getByRole("menuitemradio")).toHaveText([
+      "Claude",
+      "Codex",
+      "OpenCode",
+      "Antigravity",
+    ]);
+  });
 });

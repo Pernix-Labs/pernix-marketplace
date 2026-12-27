@@ -98,6 +98,10 @@
 .px-exp-form__picks > .px-pickers__notice {
   grid-column: 1 / -1;
 }
+/* Agent only: the locked texts are too long for a column, so Agent, Model and Effort stack. */
+.px-exp-form__picks:has([data-locked]) {
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (max-width: 639.98px) {
   .px-exp-form__picks {
     grid-template-columns: repeat(2, minmax(0, 1fr));
