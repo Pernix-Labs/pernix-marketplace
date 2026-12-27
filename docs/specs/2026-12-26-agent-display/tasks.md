@@ -126,7 +126,7 @@ roots: 1, 3
   - Tests: existing only.
   - Gate: web gate; vitest `src/form/page.test.tsx src/project/text.test.ts`; e2e `form-edit project project-charter project-history`.
 
-- [ ] 5 Actor text in history: R4 names
+- [x] 5 Actor text in history: R4 names
   - Deps: 2, 3
   - Files: web/src/text/history.ts, web/src/text/history.test.ts, web/src/ui/Who.test.tsx, web/src/item/stages.test.tsx, web/src/reports/reports.test.tsx, web/e2e/stages.spec.ts, web/e2e/reports.spec.ts
   - Agent: claude:claude-haiku-5-5:high
