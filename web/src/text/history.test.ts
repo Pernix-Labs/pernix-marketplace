@@ -126,7 +126,7 @@ const ops = variants<Op>()(
     },
   },
   { "pr-closed": true },
-  { "expert-assigned": { expert: "pe_1", name: "PostgreSQL DBA", part: "design" } },
+  { "expert-assigned": { expert: "pe_1", name: "PostgreSQL DBA", part: "design", required: true } },
   {
     "expert-changed": {
       from: "pe_1",
@@ -134,9 +134,17 @@ const ops = variants<Op>()(
       expert: "pe_2",
       name: "Mongo DBA",
       part: "whole",
+      required: false,
+      wasRequired: true,
     },
   },
   { "expert-unassigned": { expert: "pe_1", name: "PostgreSQL DBA" } },
+  {
+    "doc-approved-without": {
+      doc: "design",
+      experts: [{ expert: "pe_1", name: "PostgreSQL DBA" }],
+    },
+  },
   { priority: { from: "medium", to: "high", quote: "customer ask" } },
   { size: { from: "small", to: "large" } },
   { category: { from: "bug", to: "chore" } },
@@ -289,4 +297,45 @@ test("G6: the attachment id a history line falls back to is a copyable segment",
   const A = "at_0123456789";
   const segs = opSegs({ "attachment-added": A } as unknown as Op, view);
   expect(segs.flatMap((s) => (typeof s === "object" ? [s.id] : []))).toEqual([A]);
+});
+
+test("expert marks and the approval without an answer read as History says them", () => {
+  const expert = { expert: "pe_1", name: "PostgreSQL DBA", part: "design" } as const;
+  expect(opText({ "expert-assigned": { ...expert, required: true } }, view)).toBe(
+    "assigned PostgreSQL DBA to Design · Architect, required",
+  );
+  const changed = { from: "pe_1", fromName: "PostgreSQL DBA", expert: "pe_1" } as const;
+  expect(
+    opText(
+      { "expert-changed": { ...changed, name: "PostgreSQL DBA", part: "design", required: true } },
+      view,
+    ),
+  ).toBe("changed PostgreSQL DBA to Design · Architect, now required");
+  expect(
+    opText(
+      {
+        "expert-changed": {
+          ...changed,
+          name: "PostgreSQL DBA",
+          part: "design",
+          wasRequired: true,
+        },
+      },
+      view,
+    ),
+  ).toBe("changed PostgreSQL DBA to Design · Architect, no longer required");
+  expect(
+    opText(
+      {
+        "doc-approved-without": {
+          doc: "design",
+          experts: [
+            { expert: "pe_1", name: "PostgreSQL DBA" },
+            { expert: "pe_2", name: "Mongo DBA" },
+          ],
+        },
+      },
+      view,
+    ),
+  ).toBe("approved the design without an answer from PostgreSQL DBA and Mongo DBA");
 });

@@ -834,6 +834,8 @@ export async function startFake(opts: {
           at: Date.now(),
           state: "here",
           asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+          required: false,
+          answered: false,
         };
       else return { status: 409, body: fx.ruleError("expert-removed") };
     }

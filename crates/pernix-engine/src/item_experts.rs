@@ -105,6 +105,7 @@ fn line_ids(lines: &[ExpertAssignLine]) -> impl Iterator<Item = (ProjectEventId,
     lines.iter().flat_map(|l| match l {
         ExpertAssignLine::Assigned { expert, name, .. }
         | ExpertAssignLine::Unassigned { expert, name, .. } => vec![(*expert, &**name)],
+        ExpertAssignLine::ApprovedWithout { .. } => Vec::new(),
         ExpertAssignLine::Changed {
             from,
             from_name,
@@ -254,6 +255,9 @@ pub fn view(
                     .then(|| r.computer.map(|c| c.as_str().into()))
                     .flatten(),
                 asked: asked(consults, global, r, coordinator),
+                required: r.required,
+                // Set from the consultation lines (required-consult Q1).
+                answered: false,
             }
         })
         .collect();
@@ -293,19 +297,33 @@ fn same(line: &ExpertAssignLine, post: &ExpertAssignPost, stand: &StandIn) -> bo
     let m = |id: &ProjectEventId| mapped(stand, *id);
     match (line, post) {
         (
-            ExpertAssignLine::Assigned { expert, part, .. },
-            ExpertAssignPost::Assign { expert: e, part: p },
-        ) => m(expert) == *e && part == p,
+            ExpertAssignLine::Assigned {
+                expert,
+                part,
+                required,
+                ..
+            },
+            ExpertAssignPost::Assign {
+                expert: e,
+                part: p,
+                required: r,
+            },
+        ) => m(expert) == *e && part == p && required == r,
         (
             ExpertAssignLine::Changed {
-                from, expert, part, ..
+                from,
+                expert,
+                part,
+                required,
+                ..
             },
             ExpertAssignPost::Change {
                 from: f,
                 to,
                 part: p,
+                required: r,
             },
-        ) => m(from) == *f && m(expert) == *to && part == p,
+        ) => m(from) == *f && m(expert) == *to && part == p && r.is_none_or(|r| r == *required),
         (ExpertAssignLine::Unassigned { expert, .. }, ExpertAssignPost::Unassign { expert: e }) => {
             m(expert) == *e
         }
@@ -317,7 +335,8 @@ fn key_of(line: &ExpertAssignLine) -> (&IdemKey, pernix_model::Millis) {
     match line {
         ExpertAssignLine::Assigned { key, at, .. }
         | ExpertAssignLine::Changed { key, at, .. }
-        | ExpertAssignLine::Unassigned { key, at, .. } => (key, *at),
+        | ExpertAssignLine::Unassigned { key, at, .. }
+        | ExpertAssignLine::ApprovedWithout { key, at, .. } => (key, *at),
     }
 }
 
@@ -363,7 +382,11 @@ fn line_of(
     };
     let stored = |id: ProjectEventId| row(id).map_or_else(Box::default, |r| r.name.clone());
     Ok(match *post {
-        ExpertAssignPost::Assign { expert, part } => {
+        ExpertAssignPost::Assign {
+            expert,
+            part,
+            required,
+        } => {
             let (name, agent, model, computer) = unit(expert)?;
             ExpertAssignLine::Assigned {
                 key,
@@ -376,10 +399,18 @@ fn line_of(
                 model,
                 part,
                 computer,
+                required,
             }
         }
-        ExpertAssignPost::Change { from, to, part } => {
+        ExpertAssignPost::Change {
+            from,
+            to,
+            part,
+            required,
+        } => {
             let (name, agent, model, computer) = unit(to)?;
+            // Absent `required` keeps the mark the row had (R1.2).
+            let was_required = row(from).is_some_and(|r| r.required);
             ExpertAssignLine::Changed {
                 key,
                 at,
@@ -393,6 +424,8 @@ fn line_of(
                 model,
                 part,
                 computer,
+                required: required.unwrap_or(was_required),
+                was_required,
             }
         }
         ExpertAssignPost::Unassign { expert } => ExpertAssignLine::Unassigned {
@@ -542,7 +575,12 @@ impl Core {
         };
         let (first, rest) = match *post {
             ExpertAssignPost::Assign { .. } => (post.clone(), Vec::new()),
-            ExpertAssignPost::Change { from, to, part } => {
+            ExpertAssignPost::Change {
+                from,
+                to,
+                part,
+                required,
+            } => {
                 let s = srcs(from);
                 let from = if s.contains(&from) {
                     from
@@ -550,7 +588,15 @@ impl Core {
                     s.first().copied().unwrap_or(from)
                 };
                 let rest = s.into_iter().filter(|&e| e != from && e != to).collect();
-                (ExpertAssignPost::Change { from, to, part }, rest)
+                (
+                    ExpertAssignPost::Change {
+                        from,
+                        to,
+                        part,
+                        required,
+                    },
+                    rest,
+                )
             }
             ExpertAssignPost::Unassign { expert } => {
                 let mut s = srcs(expert);

@@ -14,6 +14,7 @@ use crate::command::{CommandKind, NewAttachment};
 use crate::dag::{Coord, DagVerdict, IssueLevel, Pick, TaskIssue, VerifyMode};
 use crate::docs::{DocGate, DocSet, DocState};
 use crate::error::{Field, RuleError};
+use crate::expert_assign::MissingExperts;
 use crate::flag::{FlagReason, FlagSet};
 use crate::history::{Channel, Op};
 use crate::id::{
@@ -1127,6 +1128,10 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub category: Option<Category>,
+    /// Docs that wait for approval while a required expert has no answer (required-consult D4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub missing_experts: Option<Vec<MissingExperts>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
