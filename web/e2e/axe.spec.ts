@@ -20,6 +20,8 @@ import {
   systemFields,
   systemFootprint,
   systemSample,
+  WAIT_SETS,
+  WAITS,
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -136,6 +138,19 @@ for (const scheme of ["light", "dark"] as const) {
     await panel.locator("[data-suggested] button", { hasText: "Assign" }).click();
     await expect(page.getByRole("dialog", { name: "Assign an expert" })).toBeVisible();
     await scan(page, "item Experts Assign dialog", scheme);
+  });
+
+  test(`axe: item with two waits ${scheme}`, async ({ fake, page }) => {
+    fake.setItem(
+      itemFor("in-progress", { id: WAITS.two, title: "Show waits on the item", ...WAIT_SETS.two }),
+    );
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${WAITS.two}`);
+    await expect(page.locator("main h1")).toHaveText("Show waits on the item");
+    await expect(
+      page.getByRole("status").filter({ hasText: "2 agents wait for you" }),
+    ).toBeVisible();
+    await scan(page, "item with two waits", scheme);
   });
 
   test(`axe: missing expert note on the item page and in the approve dialog ${scheme}`, async ({

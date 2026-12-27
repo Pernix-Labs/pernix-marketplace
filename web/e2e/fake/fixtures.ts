@@ -4,6 +4,7 @@ import type {
   AgentEntryView,
   AgentMatrixView,
   AgentSeen,
+  AgentWait,
   Error as ApiError,
   Applied,
   AssigneeView,
@@ -2370,3 +2371,56 @@ export const restartStates = {
     { project: "gamma", who: "agent", title: pauseEntries.G1.title, state: "working" },
   ],
 } satisfies Record<string, AgentSeen[]>;
+
+/** Items with agents that wait for the person (wait-permission, test-cases Preconditions and TC1). */
+export const WAITS = {
+  one: "it_3288000001",
+  two: "it_3288000002",
+  other: "it_3288000003",
+} as const;
+const WAIT_TERMINAL = {
+  architect: "term_3288a001-0000-4000-8000-00000000000a",
+  expert: "term_3288e001-0000-4000-8000-00000000000e",
+  coordinator: "term_3288c001-0000-4000-8000-00000000000c",
+} as const;
+const architectWait = {
+  role: "architect",
+  agent: "claude",
+  model: "claude-opus-5-5",
+  kind: "permission",
+  since: ago(2 * HOUR),
+  terminal: WAIT_TERMINAL.architect,
+} satisfies AgentWait;
+const expertWait = {
+  role: "expert",
+  name: "PostgreSQL DBA",
+  agent: "agy",
+  kind: "trust",
+  since: ago(30 * 60_000),
+  terminal: WAIT_TERMINAL.expert,
+} satisfies AgentWait;
+const coordinatorWait = {
+  role: "coordinator",
+  agent: "claude",
+  model: "claude-opus-5-5",
+  kind: "other",
+  since: ago(HOUR),
+  terminal: WAIT_TERMINAL.coordinator,
+} satisfies AgentWait;
+const waitingFlag = (raisedAt: number) =>
+  ({ kind: "waiting-human", reason: "agent-blocked", raisedAt }) satisfies Flag;
+export const WAIT_SETS = {
+  one: { flags: [waitingFlag(architectWait.since)], waits: [architectWait] },
+  two: {
+    flags: [waitingFlag(architectWait.since)],
+    waits: [expertWait, architectWait],
+  },
+  other: { flags: [waitingFlag(coordinatorWait.since)], waits: [coordinatorWait] },
+} satisfies Record<string, Pick<ItemView, "flags" | "waits">>;
+/** Needs you with the blocked row's entry carrying the architect wait (BoardEntry.wait). */
+export const needsWithWait = (): Board => ({
+  ...needsBoard,
+  entries: needsBoard.entries.map((e) =>
+    e.id === NEEDS.blocked ? { ...e, wait: architectWait } : e,
+  ),
+});
