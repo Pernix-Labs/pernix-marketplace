@@ -250,7 +250,7 @@ roots: 1, 3
   - Acceptance: TC3 on Assignments, Reports, Needs you; TC8 item phone part.
   - Gate: web gate; vitest `src/move/move.test.tsx src/reports/reports.test.tsx`; e2e `assign reports needs`.
 
-- [ ] 13 Notices, Next stage text, real actor in "Closed by"
+- [x] 13 Notices, Next stage text, real actor in "Closed by"
   - Deps: 3, 5, 10
   - Files: web/src/item/Notice.tsx, web/src/item/StageCard.tsx, web/src/item/flag-matrix.test.tsx, web/src/item/item.test.tsx, web/e2e/item.spec.ts
   - Agent: claude:claude-haiku-5-5:high
