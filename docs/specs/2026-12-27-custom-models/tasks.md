@@ -108,7 +108,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-store` (`--test models`, lib tests).
   - Acceptance: test green; no other store test changes.
 
-- [ ] 3 Engine: saved names in settings, matrix view merge, AI-help check, prompt quoting
+- [x] 3 Engine: saved names in settings, matrix view merge, AI-help check, prompt quoting
   - Deps: 1
   - Files: crates/pernix-engine/src/settings.rs, crates/pernix-engine/src/catalog.rs, crates/pernix-engine/src/prompt.rs, crates/pernix-engine/src/core.rs
   - Agent: claude:claude-haiku-5-5:high
