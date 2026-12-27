@@ -196,7 +196,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: `pause` tests unchanged and green; no Orca method or tick added.
   - Gate: Rust gates, crate `pernix-engine`.
 
-- [ ] 7 Engine: one foreman watch line per new question
+- [x] 7 Engine: one foreman watch line per new question
   - Deps: 6
   - Files: crates/pernix-engine/src/watch.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/watch.rs
   - Agent: claude:claude-opus-5-5:medium
