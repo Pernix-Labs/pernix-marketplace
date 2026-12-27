@@ -11,7 +11,8 @@ use pernix_model::text::{
 use pernix_model::{
     Actor, ActorRef, Assignee, AttachmentId, ConsultLine, Dependency, DispatchId, DocKind, DocSet,
     ExpertAssignLine, GitSha, History, Id, IdError, Item, ItemId, ItemType, MachineName, Millis,
-    NoteId, Op, QaState, ReviewState, Skips, Stage, TextError, Thread, ThreadId, ThreadState,
+    NoteId, Op, Priority, QaState, ReviewState, Skips, Stage, TextError, Thread, ThreadId,
+    ThreadState,
 };
 
 use crate::attach::{self, io_err};
@@ -665,6 +666,7 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     }
     p.history = item.history.len();
     legacy_auto_merge(&mut item);
+    legacy_priority(&mut item);
     legacy_auto_approve(&mut item);
 
     // Thread order: `thread-opened` order in history, others last by (at, id).
@@ -684,6 +686,24 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
 
     item.actors = actors.into_actors();
     Ok((item, p))
+}
+
+/// A stored Medium with no priority event to Medium was never set: the old create wrote it with
+/// no event. Loads unset; a later save drops the key, as `legacy_auto_merge` does.
+fn legacy_priority(item: &mut Item) {
+    if item.priority == Some(Priority::Medium)
+        && !item.history.as_slice().iter().any(|e| {
+            matches!(
+                e.op,
+                Op::Priority {
+                    to: Priority::Medium,
+                    ..
+                }
+            )
+        })
+    {
+        item.priority = None;
+    }
 }
 
 /// D3, R9.6: a stored `false` on a non-terminal item with no `auto-merge` event can only be a

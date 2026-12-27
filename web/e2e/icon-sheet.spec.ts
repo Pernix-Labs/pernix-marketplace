@@ -4,7 +4,6 @@ import { expect, test } from "./test";
 
 const TITLE = "What the icons mean";
 const GROUPS = ["Type", "Category", "Priority", "Size", "Effort", "Docs", "Agent"];
-const NOTES = ["Medium is not shown on cards", "Tiny is not shown on Tasks"];
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
 const opener = (page: Page) => page.getByRole("button", { name: TITLE, exact: true });
 const sheet = (page: Page) => page.getByRole("dialog", { name: TITLE });
@@ -45,11 +44,6 @@ test("icon sheet explains every icon, closes on Escape and keeps the filter", as
     const heading = dialog.getByRole("heading", { name: g, exact: true });
     await heading.scrollIntoViewIfNeeded();
     await expect(heading).toBeInViewport();
-  }
-  for (const n of NOTES) {
-    const note = dialog.getByText(n);
-    await note.scrollIntoViewIfNeeded();
-    await expect(note).toBeVisible();
   }
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 

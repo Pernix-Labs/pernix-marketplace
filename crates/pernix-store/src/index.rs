@@ -13,7 +13,7 @@ use pernix_model::{
 use crate::attach::io_err;
 use crate::error::{Corruption, StoreError};
 use crate::frontmatter::{self, FmError, Reader, Value};
-use crate::layout::{ITEM_MD, ITEMS_DIR, validate_login};
+use crate::layout::{HISTORY, ITEM_MD, ITEMS_DIR, validate_login};
 use crate::repo::Repo;
 use crate::seal;
 use crate::text::{
@@ -227,6 +227,9 @@ impl Index {
             (e, Box::default())
         });
         (e.id, e.login) = (id, login);
+        if e.priority == Some(Priority::Medium) && !medium_line(&s.path.join(HISTORY)) {
+            e.priority = None; // `legacy_priority` in item_io, from the history file
+        }
         (e, rel)
     }
 
@@ -584,6 +587,18 @@ impl Index {
     pub fn name(&self, ix: u32) -> &str {
         self.names.get(ix as usize).map_or("", |s| s)
     }
+}
+
+/// Whether the history at `path` has an `op: priority` line to `medium` (see `legacy_priority`).
+fn medium_line(path: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|t| {
+        // The writer is compact serde_json with the tag `op`: a priority line holds this text.
+        t.lines().any(|l| {
+            l.contains(r#""op":"priority""#)
+                && serde_json::from_str::<serde_json::Value>(l)
+                    .is_ok_and(|v| v["op"] == "priority" && v["to"] == "medium")
+        })
+    })
 }
 
 fn named<T>(line: u32, v: Option<T>) -> Result<T, (u32, Corruption)> {

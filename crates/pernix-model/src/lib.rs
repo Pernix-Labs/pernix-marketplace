@@ -45,6 +45,7 @@ pub mod docs;
 pub mod error;
 pub mod expert;
 pub mod expert_assign;
+pub mod expert_run;
 pub mod flag;
 pub mod history;
 pub mod id;
@@ -60,6 +61,7 @@ pub mod status;
 pub mod text;
 pub mod thread;
 pub mod time;
+pub mod toml;
 pub mod wire;
 
 pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};

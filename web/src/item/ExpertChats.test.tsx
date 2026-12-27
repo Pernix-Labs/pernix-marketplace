@@ -32,6 +32,7 @@ const turn = (o: Partial<ConsultTurnView> = {}): ConsultTurnView => ({
 const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
   id: "cs_3f9a12bc04",
   expertName: "PostgreSQL DBA",
+  expertAgent: "claude",
   machine: "this-mac",
   turns: [turn()],
   live: null,
@@ -106,4 +107,27 @@ test("the chat says Expert from <computer> only when the expert lives elsewhere"
   };
   expect(dialog("mac-7f3a")).toEqual(["Expert from mac-7f3a · 14:05"]);
   expect(dialog()).toEqual(["Expert · 14:05"]);
+});
+
+test("a turn without an answer names its agent", () => {
+  const html = (expertAgent: string) => {
+    H.next = [
+      [
+        session({
+          expertAgent,
+          expertModel: undefined,
+          turns: [turn({ endedAt: at(14, 5), answer: null, failed: "no-answer" })],
+        }),
+      ],
+      "cs_3f9a12bc04",
+      NOW,
+      false,
+      null,
+    ];
+    return renderToString(
+      <ExpertChats view={item("it_c4a7000001")} set={() => {}} fresh={async () => null} />,
+    );
+  };
+  expect(html("opencode")).toContain("OpenCode ended without an answer. Look at its terminal.");
+  expect(html("codex")).toContain("Codex ended without an answer. Look at its terminal.");
 });

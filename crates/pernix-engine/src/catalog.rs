@@ -7,7 +7,7 @@ use std::io;
 
 use pernix_model::text::{parse_agent_name, parse_model_name};
 use pernix_model::wire::{self, AgentEntryView, AgentMatrixView, ModelEntryView};
-use pernix_model::{Effort, Millis};
+use pernix_model::{EXPERT_AGENTS, Effort, Millis};
 use pernix_orca::{Catalog, CatalogMiss};
 use pernix_rules::matrix::{AgentEntry, Matrix, MatrixSource, ModelEntry, recommended};
 
@@ -126,6 +126,7 @@ pub fn view(m: &Matrix) -> AgentMatrixView<'_> {
                 name: a.name.as_str(),
                 label: Cow::Borrowed(&a.label),
                 is_default: a.is_default,
+                expert: EXPERT_AGENTS.contains(&a.name.as_str()),
                 models: a
                     .models
                     .iter()

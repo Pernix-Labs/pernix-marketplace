@@ -14,8 +14,9 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
 use axum::http::HeaderValue;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::Response;
@@ -43,8 +44,8 @@ pub const KEEPALIVE: Duration = Duration::from_secs(1);
 const SYSTEM: &str = "You write one Pernix expert from the person's request: an agent other \
     agents consult. name: 1-60 letters, digits, spaces, '.', '-' or '_'. description: what to \
     ask it about, one line of at most 200 characters. instructions: who the expert is and how \
-    it answers. model and effort: null unless the person asks for one. Reply only with the \
-    structured output.";
+    it answers. agent: claude unless the person asks for another or claude is not offered. model \
+    and effort: null unless the person asks for one. Reply only with the structured output.";
 
 /// Test seam (`Running::assist_hook`): the fake agents a run may start, each with its env, and
 /// the run limit. An agent not listed is not found. Each run's temp dir goes to `done` once it
@@ -215,7 +216,7 @@ struct Seen {
     last: Option<bool>,
 }
 
-/// Sign-in cache of one agent of `AI_HELP_AGENTS` (D9): its `Seen` and its gate.
+/// Sign-in cache of one agent with a sign-in check (D9, expert-agents D6): its `Seen` and its gate.
 #[derive(Default)]
 struct Lane {
     seen: Arc<Mutex<Seen>>,
@@ -240,9 +241,9 @@ impl Avail {
         Avail {
             clock,
             probe,
-            lanes: AI_HELP_AGENTS
+            lanes: run::SPECS
                 .into_iter()
-                .map(|a| (a, Lane::default()))
+                .map(|s| (s.name, Lane::default()))
                 .collect(),
         }
     }
@@ -307,41 +308,73 @@ impl Avail {
         rx.await.ok().flatten()
     }
 
-    /// D9 state of each expert agent. The matrix decides `not-installed` and `unknown`; the
-    /// sign-in decides the rest.
+    /// D9 state of each expert agent, the sign-in checks at the same time.
     pub(crate) async fn states(
         &self,
         m: &Matrix,
-        claude: Option<Agent>,
+        found: impl Fn(&str) -> Option<Agent>,
     ) -> BTreeMap<&'static str, ExpertAvailability> {
-        let mut out = BTreeMap::new();
-        for agent in EXPERT_AGENTS {
-            let state = match (m.source, claude.as_ref()) {
-                (MatrixSource::Stale | MatrixSource::Unavailable, _) => ExpertAvailability::Unknown,
-                _ if m.agent(agent).is_none() => ExpertAvailability::NotInstalled,
-                (_, None) => ExpertAvailability::Unknown,
-                (_, Some(c)) => match self.signed_in(c).await {
+        // A new name in `EXPERT_AGENTS` fails to compile here until it gets its own state.
+        let [a, b, c, d] = EXPERT_AGENTS.map(|agent| self.state(m, agent, &found));
+        let states = tokio::join!(a, b, c, d);
+        EXPERT_AGENTS
+            .into_iter()
+            .zip([states.0, states.1, states.2, states.3])
+            .collect()
+    }
+
+    /// D9 state of `agent`. The matrix decides `not-installed` and `unknown`. `found` gives the
+    /// agent's program: `None` when it has no check (opencode) or is not found, then `unknown`.
+    /// The agent's own sign-in decides the rest.
+    pub(crate) async fn state(
+        &self,
+        m: &Matrix,
+        agent: &str,
+        found: impl Fn(&str) -> Option<Agent>,
+    ) -> ExpertAvailability {
+        match (m.source, m.agent(agent)) {
+            (MatrixSource::Stale | MatrixSource::Unavailable, _) => ExpertAvailability::Unknown,
+            (_, None) => ExpertAvailability::NotInstalled,
+            (_, Some(_)) => match found(agent) {
+                None => ExpertAvailability::Unknown,
+                Some(c) => match self.signed_in(&c).await {
                     Some(true) => ExpertAvailability::Ok,
                     Some(false) => ExpertAvailability::SignedOut,
                     None => ExpertAvailability::Unknown,
                 },
-            };
-            out.insert(agent, state);
+            },
         }
-        out
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct AvailabilityQuery {
+    agent: Option<String>,
+}
+
 /// `GET /api/experts/availability` (D9): read when asked, never by `GET /api/project`.
+/// `?agent=<name>`: only that agent, its check alone (`pernix expert ask`).
 pub(crate) async fn availability(
     _g: Gate,
     State(c): State<Conn>,
     _who: Who,
+    q: Result<Query<AvailabilityQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
+    let Query(q) = q.map_err(|_| ApiError::BadRequest("query"))?;
     let assist = Arc::clone(&c.app.assist);
     let matrix = with_core(&c.app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-    let claude = assist.agent("claude").map(|p| p.agent);
-    Ok(to_json(&assist.avail.states(&matrix, claude).await))
+    let found = |n: &str| assist.agent(n).map(|p| p.agent);
+    match q.agent {
+        Some(a) => {
+            let agent = EXPERT_AGENTS
+                .into_iter()
+                .find(|x| *x == a)
+                .ok_or(ApiError::BadRequest("agent"))?;
+            let state = assist.avail.state(&matrix, agent, found).await;
+            Ok(to_json(&BTreeMap::from([(agent, state)])))
+        }
+        None => Ok(to_json(&assist.avail.states(&matrix, found).await)),
+    }
 }
 
 /// `GET /api/settings/ai-help` (assist-agent D5): the entry, the built-in default and the history.
@@ -430,6 +463,10 @@ pub(crate) async fn draft(
         .ok_or_else(|| ApiError::AgentMissing(name.as_str().into()))?;
     let model = entry.model.as_ref().map(|m| m.as_str().to_owned());
     let effort = entry.effort.as_ref().map(|e| e.as_str().to_owned());
+    // No expert agent in Orca's list: the schema's agent enum would be empty, no reply meets it.
+    if offered_agents(&matrix).is_empty() {
+        return Err(ApiError::Unavailable("expert-agents"));
+    }
     let schema = schema(&matrix, &name);
     let cancel = assist.take(&req.form).await?;
     let mut held = Held {
@@ -511,20 +548,30 @@ fn error_line(kind: &str, agent: &str) -> Value {
     json!({ "error": kind, "agent": agent })
 }
 
+/// The expert agents Fill in may pick: those in Orca's list, `claude` alone when that list is
+/// unread (expert-agents D12).
+fn offered_agents(m: &Matrix) -> Vec<&'static str> {
+    if matches!(m.source, MatrixSource::Stale | MatrixSource::Unavailable) {
+        return vec!["claude"];
+    }
+    EXPERT_AGENTS
+        .into_iter()
+        .filter(|a| m.agent(a).is_some())
+        .collect()
+}
+
 /// D13 schema for the run of `agent`: every field required. model and effort come from the
 /// matrix and are left out when no models are known; null is "not set".
 fn schema(m: &Matrix, agent: &str) -> String {
+    let offered = offered_agents(m);
     let mut props = json!({
         "name": {"type": "string"},
         "description": {"type": "string"},
         "instructions": {"type": "string"},
-        "agent": {"type": "string", "enum": EXPERT_AGENTS},
+        "agent": {"type": "string", "enum": offered},
     });
     let mut required = vec!["name", "description", "instructions", "agent"];
-    let all: Vec<&ModelEntry> = EXPERT_AGENTS
-        .iter()
-        .flat_map(|a| models(m, a).iter())
-        .collect();
+    let all: Vec<&ModelEntry> = offered.iter().flat_map(|a| models(m, a).iter()).collect();
     if !all.is_empty() {
         let ids: Vec<&str> = all.iter().map(|x| x.id.as_str()).collect();
         props["model"] = nullable(&ids, agent);
@@ -595,7 +642,10 @@ fn check(v: serde_json::Value, m: &Matrix) -> Option<ExpertDraft> {
     ExpertName::parse(&r.name).ok()?;
     check_description(&r.description).ok()?;
     check_persona(&r.instructions).ok()?;
-    if !EXPERT_AGENTS.contains(&r.agent.as_str()) {
+    if !offered_agents(m).iter().any(|a| *a == r.agent) {
+        return None;
+    }
+    if pernix_model::expert::effort_without_model(&r.agent, r.model.is_some(), r.effort.is_some()) {
         return None;
     }
     let offered = models(m, &r.agent);
@@ -684,7 +734,7 @@ impl HttpBody for Lines {
 mod tests {
     use std::sync::atomic::{AtomicU64, AtomicUsize};
 
-    use pernix_model::Millis;
+    use pernix_model::{InlineStr, Millis};
 
     use super::*;
 
@@ -720,6 +770,20 @@ mod tests {
         })
     }
 
+    /// The programs a test finds: each of `names` that has a spec, with a dummy exe.
+    fn found<'a>(names: &'a [&'static str]) -> impl Fn(&str) -> Option<Agent> + 'a {
+        move |n| {
+            [&run::CLAUDE, &run::CODEX, &run::AGY]
+                .into_iter()
+                .find(|s| s.name == n && names.contains(&s.name))
+                .map(|spec| Agent {
+                    spec,
+                    exe: PathBuf::from(spec.exe),
+                    env: Vec::new(),
+                })
+        }
+    }
+
     fn stale() -> Matrix {
         let mut m = Matrix::placeholder();
         m.source = MatrixSource::Stale;
@@ -729,7 +793,7 @@ mod tests {
     #[tokio::test]
     async fn stale_matrix_gives_unknown() {
         let (_, probes, avail) = fixture(Some(true));
-        let s = avail.states(&stale(), claude()).await;
+        let s = avail.states(&stale(), found(&["claude"])).await;
         assert_eq!(s["claude"], ExpertAvailability::Unknown);
         assert_eq!(probes.load(Ordering::Acquire), 0);
     }
@@ -739,11 +803,11 @@ mod tests {
         let (_, probes, avail) = fixture(Some(false));
         let m = Matrix::placeholder();
         assert_eq!(
-            avail.states(&m, claude()).await["claude"],
+            avail.states(&m, found(&["claude"])).await["claude"],
             ExpertAvailability::SignedOut
         );
         assert_eq!(
-            avail.states(&m, claude()).await["claude"],
+            avail.states(&m, found(&["claude"])).await["claude"],
             ExpertAvailability::SignedOut
         );
         assert_eq!(probes.load(Ordering::Acquire), 2);
@@ -780,18 +844,18 @@ mod tests {
         let (clock, probes, avail) = fixture(Some(true));
         let m = Matrix::placeholder();
         assert_eq!(
-            avail.states(&m, claude()).await["claude"],
+            avail.states(&m, found(&["claude"])).await["claude"],
             ExpertAvailability::Ok
         );
         clock.0.store(FRESH_MS, Ordering::Release);
         assert_eq!(
-            avail.states(&m, claude()).await["claude"],
+            avail.states(&m, found(&["claude"])).await["claude"],
             ExpertAvailability::Ok
         );
         assert_eq!(probes.load(Ordering::Acquire), 1);
         clock.0.store(FRESH_MS + 1, Ordering::Release);
         assert_eq!(
-            avail.states(&m, claude()).await["claude"],
+            avail.states(&m, found(&["claude"])).await["claude"],
             ExpertAvailability::Ok
         );
         assert_eq!(probes.load(Ordering::Acquire), 2);
@@ -814,6 +878,37 @@ mod tests {
             ApiError::Unavailable("draft")
         ));
         assert!(matches!(start_failed(&gone), ApiError::AgentMissing(_)));
+    }
+
+    /// Signed-out agy marks only agy: claude's cached sign-in stays.
+    #[tokio::test]
+    async fn antigravity_signed_out_leaves_claude_alone() {
+        let probe: Arc<Probe> = Arc::new(|a: &Agent| Some(a.spec.name != "antigravity"));
+        let avail = Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe);
+        let agy = Agent {
+            spec: &run::AGY,
+            exe: PathBuf::from("agy"),
+            env: Vec::new(),
+        };
+        avail.note("claude", &json!({"draft": {}}));
+        assert_eq!(avail.signed_in(&agy).await, Some(false));
+        let c = claude().expect("claude");
+        assert_eq!(avail.signed_in(&c).await, Some(true));
+    }
+
+    /// Signed-out claude marks only claude: agy's sign-in is read on its own.
+    #[tokio::test]
+    async fn claude_signed_out_leaves_antigravity_alone() {
+        let probe: Arc<Probe> = Arc::new(|a: &Agent| Some(a.spec.name != "claude"));
+        let avail = Avail::with(Arc::new(Ticks(AtomicU64::new(0))), probe);
+        let agy = Agent {
+            spec: &run::AGY,
+            exe: PathBuf::from("agy"),
+            env: Vec::new(),
+        };
+        let c = claude().expect("claude");
+        assert_eq!(avail.signed_in(&c).await, Some(false));
+        assert_eq!(avail.signed_in(&agy).await, Some(true));
     }
 
     #[tokio::test]
@@ -839,6 +934,48 @@ mod tests {
             1,
             "claude answered from its cache"
         );
+    }
+
+    /// The agy sign-in entry: exit 0 signed in, 1 signed out, any other exit unknown. The script's
+    /// exit code comes in through the test env seam (`Agent::env`).
+    #[cfg(unix)]
+    #[test]
+    fn antigravity_sign_in_reads_its_exit_code() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::testutil::Scratch::new("agy-entry");
+        dir.create().expect("scratch dir");
+        let exe = dir.0.join("agy");
+        std::fs::write(&exe, "#!/bin/sh\nexit \"$PERNIX_TEST_CODE\"\n").expect("script");
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let read = |code: &str| {
+            let agent = Agent {
+                spec: &run::AGY,
+                exe: exe.clone(),
+                env: vec![("PERNIX_TEST_CODE".into(), code.into())],
+            };
+            run::signed_in(&agent, &AtomicBool::new(false))
+        };
+        let got = (read("0"), read("1"), read("3"));
+        assert_eq!(got, (Some(true), Some(false), None));
+    }
+
+    #[test]
+    fn fill_in_offers_claude_alone_when_orca_list_is_unread() {
+        let mut m = Matrix::placeholder();
+        m.source = MatrixSource::Stale;
+        let s: Value = serde_json::from_str(&schema(&m, "claude")).expect("schema json");
+        assert_eq!(s["properties"]["agent"]["enum"], json!(["claude"]));
+    }
+
+    #[test]
+    fn schema_offers_only_installed_expert_agents_on_a_fresh_matrix() {
+        let mut m = Matrix::placeholder();
+        let mut codex = m.agents[0].clone();
+        codex.name = InlineStr::new("codex").expect("name");
+        codex.models = Box::new([]);
+        m.agents = vec![m.agents[0].clone(), codex].into();
+        let s: Value = serde_json::from_str(&schema(&m, "claude")).expect("schema json");
+        assert_eq!(s["properties"]["agent"]["enum"], json!(["claude", "codex"]));
     }
 
     #[test]

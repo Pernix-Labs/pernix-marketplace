@@ -22,6 +22,7 @@ const m: AgentMatrixView = {
       name: "codex",
       label: "Codex",
       isDefault: false,
+      expert: false,
       models: [
         {
           id: "gpt-5",
@@ -33,11 +34,12 @@ const m: AgentMatrixView = {
         { id: "mini", label: "Mini", isDefault: false, efforts: [], recommended: true },
       ],
     },
-    { name: "agy", label: "Antigravity", isDefault: true, models: [] },
+    { name: "agy", label: "Antigravity", isDefault: true, expert: false, models: [] },
     {
       name: "claude",
       label: "Claude",
       isDefault: false,
+      expert: true,
       models: [
         {
           id: "sonnet",
