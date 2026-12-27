@@ -288,3 +288,10 @@
     min-height: 44px;
   }
 }
+.px-needs__wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-0-5);
+}

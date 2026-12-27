@@ -78,7 +78,6 @@ export function humanActions(v: ItemView) {
   let merge = false;
   const limits = limitsOf(v);
   const threads: string[] = [];
-  let blocked = false;
   let openSystem = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
@@ -93,13 +92,11 @@ export function humanActions(v: ItemView) {
       case "merge-permission":
         merge = !ro && !v.pr?.merged;
         break;
-      case "agent-blocked":
-        blocked = true;
-        break;
       case "ci-auth":
       case "ci-stalled":
         openSystem = true;
         break;
+      case "agent-blocked":
       case "dag-cap":
       case "capacity":
       case "proposal":
@@ -130,7 +127,6 @@ export function humanActions(v: ItemView) {
     revoke,
     restore: sealView(v)?.restore === true,
     threads,
-    blocked,
     openSystem,
   };
 }
@@ -438,15 +434,6 @@ export function Header({
         Open thread
       </Link>
     )),
-    human.blocked && (
-      <Link
-        key="blocked"
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/assignments`}
-      >
-        Open assignments
-      </Link>
-    ),
     human.openSystem && (
       <Link key="system" class={`px-btn px-btn--primary px-btn--${size}`} href="/system">
         Open System
@@ -534,6 +521,11 @@ export function Header({
     ].map((s) => [segsText(s), s]),
   );
   if (inNotice) said.delete(segsText(say(inNotice)));
+  // D19: an expert's wait joins the notice's list, so its own sentence goes too.
+  if (inNotice === "agent-blocked" && v.waits?.some((w) => w.role === "expert"))
+    for (const f of v.flags)
+      if (typeof f.reason === "object" && "expert-waiting" in f.reason)
+        said.delete(segsText(say(f.reason, f.kind)));
   // A closed item that shows any reason says the merge once, here, whichever reason is shown.
   if (closing(v) && (v.flags.length > 0 || inNotice)) said.set(CLOSING, [CLOSING]);
   said.delete("");

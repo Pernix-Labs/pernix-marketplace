@@ -1,5 +1,6 @@
 import { Component } from "preact";
 import type {
+  AgentWait,
   BoardEntry,
   DocGate,
   DocKind,
@@ -7,6 +8,8 @@ import type {
   FlagKind,
   LivenessState,
   StartAgent,
+  WaitKind,
+  WaitRole,
 } from "../api";
 import { Link } from "../router";
 import {
@@ -88,6 +91,25 @@ type Who = {
   tip: string | null;
   dot: LivenessState | null;
 };
+
+const WAITS_FOR: Record<WaitKind, string> = {
+  trust: "you to trust the folder",
+  permission: "your permission",
+  "sign-in": "you to sign in",
+  other: "your answer",
+};
+const ROLE: Record<WaitRole, string> = {
+  coordinator: "Coordinator",
+  product: "Product",
+  architect: "Architect",
+  teamlead: "Team lead",
+  qa: "QA",
+  expert: "Expert",
+  worker: "Worker",
+};
+/** D19, D22: "Architect waits for your permission"; an expert by its name. */
+export const waitText = (w: AgentWait) =>
+  `${(w.role === "expert" && w.name) || ROLE[w.role]} waits for ${WAITS_FOR[w.kind]}`;
 
 const open = (e: BoardEntry) => e.status !== "done" && e.status !== "abandoned";
 const gateWord = (g: DocGate) => (g === "pending-review" ? "Waiting for approval" : gateLabel(g));
@@ -175,6 +197,7 @@ function view(e: BoardEntry, now: number) {
       label: f.label,
       age: age(f.raisedAt, now),
       href: f.kind === "waiting-human" ? waitHref(e.id, e.flags) : null,
+      tip: f.kind === "waiting-human" && e.wait ? waitText(e.wait) : undefined,
     })),
     priority,
     size,
@@ -305,9 +328,11 @@ function CardView({ entry: e, now }: CardProps) {
         <span class="px-card__flags">
           {v.flags.map((f) =>
             f.href ? (
-              <FlagChip key={f.kind} kind={f.kind} label={f.label} age={f.age} href={f.href} />
+              <span key={f.kind} data-tip={f.tip}>
+                <FlagChip kind={f.kind} label={f.label} age={f.age} href={f.href} />
+              </span>
             ) : (
-              <span key={f.kind} aria-hidden="true">
+              <span key={f.kind} aria-hidden="true" data-tip={f.tip}>
                 <FlagChip kind={f.kind} label={f.label} age={f.age} />
               </span>
             ),

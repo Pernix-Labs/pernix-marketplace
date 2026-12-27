@@ -88,4 +88,20 @@ describe("needsGroups", () => {
     expect(g.reduce((n, x) => n + x.rows.length, 0)).toBe(badge);
     expect(g.map((x) => x.group).sort()).toEqual(["blocked", "doc", "merge", "proposal", "thread"]);
   });
+  test("a row whose entry has a wait carries it, with the row link unchanged (D21)", () => {
+    const wait = {
+      role: "architect" as const,
+      agent: "claude",
+      model: "claude-opus-5-5",
+      kind: "permission" as const,
+      since: 30,
+      terminal: "term_3f1c9a2e-0000-4000-8000-000000000001",
+    };
+    const g = needsGroups([
+      { ...entry(4, [wh("agent-blocked", 30)]), wait },
+      entry(5, [wh("proposal", 40)]),
+    ]);
+    expect(g[0].rows[0]).toMatchObject({ wait, href: "/items/item-4/assignments" });
+    expect(g[1].rows[0].wait).toBeUndefined();
+  });
 });

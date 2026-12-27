@@ -52,7 +52,8 @@
   gap: var(--space-2);
 }
 
-.px-item > .px-banner .px-banner__action {
+.px-item > .px-banner .px-banner__action,
+.px-item__notice > .px-banner .px-banner__action {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
@@ -353,4 +354,37 @@
 }
 .px-kv .px-radios[aria-invalid] .px-field__helper {
   color: var(--negative-600);
+}
+/* D19, D20: one row per agent wait; fixed line height and tabular figures so the age never shifts a row. */
+.px-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  line-height: 24px;
+}
+.px-wait__since {
+  margin-left: var(--space-1);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.px-wait__who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.px-wait__end {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--ink-2);
+}
+.px-banner--mobile .px-wait {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.px-banner--mobile .px-wait__since {
+  display: block;
+  margin-left: 0;
 }

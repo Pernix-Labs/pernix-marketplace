@@ -1,9 +1,9 @@
-import type { BoardEntry, Flag, FlagReason } from "../api";
+import type { AgentWait, BoardEntry, Flag, FlagReason } from "../api";
 import { type Group, group } from "./waits";
 
 export { type Group, group, TITLES } from "./waits";
 
-export type Row = { entry: BoardEntry; flag: Flag; href: string };
+export type Row = { entry: BoardEntry; flag: Flag; href: string; wait?: AgentWait };
 export type NeedsGroup = { group: Group; rows: Row[] };
 
 function href(id: string, r: FlagReason, g: Group): string {
@@ -23,7 +23,7 @@ export function needsGroups(entries: readonly BoardEntry[]): NeedsGroup[] {
     const flag = waiting.reduce((a, b) => (b.raisedAt < a.raisedAt ? b : a));
     const g = group(flag.reason) as Group;
     const rows = by.get(g) ?? [];
-    rows.push({ entry, flag, href: href(entry.id, flag.reason, g) });
+    rows.push({ entry, flag, href: href(entry.id, flag.reason, g), wait: entry.wait });
     by.set(g, rows);
   }
   const out = [...by].map(([g, rows]) => ({
