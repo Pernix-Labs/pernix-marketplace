@@ -72,12 +72,20 @@ test("a finished chat opens from text and blank space, closes three ways", async
   await a.locator(".px-xc__q").click();
   const d = dialog(page);
   await expect(d).toBeVisible();
-  await expect(d.locator(".px-xc__from")).toHaveText([
-    "Architect Opus · 14:02",
-    "PostgreSQL DBA Expert · Opus · 14:05",
-    "Architect Opus · 14:06",
-    "PostgreSQL DBA Expert · Opus · 14:07",
-    "Pernix 14:07",
+  // The tag shows the model; the name and the time are the line's own text.
+  await expect(d.locator(".px-xc__from strong + span")).toHaveText([
+    "14:02",
+    "Expert · 14:05",
+    "14:06",
+    "Expert · 14:07",
+    "14:07",
+  ]);
+  await expect(d.locator(".px-xc__from strong")).toHaveText([
+    "Architect",
+    "PostgreSQL DBA",
+    "Architect",
+    "PostgreSQL DBA",
+    "Pernix",
   ]);
   await expect(d.locator(".px-xc__files")).toHaveText("Files to read: design.md (61 KB)");
   await expect(d.locator(".px-xc__muted")).toHaveText([
@@ -194,7 +202,7 @@ test("a Codex expert shows the Codex logo and no model name", async ({ page, fak
   await row(page, chatCodex.id).click();
   const d = dialog(page);
   // Both answered turns show the expert's line with the Codex logo.
-  await expect(d.getByRole("img", { name: "codex" })).toHaveCount(2);
+  await expect(d.locator('img[src="/agents/codex.png"]')).toHaveCount(2);
   await expect(d.getByText("Expert · 14:05", { exact: true })).toBeVisible();
 });
 
