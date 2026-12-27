@@ -137,6 +137,16 @@ const ops = variants<Op>()(
     },
   },
   { "expert-unassigned": { expert: "pe_1", name: "PostgreSQL DBA" } },
+  {
+    "start-blocked": {
+      role: "architect",
+      agent: "claude",
+      dispatch: null,
+      reason: "trust prompt",
+      kind: "trust",
+      terminal: "term_0b7a11",
+    },
+  },
   { priority: { from: "medium", to: "high", quote: "customer ask" } },
   { size: { from: "small", to: "large" } },
   { category: { from: "bug", to: "chore" } },

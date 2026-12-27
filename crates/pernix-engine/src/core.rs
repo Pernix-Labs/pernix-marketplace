@@ -2160,6 +2160,7 @@ impl Core {
             }),
             outcome: d.and_then(|d| d.outcome),
             start_agent: self.start_agent(e, d),
+            wait: None,
         }
     }
 
@@ -2729,6 +2730,7 @@ impl Core {
             priority: item.priority,
             size: item.size_resolved(),
             category: item.category,
+            waits: None,
             id: item.id,
             ty: item.ty,
             status: item.status,

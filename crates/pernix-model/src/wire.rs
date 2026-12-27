@@ -950,6 +950,52 @@ pub struct Board<'a> {
     pub restart: Option<Vec<AgentSeen>>,
 }
 
+/// Role of an agent that waits for the person (wait-permission D12).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WaitRole {
+    Coordinator,
+    Product,
+    Architect,
+    Teamlead,
+    Qa,
+    Expert,
+    Worker,
+}
+
+/// What an agent waits for (wait-permission D4).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WaitKind {
+    Trust,
+    Permission,
+    SignIn,
+    Other,
+}
+
+/// One agent of an item that waits for the person (wait-permission D12).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentWait {
+    pub role: WaitRole,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub name: Option<Box<str>>,
+    pub agent: AgentName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub model: Option<ModelName>,
+    pub kind: WaitKind,
+    pub since: Millis,
+    pub terminal: Handle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub dispatch: Option<DispatchId>,
+}
+
 /// One board card (R2.5).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -997,6 +1043,10 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub start_agent: Option<StartAgent>,
+    // The oldest wait of the item, for the card and "Needs you" (wait-permission D12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub wait: Option<AgentWait>,
 }
 
 /// The agent a board card shows for its item: the next start's entry, or the agent that
@@ -1127,6 +1177,10 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub category: Option<Category>,
+    // Agents of this item that wait for the person, oldest first; absent when none (wait-permission D12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub waits: Option<Vec<AgentWait>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -1414,6 +1468,7 @@ pub struct StartFlowRequest {
     pub phase: StartPhase,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "phase",
@@ -1424,14 +1479,21 @@ pub enum StartPhase {
     Check,
     Record {
         lease: Option<Box<str>>,
+        #[cfg_attr(feature = "ts", ts(inline))]
         receipt: StartReceipt,
     },
     Abort {
         lease: Box<str>,
+        #[cfg_attr(feature = "ts", ts(inline))]
         reason: StartAbort,
+        /// Orca's `blockedReason` of a start that failed while it waited (wait-permission D13).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        blocked: Option<Box<str>>,
     },
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StartAbort {
@@ -1442,6 +1504,7 @@ pub enum StartAbort {
     PromptFile,
 }
 
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartReceipt {
@@ -2220,6 +2283,10 @@ pub enum EventKind {
     Consultation,
     /// Expert assignment lines (it_6ecb454421 D2): UI streams only, no doorbell.
     ItemExperts,
+    /// A start failed while its agent waited (wait-permission D15), an item event.
+    StartBlocked,
+    /// An agent of the item started to wait for the person (wait-permission R9), not history.
+    Wait,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2256,6 +2323,10 @@ pub enum EventDetail<'a> {
     /// The item's expert assignments changed (it_6ecb454421 D7): UI streams only, not history.
     ItemExperts {
         item: ItemId,
+    },
+    /// An agent of the item started to wait for the person (wait-permission R9): a watch note, not history.
+    Wait {
+        wait: AgentWait,
     },
 }
 

@@ -92,6 +92,7 @@ pub use flag::{
 };
 pub use history::{
     AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
+    StartBlockedLine, StartBlockedOp,
 };
 pub use id::{
     AttachmentId, ConsultId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId,

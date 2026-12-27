@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use pernix_model::wire::EventKind;
+use pernix_model::wire::{EventKind, WaitKind, WaitRole};
 use pernix_model::{
     Assignee, Ci, DagChange, DagVerdict, EndReason, Event, Item, ItemPart, Op, PrVerdict, Status,
     Until, Verdict,
@@ -68,6 +68,30 @@ pub const fn kind(op: &Op) -> EventKind {
         Op::ExpertAssigned { .. } | Op::ExpertChanged { .. } | Op::ExpertUnassigned { .. } => {
             K::ItemExperts
         }
+        Op::StartBlocked(_) => K::StartBlocked,
+    }
+}
+
+/// Role of a waiting agent in the History and watch lines (wait-permission D12).
+pub const fn wait_role_text(r: WaitRole) -> &'static str {
+    match r {
+        WaitRole::Coordinator => "coordinator",
+        WaitRole::Product => "product",
+        WaitRole::Architect => "architect",
+        WaitRole::Teamlead => "teamlead",
+        WaitRole::Qa => "qa",
+        WaitRole::Expert => "expert",
+        WaitRole::Worker => "worker",
+    }
+}
+
+/// What an agent waited for, as the History says it (wait-permission D15).
+pub const fn wait_kind_text(k: WaitKind) -> &'static str {
+    match k {
+        WaitKind::Trust => "trust",
+        WaitKind::Permission => "permission",
+        WaitKind::SignIn => "sign-in",
+        WaitKind::Other => "an answer",
     }
 }
 
@@ -187,6 +211,14 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
             part_label(*part)
         ),
         Op::ExpertUnassigned { name, .. } => write!(out, "unassigned {name}"),
+        Op::StartBlocked(b) => write!(
+            out,
+            "{} start failed while waiting for {}: {} ({})",
+            wait_role_text(b.role),
+            wait_kind_text(b.kind),
+            b.reason,
+            b.terminal
+        ),
         Op::Assignee { to, .. } => match to {
             Assignee::None => write!(out, "assignee cleared"),
             Assignee::Human => write!(out, "assignee human"),
