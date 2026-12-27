@@ -648,27 +648,25 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(noticeFor(ASSIGN.requested)).toEqual({
       tone: "info",
       title: "Start requested",
-      body: "Waiting for the foreman to start claude · opus.",
+      body: "Waiting for the foreman to start Claude · Opus.",
       action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     });
     expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
   });
   test("CL7: no model names the agent only", () =>
-    expect(noticeFor(ASSIGN.noModel)?.body).toBe("Waiting for the foreman to start opencode."));
+    expect(noticeFor(ASSIGN.noModel)?.body).toBe("Waiting for the foreman to start OpenCode."));
   test("terminal gone: Error, agent name, heartbeat time, Open History", () => {
     const n = noticeFor(ASSIGN.gone);
     expect(n?.tone).toBe("error");
-    expect(n?.title).toBe("claude's terminal is gone");
+    expect(n?.title).toBe("Claude's terminal is gone");
     expect(n?.body).toMatch(
       /^No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\.$/,
     );
     expect(n?.action).toEqual({ label: "Open History", href: `/items/${ASSIGN.gone.id}/history` });
   });
   test("liveness gone without the flag, and the flag without liveness, both raise it", () => {
-    expect(title({ ...ASSIGN.gone, flags: [] })).toBe("claude's terminal is gone");
-    expect(title({ ...ASSIGN.gone, assignments: [] })).toBe(
-      `${ASSIGN.gone.agent}'s terminal is gone`,
-    );
+    expect(title({ ...ASSIGN.gone, flags: [] })).toBe("Claude's terminal is gone");
+    expect(title({ ...ASSIGN.gone, assignments: [] })).toBe("Claude's terminal is gone");
   });
   test("dag cap: Warning naming escalated coords (CL19, CL20)", () =>
     expect(noticeFor(dagCapped)).toEqual({
@@ -742,7 +740,7 @@ describe("stage card", () => {
     expect(s).toContain("Implementation");
     expect(s.replace(/<[^>]*>/g, "")).toContain("4e1b9c0 · 6m ago");
     expect(s).toContain('aria-label="Copy 4e1b9c0ffff"');
-    expect(s).toContain("Code Review by an agent other than claude.");
+    expect(s).toContain("Code Review by an agent other than Claude.");
   });
   test("next stage follows skips", () => {
     expect(nextStageText(v({ skips: ["code-review"] }))).toBe("QA");

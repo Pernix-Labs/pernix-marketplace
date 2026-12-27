@@ -92,7 +92,7 @@ test("Start -> request-start; banner, busy Start and locked pickers come from th
   await expect.poll(() => sent(fake, ASSIGN.ready.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Start requested.");
   await expect(banner(page)).toContainText("Start requested");
-  await expect(banner(page)).toContainText("Waiting for the foreman to start claude · opus.");
+  await expect(banner(page)).toContainText("Waiting for the foreman to start Claude · Opus.");
   await expect(action(page, "Start")).toBeDisabled();
   await expect(action(page, "Start")).toHaveAttribute("aria-busy", "true");
   await expect(card(page, "Start").getByLabel("Agent", { exact: true })).toHaveAttribute(
@@ -119,7 +119,7 @@ test("Cancel request sends cancel-start-request; the banner clears from the answ
 
 test("CL7: no model, the banner names the agent only", async ({ fake, page, isMobile }) => {
   await open(page, fake, ASSIGN.noModel, isMobile);
-  await expect(banner(page)).toContainText("Waiting for the foreman to start opencode.");
+  await expect(banner(page)).toContainText("Waiting for the foreman to start OpenCode.");
 });
 
 test.describe("refusals", () => {
@@ -211,7 +211,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
 }) => {
   await open(page, fake, ASSIGN.gone, isMobile);
   await expect(banner(page)).toHaveClass(/px-banner--error/);
-  await expect(banner(page)).toContainText("claude's terminal is gone");
+  await expect(banner(page)).toContainText("Claude's terminal is gone");
   await expect(banner(page)).toContainText(
     /No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\./,
   );
@@ -224,7 +224,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await action(page, "Request restart").click();
   await expect.poll(() => sent(fake, ASSIGN.gone.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Restart requested.");
-  await expect(banner(page)).toContainText("claude's terminal is gone");
+  await expect(banner(page)).toContainText("Claude's terminal is gone");
 });
 
 test("Run failed: after Request restart, Cancel request is on every tab and sends the cancel", async ({
@@ -440,7 +440,7 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
   await expect(card(page, "Current assignment")).toContainText("working · ");
   await expect(card(page, "Start")).toHaveCount(0);
   push(fake, { ...ASSIGN.gone, id: ASSIGN.ready.id }, "sse-3");
-  await expect(banner(page)).toContainText("claude's terminal is gone");
+  await expect(banner(page)).toContainText("Claude's terminal is gone");
   await expect(action(page, "Request restart")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __stay?: number }).__stay)).toBe(1);
 });

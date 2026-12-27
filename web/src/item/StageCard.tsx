@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { ItemView } from "../api";
-import { stageLabel, stagesOf, statusLabel } from "../text/labels";
+import { agentLabel, stageLabel, stagesOf, statusLabel } from "../text/labels";
 import { age } from "../time";
 import { Copyable } from "../ui/Copyable";
 import { Kv } from "./Details";
@@ -17,7 +17,8 @@ const ago = (ms: number, now: number) => {
 export function nextStageText(v: ItemView): string {
   const s = stagesOf(v.skips)[0];
   if (!s) return statusLabel("done");
-  if (s === "code-review" && v.agent) return `${stageLabel(s)} by an agent other than ${v.agent}.`;
+  if (s === "code-review" && v.agent)
+    return `${stageLabel(s)} by an agent other than ${agentLabel(v.agent)}.`;
   return stageLabel(s);
 }
 
