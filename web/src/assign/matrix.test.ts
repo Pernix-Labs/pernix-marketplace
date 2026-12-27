@@ -57,7 +57,7 @@ const none: Saved = { agent: "", model: "", effort: "" };
 const values = (os: { value: string }[]) => os.map((o) => o.value);
 
 describe("lists", () => {
-  test("agents and models in Orca order, labels from Orca", () => {
+  test("agents and models in Orca order, labels from the names", () => {
     const l = lists(m, "claude", "", none);
     expect(l.agents).toEqual([
       { value: "codex", label: "Codex", avatar: "codex" },

@@ -1,6 +1,6 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useRef } from "preact/hooks";
-import { Avatar } from "./Avatar";
+import { Avatar, logoFor } from "./Avatar";
 import { Icon } from "./Icon";
 import { useOnScreen, usePopup } from "./onScreen";
 
@@ -110,7 +110,7 @@ export function Menu({
             >
               {item.avatar && (
                 <span class="px-menu__avatar" aria-hidden="true">
-                  <Avatar name={item.avatar} agent={item.avatar} size="sm" />
+                  <Avatar name={item.avatar} agent={logoFor(item.avatar)} size="sm" />
                 </span>
               )}
               <span class="px-menu__text">

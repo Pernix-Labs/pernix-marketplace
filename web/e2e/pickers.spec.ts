@@ -71,10 +71,10 @@ test("read normally: Orca order, no notice, resets on agent and model change", a
     "medium",
     "high",
   ]);
-  await pick(page, "Model", "GPT-5 mini");
+  await pick(page, "Model", "GPT-5 Mini");
   await expect(field(page, "Effort")).toHaveValue("None offered");
   await expect(field(page, "Effort")).toHaveAccessibleDescription(
-    "Orca lists no effort levels for GPT-5 mini.",
+    "Orca lists no effort levels for GPT-5 Mini.",
   );
 });
 
@@ -89,11 +89,11 @@ test("agent-only agent: model and effort fixed, create sends null", async ({ fak
   await pick(page, "Model", "GPT-5");
   await pick(page, "Effort", "low");
   await pick(page, "Agent", "OpenCode");
-  await expect(field(page, "Model")).toHaveValue("Agent only, no model/effort choice");
-  await expect(field(page, "Model")).toHaveAccessibleDescription(
+  await expect(field(page, "Model")).toHaveValue("None offered");
+  await expect(page.locator(".px-pickers__helper")).toHaveText(
     "Orca lists no models for OpenCode.",
   );
-  await expect(field(page, "Effort")).toHaveValue("Agent only, no model/effort choice");
+  await expect(field(page, "Effort")).toHaveValue("None offered");
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page).toHaveURL(/\/items\/it_/);
   const body = fake.mutations().find((m) => m.path === "/api/items")?.body as CreateItem;
@@ -142,7 +142,7 @@ for (const [source, title, body] of DEGRADED)
     expect(text).not.toMatch(/agents-only|\bstale\b|\bunavailable\b/);
     if (source === "agents-only") {
       await pick(page, "Agent", "Claude");
-      await expect(field(page, "Model")).toHaveValue("Agent only, no model/effort choice");
+      await expect(field(page, "Model")).toHaveValue("None offered");
     }
     if (source === "stale")
       expect(await pick(page, "Agent", "Claude")).toEqual(["Claude", "Codex", "OpenCode"]);
@@ -187,9 +187,9 @@ test("read error: Retry, saved values read-only meanwhile, typed values kept", a
   await page.goto(`/items/${ID}/edit`);
   const err = notice(page).filter({ hasText: "Can't load the agent list" });
   await expect(err).toBeVisible();
-  await expect(field(page, "Agent")).toHaveValue("claude");
+  await expect(field(page, "Agent")).toHaveValue("Claude");
   await expect(field(page, "Agent")).not.toBeEditable();
-  await expect(field(page, "Model")).toHaveValue("opus");
+  await expect(field(page, "Model")).toHaveValue("Opus");
   await page.getByLabel("Title", { exact: true }).fill("Typed while down");
   up = true;
   await err.getByRole("button", { name: "Retry" }).click();
