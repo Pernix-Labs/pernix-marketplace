@@ -303,7 +303,7 @@ describe("edit", () => {
 
   test("before the agent list is read, Agent, Model and Effort show the saved values read-only (DS2)", () => {
     const html = edit({ agent: "claude", model: "opus", effort: "high" });
-    for (const v of ["claude", "opus", "high"])
+    for (const v of ["Claude", "Opus", "high"])
       expect(html).toMatch(new RegExp(`<input class="px-select"[^>]*readonly[^>]*value="${v}"`));
     expect(html).not.toContain("<datalist");
     expect(html).toContain("From the Pernix agent matrix.");

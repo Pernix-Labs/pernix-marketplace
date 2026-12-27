@@ -503,7 +503,7 @@ test.describe("threads tab", () => {
     const posts = region(page).getByRole("article");
     await expect(posts).toHaveCount(2);
     await expect(posts.nth(0)).toHaveAccessibleName(/^You, .*\d\d:\d\d$/);
-    await expect(posts.nth(1)).toHaveAccessibleName(/^claude · opus, .*\d\d:\d\d$/);
+    await expect(posts.nth(1)).toHaveAccessibleName(/^Claude · Opus, .*\d\d:\d\d$/);
     const live = region(page).locator('[role="status"][aria-live="polite"]');
     await expect(live).toHaveCount(1);
     await expect(live).toHaveText("");

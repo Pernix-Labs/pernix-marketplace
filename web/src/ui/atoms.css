@@ -222,7 +222,7 @@
 }
 .px-agent__name {
   overflow: hidden;
-  color: var(--ink-2);
+  color: var(--ink);
   font: var(--type-caption-12);
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -480,14 +480,14 @@ test("Start card model change clears the effort before edit-agent-model (F1)", a
 }) => {
   const v: ItemView = { ...ASSIGN.ready, agent: "codex", model: "gpt-5", effort: "minimal" };
   await open(page, fake, v, isMobile);
-  await pick(page, "Model", "GPT-5 mini");
+  await pick(page, "Model", "GPT-5 Mini");
   await expect
     .poll(() => sent(fake, v.id))
     .toEqual([
       { kind: "edit-effort", effort: null },
       { kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" },
     ]);
-  await expect(card(page, "Start").getByLabel("Model", { exact: true })).toHaveText("GPT-5 mini");
+  await expect(card(page, "Start").getByLabel("Model", { exact: true })).toHaveText("GPT-5 Mini");
   await expect(toasts(page).locator(".px-toast--error")).toHaveCount(0);
 });
 
