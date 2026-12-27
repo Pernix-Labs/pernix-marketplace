@@ -17,6 +17,7 @@ import { Details } from "./Details";
 import { Header } from "./Header";
 import { HistoryList } from "./HistoryList";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
+import { MissingNote } from "./MissingNote";
 import { Notice } from "./Notice";
 import { Overview } from "./Overview";
 import {
@@ -198,6 +199,7 @@ export function ItemPage({ params }: { params: Params }) {
         fresh={fresh}
       />
       <Notice view={view} mobile={mobile} set={set} fresh={fresh} />
+      <MissingNote list={view.missingExperts} mobile={mobile} />
       <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
         <Tabs label="Item" size={mobile ? "touch" : "md"} tabs={tabs} />
       </div>

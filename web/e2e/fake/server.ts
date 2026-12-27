@@ -803,6 +803,7 @@ export async function startFake(opts: {
       from?: string;
       to?: string;
       part?: ItemPart;
+      required?: boolean;
     } | null;
     const op = b?.op;
     if (op !== "assign" && op !== "change" && op !== "unassign") return badRequest("op");
@@ -822,9 +823,11 @@ export async function startFake(opts: {
     const to = op === "change" ? b?.to : b?.expert;
     const pick = v.choices.find((c) => c.expert === to);
     const part = b?.part as ItemPart;
+    // Absent on change keeps the mark the row had (required-consult D2).
+    const required = b?.required ?? was?.required ?? false;
     let row: AssignedExpert | null = null;
     if (op !== "unassign") {
-      if (was && was.expert === to) row = { ...was, part };
+      if (was && was.expert === to) row = { ...was, part, required };
       else if (pick)
         row = {
           ...pick,
@@ -834,7 +837,7 @@ export async function startFake(opts: {
           at: Date.now(),
           state: "here",
           asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
-          required: false,
+          required,
           answered: false,
         };
       else return { status: 409, body: fx.ruleError("expert-removed") };
@@ -1274,7 +1277,28 @@ export async function startFake(opts: {
   };
   const drops = new Set<string>();
   const replied = new Map<string, number>();
-  let onItem = (id: string): CommandReply => ({ status: 200, body: marked(view(id)) });
+  // required-consult D4: each waiting doc with its required rows that have no answer (`missingExperts`).
+  const missingOf = (id: string) => {
+    const v = view(id);
+    const rows = experts.get(id)?.assigned ?? [];
+    const out = fx.DOCS.flatMap((doc, i) => {
+      const list = rows.filter(
+        (r) =>
+          v.docs?.[i]?.gate === "pending-review" &&
+          r.required &&
+          !r.answered &&
+          (r.part === doc || r.part === "whole"),
+      );
+      return list.length
+        ? [{ doc, experts: list.map((r) => ({ expert: r.expert, name: r.name })) }]
+        : [];
+    });
+    return out.length ? out : undefined;
+  };
+  let onItem = (id: string): CommandReply => ({
+    status: 200,
+    body: marked({ ...view(id), missingExperts: missingOf(id) }),
+  });
   // Daemon `thread_read`: mark = later of current and `upTo` (default newest post).
   let onMarkRead = (id: string, th: string, body: unknown): CommandReply => {
     // Daemon parses the body before the lookup: empty or non-JSON is `ApiError::Body`.
