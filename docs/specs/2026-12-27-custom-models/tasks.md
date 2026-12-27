@@ -188,7 +188,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-cli` (lib tests, `--test role_start`, `--test item_start`, `--test expert_ask`), test env of All tasks.
   - Acceptance: tests green; no OpenCode start path drops the model.
 
-- [ ] 7.1 Web: model list with saved names and New model line
+- [x] 7.1 Web: model list with saved names and New model line
   - Deps: 5
   - Files: web/src/ui/Select.tsx, web/src/assign/matrix.ts, web/src/assign/matrix.test.ts, web/src/assign/Pickers.tsx, web/src/assign/NewModel.tsx, web/src/assign/pickers.css, web/src/client/settings.ts, web/e2e/fake/server.ts
   - Agent: claude:claude-haiku-5-5:high
