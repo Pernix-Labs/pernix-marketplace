@@ -131,7 +131,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: everything compiles, no behaviour change, JSON of existing views unchanged when nothing waits.
   - Gate: Rust gates, crates `pernix-model`, `pernix-store`, `pernix-engine` (`--lib`). Web: `pnpm run typecheck`, `pnpm run lint`, vitest `src/text/history.test.ts`.
 
-- [ ] 3 Flag: agent_waiting observation raises agent-blocked
+- [x] 3 Flag: agent_waiting observation raises agent-blocked
   - Files: crates/pernix-model/src/flag.rs, crates/pernix-rules/src/flags.rs, crates/pernix-rules/tests/flags.rs
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
