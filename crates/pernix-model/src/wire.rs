@@ -1401,6 +1401,7 @@ pub struct ModelEntryView<'a> {
     pub efforts: Vec<Effort>,
     pub recommended: bool,
     /// A name the human saved for its agent (`ownModels`), not one Orca lists.
+    #[serde(default)]
     pub saved: bool,
 }
 
