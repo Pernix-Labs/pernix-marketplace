@@ -1132,6 +1132,10 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub missing_experts: Option<Vec<MissingExperts>>,
+    // First failed try of a merge that pernixd tries again: the merge waits for GitHub (it_abec27b9b0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub merge_waiting: Option<Millis>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

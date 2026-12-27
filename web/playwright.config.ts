@@ -8,9 +8,11 @@ const desktop = { viewport: { width: 1440, height: 900 } };
 // alone and on one worker. `PERNIX_PERF=1 pnpm run e2e` runs them locally.
 const perf = "perf.spec.ts";
 const perfOnly = process.env.PERNIX_PERF === "1";
-// A1: phone runs specs that branch on the phone, plus smoke set and layout set (project-history).
+// A1: phone runs specs that branch on the phone, plus smoke set and layout set (project-history, foreman).
 const e2e = fileURLToPath(new URL("e2e", import.meta.url));
-const named = ["board", "item", "nav", "form-create", "project-history"].map((s) => `${s}.spec.ts`);
+const named = ["board", "item", "nav", "form-create", "project-history", "foreman"].map(
+  (s) => `${s}.spec.ts`,
+);
 const mobileSpecs = readdirSync(e2e).filter(
   (f) =>
     f.endsWith(".spec.ts") &&
