@@ -1011,3 +1011,116 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 }
+
+// One finger, by CDP touch events, from (x, y) by (dx, dy) in ten moves.
+async function flick(page: Page, x: number, y: number, dx: number, dy: number) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y, id: 1 }],
+  });
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10, id: 1 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+async function centreOf(l: Locator) {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("no box");
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+test("phone: a finger move on the open picture or its sheet leaves the page behind where it was", async ({
+  page,
+  fake,
+}) => {
+  test.skip(!phone(page), "touch scroll");
+  const t = thread({
+    posts: [
+      post({ id: "po_0000000004", bodyHtml: "<p>Tall shot</p>", images: ["at_0000000041"] }),
+      ...Array.from({ length: 40 }, (_, i) =>
+        post({
+          id: `po_00000001${String(i).padStart(2, "0")}`,
+          bodyHtml: `<p>Filler paragraph ${i}.</p>`,
+          at: T0 + i + 1,
+        }),
+      ),
+    ],
+  });
+  const tall = attachment({
+    id: "at_0000000041",
+    name: TALL_NAME,
+    media: "png",
+    size: TALL.length,
+    origin: { post: { thread: t.id, post: "po_0000000004" } },
+  });
+  fake.addAttachment(ID, tall, TALL);
+  await ready(page, fake, view({ threads: [t], attachments: [tall] }));
+  await page.goto(`/items/${ID}/threads?thread=${t.id}`);
+  const thumb = page.locator(".px-post__thumb").first();
+  await expect(thumb.locator("img")).toHaveJSProperty("complete", true);
+  await page.evaluate(() => window.scrollTo(0, 100));
+  const before = await page.evaluate(() => window.scrollY);
+
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  await expect(dialog).toBeVisible();
+  const picture = await centreOf(dialog.locator(".px-imgview"));
+  const head = await centreOf(dialog.locator(".px-sheet__head"));
+  await flick(page, 200, 40, 0, -200);
+  await flick(page, picture.x, picture.y, 0, -150);
+  await flick(page, head.x, head.y, 0, 150);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("phone: a swipe left or right shows the next or previous picture; a vertical move, a zoomed overflowing picture and a single picture do nothing", async ({
+  page,
+  fake,
+}) => {
+  test.skip(!phone(page), "touch swipe");
+  const thumb = await tallInPost(page, fake, true);
+  await thumb.click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  await expect(dialog).toBeVisible();
+  const picture = await centreOf(dialog.locator(".px-imgview"));
+
+  await flick(page, picture.x, picture.y, -150, 0);
+  await expect(page.getByRole("dialog", { name: "second.png" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("second.png, 2 of 2");
+  await flick(page, picture.x, picture.y, 150, 0);
+  await expect(page.getByRole("dialog", { name: TALL_NAME })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("tall.png, 1 of 2");
+
+  await flick(page, picture.x, picture.y, -20, -150);
+  await expect(page.getByRole("dialog", { name: TALL_NAME })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("tall.png, 1 of 2");
+
+  await page.touchscreen.tap(picture.x, picture.y);
+  await expect(dialog.getByRole("button", { name: "Zoom image" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await flick(page, picture.x, picture.y, -150, 0);
+  await expect(page.getByRole("dialog", { name: TALL_NAME })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("tall.png, 1 of 2");
+});
+
+test("phone: one picture alone: a swipe does nothing", async ({ page, fake }) => {
+  test.skip(!phone(page), "touch swipe");
+  await tallInPost(page, fake);
+  await page.locator(".px-post__thumb").first().click();
+  const dialog = page.getByRole("dialog", { name: TALL_NAME });
+  await expect(dialog).toBeVisible();
+  const picture = await centreOf(dialog.locator(".px-imgview"));
+  await flick(page, picture.x, picture.y, -150, 0);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveCount(0);
+});
