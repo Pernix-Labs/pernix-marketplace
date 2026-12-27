@@ -241,7 +241,6 @@ impl ForemanClear {
     }
 }
 
-/// The Orca agent row on terminal `r` (liveness join).
 /// Running workers of `o` (wait-permission D5 2): rows of the runs it coordinates on any of its
 /// handles, not over. A run coordinated by one of these workers is not followed.
 pub(crate) fn workers_of<'p>(p: &'p Published, o: &Open) -> Vec<&'p Worker> {
@@ -264,6 +263,7 @@ pub(crate) fn workers_of<'p>(p: &'p Published, o: &Open) -> Vec<&'p Worker> {
         .collect()
 }
 
+/// The Orca agent row on terminal `r` (liveness join).
 fn agent_row<'p>(p: &'p Published, r: &Terminal) -> Option<&'p Agent> {
     p.snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key)
 }

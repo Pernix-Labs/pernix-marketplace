@@ -268,16 +268,18 @@ impl Waits {
             );
             if cut {
                 let rows = &p.snap.workers.rows;
+                let own = o.map(|o| o.dispatch);
                 v.extend(
                     self.by_item
                         .get(&id)
                         .into_iter()
                         .flatten()
                         .filter(|w| {
-                            !matches!(w.wait.role, WaitRole::Coordinator | WaitRole::Expert)
-                                && w.wait.dispatch.is_some_and(|d| {
-                                    !rows.iter().any(|r| *r.dispatch_id == *d.as_str())
-                                })
+                            // Experts have no dispatch; the open assignment's wait is `own`.
+                            w.wait.dispatch.is_some_and(|d| {
+                                Some(d) != own
+                                    && !rows.iter().any(|r| *r.dispatch_id == *d.as_str())
+                            })
                         })
                         .cloned(),
                 );
