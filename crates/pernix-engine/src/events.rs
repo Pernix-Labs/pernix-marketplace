@@ -31,11 +31,13 @@ pub enum ActorKey {
     Agent(Handle),
 }
 
-/// Draft-note events go to their author only (R3.9).
+/// Draft-note events go to their author only (R3.9); wait lines to foreman keys only
+/// (wait-permission D17).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Audience {
     All,
     Author(ActorKey),
+    Foreman,
 }
 
 /// What a watch filter needs of one appended event, built without allocation (P7).

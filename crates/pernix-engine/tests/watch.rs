@@ -15,6 +15,7 @@ use pernix_engine::board::IndexBoard;
 use pernix_engine::core::{CoreError, RepoState};
 use pernix_engine::events::{ActorKey, Audience, Meta};
 use pernix_engine::journal::{Op, State};
+use pernix_engine::orca::Published;
 use pernix_engine::roots::Root;
 use pernix_engine::rules::matrix::Matrix;
 use pernix_engine::verify::TermIndex;
@@ -30,7 +31,7 @@ use pernix_model::{
     CreateItem, GitSha, Handle, IdemKey, ItemId, ItemType, Millis, NewPost, ReviewRound, StartArgs,
     StartAssignee, Status, ThreadId,
 };
-use pernix_orca::{Inbox, Message, Run, Snapshot, Terminal, Worker};
+use pernix_orca::{Agent, Inbox, Message, OrcaState, Run, Sections, Snapshot, Terminal, Worker};
 use pernix_store::{GitEnv, Index};
 use serde_json::Value;
 use testutil::Scratch;
@@ -591,6 +592,7 @@ fn matches_table() {
         at: Millis(at),
     };
     let (a, hu, b) = (&s.keys[&0], &s.keys[&1], &s.keys[&2]);
+    let no = TermIndex::default();
     let all = Audience::All;
     let sys = ActorKey::System;
     // Self by every handle of the key; others and System delivered.
@@ -598,63 +600,107 @@ fn matches_table() {
         a,
         &m(ActorKey::Agent(h("term_a1")), None, all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     assert!(!watch::matches(
         a,
         &m(ActorKey::Agent(h("term_a2")), None, all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     assert!(watch::matches(
         a,
         &m(ActorKey::Agent(h("term_e")), None, all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     assert!(watch::matches(
         a,
         &m(ActorKey::Human, None, all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
-    assert!(watch::matches(a, &m(sys, None, all, 100, "k"), index, e));
+    assert!(watch::matches(
+        a,
+        &m(sys, None, all, 100, "k"),
+        index,
+        e,
+        &no
+    ));
     // Human key vs Human.
     assert!(!watch::matches(
         hu,
         &m(ActorKey::Human, Some(th), all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     assert!(watch::matches(
         hu,
         &m(sys, Some(th), all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     // Draft audience never.
     let draft = Audience::Author(ActorKey::Agent(h("term_e")));
-    assert!(!watch::matches(a, &m(sys, None, draft, 100, "k"), index, e));
+    assert!(!watch::matches(
+        a,
+        &m(sys, None, draft, 100, "k"),
+        index,
+        e,
+        &no
+    ));
     // Start boundary: at == start in, before out.
-    assert!(!watch::matches(a, &m(sys, None, all, 99, "k"), index, e));
-    assert!(!watch::matches(b, &m(sys, None, all, 99, "k"), index, e));
+    assert!(!watch::matches(
+        a,
+        &m(sys, None, all, 99, "k"),
+        index,
+        e,
+        &no
+    ));
+    assert!(!watch::matches(
+        b,
+        &m(sys, None, all, 99, "k"),
+        index,
+        e,
+        &no
+    ));
     assert!(!watch::matches(
         hu,
         &m(sys, Some(th), all, 99, "k"),
         index,
-        e
+        e,
+        &no
     ));
     // Thread subscription: only events of that thread.
-    assert!(!watch::matches(hu, &m(sys, None, all, 100, "k"), index, e));
+    assert!(!watch::matches(
+        hu,
+        &m(sys, None, all, 100, "k"),
+        index,
+        e,
+        &no
+    ));
     let th2 = ThreadId::from_raw([8; 5]);
     assert!(!watch::matches(
         hu,
         &m(sys, Some(th2), all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     // Board: entry project matches; another project does not.
-    assert!(watch::matches(b, &m(sys, None, all, 100, "k"), index, e));
+    assert!(watch::matches(
+        b,
+        &m(sys, None, all, 100, "k"),
+        index,
+        e,
+        &no
+    ));
     let q2 = BoardQuery {
         project: parse_project_key("else").ok(),
         repo: None,
@@ -669,12 +715,24 @@ fn matches_table() {
         &s2.keys[&2],
         &m(sys, None, all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
+    // A wait line (wait-permission R9.4): the foreman key, never the assignee key.
+    let rows = ["term_a1", "term_b"].map(|t| term(t, t, t, "wt")).to_vec();
+    let runs = vec![Run {
+        id: "run_f0".into(),
+        coordinator_handle: Some("term_b".into()),
+    }];
+    let fm = published(rows, vec![], runs, vec![]).1;
+    let wait = m(sys, None, Audience::Foreman, 100, "wt-0000000000000001");
+    assert!(watch::matches(b, &wait, index, e, &fm));
+    assert!(!watch::matches(a, &wait, index, e, &fm));
+    assert!(!watch::matches(b, &wait, index, e, &no));
     // Item subscription covers only its item.
     let mut on_other = m(sys, None, all, 100, "k");
     on_other.id.item = other;
-    assert!(!watch::matches(a, &on_other, index, e));
+    assert!(!watch::matches(a, &on_other, index, e, &no));
     // Delivered, then Complete.
     s.apply(&Op::Ack {
         w: 0,
@@ -686,20 +744,23 @@ fn matches_table() {
         &s.keys[&0],
         &m(sys, None, all, 100, "k"),
         index,
-        e
+        e,
+        &no
     ));
     assert!(watch::matches(
         &s.keys[&0],
         &m(sys, None, all, 100, "k2"),
         index,
-        e
+        e,
+        &no
     ));
     s.apply(&Op::Done { w: 0, item: id });
     assert!(!watch::matches(
         &s.keys[&0],
         &m(sys, None, all, 100, "k2"),
         index,
-        e
+        e,
+        &no
     ));
 }
 
@@ -2712,4 +2773,145 @@ fn no_resume_owed_after_heard_resume() {
     let (got, owed) = pz_undrained(1, true);
     assert!(!owed.contains(&pz(3)), "{owed:?}");
     assert!(got.is_empty(), "{got:?}");
+}
+
+// --- wait-permission R9: foreman wait lines -----------------------------------------------
+
+/// Orca: the foreman's run, and `PZ_A` waiting since `since` on its own pane (`None`: answered).
+fn wt_orca(core: &mut Core, since: Option<i64>) {
+    let rows = [PZ_FM, PZ_A].map(|t| term(t, t, t, "wt")).to_vec();
+    let runs = vec![Run {
+        id: "run_f0".into(),
+        coordinator_handle: Some(PZ_FM.into()),
+    }];
+    let (snap, terms) = published(rows, vec![], runs, vec![]);
+    let mut snap = Arc::try_unwrap(snap).unwrap();
+    let rows: Vec<Agent> = since
+        .map(|s| Agent {
+            worktree_id: "wt".into(),
+            pane_key: PZ_A.into(),
+            parent_pane_key: None,
+            state: "waiting".into(),
+            agent_type: None,
+            blocked: Some(true),
+            blocked_source: None,
+            address: None,
+            state_started_at: None,
+            last_assistant_message: None,
+            program_kind: None,
+            program_message: None,
+            wait_source: None,
+            wait_reason: None,
+            wait_since: Some(s),
+        })
+        .into_iter()
+        .collect();
+    snap.agents.rows = Arc::from(rows);
+    let snap = Arc::new(snap);
+    core.watch_orca(&snap, &terms);
+    let order = [
+        Sections::STATUS,
+        Sections::TERMINALS,
+        Sections::INBOX,
+        Sections::WORKTREES,
+        Sections::AGENTS,
+        Sections::WORKERS,
+        Sections::RUNS,
+        Sections::REPOS,
+        Sections::PROJECTS,
+    ];
+    let now = u64::try_from(core.cfg().clock.now().0).unwrap();
+    core.observe_orca(&Published {
+        snap: Arc::clone(&snap),
+        state: OrcaState::Connected {
+            app_version: "1.4.259".into(),
+            runtime_id: "rt".into(),
+            protocol: Some(1),
+            unread_hosts: 0,
+            last_read: now,
+        },
+        paths: std::array::from_fn(|i| (order[i], pernix_orca::Path::Socket)),
+        fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(now))),
+        terms: Arc::clone(&terms),
+        at: now,
+        endpoint: None,
+    });
+    PUB.with(|c| *c.borrow_mut() = Some((snap, terms)));
+}
+
+/// `wt-` identities the foreman owes.
+fn wt_owed(core: &Core) -> Vec<EventIdent> {
+    let w = key_of_handle(core, PZ_FM).unwrap();
+    let owed = &core.watch().state().keys[&w].bell.owed;
+    owed.iter()
+        .filter(|id| id.key.as_str().starts_with("wt-"))
+        .copied()
+        .collect()
+}
+
+/// Drains as the foreman and acks: the `wait` lines it got.
+fn wt_drain(core: &mut Core) -> Vec<Value> {
+    let row = term(PZ_FM, PZ_FM, PZ_FM, "wt");
+    let a = WatchArgs {
+        board: BoardArg::Set(BoardQuery::default()),
+        drain: true,
+        ..WatchArgs::default()
+    };
+    let s = arm(core, &agent(PZ_FM), Some(&row), a);
+    ack(core, s.sid, &idents(&s.replay));
+    s.replay
+        .iter()
+        .filter(|f| f.0 == "ev" && f.1["kind"] == "wait")
+        .map(|f| f.1.clone())
+        .collect()
+}
+
+/// D18 (R9.5): a wait answered before the foreman drains is marked delivered, not sent, and
+/// the foreman owes nothing more.
+#[test]
+fn answered_wait_dropped_at_drain() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    wt_orca(&mut core, None);
+    assert!(wt_drain(&mut core).is_empty());
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert_eq!(wt_owed(&core).len(), 1);
+    env.tick();
+    wt_orca(&mut core, None);
+    assert!(wt_drain(&mut core).is_empty());
+    assert!(wt_owed(&core).is_empty());
+    let w = key_of_handle(&core, PZ_FM).unwrap();
+    let notes = &core.watch().state().keys[&w].notes;
+    assert!(notes.values().all(Vec::is_empty), "{notes:?}");
+}
+
+/// D16, D17 (R8.2, R9.3): the same question seen again after a pernixd restart owes once and
+/// drains as one line.
+#[test]
+fn same_wait_twice_owes_once() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    wt_orca(&mut core, None);
+    assert!(wt_drain(&mut core).is_empty());
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    let once = wt_owed(&core);
+    assert_eq!(once.len(), 1);
+    drop(core);
+    let mut core = env.core(&main, "data", "alice");
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert!(wt_owed(&core).len() <= 1);
+    let got = wt_drain(&mut core);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0]["id"]["key"], once[0].key.as_str());
+    assert_eq!(got[0]["detail"]["wait"]["wait"]["terminal"], PZ_A);
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert!(wt_owed(&core).is_empty());
 }
