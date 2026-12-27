@@ -8,7 +8,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use pernix_model::text::{parse_agent_name, parse_model_name};
 use pernix_model::{Coord, DagRefusal, Effort, IssueLevel, Pick, TaskIssue, parse_coord};
 
-use crate::matrix::{Matrix, MatrixSource, own_check};
+use crate::matrix::{Matrix, MatrixSource, own_check, wide_without_row};
 
 pub use pernix_model::TaskIssue as Issue;
 
@@ -528,7 +528,8 @@ pub fn hint(v: &str) -> Result<Hint<'_>, String> {
     if it.next().is_some() || parse_agent_name(agent).is_err() {
         return Err(GRAMMAR.into());
     }
-    if model.is_some_and(|m| parse_model_name(m).is_err()) {
+    // An agent without a row keeps the old name shape (R1.4), with or without a matrix.
+    if model.is_some_and(|m| parse_model_name(m).is_err()) || wide_without_row(agent, model) {
         return Err(GRAMMAR.into());
     }
     if let Some(e) = effort.filter(|e| Effort::parse(e).is_none()) {
