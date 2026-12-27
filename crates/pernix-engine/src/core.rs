@@ -470,6 +470,8 @@ pub struct Core {
     scans: Arc<AtomicU32>,
     /// Consultation watch over this machine's expert terminals (experts D6a, D16), memory only.
     pub(crate) consults: crate::consult::Consults,
+    /// Agents of each item that wait for the person (wait-permission D8), memory only.
+    waits: crate::waits::Waits,
     /// `terminal.close` writer for expert terminals (D16), made on first use.
     pub(crate) closer: Option<crate::consult::Closer>,
     /// Each read item's `experts.jsonl` lines (it_6ecb454421 D2), memory only: kept by every
@@ -594,6 +596,7 @@ fn obs(
     ci: &Recorder,
     item: &Item,
     cs: &crate::consult::Consults,
+    waits: &crate::waits::Waits,
 ) -> Observations {
     let o = open_record(item)
         .map(|r| live.obs(&r.dispatch))
@@ -606,6 +609,7 @@ fn obs(
         ci_auth: ci.auth_since(item.id),
         ci_stalled: ci.stalled_since(item.id),
         expert_waiting: cs.waiting(item.id),
+        agent_waiting: waits.agent_waiting(item.id),
         ..o
     }
 }
@@ -828,6 +832,7 @@ impl Core {
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
             consults: crate::consult::Consults::default(),
+            waits: crate::waits::Waits::default(),
             closer: None,
             expert_lines: HashMap::new(),
             paused_lines: PausedLines::default(),
@@ -1170,7 +1175,7 @@ impl Core {
             let mut d = derive(
                 &item,
                 &board,
-                &obs(e, &self.live, &self.ci, &item, &self.consults),
+                &obs(e, &self.live, &self.ci, &item, &self.consults, &self.waits),
                 self.limit(),
                 now,
             );
@@ -1753,6 +1758,7 @@ impl Core {
                 &self.ci,
                 item,
                 &self.consults,
+                &self.waits,
             )
         });
         let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
@@ -2160,7 +2166,7 @@ impl Core {
             }),
             outcome: d.and_then(|d| d.outcome),
             start_agent: self.start_agent(e, d),
-            wait: None,
+            wait: self.waits.of(e.id).first().map(|w| w.wait.clone()),
         }
     }
 
@@ -2730,7 +2736,9 @@ impl Core {
             priority: item.priority,
             size: item.size_resolved(),
             category: item.category,
-            waits: None,
+            waits: Some(self.waits.of(item.id))
+                .filter(|v| !v.is_empty())
+                .map(|v| v.iter().map(|w| w.wait.clone()).collect()),
             id: item.id,
             ty: item.ty,
             status: item.status,
@@ -4206,6 +4214,7 @@ impl Core {
             &self.ci,
             &item,
             &self.consults,
+            &self.waits,
         );
         let board = IndexBoard {
             index: &self.index,
@@ -4233,7 +4242,20 @@ impl Core {
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
-        for &id in &changed {
+        // Waits per item (wait-permission D8). Hook for task 7 (a new `wt-` key: foreman notice)
+        // and task 8 (last wait per dispatch): compare `self.waits` before and after this call.
+        let waited = self.waits.refresh(
+            p,
+            &self.open,
+            &self.live,
+            &self.consults,
+            &self.cfg.data.0,
+            now,
+        );
+        for &id in changed
+            .iter()
+            .chain(waited.iter().filter(|w| !changed.contains(w)))
+        {
             self.reflag(id, now);
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).

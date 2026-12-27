@@ -287,6 +287,17 @@ impl LiveTracker {
         out
     }
 
+    /// The terminal row the join resolves for `o` (wait-permission D5 1).
+    pub fn term<'p>(&self, p: &'p Published, o: &Open) -> Option<&'p Terminal> {
+        let w = p
+            .snap
+            .workers
+            .rows
+            .iter()
+            .find(|w| *w.dispatch_id == *o.dispatch.as_str());
+        resolve(p, w, self.rows.get(&o.dispatch), o.handle.as_str())
+    }
+
     /// Marks `d` as started with an unknown outcome (D3a): no-heartbeat skips the grace.
     pub fn mark_unknown(&mut self, d: DispatchId) {
         self.unknown.insert(d);
