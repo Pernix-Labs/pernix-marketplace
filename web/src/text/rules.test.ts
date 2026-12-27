@@ -125,6 +125,7 @@ const errors = variants<RuleError>()(
   { "project-not-paused": { project: "pernix" } },
   { "ai-help": { code: { agent: { agent: "opencode" } } } },
   { "own-model": { pattern: { agent: "codex" } } },
+  { "model-not-known": { token: "px-example" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 

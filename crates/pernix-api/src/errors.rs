@@ -94,7 +94,8 @@ fn rule_status(e: &RuleError) -> StatusCode {
         | RuleError::BodyTooLarge { .. }
         | RuleError::ImageRejected { .. }
         | RuleError::AttachmentTooLarge { .. }
-        | RuleError::LineRangeInvalid => StatusCode::UNPROCESSABLE_ENTITY,
+        | RuleError::LineRangeInvalid
+        | RuleError::OwnModel(_) => StatusCode::UNPROCESSABLE_ENTITY,
         RuleError::Dag(r) if matches!(**r, DagRefusal::TasksInvalid { .. }) => {
             StatusCode::UNPROCESSABLE_ENTITY
         }

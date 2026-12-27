@@ -225,6 +225,11 @@ pub enum RuleError {
     },
     /// An own-model name or effort the agent does not take (custom-models D2).
     OwnModel(OwnModelRefusal),
+    /// A model token this computer has no name for yet: its dictionary line has not synced
+    /// (custom-models D6, R8). `token` as stored.
+    ModelNotKnown {
+        token: Box<str>,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -406,6 +411,9 @@ impl fmt::Display for RuleError {
             Self::ProjectNotPaused { project } => write!(f, "project {project} is not paused"),
             Self::AiHelp { code } => write!(f, "{code}"),
             Self::OwnModel(code) => write!(f, "{code}"),
+            Self::ModelNotKnown { token } => {
+                write!(f, "model name not known on this computer yet: {token}")
+            }
         }
     }
 }

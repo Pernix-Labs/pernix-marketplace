@@ -243,6 +243,9 @@ pub const ROUTES: &[RouteSpec] = &[
     r("PUT", "/api/settings/auto-approve", On::Both),
     r("GET", "/api/settings/role-agents", On::Both),
     r("PUT", "/api/settings/role-agents", On::Both),
+    r("GET", "/api/settings/models", On::Both),
+    r("POST", "/api/settings/models", On::Both),
+    r("DELETE", "/api/settings/models", On::Both),
     r("GET", "/api/settings/ai-help", On::Both),
     r("PUT", "/api/settings/ai-help", On::Both),
     r("GET", "/api/settings/ai-help/state", On::Both),
@@ -358,6 +361,12 @@ pub fn router() -> Router<Conn> {
         .route(
             "/api/settings/role-agents",
             get(crate::role_agents::get).put(crate::role_agents::put),
+        )
+        .route(
+            "/api/settings/models",
+            get(crate::own_models::get)
+                .post(crate::own_models::post)
+                .delete(crate::own_models::delete),
         )
         .route(
             "/api/settings/ai-help",
@@ -2178,7 +2187,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 77);
+        assert_eq!(ROUTES.len(), 80);
     }
 
     #[test]
