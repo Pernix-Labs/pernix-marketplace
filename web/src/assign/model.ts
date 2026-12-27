@@ -79,11 +79,6 @@ export const itemAssigned = (v: ItemView) => !!openAssignment(v) && !isGone(v);
 export const offReason = (v: ItemView, writable: boolean, system: SystemStatus | null) =>
   readOnlyText(v, system) ?? (writable ? undefined : RECONNECT);
 
-export function agentLine(agent: string | null, model: string | null, effort: string | null) {
-  const own = [model, effort && `effort ${effort}`].filter(Boolean);
-  return [agent || (own.length ? "No agent" : ""), ...own].filter(Boolean).join(" · ");
-}
-
 export const LEVEL: Record<RoleAgentLevel, string> = {
   start: "this start",
   item: "item",
