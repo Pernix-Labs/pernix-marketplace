@@ -743,6 +743,111 @@ fn one_start_choices_run_and_are_recorded() {
     );
 }
 
+/// it_ffafdcd595: opencode drops the Enter that comes right after its first idle state, and Orca
+/// still says `ready` in a concise receipt with no turn information. For opencode the start reads
+/// the role's row: still its boot `done` after an idle wait, the task was not sent. It says so,
+/// never types again, never says `ready`. A row that shows a turn keeps `ready`.
+#[cfg(unix)]
+#[test]
+fn opencode_role_whose_enter_was_lost_is_not_ready() {
+    let r = rig("role-start-not-sent");
+    let (dir, mut c) = (&r.dir, r.coordinator.clone());
+    // The send time, so the 10 s of the lost rule are past without a wait.
+    c.push(("PERNIX_TEST_SENT_AT", "1000".into()));
+    let h = handle(ROLE);
+    let put = |name: &str, v: Value| std::fs::write(dir.join(name), v.to_string()).unwrap();
+    let receipt = |dispatch: &str| {
+        let name = format!("concise-{dispatch}.json");
+        put(
+            &name,
+            // The keys of Orca's real concise `worker-start --json` receipt, no more.
+            json!({"ok": true, "result": {"dispatchId": dispatch, "taskId": "task_000000000001",
+                "runId": "run_000000000001", "state": "ready", "mode": "terminal",
+                "terminal": h, "workspace": "r1::/wt/one", "next": "orca orchestration check"}}),
+        );
+        dir.join(name)
+    };
+    // A new terminal: its boot `done` comes after the send, with an empty prompt (foreman's
+    // OpenCode 2.6.7 rows).
+    let row = |state: &str, at: i64, prompt: &str| {
+        json!({"ok": true, "result": {"worktrees": [{"agents": [
+            {"address": h, "state": state, "stateStartedAt": at, "prompt": prompt,
+             "lastAssistantMessage": null}
+        ]}]}})
+    };
+    put("ps-boot.json", row("done", 1100, ""));
+    // The real row of a turn that ended: `done` again, its prompt filled.
+    put(
+        "ps-working.json",
+        row("done", 1200, "You are working inside Orca"),
+    );
+    let ps = |file: &str| {
+        let cfg = dir.join("fake-orca.cfg");
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        std::fs::write(cfg, text + "worktree ps --json\t" + file + "\t0\n").unwrap();
+    };
+    let one = ["--use-agent", "opencode"];
+
+    rules(
+        dir,
+        &r.wt,
+        &handle(WORKER),
+        OPENCODE_QA,
+        true,
+        &receipt("ctx_000000000021"),
+        0,
+    );
+    ps("ps-boot.json");
+    let (code, out, err) = start(&r, &c, "qa", &one);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("task not sent: the agent sits idle and no turn began"),
+        "{err}"
+    );
+    assert!(
+        err.contains(&format!(
+            "look at terminal {h} (orca terminal read --terminal {h} --screen)"
+        )),
+        "{err}"
+    );
+    assert!(err.contains("Do not start it again"), "{err}");
+    assert!(
+        err.contains("first turn not seen yet (state not_sent)"),
+        "{err}"
+    );
+    assert!(out.contains("started qa"), "{out}");
+    assert_eq!(
+        steps(dir),
+        [
+            "terminal create",
+            "terminal wait",
+            "orchestration task-create",
+            "orchestration worker-start",
+            "worktree ps",
+            "terminal wait",
+            "worktree ps"
+        ]
+    );
+
+    rules(
+        dir,
+        &r.wt,
+        &handle(WORKER),
+        OPENCODE_QA,
+        true,
+        &receipt("ctx_000000000022"),
+        0,
+    );
+    ps("ps-working.json");
+    let (code, _, err) = start(&r, &c, "qa", &one);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        !err.contains("not sent") && !err.contains("not seen"),
+        "{err}"
+    );
+    assert_eq!(steps(dir).last().map(String::as_str), Some("worktree ps"));
+}
+
 /// A start that fails leaves no one-start history line.
 #[test]
 fn failed_start_leaves_no_one_start_line() {

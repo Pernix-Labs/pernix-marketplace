@@ -41,15 +41,7 @@ const failText = (f: Fail) => (f.type === "api" ? f.error.message : FAILED);
 
 type Panel = { addr: string; link: PairLink | null; error: string | null; expired?: boolean };
 
-export function Network({
-  mobile,
-  tick,
-  onRead,
-}: {
-  mobile: boolean;
-  tick: unknown;
-  onRead?: () => void;
-}) {
+export function Network({ mobile, tick }: { mobile: boolean; tick: unknown }) {
   const { writable } = useLive();
   const [view, setView] = useState<ListenView | null>(null);
   const [note, setNote] = useState<{ text: string; retry: boolean } | null>(null);
@@ -85,7 +77,6 @@ export function Network({
             ? { text: OLD_DAEMON, retry: false }
             : { text: LOAD_FAILED, retry: true },
         );
-      onRead?.();
     });
   useEffect(() => {
     void read();
