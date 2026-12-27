@@ -12,7 +12,7 @@ const agent = (foreman: boolean): ActorView => ({
 });
 
 test.each([
-  [actorText, "claude · opus", "foreman"],
+  [actorText, "Claude · Opus", "Foreman"],
   [whoText, "Claude · Opus", "Foreman"],
 ])("agent, foreman, human and system", (text, name, foreman) => {
   const r = (a: ActorView) => renderToString(<Who a={a} text={text} />);

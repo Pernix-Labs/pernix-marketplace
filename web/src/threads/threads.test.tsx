@@ -95,7 +95,7 @@ describe("ThreadList", () => {
     expect(out).toContain("20m");
     expect(out.match(/Waiting on you/g)).toHaveLength(1);
     expect(out).toContain('<span class="px-tlist__text">Beta</span>');
-    expect(out.replace(/<[^>]*>/g, "")).toContain("claude · opus-5.5 · term_8ca9cf");
+    expect(out.replace(/<[^>]*>/g, "")).toContain("Claude · Opus 5.5 · term_8ca9cf");
     expect(out).not.toMatch(/<a [^>]*>(?:(?!<\/a>)[\s\S])*<button/);
     expect(out).toContain('aria-label="Copy handle"');
     expect(out).toContain("Resolved");

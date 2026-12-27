@@ -37,7 +37,7 @@ test("03 Code Review · round 2: rounds, verdict, reviewer, report link", async 
   const c = card(page, "Code Review");
   const row1 = c.locator(".px-stage__row").first();
   await expect(row1).toContainText("Changes requested");
-  await expect(row1).toContainText("codex · gpt-5 · codex-1");
+  await expect(row1).toContainText("Codex · GPT-5 · codex-1");
   await expect(c.getByRole("link", { name: "Round 1" })).toHaveAttribute(
     "href",
     `/items/${SPEC}/reports?report=${AT.review1}`,
@@ -80,8 +80,8 @@ test("03 QA · cases: phase, author, reviewer, no verdict yet", async ({ fake, p
   });
   const c = card(page, "QA");
   await expect(c).toContainText("Phase 1 · cases");
-  await expect(c).toContainText("Case authorclaude · opus · claude-1");
-  await expect(c).toContainText("Case reviewercodex · gpt-5 · codex-1");
+  await expect(c).toContainText("Case authorClaude · Opus · claude-1");
+  await expect(c).toContainText("Case reviewerCodex · GPT-5 · codex-1");
   await expect(c).toContainText("Case verdictNone");
   await expect(c).not.toContainText("Latest run");
 });
