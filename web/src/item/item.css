@@ -362,7 +362,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-3);
-  line-height: 24px;
+  /* Fixed row height, text keeps the banner's own line height. */
+  min-height: 28px;
 }
 .px-wait__since {
   margin-left: var(--space-1);
@@ -374,7 +375,8 @@
   align-items: center;
   gap: var(--space-3);
 }
-.px-wait__end {
+.px-wait__end,
+.px-wait__help {
   display: block;
   margin-top: var(--space-1);
   color: var(--ink-2);
@@ -382,9 +384,12 @@
 .px-banner--mobile .px-wait {
   flex-direction: column;
   align-items: flex-start;
-  gap: 0;
+  gap: var(--space-1);
+}
+.px-banner--mobile .px-wait + .px-wait {
+  margin-top: var(--space-2);
 }
 .px-banner--mobile .px-wait__since {
   display: block;
-  margin-left: 0;
+  margin: var(--space-1) 0 0;
 }

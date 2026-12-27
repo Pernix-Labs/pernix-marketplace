@@ -146,9 +146,8 @@ function waitsNotice(waits: AgentWait[], now: number): NoticeData {
             </span>
           </span>
         ))}
-        <span class="px-wait__end" title={WAITS_HELP}>
-          Answer in its terminal. Pernix never answers for you.
-        </span>
+        <span class="px-wait__end">Answer in its terminal. Pernix never answers for you.</span>
+        <span class="px-wait__help">{WAITS_HELP}</span>
       </>
     ),
   };
