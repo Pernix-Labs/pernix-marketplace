@@ -103,7 +103,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `expert.rs`: assign with the mark, clear it with `change --required no`, list text and JSON. `commands.rs`: submit prints the missing line and exits 0.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test commands --test parity`). `node scripts/build.mjs --check`, `node --test tests/unit/pernix-skill.test.mjs tests/unit/pernix-manuals.test.mjs`.
 
-- [ ] 4 Web: Required switch, tag, note on page and in approve dialog
+- [x] 4 Web: Required switch, tag, note on page and in approve dialog
   - Deps: 1
   - Files: web/src/item/Experts.tsx, web/src/item/ExpertAssign.tsx, web/src/item/experts.css, web/src/item/MissingNote.tsx, web/src/item/ItemPage.tsx, web/src/docs/DocHead.tsx, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/item-experts.spec.ts, web/e2e/axe.spec.ts
   - Agent: claude:claude-haiku-5-5:high
