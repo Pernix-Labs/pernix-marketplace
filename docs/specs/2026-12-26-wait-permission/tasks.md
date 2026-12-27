@@ -176,7 +176,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests: `tests/role_start.rs`: the role file holds `<item id> <role>\n` after a fake role start. `line.rs` unit test: both line texts. `out.rs`: one unit test of the `Waiting` block with one wait with and one without model.
   - Gate: Rust gates, crate `pernix-cli` (`--lib --test role_start --test worker_dispose`).
 
-- [ ] 6 Engine: waits per item, workers_of, flag and views
+- [x] 6 Engine: waits per item, workers_of, flag and views
   - Deps: 1, 2, 3
   - Files: crates/pernix-engine/src/waits.rs, crates/pernix-engine/src/pause.rs, crates/pernix-engine/src/liveness.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/lib.rs
   - Agent: claude:claude-opus-5-5:medium
