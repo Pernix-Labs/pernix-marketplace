@@ -53,7 +53,8 @@ async function wheelToTop(page: Page) {
     const w = window as unknown as { pxWheel: Promise<unknown> };
     w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
   });
-  await page.mouse.wheel(0, -10000);
+  // More than the page is long: a fixed distance fell short where fonts make the page longer.
+  await page.mouse.wheel(0, -(await page.evaluate(() => document.documentElement.scrollHeight)));
   await page.evaluate(() =>
     (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
   );

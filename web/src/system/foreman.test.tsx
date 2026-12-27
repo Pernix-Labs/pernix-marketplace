@@ -198,7 +198,12 @@ describe("follow", () => {
       vi.stubGlobal("ResizeObserver", RO);
       vi.stubGlobal("addEventListener", win.addEventListener.bind(win));
       vi.stubGlobal("removeEventListener", win.removeEventListener.bind(win));
-      const card = { focus: vi.fn(), scrollIntoView: vi.fn(), getBoundingClientRect: () => ({ top: 0 }) };
+      vi.stubGlobal("scrollY", 0);
+      const card = {
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+        getBoundingClientRect: () => ({ top: 0 }),
+      };
       follow(card as unknown as HTMLElement, {} as HTMLElement);
       resize();
       expect(card.scrollIntoView).toHaveBeenCalledTimes(2);

@@ -166,7 +166,9 @@ export function SettingsPage() {
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   // The card's own skeleton is shorter than the loaded card: reserved space lets its top reach the viewport top from the start, so filling it moves nothing.
-  const [toCard] = useState(() => location.hash === FOREMAN_HASH);
+  const [toCard] = useState(
+    () => typeof location !== "undefined" && location.hash === FOREMAN_HASH,
+  );
   useLayoutEffect(() => {
     const card = cardRef.current;
     const root = rootRef.current;
