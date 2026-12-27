@@ -124,7 +124,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-engine` (lib tests, whole crate tests to catch fallout).
   - Acceptance: engine tests green; an older-format `settings.json` loads unchanged.
 
-- [ ] 4 Rules: own-model check replaces ModelMissing for own-model agents
+- [x] 4 Rules: own-model check replaces ModelMissing for own-model agents
   - Deps: 1
   - Files: crates/pernix-rules/src/matrix.rs, crates/pernix-rules/src/project.rs, crates/pernix-rules/src/tasks.rs, crates/pernix-rules/tests/matrix.rs, crates/pernix-rules/tests/role_agent.rs, crates/pernix-rules/tests/preconditions.rs
   - Agent: claude:claude-haiku-5-5:high
