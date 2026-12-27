@@ -1110,23 +1110,13 @@ fn refusal_flags_and_waits_for_an_input() {
     assert_eq!(w.gh.calls().len(), 4);
 }
 
-/// Head moved at GitHub, auth and gh failures are refusals; no second round is sent.
+/// Head moved at GitHub, a missing gh and a bad answer are refusals at once; no second round.
 #[test]
-fn head_moved_auth_gh_missing_refuse() {
+fn head_moved_gh_missing_refuse() {
     for (k, reply, want) in [
         ("h", Ok(pr_round("OPEN", HEAD_B)), "head moved"),
         ("c", Ok(pr_round("CLOSED", HEAD)), "head moved"),
-        (
-            "a",
-            Err(Fail::Auth),
-            "gh could not read a token for the login",
-        ),
         ("g", Err(Fail::GhMissing), "gh not found"),
-        (
-            "o",
-            Err(Fail::BadOutput),
-            "gh failed without a usable answer",
-        ),
         (
             "b",
             Ok(b"not json".to_vec()),
@@ -1141,6 +1131,136 @@ fn head_moved_auth_gh_missing_refuse() {
         assert_eq!(w.gh.calls().len(), 1, "{k}: round 1 only");
         assert_eq!(merged_lines(&core, id), 0, "{k}");
     }
+}
+
+fn view(core: &mut Core, id: ItemId) -> Value {
+    let mut out = Vec::new();
+    core.item(id, &Actor::Human, Channel::Ui, &mut render(), &mut out)
+        .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+/// Merge mutations sent so far.
+fn mutations(w: &World) -> usize {
+    let m = |b: &[u8]| String::from_utf8_lossy(b).contains("mergePullRequest");
+    w.gh.calls().iter().filter(|c| m(&c.1)).count()
+}
+
+/// it_abec27b9b0: a failed token read or a gh call without a usable answer is tried again after
+/// 1, 2, 4 and 8 minutes; the item says the merge waits; the 5th failure refuses with the count.
+#[test]
+fn brief_gh_failures_retry_then_refuse() {
+    for (fail, why) in [
+        (Fail::Auth, "gh could not read a token for the login"),
+        (Fail::BadOutput, "gh failed without a usable answer"),
+    ] {
+        let w = World::new();
+        let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+        request(&mut core, id, "m3");
+        assert_eq!(view(&mut core, id).get("mergeWaiting"), None, "{why}");
+        let first = w.now();
+        for pause in [1, 2, 4, 8] {
+            assert!(run_merge(&w, &mut core, vec![Err(fail)]), "{why}");
+            assert_eq!(refused(&core, id), None, "{why}: tried again");
+            assert_eq!(view(&mut core, id)["mergeWaiting"], json!(first.0), "{why}");
+            w.advance(pause * MIN - 1);
+            assert!(
+                core.merge_job(w.now()).is_none(),
+                "{why}: waits {pause} min"
+            );
+            w.advance(1);
+        }
+        assert!(run_merge(&w, &mut core, vec![Err(fail)]), "{why}");
+        let want = format!("{why}, tried 5 times in 15 minutes");
+        assert_eq!(refused(&core, id).as_deref(), Some(want.as_str()));
+        assert_eq!(refusals(&core, id), 1);
+        assert_eq!(view(&mut core, id).get("mergeWaiting"), None, "{why}");
+        assert_eq!((w.gh.calls().len(), mutations(&w)), (5, 0), "{why}");
+        w.advance(60 * MIN);
+        assert!(
+            core.merge_job(w.now()).is_none(),
+            "{why}: refused, no more tries"
+        );
+    }
+}
+
+/// A brief failure, then GitHub answers: merged, no refusal.
+#[test]
+fn brief_failure_then_merges() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    assert!(run_merge(&w, &mut core, vec![Err(Fail::BadOutput)]));
+    w.advance(MIN);
+    let ok = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![ok, Ok(merged_round(MERGE))]));
+    assert_eq!(merged_lines(&core, id), 1);
+    assert_eq!((refusals(&core, id), mutations(&w)), (0, 1));
+    assert_eq!(view(&mut core, id).get("mergeWaiting"), None);
+}
+
+/// Goal 4: GitHub merged, but the answer to the merge call was lost. The next try reads the PR
+/// first, records the merge and never sends a second merge.
+#[test]
+fn lost_merge_answer_reads_merged_pr() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let open = Ok(pr_round("OPEN", HEAD));
+    assert!(run_merge(&w, &mut core, vec![open, Err(Fail::BadOutput)]));
+    assert_eq!((refused(&core, id), mutations(&w)), (None, 1));
+    w.advance(MIN);
+    let pr =
+        json!({"id": "PR_7", "state": "MERGED", "headRefOid": HEAD, "mergeCommit": {"oid": MERGE}});
+    let merged = serde_json::to_vec(&json!({"data": {"repository": {"pullRequest": pr}}})).unwrap();
+    assert!(run_merge(&w, &mut core, vec![Ok(merged)]));
+    assert_eq!(merged_lines(&core, id), 1);
+    assert_eq!(
+        (refusals(&core, id), mutations(&w)),
+        (0, 1),
+        "one merge call"
+    );
+    assert_eq!(w.gh.calls().len(), 3);
+    assert!(core.merge_job(Millis(w.now().0 + 60 * MIN)).is_none());
+}
+
+/// Goal 4: the head moved at GitHub between two tries: refused, never merged on that head.
+#[test]
+fn retry_never_merges_another_head() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    assert!(run_merge(&w, &mut core, vec![Err(Fail::Auth)]));
+    w.advance(MIN);
+    assert!(run_merge(&w, &mut core, vec![Ok(pr_round("OPEN", HEAD_B))]));
+    assert_eq!(refused(&core, id).as_deref(), Some("head moved"));
+    assert_eq!((merged_lines(&core, id), mutations(&w)), (0, 0));
+}
+
+/// Goal 5 for the failures of the incident: offline, a token stall and a rate limit show the
+/// waiting text from the first failure, stay unbounded, and a mix with counted failures does
+/// not refuse before the 5th counted one. A CI lane that is gone clears the waiting text.
+#[test]
+fn unbounded_failures_wait_and_mix_does_not_refuse_early() {
+    let w = World::new();
+    let (mut core, id) = ready(&w, Some("github.com/o/r"), true);
+    request(&mut core, id, "m3");
+    let first = w.now();
+    let (off, st) = (Fail::Offline, Fail::TokenStall);
+    let (rl, auth, bad) = (
+        Fail::RateLimited { until: None },
+        Fail::Auth,
+        Fail::BadOutput,
+    );
+    let fails = [off, st, rl, st, st, st, auth, st, bad, rl, auth, bad];
+    for f in fails {
+        assert!(run_merge(&w, &mut core, vec![Err(f)]), "{f:?}");
+        assert_eq!(refused(&core, id), None, "{f:?}");
+        assert_eq!(view(&mut core, id)["mergeWaiting"], json!(first.0), "{f:?}");
+        w.advance(8 * MIN);
+    }
+    core.ci_off();
+    assert_eq!(view(&mut core, id).get("mergeWaiting"), None);
 }
 
 /// Offline, rate limit, token stall and cancel requeue without a record.

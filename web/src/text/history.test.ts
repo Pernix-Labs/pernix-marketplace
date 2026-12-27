@@ -208,16 +208,16 @@ test("design strings (03 History)", () => {
     opText({ status: { from: "qa", to: "in-progress", reason: "code FAIL", quote: null } }, view),
   ).toBe("QA → In Progress: code FAIL");
   expect(opText(ops[2], view)).toBe("Abandoned: superseded by it_c41d9e2b07");
-  expect(opText(ops[3], view)).toBe("Assigned opencode · gpt-5.5");
+  expect(opText(ops[3], view)).toBe("Assigned OpenCode · GPT-5.5");
   expect(opText({ "assignment-ended": { index: 0, reason: "dropped" } }, view)).toBe(
-    "Assignment of opencode was dropped",
+    "Assignment of OpenCode was dropped",
   );
   expect(
     opText({ "start-requested": { agent: "claude", model: "opus-5.5", restart: false } }, view),
-  ).toBe("Start requested for claude · opus-5.5");
+  ).toBe("Start requested for Claude · Opus 5.5");
   expect(
     opText({ "start-requested": { agent: "claude", model: "opus-5.5", restart: true } }, view),
-  ).toBe("Restart requested for claude · opus-5.5");
+  ).toBe("Restart requested for Claude · Opus 5.5");
   expect(opText({ "start-request-cancelled": { reason: "Wrong model" } }, view)).toBe(
     "Start request cancelled: Wrong model",
   );
@@ -226,8 +226,8 @@ test("design strings (03 History)", () => {
   );
   expect(actorText("human")).toBe("you");
   expect(actorText("system")).toBe("system");
-  expect(actorText(actors[2])).toBe("foreman · term_0b7a11");
-  expect(actorText(opencode)).toBe("opencode · gpt-5.5 · term_0b7a11");
+  expect(actorText(actors[2])).toBe("Foreman · term_0b7a11");
+  expect(actorText(opencode)).toBe("OpenCode · GPT-5.5 · term_0b7a11");
   expect(channels.map(channelText)).toEqual(["in the UI", "in the CLI", "in the CLI", "", ""]);
 });
 
@@ -275,10 +275,10 @@ test("role agents: the panel's role names and a clear in words, on an item, for 
         kind: "role-agent-set",
         roleAgent: { role, entry, at: 0, by: "human", quote: null },
       });
-    expect(op({})).toBe(`Item ${name} agent: claude · opus · high`);
+    expect(op({})).toBe(`Item ${name} agent: Claude · Opus · high`);
     expect(op({ to: null, quote: "go" })).toBe(`Item ${name} agent cleared: “go”`);
-    expect(op({ once: true })).toBe(`This start's ${name} agent: claude · opus · high`);
-    expect(project(to)).toBe(`${name} agent: claude · opus · high`);
+    expect(op({ once: true })).toBe(`This start's ${name} agent: Claude · Opus · high`);
+    expect(project(to)).toBe(`${name} agent: Claude · Opus · high`);
     expect(project(null)).toBe(`${name} agent cleared`);
   }
 });

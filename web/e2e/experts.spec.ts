@@ -605,7 +605,7 @@ test("the Copy window has no accessibility violations", async ({ fake, page }) =
   expect(violations.map((v) => v.id)).toEqual([]);
 });
 
-const AGENT_ONLY = "Agent only, no model/effort choice";
+const NONE_OFFERED = "None offered";
 
 test("New expert offers the four agents experts run on", async ({ fake, page }) => {
   fake.onAgents(() => ({ status: 200, body: expertMatrix() }));
@@ -622,10 +622,10 @@ test("New expert offers the four agents experts run on", async ({ fake, page }) 
   ]);
 });
 
-test("Codex is saved without a model, and its locked fields stack and fit", async ({
+test("Codex is saved without a model, and its locked fields stay side by side and fit", async ({
   fake,
   page,
-}) => {
+}, testInfo) => {
   fake.onAgents(() => ({ status: 200, body: expertMatrix() }));
   seed(fake, []);
   await open(page, fake);
@@ -640,18 +640,22 @@ test("Codex is saved without a model, and its locked fields stack and fit", asyn
     .filter({ hasText: /^Codex/ })
     .click();
   const field = (k: string) => dialog.locator(`[data-field="${k}"]`);
-  // The locked texts are read-only input values.
-  await expect(field("model").locator("input")).toHaveValue(AGENT_ONLY);
-  await expect(field("effort").locator("input")).toHaveValue(AGENT_ONLY);
-  const [agent, model, effort] = await Promise.all(
-    ["agent", "model", "effort"].map((k) => field(k).boundingBox()),
-  );
-  expect(agent && model && effort).toBeTruthy();
-  if (!agent || !model || !effort) return;
-  expect(model.y).toBeGreaterThanOrEqual(agent.y + agent.height);
-  expect(effort.y).toBeGreaterThanOrEqual(model.y + model.height);
-  expect(Math.abs(model.x - agent.x)).toBeLessThan(1);
-  expect(Math.abs(effort.width - agent.width)).toBeLessThan(1);
+  // The locked texts are read-only input values, and one helper line sits below the fields.
+  await expect(field("model").locator("input")).toHaveValue(NONE_OFFERED);
+  await expect(field("effort").locator("input")).toHaveValue(NONE_OFFERED);
+  await expect(dialog.locator(".px-pickers__helper")).toHaveText("Orca lists no models for Codex.");
+  const [agent, model, effort, helper] = await Promise.all([
+    ...["agent", "model", "effort"].map((k) => field(k).boundingBox()),
+    dialog.locator(".px-pickers__helper").boundingBox(),
+  ]);
+  expect(agent && model && effort && helper).toBeTruthy();
+  if (!agent || !model || !effort || !helper) return;
+  // Phone: Agent on its own row, Model and Effort share the next one. Desktop: all three share one row.
+  if (testInfo.project.name === "mobile")
+    expect(model.y).toBeGreaterThanOrEqual(agent.y + agent.height);
+  else expect(Math.abs(agent.y - model.y)).toBeLessThan(1);
+  expect(Math.abs(effort.y - model.y)).toBeLessThan(1);
+  expect(helper.y).toBeGreaterThanOrEqual(effort.y + effort.height);
   // The text fits the field's room between its padding, so no end is cut.
   for (const k of ["model", "effort"])
     expect(

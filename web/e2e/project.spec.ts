@@ -439,7 +439,7 @@ test("conflict notice lists version, who, when and text, also offline and with n
   const shown = async () => {
     await expect(notice).toContainText("Another version of the charter was saved elsewhere");
     await expect(notice.locator("li .px-proj__meta")).toHaveText([
-      `Version 2 · saved by foreman · fm-1 · ${day(a.at)}`,
+      `Version 2 · saved by Foreman · fm-1 · ${day(a.at)}`,
       `Version 3 · saved by you · ${day(b.at)}`,
     ]);
     await expect(notice.locator("li .px-md")).toHaveText(["Lost two", "Lost three"]);
@@ -477,7 +477,7 @@ test("rulings: verbatim quote, who, given, source words, item link, served order
   ).toEqual([quote, "Ruling 1", "Ruling 4", "Ruling 2", "Ruling 5"]);
   await expect(rows.locator(".px-proj__meta")).toHaveText([
     `you · ${day(rulings[0].given)} · in a thread on ${ITEM} · ${ITEM}`,
-    `foreman · fm-1 · ${day(rulings[1].given)} · told to the foreman`,
+    `Foreman · fm-1 · ${day(rulings[1].given)} · told to the foreman`,
     `you · ${day(rulings[2].given)} · imported from plan.md`,
     `you · ${day(rulings[3].given)} · in a thread`,
     `you · ${day(rulings[4].given)} · added in the web app`,

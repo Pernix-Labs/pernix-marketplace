@@ -56,7 +56,7 @@ test("an asker with no role is named, with the time (F1)", () => {
   H.list = list({
     assigned: [{ ...dba, asked: { count: 1, lastBy: foreman, lastRole: null, lastAt: 0 } }],
   });
-  expect(render()).toContain("Asked 1 time · last by Foreman at ");
+  expect(render()).toContain("Asked 1 time · last by the foreman at ");
 });
 
 test("nothing assigned: the empty text, no count beside Assigned", () => {

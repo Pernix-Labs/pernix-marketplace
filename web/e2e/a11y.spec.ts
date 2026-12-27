@@ -503,7 +503,7 @@ test.describe("threads tab", () => {
     const posts = region(page).getByRole("article");
     await expect(posts).toHaveCount(2);
     await expect(posts.nth(0)).toHaveAccessibleName(/^You, .*\d\d:\d\d$/);
-    await expect(posts.nth(1)).toHaveAccessibleName(/^claude · opus, .*\d\d:\d\d$/);
+    await expect(posts.nth(1)).toHaveAccessibleName(/^Claude · Opus, .*\d\d:\d\d$/);
     const live = region(page).locator('[role="status"][aria-live="polite"]');
     await expect(live).toHaveCount(1);
     await expect(live).toHaveText("");
@@ -1049,8 +1049,8 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await page.keyboard.press("Escape");
     await expect(model).toBeFocused();
     await VIEWS[4].go(page, fake, isMobile);
-    const who = assignments(page).locator(".px-assign__who .px-assignee");
-    await expect(who.locator(".px-sr-only")).toHaveText("working");
+    const who = assignments(page).locator(".px-assign__who .px-agent");
+    await expect(who.locator(".px-sr-only")).toContainText("working");
   });
 
   test("polite announcements: start request, cancel, refusal", async ({

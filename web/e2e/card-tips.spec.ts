@@ -327,7 +327,7 @@ test("an icon cut at the side of the board scrolls into view and keeps its toolt
 test("a tooltip near the right window edge does not shift the next one", async ({ fake, page }) => {
   await ready(page, fake, fullBoard());
   const card = page.locator(".px-col", { hasText: "Code Review" }).locator(".px-card").nth(1);
-  for (const icon of [card.locator(".px-glyph--size"), card.locator(".px-who")]) {
+  for (const icon of [card.locator(".px-glyph--size"), card.locator(".px-agent, .px-who")]) {
     await icon.hover({ force: true });
     await expectPlaced(page, icon);
   }

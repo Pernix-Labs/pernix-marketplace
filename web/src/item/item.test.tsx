@@ -275,7 +275,7 @@ describe("notice precedence", () => {
     );
     const s = html(n?.title as VNode);
     expect(s).toContain('aria-label="Focus terminal term_8ca9cf0a"');
-    expect(s).toContain('aria-label="Copy term_8ca9cf0a"');
+    expect(s).toContain('aria-label="Copy handle"');
     expect(text(n?.body)).toBe("“Superseded by it_c41d9e2b07.” This item is read-only.");
   });
   test("dropped: Abandoned by, the date and the quoted reason stay", () => {
@@ -587,12 +587,12 @@ describe("details", () => {
       />,
     );
     for (const want of [
-      "claude · opus-5.5 · effort medium",
+      "Claude, Opus 5.5, effort medium",
       "pernix",
       "repo-1",
       "pernix/watch",
       "QA, PR",
-      `by you · ${dayTimeText(9)}`,
+      `by you · <span style="white-space:nowrap;">${dayTimeText(9)}</span>`,
       "Auto Approve",
       "Auto Merge",
     ])
@@ -616,6 +616,7 @@ describe("details", () => {
   });
   test("defaults: None, Created on start, Task Approvals has Auto Merge and Auto Approve", () => {
     const s = html(<Details view={v()} system={null} />);
+    expect(s).toContain("No agent");
     expect(s).toContain(">None<");
     expect(s).toContain("Created on start");
     expect(s).toContain("Auto Merge");
@@ -647,27 +648,25 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(noticeFor(ASSIGN.requested)).toEqual({
       tone: "info",
       title: "Start requested",
-      body: "Waiting for the foreman to start claude · opus.",
+      body: "Waiting for the foreman to start Claude · Opus.",
       action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     });
     expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
   });
   test("CL7: no model names the agent only", () =>
-    expect(noticeFor(ASSIGN.noModel)?.body).toBe("Waiting for the foreman to start opencode."));
+    expect(noticeFor(ASSIGN.noModel)?.body).toBe("Waiting for the foreman to start OpenCode."));
   test("terminal gone: Error, agent name, heartbeat time, Open History", () => {
     const n = noticeFor(ASSIGN.gone);
     expect(n?.tone).toBe("error");
-    expect(n?.title).toBe("claude's terminal is gone");
+    expect(n?.title).toBe("Claude's terminal is gone");
     expect(n?.body).toMatch(
       /^No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\.$/,
     );
     expect(n?.action).toEqual({ label: "Open History", href: `/items/${ASSIGN.gone.id}/history` });
   });
   test("liveness gone without the flag, and the flag without liveness, both raise it", () => {
-    expect(title({ ...ASSIGN.gone, flags: [] })).toBe("claude's terminal is gone");
-    expect(title({ ...ASSIGN.gone, assignments: [] })).toBe(
-      `${ASSIGN.gone.agent}'s terminal is gone`,
-    );
+    expect(title({ ...ASSIGN.gone, flags: [] })).toBe("Claude's terminal is gone");
+    expect(title({ ...ASSIGN.gone, assignments: [] })).toBe("Claude's terminal is gone");
   });
   test("dag cap: Warning naming escalated coords (CL19, CL20)", () =>
     expect(noticeFor(dagCapped)).toEqual({
@@ -711,7 +710,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
 describe("details liveness", () => {
   test("open assignment: live dot state and liveness line", () => {
     const s = html(<Details view={ASSIGN.blocked} system={null} />);
-    expect(s).toContain("px-assignee__dot--blocked");
+    expect(s).toContain("px-agent__dot--blocked");
     expect(s).toContain("blocked · ");
     expect(s).not.toContain("term_8ca9cf · ");
   });
@@ -725,7 +724,7 @@ describe("details liveness", () => {
         system={null}
       />,
     );
-    expect(s).not.toContain("px-assignee__dot");
+    expect(s).not.toContain("px-agent__dot");
     expect(s).not.toContain("term_8ca9cf · ");
   });
 });
@@ -741,7 +740,7 @@ describe("stage card", () => {
     expect(s).toContain("Implementation");
     expect(s.replace(/<[^>]*>/g, "")).toContain("4e1b9c0 · 6m ago");
     expect(s).toContain('aria-label="Copy 4e1b9c0ffff"');
-    expect(s).toContain("Code Review by an agent other than claude.");
+    expect(s).toContain("Code Review by an agent other than Claude.");
   });
   test("next stage follows skips", () => {
     expect(nextStageText(v({ skips: ["code-review"] }))).toBe("QA");
@@ -764,6 +763,13 @@ describe("stage card", () => {
       ">Running<",
     ])
       expect(s).toContain(want);
+  });
+  test("PR: a merge pernixd tries again waits for GitHub (it_abec27b9b0)", () => {
+    const view = v({ status: "pr", pr: pr({ ci: "green" }) });
+    expect(html(<StageCard view={view} now={0} />)).toContain("Ready to merge");
+    const s = html(<StageCard view={{ ...view, mergeWaiting: 0 }} now={0} />);
+    expect(s).toContain("Merge waiting for GitHub");
+    expect(s).not.toContain("Ready to merge");
   });
   test("PR: one row per check, name links only when href", () => {
     const s = html(

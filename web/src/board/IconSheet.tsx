@@ -171,7 +171,8 @@ const GROUPS: Group[] = [
       { name: "Planned", text: "Dashed frame: not started yet", icon: who("px-who--planned") },
       { name: "Working", text: "Filled green dot", icon: who("", "working") },
       { name: "Idle", text: "Hollow dot", icon: who("", "idle") },
-      { name: "Blocked or gone", text: "Red dot", icon: who("", "blocked") },
+      { name: "Blocked", text: "Amber dot", icon: who("", "blocked") },
+      { name: "Gone", text: "Red dot", icon: who("", "gone") },
     ],
   },
 ];

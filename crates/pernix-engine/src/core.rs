@@ -441,6 +441,8 @@ pub struct Core {
     /// Merge executor (design P3): wanted items in FIFO order with their earliest try time.
     merges: Vec<(ItemId, Millis)>,
     merge_flight: Option<ItemId>,
+    /// Merges retried after a failure that can be brief (it_abec27b9b0): head, counted tries, first failure.
+    merge_tries: HashMap<ItemId, (pernix_model::GitSha, u8, Millis)>,
     /// `OpenJob`s handed out so far; the count is the next id.
     opens: u64,
     /// The CI lane is gone: merges stop with CI.
@@ -825,6 +827,7 @@ impl Core {
             ci: Recorder::default(),
             merges: Vec::new(),
             merge_flight: None,
+            merge_tries: HashMap::new(),
             opens: 0,
             merge_off: false,
             open: Vec::new(),
@@ -3083,6 +3086,7 @@ impl Core {
             ),
             needs_qa: item.needs_qa,
             spike: item.spike.as_deref().map(Cow::Borrowed),
+            merge_waiting: self.merge_tries.get(&item.id).map(|t| t.2),
             role_agents: Some(pernix_rules::role_agent::all(item, &self.role_board())),
             missing_experts: (!t.missing.is_empty()).then(|| t.missing.clone()),
         }
@@ -4910,6 +4914,7 @@ impl Core {
     fn note_merge(&mut self, item: &Item, now: Millis) {
         if !self.merge_wanted(item) {
             self.merges.retain(|m| m.0 != item.id);
+            self.merge_tries.remove(&item.id);
         } else if self.merge_flight != Some(item.id) && !self.merges.iter().any(|m| m.0 == item.id)
         {
             self.merges.push((item.id, now));
@@ -4978,9 +4983,13 @@ impl Core {
     }
 
     /// Folds a finished merge (design P3 "Engine"): merged -> `RecordMerged` with the poller's key;
-    /// refusals -> `RecordMergeRefused`; transient failures -> requeued, no record.
+    /// refusals -> `RecordMergeRefused`; transient failures -> requeued, no record. A failed `gh`
+    /// call that can be brief is tried again after growing pauses, then refused (it_abec27b9b0).
+    /// Each try starts with round 1, so a lost merge answer reads the merged PR, never merges twice.
     pub fn fold_merge(&mut self, done: MergeDone, now: Millis) {
         const MIN: i64 = 60_000;
+        // Pauses after the 1st to 4th failed try: 15 minutes in all, then the 5th failure refuses.
+        const PAUSES: [i64; 4] = [MIN, 2 * MIN, 4 * MIN, 8 * MIN];
         self.merge_flight = None;
         let MergeDone {
             id,
@@ -4988,8 +4997,17 @@ impl Core {
             head,
             res,
         } = done;
+        // Every failed try shows the waiting text from its first failure (goal 5); only
+        // `BadOutput` and `Auth` count toward the bound, the other failures stay unbounded.
+        if !matches!(res, Ok(_) | Err(Fail::GhMissing | Fail::Cancelled)) {
+            let t = self.merge_tries.entry(id).or_insert((head, 0, now));
+            if t.0 != head {
+                *t = (head, 0, now);
+            }
+        }
         let retry = match res {
             Ok(Outcome::Merged(sha)) => {
+                self.merge_tries.remove(&id);
                 let key = ci::merged_key(id, number, sha);
                 self.system(id, key, pernix_model::CommandKind::RecordMerged { sha });
                 return;
@@ -5000,11 +5018,20 @@ impl Core {
                 return self.refuse_merge(id, head, "unexpected answer from GitHub");
             }
             // Also a failed token read, before GitHub was asked.
-            Err(Fail::BadOutput) => {
-                return self.refuse_merge(id, head, "gh failed without a usable answer");
-            }
-            Err(Fail::Auth) => {
-                return self.refuse_merge(id, head, "gh could not read a token for the login");
+            Err(f @ (Fail::BadOutput | Fail::Auth)) => {
+                let t = self.merge_tries.entry(id).or_insert((head, 0, now));
+                t.1 += 1;
+                let (tries, first) = (t.1, t.2);
+                let Some(pause) = PAUSES.get(usize::from(tries) - 1) else {
+                    let min = (now.0 - first.0) / MIN;
+                    let why = match f {
+                        Fail::Auth => "gh could not read a token for the login",
+                        _ => "gh failed without a usable answer",
+                    };
+                    let m = format!("{why}, tried {tries} times in {min} minutes");
+                    return self.refuse_merge(id, head, &m);
+                };
+                Millis(now.0 + pause)
             }
             Err(Fail::GhMissing) => return self.refuse_merge(id, head, "gh not found"),
             Err(Fail::RateLimited { until }) => until.unwrap_or(Millis(now.0 + MIN)),
@@ -5018,6 +5045,7 @@ impl Core {
 
     /// Records a refusal of `head` unless the PR moved on since the job started (R8.7).
     fn refuse_merge(&mut self, id: ItemId, head: pernix_model::GitSha, message: &str) {
+        self.merge_tries.remove(&id);
         let Ok((_, item)) = self.load(id) else {
             return;
         };
@@ -5066,6 +5094,7 @@ impl Core {
         self.ci.off();
         self.merge_off = true;
         self.merges.clear();
+        self.merge_tries.clear();
     }
 
     /// `repo sync` (PF26): every PR/CI poll of slot `ix` is due now; how many, and the wait when

@@ -112,7 +112,7 @@
   .px-xc__from--long {
     flex-wrap: wrap;
   }
-  .px-xc__from--long > span {
+  .px-xc__from--long > span:last-child {
     flex-basis: 100%;
   }
 }

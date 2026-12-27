@@ -292,7 +292,7 @@ test.describe("05 states", () => {
     world(fake);
     await signIn(page, fake, `${BASE}?thread=${AGENTS}`);
     const t = opened(page, "Ready for review?");
-    await expect(t).toContainText("claude's turn");
+    await expect(t).toContainText("Claude's turn");
     await compose(page, "Tests pass now.");
     const release = fake.hold(`/api/items/${ID}/commands`);
     await replyButton(page).click();
@@ -583,7 +583,7 @@ test("a live post appends without losing the draft", async ({ fake, page }) => {
   await expect(t.getByRole("article")).toHaveCount(3);
   await expect(t.getByRole("article").last()).toContainText("One more thing.");
   await expect(t.getByRole("status").filter({ hasText: "New post from" })).toHaveText(
-    "New post from claude · opus",
+    "New post from Claude · Opus",
   );
   await expect(reply(page)).toHaveValue("Half typed");
 });

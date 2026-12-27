@@ -11,11 +11,11 @@ import { call, refusal } from "../client/http";
 import { useItemExperts, useLive } from "../live";
 import { loader } from "../pages/lazy";
 import { Link } from "../router";
-import { agentLabel, modelLabel } from "../text/labels";
+import { agentLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { RECONNECT, readOnlyText } from "../threads/title";
 import { hhmm } from "../time";
-import { Avatar, logoFor } from "../ui/Avatar";
+import { AgentTag } from "../ui/Assignee";
 import { Button } from "../ui/Button";
 import { useMobile } from "../ui/media";
 import { Skeleton } from "../ui/Skeleton";
@@ -73,7 +73,7 @@ function askerText(k: AssignedExpert["asked"]): string | null {
   if (k.lastRole) return ROLE_NAMES[k.lastRole];
   const b = k.lastBy;
   if (b === null) return null;
-  if (typeof b === "object") return b.agent.foreman ? "Foreman" : agentLabel(b.agent.agent);
+  if (typeof b === "object") return b.agent.foreman ? "the foreman" : agentLabel(b.agent.agent);
   return b === "human" ? "You" : "Pernix";
 }
 
@@ -200,8 +200,7 @@ export function Experts({ view }: PartProps) {
                     <span class="px-ex__line">
                       <span class="px-ex__name">{a.name}</span>
                       <span class="px-ex__agent">
-                        <Avatar name={agentLabel(a.agent)} agent={logoFor(a.agent)} size="sm" />
-                        {modelLabel(a.agent, a.model)}
+                        <AgentTag who={{ agent: a.agent, model: a.model }} size="sm" />
                       </span>
                     </span>
                     <span class="px-ex__part">
@@ -228,7 +227,12 @@ export function Experts({ view }: PartProps) {
             {suggested.map((s) => (
               <li key={s.expert} class="px-ex__row px-ex__row--sug" data-suggested={s.expert}>
                 <div class="px-ex__text">
-                  <span class="px-ex__name">{s.name}</span>
+                  <span class="px-ex__line">
+                    <span class="px-ex__name">{s.name}</span>
+                    <span class="px-ex__agent">
+                      <AgentTag who={{ agent: s.agent }} size="sm" />
+                    </span>
+                  </span>
                   <span class="px-ex__meta">{`The ${s.reason.in} mentions ${s.reason.word}.`}</span>
                 </div>
                 <div class="px-ex__btns">

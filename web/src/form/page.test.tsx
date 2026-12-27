@@ -303,7 +303,7 @@ describe("edit", () => {
 
   test("before the agent list is read, Agent, Model and Effort show the saved values read-only (DS2)", () => {
     const html = edit({ agent: "claude", model: "opus", effort: "high" });
-    for (const v of ["claude", "opus", "high"])
+    for (const v of ["Claude", "Opus", "high"])
       expect(html).toMatch(new RegExp(`<input class="px-select"[^>]*readonly[^>]*value="${v}"`));
     expect(html).not.toContain("<datalist");
     expect(html).toContain("From the Pernix agent matrix.");
@@ -349,7 +349,7 @@ describe("edit", () => {
       assignee: { agent: { handle: "h1", agent: "claude", model: "opus" } },
       locks: ["type", "agent", "model", "effort", "assignee"],
     });
-    expect(html).toContain("Assigned to claude");
+    expect(html).toContain("Assigned to Claude");
     expect(html).toContain("Move to Planned");
     expect(count(html, "Locked in In Progress.")).toBeGreaterThanOrEqual(4);
     expect(html).toMatch(/value="Fixture[^"]*"(?! readonly)/);

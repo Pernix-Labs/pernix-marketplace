@@ -1,4 +1,5 @@
 import type { Category, ItemType, Priority, Size } from "../api";
+import { EffortIcon, LEVELS } from "../ui/EffortIcon";
 
 const LINE: Record<ItemType | Category | Priority, string> = {
   spec: "M4 2 L9.5 2 L12.5 5 L12.5 14 L4 14 Z M6.5 7.5 L10 7.5 M6.5 10.5 L10 10.5",
@@ -67,15 +68,4 @@ export function SizeIcon({ size }: { size: Size }) {
   );
 }
 
-export const LEVELS: string[] = ["low", "medium", "high", "xhigh", "max"];
-const TALL = [6, 8, 11, 13, 16];
-
-export function EffortIcon({ level }: { level: string }) {
-  const n = LEVELS.indexOf(level) + 1;
-  const d = TALL.map((h, i) => `M${6 * i} 16v-${i < n ? h : 2}h4V16z`).join("");
-  return (
-    <svg viewBox="0 0 28 16" width="28" height="16" aria-hidden="true" focusable="false">
-      <path fill="currentColor" d={d} />
-    </svg>
-  );
-}
+export { EffortIcon, LEVELS };

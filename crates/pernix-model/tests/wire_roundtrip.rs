@@ -346,6 +346,7 @@ fn item_view<'a>(
         auto_approve_setting: None,
         needs_qa: None,
         spike: None,
+        merge_waiting: None,
         role_agents: None,
     }
 }

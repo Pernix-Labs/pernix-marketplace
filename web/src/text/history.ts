@@ -15,6 +15,8 @@ import type {
 } from "../api";
 import { lwwLine } from "../item/lww";
 import {
+  agentLabel,
+  agentModel,
   categoryLabel,
   docLabel,
   effortLabel,
@@ -32,9 +34,14 @@ import { assertNever } from "./never";
 import { roleAgentText } from "./roles";
 
 export function actorText(a: ActorView): string {
+  return typeof a === "object" ? `${actorName(a)} · ${a.agent.handle}` : actorName(a);
+}
+
+/** The actor's name without its handle: the Created row shows it beside the time (D19). */
+export function actorName(a: ActorView): string {
   if (typeof a === "object") {
-    const { handle, agent, model, foreman } = a.agent;
-    return foreman ? `foreman · ${handle}` : `${agent} · ${model} · ${handle}`;
+    const { agent, model, foreman } = a.agent;
+    return foreman ? "Foreman" : agentModel(agent, model);
   }
   switch (a) {
     case "human":
@@ -76,9 +83,11 @@ export function endReasonText(r: EndReason): string {
   }
 }
 
+/** Inside a sentence: the foreman reads "the foreman" (R4.4). */
 function who(a: ActorView | undefined): string {
   if (a === undefined) return "an agent";
-  return typeof a === "object" ? `${a.agent.agent} · ${a.agent.model}` : actorText(a);
+  if (typeof a === "object" && a.agent.foreman) return "the foreman";
+  return actorName(a);
 }
 
 export const refText = (r: ActorRef, item: ItemView) =>
@@ -185,7 +194,7 @@ export function opText(op: Op, item: ItemView): string {
   if ("description" in op) return "Description edited";
   if ("agent-model" in op) {
     const [agent, model] = op["agent-model"].to;
-    return `Agent and model: ${agent ?? "none"} · ${model ?? "none"}`;
+    return `Agent and model: ${agent ? agentModel(agent, model) : "none"}`;
   }
   if ("effort" in op) {
     const e = op.effort.to;
@@ -231,7 +240,7 @@ export function opText(op: Op, item: ItemView): string {
   if ("assignment-ended" in op) {
     const { index, reason } = op["assignment-ended"];
     const a = item.assignments[index]?.actor;
-    return `Assignment of ${typeof a === "object" ? a.agent.agent : who(a)} ${endReasonText(reason)}`;
+    return `Assignment of ${typeof a === "object" ? agentLabel(a.agent.agent) : who(a)} ${endReasonText(reason)}`;
   }
   if ("resumed" in op) return "Resumed";
   if ("branch" in op) return `Branch ${op.branch.to}`;
@@ -259,7 +268,7 @@ export function opText(op: Op, item: ItemView): string {
   if ("lww" in op) return lwwLine(op.lww) ?? "Edited on two machines";
   if ("start-requested" in op) {
     const { agent, model, restart } = op["start-requested"];
-    return `${restart ? "Restart" : "Start"} requested for ${agent} · ${model}`;
+    return `${restart ? "Restart" : "Start"} requested for ${agentModel(agent, model)}`;
   }
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;

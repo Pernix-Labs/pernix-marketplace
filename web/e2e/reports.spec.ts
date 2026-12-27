@@ -50,7 +50,7 @@ async function checkRounds(page: Page) {
   await expect(r1.getByRole("link")).toHaveAttribute("href", `${BASE}?report=${AT.review1}`);
   await expect(r1.getByRole("link")).toHaveAttribute("aria-current", "true");
   await expect(r1).toContainText("Changes requested");
-  await expect(r1).toContainText("codex · gpt-5");
+  await expect(r1).toContainText("Codex, GPT-5");
   await expect(r1).toContainText("review-1.md");
   const r2 = row(page, /^Round 2/);
   await expect(r2).toContainText("Running");
@@ -86,7 +86,7 @@ test.describe("06 states", () => {
     await expect(qa).toContainText("Phase 1 · cases");
     const r = row(page, /^Phase 1 · cases/);
     await expect(r).toContainText("Changes requested");
-    await expect(r).toContainText("Reviewed by codex");
+    await expect(r).toContainText("Reviewed by Codex");
     await expect(r).toContainText("qa-cases.md");
     await expect(r.getByRole("link")).toHaveAttribute("aria-current", "true");
     await expect(report(page).locator("h1")).toHaveText("qa-case-review.md");
@@ -151,7 +151,7 @@ test("F1: in the cases and run rows each button does only its own action, the re
   await signIn(page, fake, { ...spec, qa: { ...spec.qa, phase: "cases" } });
   const cases = row(page, /^Phase 1 · cases/);
   const run = row(page, /run 1/);
-  await cases.getByRole("button", { name: "Copy codex-1" }).click();
+  await cases.getByRole("button", { name: "Copy handle" }).click();
   await run.getByRole("button", { name: "Copy bbbbbbb2cccc" }).click();
   await expect(page.locator(".px-rlist .px-copy--done")).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("bbbbbbb2cccc");
@@ -228,7 +228,7 @@ test("QA phase 1 shows the per-case review table", async ({ fake, page, isMobile
   await signIn(page, fake, caseReviewed, `${BASE}?report=${AT.caseReview}`);
   const open = report(page);
   await expect(open.getByRole("heading", { name: "Test cases · 6" })).toBeVisible();
-  await expect(open).toContainText("Case review by codex · gpt-5 · codex-1");
+  await expect(open).toContainText("Case review by Codex · GPT-5 · codex-1");
   await expect(open.locator("h1")).toHaveText("qa-case-review.md");
   const trs = open.locator(".px-casetable tbody tr");
   await expect(trs).toHaveCount(6);
@@ -253,7 +253,7 @@ test("QA phase 1 shows the per-case review table", async ({ fake, page, isMobile
     await expect(trs.nth(3)).toHaveText("onboardingproductApproved");
     await expect(trs.nth(5)).toHaveText("env—Approved");
     await expect(open.locator("p.px-reports__note")).toHaveText([
-      /^offline: “Step 3 has no expected result” codex · gpt-5 · codex-1, \S/,
+      /^offline: “Step 3 has no expected result” Codex · GPT-5 · codex-1, \S/,
     ]);
   }
   await expect(card(page, "QA")).toHaveCount(isMobile ? 0 : 1);

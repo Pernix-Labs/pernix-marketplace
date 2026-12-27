@@ -11,7 +11,7 @@ use pernix_engine::ci::merge::{mutation, query_id};
 use pernix_engine::model::GitSha;
 use serde_json::{Value, json};
 use support::world::*;
-use support::{CI_FIRST, CI_HEAD, Client, Daemon, ci_item, gh_ok};
+use support::{CI_FIRST, CI_HEAD, Client, Daemon, GH_NO_LOGIN, ci_item, gh_ok};
 
 const MIN: u64 = 60_000;
 /// Merge commit of `merge-ok.json`.
@@ -150,4 +150,27 @@ async fn errors_raise_attention_once_and_push_clears() {
     tokio::time::sleep(SHORT).await;
     assert_eq!(merge_calls(&d), (1, 0));
     assert_eq!(merged(&h, &id).await, Value::Null);
+}
+
+/// it_abec27b9b0: `gh` fails to read the token for a while. The merge is not refused: the item
+/// says it waits for GitHub, and the next try after `gh` answers again merges once.
+#[tokio::test(flavor = "current_thread")]
+async fn brief_token_failure_waits_then_merges() {
+    let (mut d, h, _a, id) = ready("merge-retry", "merge-ok.json", true).await;
+    d.gh(GH_NO_LOGIN);
+    request(&d, &h, &id).await;
+    until("merge tried", async || {
+        let pr = item(&h, &id).await;
+        pr.get("mergeWaiting").is_some() || pr["pr"]["mergeRefused"].is_object()
+    })
+    .await;
+    let v = item(&h, &id).await;
+    assert!(v["pr"].get("mergeRefused").is_none(), "{v}");
+    assert!(!has_flag(&v, "merge-refused"), "{v}");
+
+    d.gh(&gh_ok("merge-ok.json", 0));
+    d.ci_advance(&h, MIN).await;
+    until("merged", async || merged(&h, &id).await == MERGED).await;
+    assert_eq!(merge_calls(&d), (1, 1), "one merge call");
+    assert!(item(&h, &id).await.get("mergeWaiting").is_none());
 }

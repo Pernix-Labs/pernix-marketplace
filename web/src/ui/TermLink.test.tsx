@@ -1,6 +1,6 @@
 import { renderToString } from "preact-render-to-string";
 import { beforeEach, expect, test, vi } from "vitest";
-import { TERM_RE, TermLink } from "./TermLink";
+import { shortHandle, TERM_RE, TermLink } from "./TermLink";
 
 const focus = vi.hoisted(() => vi.fn());
 const copy = vi.hoisted(() => vi.fn());
@@ -21,12 +21,17 @@ beforeEach(() => {
   copy.mockReset();
 });
 
-test("a link-styled button named Focus terminal <h> with the handle as its text, and a copy button after it", () => {
+test("shortHandle: over 13 characters shows 13 and an ellipsis, a shorter handle whole", () => {
+  expect(shortHandle(H)).toBe("term_0b1c2d3e…");
+  expect(shortHandle("term_8ca9cf0a")).toBe("term_8ca9cf0a");
+});
+
+test("a link-styled button named Focus terminal <h> with the short handle as its text, and an always-shown Copy handle icon after it", () => {
   const out = renderToString(<TermLink handle={H} />);
   expect(out).toContain(
-    `<span class="px-copyable"><button type="button" class="px-link px-link--mono" aria-label="Focus terminal ${H}">${H}</button>`,
+    `<span class="px-copyable px-copyable--shown"><button type="button" class="px-link px-link--mono" aria-label="Focus terminal ${H}" title="${H}">term_0b1c2d3e…</button>`,
   );
-  expect(out).toContain(`<button type="button" class="px-copy" aria-label="Copy ${H}">`);
+  expect(out).toContain(`<button type="button" class="px-copy" aria-label="Copy handle">`);
 });
 
 test("focus ok: no copy, no tip", async () => {

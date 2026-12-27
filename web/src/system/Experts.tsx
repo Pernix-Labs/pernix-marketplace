@@ -15,8 +15,8 @@ import { loader } from "../pages/lazy";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { useProject } from "../project/useProject";
-import { agentLabel, modelLabel, pernixProjects, type Seg } from "../text/labels";
-import { Avatar, logoFor } from "../ui/Avatar";
+import { agentLabel, pernixProjects, type Seg } from "../text/labels";
+import { AgentTag } from "../ui/Assignee";
 import { Button } from "../ui/Button";
 import { Overlay } from "../ui/Overlay";
 import { Select } from "../ui/Select";
@@ -71,8 +71,7 @@ export function ExpertRow({
         <p class="px-exp__name">
           <strong>{e.name}</strong>
           <span class="px-exp__agent">
-            <Avatar name={agentLabel(e.agent)} agent={logoFor(e.agent)} size="sm" />
-            {modelLabel(e.agent, e.model)}
+            <AgentTag who={{ agent: e.agent, model: e.model }} size="sm" />
           </span>
         </p>
         <p class="px-exp__added">{e.description}</p>
