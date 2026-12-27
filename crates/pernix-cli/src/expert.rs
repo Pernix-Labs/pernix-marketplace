@@ -13,7 +13,7 @@ use pernix_model::wire::{
     ExpertElsewhere, ExpertLookup, ExpertView, ProjectCommand,
 };
 use pernix_model::{
-    AgentName, ConsultId, EXPERT_AGENTS, ItemId, ModelName, PERSONA_MAX, RoleAgent,
+    AgentName, ConsultId, EXPERT_AGENTS, ItemId, ModelName, PERSONA_MAX, RoleAgent, own_model,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1097,6 +1097,21 @@ pub(crate) fn check_agent(
             ),
         ));
     };
+    // An own-model agent takes its name by pattern, never by Orca's list (custom-models D14).
+    if let Some(row) = own_model::of(agent) {
+        let name = match model.as_deref().map(ModelName::new) {
+            Some(None) => {
+                return Err(project::usage(
+                    err,
+                    &format!("{agent} takes `{}`", row.pattern),
+                ));
+            }
+            Some(Some(name)) => Some(name),
+            None => None,
+        };
+        return own_model::check(agent, name.as_ref(), None)
+            .map_err(|r| project::usage(err, &r.cli()));
+    }
     if let Some(model) = model
         && !entry.models.is_empty()
         && !entry.models.iter().any(|x| x.id == model)

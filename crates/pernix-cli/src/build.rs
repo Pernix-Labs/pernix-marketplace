@@ -14,10 +14,10 @@ use pernix_model::text::{
     check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    AddListenAddr, AskMessage, FinishMessage, LoginRequest, LoginsRequest, MarkRead, PairRequest,
-    PushPolicyRequest, RenderRequest, RepoRequest, SetAiHelp, SetAutoApproveDefault,
-    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase,
-    StartReceipt,
+    AddListenAddr, AskMessage, FinishMessage, LoginRequest, LoginsRequest, MarkRead,
+    OwnModelChange, PairRequest, PushPolicyRequest, RenderRequest, RepoRequest, SetAiHelp,
+    SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent,
+    StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -31,6 +31,11 @@ use crate::Env;
 use crate::cli::{self, Cmd, Global};
 use crate::forms;
 use crate::out::Shape;
+
+/// `/api/settings/models` (custom-models D20): own-model names, not in the `forms` table.
+const OWN_MODELS: (&str, &str) = ("GET", "/api/settings/models");
+const OWN_MODELS_SET: (&str, &str) = ("POST", "/api/settings/models");
+const OWN_MODELS_REMOVE: (&str, &str) = ("DELETE", "/api/settings/models");
 
 /// One request target: a `ROUTES` row plus what fills its template.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -363,6 +368,24 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 ),
             });
             p.shape = Shape::AutoApproveDefault;
+        }
+        Cmd::Settings(cli::Settings::Models(m)) => {
+            p.steps.push(match &m.op {
+                None => Step::Read(Route::new(OWN_MODELS, None)),
+                Some(op) => {
+                    let (route, a) = match op {
+                        cli::ModelsOp::Add(a) => (OWN_MODELS_SET, a),
+                        cli::ModelsOp::Rm(a) => (OWN_MODELS_REMOVE, a),
+                    };
+                    let body = OwnModelChange {
+                        agent: a.agent.as_str().into(),
+                        name: a.name.as_str().into(),
+                        quote: opt("--quote", check_quote, a.quote.as_ref())?,
+                    };
+                    mutate(route, None, &body, vec![])
+                }
+            });
+            p.shape = Shape::OwnModels;
         }
         Cmd::Settings(cli::Settings::Listen(l)) => {
             // No client-side address check: the daemon validates (listen-addresses R1.11).
