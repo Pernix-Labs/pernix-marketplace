@@ -1812,6 +1812,52 @@ fn coordinator_starts_with_its_role() {
     assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
     assert!(prompt_files(&d).is_empty());
 
+    // it_ffafdcd595: Orca says `ready` for a turn it cannot watch, and the row is still its
+    // boot `done` after an idle wait: recorded as `not_sent`, the task never typed again.
+    let lost = task("Lost");
+    rules(
+        &lost,
+        "idle-blocked.json",
+        &receipt_fixture("turn-unsupported.json"),
+    );
+    put(
+        "ps-boot.json",
+        &serde_json::json!({"ok": true, "result": {"worktrees": [{"agents": [
+            {"address": h, "state": "done", "stateStartedAt": 900, "lastAssistantMessage": ""}
+        ]}]}})
+        .to_string(),
+    );
+    let cfg = dir.join("fake-orca.cfg");
+    let more = format!(
+        "terminal wait --terminal {h} --for tui-idle --timeout-ms 60000 --json\tok.json\t0\n\
+         worktree ps --json\tps-boot.json\t0\n"
+    );
+    std::fs::write(&cfg, std::fs::read_to_string(&cfg).unwrap() + &more).unwrap();
+    let args = [
+        "--json",
+        "item",
+        "start",
+        &lost,
+        "--capacity-override",
+        "test",
+    ];
+    let (code, out, err) = run(&d, &fakes, &env, &args);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("task not sent: the agent sits idle and no turn began"),
+        "{err}"
+    );
+    assert!(err.contains("Do not start it again"), "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["receipt"]["state"], "not_sent");
+    let log = orca_log(&orca);
+    assert_eq!(
+        log.matches("orchestration worker-start").count(),
+        1,
+        "{log}"
+    );
+    assert!(!log.contains("terminal send"), "{log}");
+
     // No Orca model list: the role launch still passes the item's model and effort (rules).
     let bare = task("Bare");
     d.stop();
@@ -1819,7 +1865,16 @@ fn coordinator_starts_with_its_role() {
     d.start();
     agents_until(&d, &fakes, "agents-only");
     rules(&bare, "idle-blocked.json", &receipt_fixture("ready.json"));
-    let (code, _, err) = run(&d, &fakes, &env, &["--json", "item", "start", &bare]);
+    // The `Lost` start above holds the one in-progress place.
+    let args = [
+        "--json",
+        "item",
+        "start",
+        &bare,
+        "--capacity-override",
+        "test",
+    ];
+    let (code, _, err) = run(&d, &fakes, &env, &args);
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("not passed"), "{err}");
 }

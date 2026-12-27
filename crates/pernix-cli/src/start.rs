@@ -433,9 +433,12 @@ pub fn run(
         spec_file: &spec,
     };
     let started = match &launch {
-        None => orca_write::worker_start(&exe, &w, kill_after(env))
-            .map(|r| (r, None))
-            .map_err(|e| failure(e, &exe)),
+        None => {
+            let sent_at = crate::expert_ask::now();
+            orca_write::worker_start(&exe, &w, kill_after(env))
+                .map(|r| (first_turn(&exe, r, sent_at, until, err), None))
+        }
+        .map_err(|e| failure(e, &exe)),
         Some((l, cmd)) => {
             let r = RoleStart {
                 launch: l,
@@ -985,7 +988,13 @@ fn role_start(
 
     let t = step("idle wait", IDLE_WAIT + MARGIN, Some(h), None)?;
     match orca_write::terminal_wait(exe, h, (t - MARGIN).as_millis(), t) {
-        Ok(None) => {}
+        // expert-agents D9a: opencode reports idle before its input box takes an Enter.
+        Ok(None) => {
+            orca_write::pause(r.launch.agent, || {
+                std::thread::sleep(Duration::from_millis(100));
+                false
+            });
+        }
         Ok(Some(why)) => {
             let _ = writeln!(
                 err,
@@ -1033,8 +1042,9 @@ fn role_start(
             "could not record the role start: {e}; pernix worker sweep will close its terminal once its task is done"
         );
     }
+    let sent_at = crate::expert_ask::now();
     match orca_write::worker_start_in(exe, &task, h, r.from, wait, t) {
-        Ok(r) => Ok((r, wt.clone())),
+        Ok(r) => Ok((first_turn(exe, r, sent_at, until, err), wt.clone())),
         // Killed by a signal before it answered: Orca may have started the worker too.
         Err(
             e @ (StartError::Timeout
@@ -1063,6 +1073,46 @@ fn role_start(
             ))
         }
     }
+}
+
+/// `r`, its state changed and the next step told when its turn did not begin (D9a): the task is
+/// never typed again here, a second send would run it twice.
+fn first_turn(
+    exe: &Path,
+    mut r: orca_write::Receipt,
+    sent_at: pernix_model::Millis,
+    until: Instant,
+    err: &mut dyn Write,
+) -> orca_write::Receipt {
+    let turn = orca_write::first_turn(exe, &r, sent_at, until, || {
+        std::thread::sleep(Duration::from_secs(1));
+    });
+    let h = r.terminal.as_str();
+    let look = format!(
+        "look at terminal {h} (orca terminal read --terminal {h} --screen): if the task text \
+         stands in its input box, press Enter there. Do not start it again: the task would run twice"
+    );
+    let (state, line) = match turn {
+        orca_write::Turn::Began => return r,
+        orca_write::Turn::NotSent => (
+            "not_sent",
+            format!("task not sent: the agent sits idle and no turn began; {look}"),
+        ),
+        orca_write::Turn::Waiting(why) => (
+            "waiting",
+            format!(
+                "task not sent yet: the agent waits on a prompt ({}); a person answers it, then {look}",
+                scrub(&why)
+            ),
+        ),
+        orca_write::Turn::Unseen => (
+            "turn_unobserved",
+            format!("first turn not seen: the task may not be sent; {look}"),
+        ),
+    };
+    let _ = writeln!(err, "{line}");
+    r.state = state.into();
+    r
 }
 
 /// Kill bound of the base fetch.

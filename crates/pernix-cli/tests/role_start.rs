@@ -743,6 +743,101 @@ fn one_start_choices_run_and_are_recorded() {
     );
 }
 
+/// it_ffafdcd595: opencode drops the Enter that comes right after its first idle state, and Orca
+/// still says `ready` (`turnStart: unsupported`). The start reads the role's row: still its boot
+/// `done` after an idle wait, the task was not sent. It says so, never types again, never says
+/// `ready`. A row that shows a turn keeps `ready`.
+#[cfg(unix)]
+#[test]
+fn opencode_role_whose_enter_was_lost_is_not_ready() {
+    let r = rig("role-start-not-sent");
+    let (dir, c) = (&r.dir, r.coordinator.clone());
+    let h = handle(ROLE);
+    let put = |name: &str, v: Value| std::fs::write(dir.join(name), v.to_string()).unwrap();
+    let receipt = |dispatch: &str| {
+        let name = format!("unsupported-{dispatch}.json");
+        put(
+            &name,
+            json!({"ok": true, "result": {"dispatchId": dispatch, "taskId": "task_000000000001",
+                "state": "ready", "turnStart": "unsupported", "terminal": h,
+                "prompt": {"submit": {"pastedAt": 900, "enteredAt": 1000}}}}),
+        );
+        dir.join(name)
+    };
+    let row = |state: &str, at: i64| {
+        json!({"ok": true, "result": {"worktrees": [{"agents": [
+            {"address": h, "state": state, "stateStartedAt": at, "lastAssistantMessage": ""}
+        ]}]}})
+    };
+    put("ps-boot.json", row("done", 900));
+    put("ps-working.json", row("working", 1100));
+    let ps = |file: &str| {
+        let cfg = dir.join("fake-orca.cfg");
+        let text = std::fs::read_to_string(&cfg).unwrap();
+        std::fs::write(cfg, text + "worktree ps --json\t" + file + "\t0\n").unwrap();
+    };
+    let one = ["--use-agent", "opencode"];
+
+    rules(
+        dir,
+        &r.wt,
+        &handle(WORKER),
+        OPENCODE_QA,
+        true,
+        &receipt("ctx_000000000021"),
+        0,
+    );
+    ps("ps-boot.json");
+    let (code, out, err) = start(&r, &c, "qa", &one);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("task not sent: the agent sits idle and no turn began"),
+        "{err}"
+    );
+    assert!(
+        err.contains(&format!(
+            "look at terminal {h} (orca terminal read --terminal {h} --screen)"
+        )),
+        "{err}"
+    );
+    assert!(err.contains("Do not start it again"), "{err}");
+    assert!(
+        err.contains("first turn not seen yet (state not_sent)"),
+        "{err}"
+    );
+    assert!(out.contains("started qa"), "{out}");
+    assert_eq!(
+        steps(dir),
+        [
+            "terminal create",
+            "terminal wait",
+            "orchestration task-create",
+            "orchestration worker-start",
+            "worktree ps",
+            "terminal wait",
+            "worktree ps"
+        ]
+    );
+
+    rules(
+        dir,
+        &r.wt,
+        &handle(WORKER),
+        OPENCODE_QA,
+        true,
+        &receipt("ctx_000000000022"),
+        0,
+    );
+    ps("ps-working.json");
+    let (code, _, err) = start(&r, &c, "qa", &one);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        !err.contains("not sent") && !err.contains("not seen"),
+        "{err}"
+    );
+    assert_eq!(steps(dir).last().map(String::as_str), Some("worktree ps"));
+}
+
 /// A start that fails leaves no one-start history line.
 #[test]
 fn failed_start_leaves_no_one_start_line() {
