@@ -197,7 +197,6 @@
   font: var(--type-caption-12);
 }
 .px-set__switch .px-set__word,
-.px-set__effort > span,
 .px-set__help .px-set__mono {
   color: var(--ink);
 }
@@ -264,7 +263,7 @@
 
 .px-set__role {
   display: grid;
-  grid-template-columns: 104px minmax(0, 5fr) 92px minmax(0, 6fr) auto;
+  grid-template-columns: 104px minmax(0, 5fr) minmax(0, 6fr) auto;
   align-items: center;
   gap: var(--space-2) var(--space-3);
   min-height: 52px;
@@ -296,19 +295,6 @@
   color: var(--ink);
   font: var(--type-label-13);
   overflow-wrap: anywhere;
-}
-.px-set__agent {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.px-set__effort {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--ink-2);
-  font: var(--type-label-13);
 }
 .px-set__src {
   display: flex;
@@ -392,7 +378,7 @@
 @media (max-width: 639.98px) {
   /* Logo, model and effort share one line, as in the picture. */
   .px-set__role {
-    grid-template-columns: minmax(0, max-content) max-content 1fr;
+    grid-template-columns: minmax(0, max-content) 1fr max-content;
     gap: 0 var(--space-3);
     padding: var(--space-3) 0 var(--space-3) var(--space-3);
   }
