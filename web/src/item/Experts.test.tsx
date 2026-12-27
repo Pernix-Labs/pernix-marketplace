@@ -34,6 +34,8 @@ const dba = {
     lastRole: "coordinator" as const,
     lastAt: 0,
   },
+  required: false,
+  answered: false,
 };
 const render = () =>
   renderToString(<Experts view={item("it_e7e0000001")} set={() => {}} fresh={async () => null} />);

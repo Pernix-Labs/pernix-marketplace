@@ -16,7 +16,7 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, MessageId, Millis,
-    Op as HOp, ProjectKey, Status,
+    MissingExperts, Op as HOp, ProjectKey, Status,
 };
 use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
 use pernix_orca::{Snapshot, Worker};
@@ -1412,6 +1412,23 @@ impl Watch {
         load: &mut dyn FnMut(ItemId) -> Result<Item, CoreError>,
         budget: Duration,
     ) -> bool {
+        self.arm_slice_with(
+            sid,
+            ctx,
+            &mut |id| load(id).map(|i| (i, Vec::new())),
+            budget,
+        )
+    }
+
+    /// `arm_slice` whose `load` also gives the item's missing experts, read now: the latest
+    /// submit of a waiting doc names them (required-consult D8).
+    pub fn arm_slice_with(
+        &mut self,
+        sid: u64,
+        ctx: &ArmCtx<'_>,
+        load: &mut dyn FnMut(ItemId) -> Result<(Item, Vec<MissingExperts>), CoreError>,
+        budget: Duration,
+    ) -> bool {
         let t0 = Instant::now();
         if self.drop_closed(sid, ctx.now) {
             return false;
@@ -1438,12 +1455,23 @@ impl Watch {
         while let Some(id) = todo.pop_front() {
             let e = ctx.index.index(id).map(|ix| ctx.index.get(ix));
             match (load(id), e) {
-                (Ok(item), Some(e)) => {
+                (Ok((item, missing)), Some(e)) => {
                     let n = got.len();
+                    let h = item.history.as_slice();
                     for (ix, g) in events::groups(&item).into_iter().enumerate() {
                         let m = meta(&item, ix, g);
                         if replays(key, &m, ctx.index, e) && !held.iter().any(|x| x.1 == m.id) {
-                            let v = events::view_in(&item, ix, g, 0, ctx.boot, &mut parts);
+                            let names = match h[ix].op {
+                                HOp::DocSubmitted(d) => missing
+                                    .iter()
+                                    .find(|x| x.doc == d)
+                                    .filter(|_| {
+                                        !h[ix + 1..].iter().any(|e| e.op == HOp::DocSubmitted(d))
+                                    })
+                                    .map_or(&[][..], |x| &x.experts),
+                                _ => &[],
+                            };
+                            let v = events::view_in(&item, ix, g, 0, ctx.boot, names, &mut parts);
                             let f = ev_frame(ctx.boot, &v);
                             got.push((m.at, id, u32::try_from(ix).unwrap_or(u32::MAX), m.id, f));
                         }
