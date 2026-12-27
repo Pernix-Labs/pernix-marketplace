@@ -3,8 +3,8 @@
 //! data: rules read it through `Board::matrix()` (D14).
 
 use pernix_model::{
-    AgentName, Effort, InlineStr, ItemType, Millis, ModelName, Pre, PreFailure, PreSet,
-    PreconditionReport, RowId, RuleError,
+    AgentName, Effort, InlineStr, ItemType, Millis, ModelName, OwnModelRefusal, Pre, PreFailure,
+    PreSet, PreconditionReport, RowId, RuleError, own_model,
 };
 
 /// Where the matrix came from (R12.4).
@@ -125,9 +125,17 @@ impl Matrix {
                 _ => Err(PreFailure::AgentMissing),
             };
         };
+        // K1: a stored OpenCode effort starts as today, OpenCode offers none.
+        let effort = effort.filter(|_| !(at_start && a == "opencode"));
+        if let Some(r) = own_check(a, model, effort) {
+            return r.map_err(|r| PreFailure::OwnModel { kind: r.kind() });
+        }
         let Some(m) = model.filter(|_| !e.models.is_empty()) else {
             return Ok(());
         };
+        if !old_shape(m) {
+            return Err(PreFailure::ModelMissing);
+        }
         let fresh = self.source == MatrixSource::Orca;
         let Some(listed) = e.models.iter().find(|x| x.id.as_str() == m) else {
             // FD6: a start outside `orca` passes the stored model as-is (R12.8).
@@ -142,6 +150,34 @@ impl Matrix {
             _ => Ok(()),
         }
     }
+}
+
+/// The own-model check of an agent's model and effort (custom-models D14). `None` for an agent
+/// without a row, whose names are checked against the matrix.
+pub(crate) fn own_check(
+    agent: &str,
+    model: Option<&str>,
+    effort: Option<Effort>,
+) -> Option<Result<(), OwnModelRefusal>> {
+    own_model::of(agent)?;
+    let model = match model.map(ModelName::new) {
+        None => None,
+        Some(Some(m)) => Some(m),
+        // Not even a name shape: the agent's own pattern refuses it.
+        Some(None) => {
+            return Some(Err(OwnModelRefusal::Pattern {
+                agent: AgentName::new(agent)?,
+            }));
+        }
+    };
+    Some(own_model::check(agent, model.as_ref(), effort))
+}
+
+/// The old name shape `[a-z0-9.-]{1,32}`: the only shape a name of an agent without a row takes.
+fn old_shape(s: &str) -> bool {
+    (1..=32).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'.'))
 }
 
 /// Start row of the item type: T4 Spec, T5 Task and Spike.

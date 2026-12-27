@@ -8,7 +8,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use pernix_model::text::{parse_agent_name, parse_model_name};
 use pernix_model::{Coord, DagRefusal, Effort, IssueLevel, Pick, TaskIssue, parse_coord};
 
-use crate::matrix::{Matrix, MatrixSource};
+use crate::matrix::{Matrix, MatrixSource, own_check};
 
 pub use pernix_model::TaskIssue as Issue;
 
@@ -570,6 +570,9 @@ fn hint_check(h: Hint<'_>, m: &Matrix) -> Result<Option<String>, String> {
             listed(m.agents().iter().map(|a| a.name.as_str()))
         ));
     };
+    if let Some(r) = own_check(agent, model, effort.and_then(Effort::parse)) {
+        return r.map(|()| None).map_err(|e| e.cli());
+    }
     if m.source != MatrixSource::Orca {
         return Ok((model.is_some() || effort.is_some()).then(|| {
             format!(

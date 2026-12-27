@@ -185,9 +185,7 @@ fn agent_hints_against_matrix() {
     );
     assert_eq!(
         errors(&agent("opencode:any-model", Some(&orca))),
-        [
-            "task 1: Agent 'opencode:any-model' — unknown model 'any-model' for opencode (listed: none)"
-        ]
+        ["task 1: Agent 'opencode:any-model' — opencode takes `<provider>/<model>`"]
     );
     // Syntax errors at every source.
     for m in [Some(&orca), None] {
