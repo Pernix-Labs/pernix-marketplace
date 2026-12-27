@@ -111,7 +111,7 @@ function whoOf(e: BoardEntry): Who | null {
     const hint =
       sa.agent === null
         ? "No agent chosen for the next start. Choose one on the item page."
-        : `Orca does not list ${sa.agent}. Choose another agent on the item page.`;
+        : `Orca does not list ${agentLabel(sa.agent)}. Choose another agent on the item page.`;
     return {
       cls: "missing",
       tag: null,

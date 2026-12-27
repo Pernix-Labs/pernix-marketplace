@@ -205,10 +205,10 @@ test("design strings (03 History)", () => {
   );
   expect(
     opText({ "start-requested": { agent: "claude", model: "opus-5.5", restart: false } }, view),
-  ).toBe("Start requested for claude · opus-5.5");
+  ).toBe("Start requested for Claude · opus-5.5");
   expect(
     opText({ "start-requested": { agent: "claude", model: "opus-5.5", restart: true } }, view),
-  ).toBe("Restart requested for claude · opus-5.5");
+  ).toBe("Restart requested for Claude · opus-5.5");
   expect(opText({ "start-request-cancelled": { reason: "Wrong model" } }, view)).toBe(
     "Start request cancelled: Wrong model",
   );

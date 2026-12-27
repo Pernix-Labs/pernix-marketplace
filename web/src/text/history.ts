@@ -267,7 +267,7 @@ export function opText(op: Op, item: ItemView): string {
   if ("lww" in op) return lwwLine(op.lww) ?? "Edited on two machines";
   if ("start-requested" in op) {
     const { agent, model, restart } = op["start-requested"];
-    return `${restart ? "Restart" : "Start"} requested for ${agent} · ${model}`;
+    return `${restart ? "Restart" : "Start"} requested for ${agentLabel(agent)} · ${model}`;
   }
   if ("start-request-cancelled" in op)
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;

@@ -87,7 +87,7 @@ export const DESCRIPTION_PLACEHOLDER = "Describe the outcome, constraints and ho
 export const PROJECT_HELPER = "Prefilled from the board filter.";
 export const REPO_HELPER = "The item lives in this repo's board.";
 export const AGENT_HELPER = "From the Pernix agent matrix.";
-export const modelHelper = (agent: string) => `Models of ${agent}.`;
+export const modelHelper = (agent: string) => `Models of ${agentLabel(agent)}.`;
 export const EFFORT_HELPER = "Passed to the worker.";
 export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
 export const ASSIGNEE_SET = "Set by the foreman's start.";
