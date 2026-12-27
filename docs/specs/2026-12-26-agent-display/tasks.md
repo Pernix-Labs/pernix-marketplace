@@ -96,7 +96,7 @@ roots: 1, 3
   - Acceptance: TC2 holds for `Who`-rendered lines in the fake server.
   - Gate: web gate; vitest `src/ui/TermLink.test.tsx src/ui/Copyable.test.tsx src/ui/Who.test.tsx src/ui/controls.test.tsx src/threads/threads.test.tsx src/item/item.test.tsx`; e2e `term-links copy stages reports`.
 
-- [ ] 3 `agentModel` and R4 names in short texts
+- [x] 3 `agentModel` and R4 names in short texts
   - Files: web/src/text/labels.ts, web/src/text/labels.test.ts, web/src/text/roles.ts, web/src/text/pre.ts, web/src/text/pre.test.ts, web/src/text/rules.test.ts, web/src/text/review.ts, web/src/text/review.test.ts, web/src/docs/model.ts, web/src/docs/model.test.ts, web/src/docs/docs.test.tsx, web/e2e/docs.spec.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
