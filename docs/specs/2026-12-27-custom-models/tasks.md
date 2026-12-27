@@ -140,7 +140,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-rules` (all its tests).
   - Acceptance: all `pernix-rules` tests green.
 
-- [ ] 5 API: saved-name routes, worker start args
+- [x] 5 API: saved-name routes, worker start args
   - Deps: 3
   - Files: crates/pernix-api/src/lib.rs, crates/pernix-api/src/own_models.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/start.rs
   - Agent: claude:claude-haiku-5-5:high
