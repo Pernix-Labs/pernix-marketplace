@@ -671,6 +671,16 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // wait-permission: the agent wait and start-blocked types.
+    for name in [
+        "AgentWait.ts",
+        "WaitKind.ts",
+        "WaitRole.ts",
+        "StartBlockedLine.ts",
+        "StartPhase.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     // pause-agents: the six new files of the project pause types.
     for name in [
         "AgentSeen.ts",
@@ -701,7 +711,7 @@ fn generated_types_additive() {
         // p119 P1 appends the QA declaration and Spike members after them; wait-permission D15 the start-blocked op.
         (
             "Op.ts",
-            r#" | { "expert-unassigned": { expert: string, name: string, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch: string | null, reason: string, kind: WaitKind, terminal: string, } };"#,
+            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, } } | { "expert-unassigned": { expert: string, name: string, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch?: string, reason: string, kind: WaitKind, terminal: string, } };"#,
         ),
         (
             "RuleError.ts",
@@ -716,7 +726,7 @@ fn generated_types_additive() {
         ),
         (
             "EventKind.ts",
-            r#" | "item-experts" | "start-blocked" | "wait";"#,
+            r#" | "dag" | "consultation" | "item-experts" | "start-blocked" | "wait";"#,
         ),
         (
             "CmdTag.ts",

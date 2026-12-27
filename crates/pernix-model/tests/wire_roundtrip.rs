@@ -648,6 +648,7 @@ fn item_board_events() {
         }),
         wait: None,
     };
+    assert!(serde_json::to_value(&entry).unwrap().get("wait").is_none());
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
         Board,
@@ -3231,6 +3232,11 @@ fn agent_wait_and_start_blocked_wire() {
         }
     );
     roundtrip!(AgentWait, wait);
+
+    let (view_op, view_err) = (op(), rule_error());
+    let docs: [DocState; 4] = Default::default();
+    let view = serde_json::to_value(item_view(&view_op, &view_err, &docs, &[])).unwrap();
+    assert!(view.get("waits").is_none(), "{view}");
 
     let op = Op::StartBlocked(Box::new(StartBlockedOp {
         role: WaitRole::Worker,
