@@ -477,6 +477,7 @@ fn wide_name_refused_for_claude() {
     for m in [
         support::matrix(),
         support::matrix_from(MatrixSource::AgentsOnly),
+        Matrix::unavailable(),
     ] {
         for at_start in [false, true] {
             let r = m.check(Some("claude"), Some("openai/gpt-6-luna"), None, at_start);
