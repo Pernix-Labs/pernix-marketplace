@@ -52,16 +52,27 @@ pub struct Receipt {
     pub terminal: Handle,
 }
 
+/// A failed `worker-start` whose agent waited: Orca's `blockedReason`, and the terminal and
+/// dispatch of that start when Orca gives them.
+#[derive(Clone, Debug)]
+pub struct Blocked {
+    pub reason: Box<str>,
+    pub terminal: Option<Handle>,
+    pub dispatch: Option<DispatchId>,
+}
+
 #[derive(Debug)]
 pub enum StartError {
     NotFound,
     Spawn(io::Error),
     Timeout,
     /// Non-zero exit or `ok` not `true`. `error`: the CLI lines from Orca's failure fields, else
-    /// the raw output (see `failure`). Scrub before printing.
+    /// the raw output (see `failure`). Scrub before printing. `blocked`: Orca's answer that the
+    /// agent waited (wait-permission D13).
     Failed {
         code: Option<i32>,
         error: Box<str>,
+        blocked: Option<Blocked>,
     },
     /// Exit 0, `ok: true`, receipt failed the shape check: the raw stdout. Scrub before printing.
     BadReceipt(Box<str>),
@@ -164,6 +175,7 @@ fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receip
         return Err(StartError::Failed {
             code: out.status.code(),
             error: failure(out.status.code(), env.as_ref(), &out.stdout, &out.stderr),
+            blocked: env.as_ref().and_then(blocked_of),
         });
     }
     let r = env.as_ref().map(|v| &v["result"]);
@@ -177,6 +189,29 @@ fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receip
         })
     })();
     parsed.ok_or_else(|| StartError::BadReceipt(String::from_utf8_lossy(&out.stdout).into()))
+}
+
+/// The `blockedReason` of a failed `worker-start` reply, read where `terminal_wait` reads it.
+fn blocked_of(v: &Value) -> Option<Blocked> {
+    let reason = [
+        "/result/wait/blockedReason",
+        "/result/blockedReason",
+        "/error/blockedReason",
+        "/blockedReason",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(Value::as_str))?;
+    Some(Blocked {
+        reason: reason.into(),
+        terminal: v
+            .pointer("/result/terminal")
+            .and_then(Value::as_str)
+            .and_then(|s| parse_handle(s).ok()),
+        dispatch: v
+            .pointer("/result/dispatchId")
+            .and_then(Value::as_str)
+            .and_then(|s| parse_dispatch_id(s).ok()),
+    })
 }
 
 /// Orca's failure as lines: `worker-start failed at <failedStage>: <lastError>`, Orca's
@@ -659,7 +694,7 @@ mod tests {
         for code in [1, 0] {
             let f = fake("failed.json", code, "");
             match run(&f) {
-                Err(StartError::Failed { code: c, error }) => {
+                Err(StartError::Failed { code: c, error, .. }) => {
                     assert_eq!(c, Some(i32::from(code)));
                     assert_eq!(
                         &*error,
@@ -705,6 +740,7 @@ mod tests {
             Err(StartError::Failed {
                 code: Some(2),
                 error,
+                ..
             }) => {
                 assert!(error.contains("unknown argv"), "{error}");
             }

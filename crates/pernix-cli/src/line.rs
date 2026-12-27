@@ -408,6 +408,25 @@ pub fn pause(out: &mut Vec<u8>, e: &PauseEvent) {
     );
 }
 
+/// `<item> start-blocked <role> <reason> <terminal>\n`: a start failed while its agent waited
+/// (wait-permission R4.4). The reason is Orca's text, cleaned to one line.
+pub fn start_blocked(out: &mut Vec<u8>, item: ItemId, role: &str, reason: &str, terminal: &str) {
+    // Writes into a `Vec` cannot fail.
+    let _ = write!(out, "{item} start-blocked {role} ");
+    clean(out, reason, usize::MAX);
+    let _ = writeln!(out, " {terminal}");
+}
+
+/// `<item> wait <role> <kind> <terminal>: the person answers in the terminal\n`: an agent waits
+/// for the person (wait-permission R9.2).
+pub fn wait(out: &mut Vec<u8>, item: ItemId, role: &str, kind: &str, terminal: &str) {
+    // Writes into a `Vec` cannot fail.
+    let _ = writeln!(
+        out,
+        "{item} wait {role} {kind} {terminal}: the person answers in the terminal"
+    );
+}
+
 /// Display-only POSIX shell quoting of a file name (P2 names may hold any char but `/` and
 /// `\`): bare when only `[A-Za-z0-9._/-]`, else `'...'` with `'` as `'\''`, or `$'...'` with
 /// escapes when it holds a control char, so the line stays one line.
@@ -1073,6 +1092,22 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "ms_3f9a01c2d4 message-answer ms_3f9a01c2d4/1 by=human new-item: Only on the phone. | read: pernix message show ms_3f9a01c2d4\n"
+        );
+    }
+
+    #[test]
+    fn blocked_and_wait_lines() {
+        let mut out = Vec::new();
+        start_blocked(&mut out, it(), "qa", "agent-trust-workspace", "term_ab");
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            "it_3f9a01c2d4 start-blocked qa agent-trust-workspace term_ab\n"
+        );
+        out.clear();
+        wait(&mut out, it(), "expert", "sign-in", "term_ab");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "it_3f9a01c2d4 wait expert sign-in term_ab: the person answers in the terminal\n"
         );
     }
 

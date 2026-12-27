@@ -477,6 +477,10 @@ fn coordinator_starts_a_role_in_its_own_worktree() {
     assert!(err.contains("nothing removed"), "{err}");
     assert_eq!(steps()[3..], ["orchestration worker-start"]);
     assert!(record.is_file());
+    assert_eq!(
+        std::fs::read_to_string(&record).unwrap(),
+        format!("{id} qa\n")
+    );
 
     // `worker-start` refused: the task must not stay ready in the Coordinator's Run.
     rules(
