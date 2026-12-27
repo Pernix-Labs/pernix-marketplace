@@ -143,7 +143,7 @@ roots: 1, 3
   - Acceptance: TC7 text parts.
   - Gate: web gate; vitest `src/text/history.test.ts src/ui/Who.test.tsx src/item/stages.test.tsx src/reports/reports.test.tsx`; e2e `stages reports`.
 
-- [ ] 6 Card foot uses E1
+- [x] 6 Card foot uses E1
   - Deps: 1
   - Files: web/src/board/Card.tsx, web/src/board/board.css, web/src/board/board.test.tsx, web/e2e/card-tips.spec.ts, web/e2e/board.spec.ts, web/e2e/live.spec.ts
   - Agent: claude:claude-haiku-5-5:high
