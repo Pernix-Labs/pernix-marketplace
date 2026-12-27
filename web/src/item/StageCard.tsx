@@ -102,7 +102,9 @@ export function StageCard({ view: v, now }: { view: ItemView; now: number }) {
         ? ciWaiting(v)
           ? "CI waiting"
           : "CI running"
-        : "Ready to merge";
+        : v.mergeWaiting !== undefined
+          ? "Merge waiting for GitHub"
+          : "Ready to merge";
   return (
     <>
       <Panel title={`Pull request #${pr.number}`} meta={meta}>

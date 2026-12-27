@@ -765,6 +765,13 @@ describe("stage card", () => {
     ])
       expect(s).toContain(want);
   });
+  test("PR: a merge pernixd tries again waits for GitHub (it_abec27b9b0)", () => {
+    const view = v({ status: "pr", pr: pr({ ci: "green" }) });
+    expect(html(<StageCard view={view} now={0} />)).toContain("Ready to merge");
+    const s = html(<StageCard view={{ ...view, mergeWaiting: 0 }} now={0} />);
+    expect(s).toContain("Merge waiting for GitHub");
+    expect(s).not.toContain("Ready to merge");
+  });
   test("PR: one row per check, name links only when href", () => {
     const s = html(
       <StageCard

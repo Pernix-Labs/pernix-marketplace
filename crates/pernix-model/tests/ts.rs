@@ -607,10 +607,11 @@ fn generated_types_additive() {
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
-    // required-consult D4: `ItemView.missingExperts?` comes last, after its doc comment.
+    // required-consult D4: `ItemView.missingExperts?` after its doc comment; it_abec27b9b0 appends
+    // `mergeWaiting?`.
     assert!(
         item.iter()
-            .any(|l| l == "missingExperts?: Array<MissingExperts>, };"),
+            .any(|l| l == "missingExperts?: Array<MissingExperts>, mergeWaiting?: Millis, };"),
         "{item:?}"
     );
     // Review F8: `CreateItem.autoApprove` may be absent, as serde accepts and as `autoMerge`.

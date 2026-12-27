@@ -43,4 +43,4 @@ export type ItemView = { id: string, type: ItemType, status: Status, statusSince
 /**
  * Docs that wait for approval while a required expert has no answer (required-consult D4).
  */
-missingExperts?: Array<MissingExperts>, };
+missingExperts?: Array<MissingExperts>, mergeWaiting?: Millis, };
