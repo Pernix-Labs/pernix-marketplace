@@ -453,6 +453,7 @@ fn sessions_carry_model_role_files_and_who_stopped() {
         "{ui}"
     );
     assert_eq!(s["expertName"], "PostgreSQL DBA", "{s}");
+    assert_eq!(s["expertAgent"], "claude", "{s}");
     assert_eq!(s["expertModel"], "opus", "{s}");
     assert_eq!(s["turns"][0]["askerRole"], "coordinator", "{s}");
     assert_eq!(s["turns"][0]["asker"]["agent"]["handle"], A, "{s}");
@@ -704,6 +705,24 @@ fn done_row_then_handle_gone_is_answered() {
             cut: false
         }]
     );
+}
+
+/// D8: a `done` row after the send with no text is `failed: no-answer`; the terminal stays.
+#[test]
+fn done_row_without_text_is_no_answer_and_keeps_the_terminal() {
+    let mut env = Env::new();
+    let mut core = env.core();
+    let (id, pe) = setup(&mut core);
+    ask(&mut core, id, pe);
+    env.rows(&[agent_row("done", SENT + 50, "", false)]);
+    env.read(&mut core);
+    assert_eq!(
+        ended(&mut core, id),
+        [TurnOutcome::Failed {
+            reason: FailReason::NoAnswer
+        }]
+    );
+    assert_eq!(env.closes(), Vec::<String>::new());
 }
 
 /// D16 4: the asker's terminal is gone and the expert's has no open turn: pernixd closes it

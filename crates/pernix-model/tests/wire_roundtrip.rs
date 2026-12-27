@@ -1573,6 +1573,7 @@ fn agent_matrix_and_start_route() {
                 name: "claude",
                 label: Cow::Borrowed(TRICKY),
                 is_default: true,
+                expert: true,
                 models: vec![
                     ModelEntryView {
                         id: "claude-opus-5-5",
@@ -1594,6 +1595,7 @@ fn agent_matrix_and_start_route() {
                 name: "opencode",
                 label: Cow::Borrowed("opencode"),
                 is_default: false,
+                expert: false,
                 models: vec![],
             },
         ],
@@ -2915,6 +2917,20 @@ fn consult_lines_wire() {
             at: Millis(50),
             outcome: TurnOutcome::Failed {
                 reason: FailReason::Stopped,
+            },
+            ms: 0,
+            changed_while_working: None,
+            whole_wait: false,
+        }
+    );
+    roundtrip!(
+        ConsultLine,
+        ConsultLine::Ended {
+            id,
+            turn: 2,
+            at: Millis(50),
+            outcome: TurnOutcome::Failed {
+                reason: FailReason::NoAnswer,
             },
             ms: 0,
             changed_while_working: None,

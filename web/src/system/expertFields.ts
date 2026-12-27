@@ -1,7 +1,7 @@
 import type { Effort, ExpertDraft, RoleAgent } from "../api";
 import type { Fail } from "../client/http";
 import { refusal } from "../project/text";
-import { segsText } from "../text/labels";
+import { agentLabel, segsText } from "../text/labels";
 
 export const KEYS = ["name", "description", "instructions", "agent", "model", "effort"] as const;
 export type Key = (typeof KEYS)[number];
@@ -92,11 +92,14 @@ export function payload(f: Fields): {
   };
 }
 
-// One refusal text for the form and Copy to project.
-export function refused(f: Fail): { key?: Key; text: string } {
+// One refusal text for the form and Copy to project. `agent`: the agent the form sent, named
+// when the daemon refuses it (it is not installed here).
+export function refused(f: Fail, agent?: string): { key?: Key; text: string } {
   if (f.type === "api" && "bad-request" in f.error.detail) {
     const b = f.error.detail["bad-request"];
     const key = KEYS.find((k) => k === b.field);
+    if (key === "agent" && !b.reason && agent)
+      return { key, text: `${agentLabel(agent)} is not installed on this computer.` };
     if (key) return { key, text: b.reason ?? segsText(refusal(f).text) };
   }
   if (
