@@ -767,13 +767,20 @@ fn opencode_role_whose_enter_was_lost_is_not_ready() {
         );
         dir.join(name)
     };
-    let row = |state: &str, at: i64| {
+    // A new terminal: its boot `done` comes after the send, with an empty prompt (foreman's
+    // OpenCode 2.6.7 rows).
+    let row = |state: &str, at: i64, prompt: &str| {
         json!({"ok": true, "result": {"worktrees": [{"agents": [
-            {"address": h, "state": state, "stateStartedAt": at, "lastAssistantMessage": ""}
+            {"address": h, "state": state, "stateStartedAt": at, "prompt": prompt,
+             "lastAssistantMessage": null}
         ]}]}})
     };
-    put("ps-boot.json", row("done", 900));
-    put("ps-working.json", row("working", 1100));
+    put("ps-boot.json", row("done", 1100, ""));
+    // The real row of a turn that ended: `done` again, its prompt filled.
+    put(
+        "ps-working.json",
+        row("done", 1200, "You are working inside Orca"),
+    );
     let ps = |file: &str| {
         let cfg = dir.join("fake-orca.cfg");
         let text = std::fs::read_to_string(&cfg).unwrap();

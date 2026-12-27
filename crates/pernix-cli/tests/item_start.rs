@@ -1833,8 +1833,8 @@ fn coordinator_starts_with_its_role() {
 
     // it_ffafdcd595: opencode drops the Enter that comes right after its first idle state, and
     // Orca still says `ready` in a concise receipt with no turn information. For opencode the
-    // start reads the row: still its boot `done` after an idle wait, so it is recorded as
-    // `not_sent`, the task never typed again.
+    // start reads the row: still its boot `done` with an empty prompt after an idle wait (the boot
+    // comes after the send: a new terminal), so it is recorded as `not_sent`, never typed again.
     common::fakes(&fakes, &["claude", "opencode"]);
     let rows = serde_json::json!([
         { "id": "pernix-coordinator", "mode": "primary", "system": common::role_text("coordinator") },
@@ -1861,14 +1861,20 @@ fn coordinator_starts_with_its_role() {
     put(
         "ps-boot.json",
         &serde_json::json!({"ok": true, "result": {"worktrees": [{"agents": [
-            {"address": h, "state": "done", "stateStartedAt": 900, "lastAssistantMessage": ""}
+            {"address": h, "state": "done", "stateStartedAt": 1100, "prompt": "",
+             "lastAssistantMessage": null}
         ]}]}})
         .to_string(),
     );
     let cfg = dir.join("fake-orca.cfg");
+    // Windows has no shell quoting for the role launch, so opencode takes the single call there:
+    // the same receipt and the same first-turn check.
+    let single = worker_argv(&lost, "Lost", &main, 1).replace("--agent claude", "--agent opencode");
     let more = format!(
         "terminal wait --terminal {h} --for tui-idle --timeout-ms 60000 --json\tok.json\t0\n\
-         worktree ps --json\tps-boot.json\t0\n"
+         worktree ps --json\tps-boot.json\t0\n\
+         {single}\t{}\t0\n",
+        dir.join("concise.json").display()
     );
     std::fs::write(&cfg, std::fs::read_to_string(&cfg).unwrap() + &more).unwrap();
     // The send time, so the 10 s of the lost rule are past without a wait.
