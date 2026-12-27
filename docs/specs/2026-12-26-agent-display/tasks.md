@@ -177,7 +177,7 @@ roots: 1, 3
   - Acceptance: TC1 for P10, P21, P22, P4.
   - Gate: web gate; vitest `src/assign/matrix.test.ts src/system/foreman.test.tsx`; e2e `pickers experts choose-agent`.
 
-- [ ] 8 Role rows and role agent dialog
+- [x] 8 Role rows and role agent dialog
   - Deps: 1, 7
   - Files: web/src/assign/RoleRows.tsx, web/src/assign/roles.css, web/src/item/ConfirmDialog.tsx, web/e2e/role-agents.spec.ts
   - Agent: claude:claude-haiku-5-5:high
