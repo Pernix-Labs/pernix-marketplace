@@ -66,7 +66,7 @@ export function AgentTag({
   const tip = loading ? "Loading" : whoTip(who, effort, state);
   const visible = whoVisible(who);
   const name = who && who !== "human" ? agentLabel(who.agent) : null;
-  const second = md && name && !visible.includes(name) ? name : null;
+  const second = md && name && visible !== name && !visible.startsWith(`${name} · `) ? name : null;
   const live = state && LIVE.has(state) ? state : undefined;
   const tile =
     who === null ? (

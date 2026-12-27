@@ -114,6 +114,13 @@ describe("AgentTag", () => {
     expect(html).toContain('title="Effort high"');
     expect(html).toContain("<svg");
   });
+  test("md keeps the agent name on line 2 when line 1 is only the model", () => {
+    const html = renderToString(
+      <AgentTag who={{ agent: "codex", model: "gpt-5-codex" }} size="md" />,
+    );
+    expect(html).toContain('<span class="px-agent__name">GPT-5 Codex</span>');
+    expect(html).toContain('<span class="px-agent__agent">Codex</span>');
+  });
   test("an effort outside the levels renders its word", () => {
     const html = renderToString(<AgentTag who={{ agent: "codex" }} effort="minimal" />);
     expect(html).toContain('<span class="px-agent__word">minimal</span>');
