@@ -50,7 +50,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 Model, rules, store: required mark, missing rule, start line, history texts
+- [x] 1 Model, rules, store: required mark, missing rule, start line, history texts
   - Files: crates/pernix-model/src/expert_assign.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/src/history.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/expert_assign.rs, crates/pernix-rules/tests/expert_assign.rs, crates/pernix-store/src/lines.rs, crates/pernix-store/src/text.rs, crates/pernix-store/tests/roundtrip.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/kind.rs, crates/pernix-engine/src/prompt.rs, crates/pernix-engine/tests/prompt.rs, crates/pernix-cli/src/expert_assign.rs, crates/pernix-cli/src/out.rs, crates/pernix-daemon/tests/item_experts.rs, web/src/api/AssignedExpert.ts, web/src/api/MissingExperts.ts, web/src/api/MissingExpert.ts, web/src/api/ItemView.ts, web/src/api/Op.ts, web/src/api/index.ts, web/src/text/history.ts, web/src/text/history.test.ts, web/src/item/Experts.test.tsx, web/e2e/item-experts.spec.ts, web/e2e/fake/fixtures.ts, web/e2e/fake/server.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
