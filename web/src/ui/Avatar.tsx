@@ -1,5 +1,5 @@
 /** Agents with a logo in /agents/ (03.2); any other agent gets its initial. */
-export const LOGOS = new Set(["claude", "opencode", "antigravity"]);
+export const LOGOS = new Set(["claude", "codex", "opencode", "antigravity"]);
 /** The logo name of an agent: Orca calls Antigravity `agy`. */
 export const logoFor = (agent: string) => (agent === "agy" ? "antigravity" : agent);
 
@@ -27,7 +27,7 @@ export function Avatar({
     return <img class={`${cls} px-avatar--agent`} src={`/agents/${agent}.png`} alt={name} />;
   return (
     <span
-      class={`${cls} px-avatar--agent px-avatar--${agent === "codex" ? "codex" : "other"}`}
+      class={`${cls} px-avatar--agent px-avatar--other`}
       role="img"
       aria-label={name}
       data-i={agent.charAt(0).toUpperCase()}

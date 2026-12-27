@@ -711,7 +711,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
 describe("details liveness", () => {
   test("open assignment: live dot state and liveness line", () => {
     const s = html(<Details view={ASSIGN.blocked} system={null} />);
-    expect(s).toContain("px-assignee__dot--blocked");
+    expect(s).toContain("px-agent__dot--blocked");
     expect(s).toContain("blocked · ");
     expect(s).not.toContain("term_8ca9cf · ");
   });
@@ -725,7 +725,7 @@ describe("details liveness", () => {
         system={null}
       />,
     );
-    expect(s).not.toContain("px-assignee__dot");
+    expect(s).not.toContain("px-agent__dot");
     expect(s).not.toContain("term_8ca9cf · ");
   });
 });

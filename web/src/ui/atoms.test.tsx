@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { renderToString } from "preact-render-to-string";
 import { describe, expect, test } from "vitest";
 import type { AssigneeView, FlagKind, Status } from "../api";
-import { Assignee } from "./Assignee";
+import { AgentTag, Assignee, type Who, whoTip, whoVisible } from "./Assignee";
 import { Avatar } from "./Avatar";
 import { Breadcrumb } from "./Breadcrumb";
 import { Checkbox } from "./Checkbox";
@@ -60,7 +60,7 @@ describe("Avatar", () => {
       '<span class="px-avatar px-avatar--md" role="img" aria-label="octo" data-i="O"></span>',
     );
   });
-  test.each(["claude", "antigravity"])("%s shows its logo", (a) => {
+  test.each(["claude", "codex", "antigravity"])("%s shows its logo", (a) => {
     expect(renderToString(<Avatar name={a} agent={a} size="sm" />)).toContain(
       `src="/agents/${a}.png"`,
     );
@@ -70,10 +70,7 @@ describe("Avatar", () => {
       "px-avatar--opencode",
     );
   });
-  test("codex gets its colour tile, others a neutral tile", () => {
-    expect(renderToString(<Avatar name="codex" agent="codex" />)).toMatch(
-      /px-avatar--codex[^>]*data-i="C"/,
-    );
+  test("others get a neutral letter tile", () => {
     expect(renderToString(<Avatar name="gemini" agent="gemini" />)).toMatch(
       /px-avatar--other[^>]*data-i="G"/,
     );
@@ -81,16 +78,53 @@ describe("Avatar", () => {
   });
 });
 
+describe("whoVisible and whoTip", () => {
+  test.each<[string, Who, string, string]>([
+    [
+      "logo agent with model",
+      { agent: "claude", model: "claude-opus-5-5" },
+      "Opus 5.5",
+      "Claude, Opus 5.5",
+    ],
+    ["logo agent without model", { agent: "codex" }, "Codex", "Codex"],
+    [
+      "unknown agent",
+      { agent: "aider", model: "deepseek-r1" },
+      "aider · deepseek-r1",
+      "aider, deepseek-r1",
+    ],
+    [
+      "foreman",
+      { agent: "claude", model: "claude-opus-5-5", foreman: true },
+      "Foreman",
+      "Foreman, Claude, Opus 5.5",
+    ],
+    ["human", "human", "You", "You"],
+    ["no agent", null, "No agent", "No agent"],
+    ["agy", { agent: "agy" }, "Antigravity", "Antigravity"],
+  ])("%s", (_, who, visible, tip) => {
+    expect(whoVisible(who)).toBe(visible);
+    expect(whoTip(who)).toBe(tip);
+  });
+});
+
+describe("AgentTag", () => {
+  test("effort renders bars with their tooltip", () => {
+    const html = renderToString(<AgentTag who={{ agent: "claude" }} effort="high" />);
+    expect(html).toContain('title="Effort high"');
+    expect(html).toContain("<svg");
+  });
+  test("an effort outside the levels renders its word", () => {
+    const html = renderToString(<AgentTag who={{ agent: "codex" }} effort="minimal" />);
+    expect(html).toContain('<span class="px-agent__word">minimal</span>');
+  });
+});
+
 describe("Assignee", () => {
   test("logo agent shows the model only", () => {
     const html = renderToString(<Assignee assignee={agent("claude")} />);
     expect(html).toContain("/agents/claude.png");
-    expect(html).toContain('<span class="px-assignee__name">opus-5.5</span>');
-  });
-  test("letter agent shows agent · model", () => {
-    const html = renderToString(<Assignee assignee={agent("codex")} />);
-    expect(html).toContain("px-avatar--codex");
-    expect(html).toContain(">codex · opus-5.5</span>");
+    expect(html).toContain('<span class="px-agent__name">Opus 5.5</span>');
   });
   test("human is You", () => {
     const html = renderToString(<Assignee assignee="human" />);
@@ -99,19 +133,12 @@ describe("Assignee", () => {
     );
     expect(html).toContain(">You</span>");
   });
-  test("none is a dashed avatar and Unassigned", () => {
+  test("none is a dashed avatar and No agent", () => {
     const html = renderToString(<Assignee assignee="none" />);
     expect(html).toContain("px-avatar--empty");
-    expect(html).toContain("px-assignee--none");
-    expect(html).toContain(">Unassigned</span>");
+    expect(html).toContain(">No agent</span>");
   });
-  test("full density adds the handle", () => {
-    const html = renderToString(<Assignee assignee={agent("claude")} full />);
-    expect(html).toContain("px-assignee--full");
-    expect(html).toContain("px-avatar--md");
-    expect(html).toContain('<span class="px-assignee__detail">term_8ca9cf</span>');
-  });
-  test("full density with a term renderer: the handle is a terminal link with a copy button", () => {
+  test("full density with a term renderer: the handle is a terminal link", () => {
     const html = renderToString(
       <Assignee
         assignee={agent("claude")}
@@ -124,32 +151,30 @@ describe("Assignee", () => {
       />,
     );
     expect(html).toContain(
-      '<span class="px-assignee__detail"><button type="button" class="px-link">term_8ca9cf</button></span>',
+      '<span class="px-agent__handle"><button type="button" class="px-link">term_8ca9cf</button>' +
+        "</span>",
     );
   });
   test.each(["working", "idle", "blocked", "gone"] as const)(
-    "live %s: dot on the avatar and the state word for screen readers",
+    "live %s: dot on the tile and the state in the screen reader name",
     (live) => {
       const html = renderToString(<Assignee assignee={agent("claude")} live={live} />);
-      expect(html).toContain(
-        `<span class="px-assignee__dot px-assignee__dot--${live}"></span></span>`,
-      );
-      expect(html).toContain(`<span class="px-sr-only">${live}</span>`);
+      expect(html).toContain(`<span class="px-agent__dot px-agent__dot--${live}"></span>`);
+      expect(html).toContain(`Claude, Opus 5.5, ${live}</span>`);
     },
   );
-  test("live unknown or absent: no dot, no state word (DV11)", () => {
+  test("live unknown or absent: no dot (DV11)", () => {
     for (const live of ["unknown", undefined] as const) {
       const html = renderToString(<Assignee assignee={agent("claude")} live={live} />);
-      expect(html).not.toContain("px-assignee__dot");
-      expect(html).not.toContain("px-sr-only");
+      expect(html).not.toContain("px-agent__dot");
     }
   });
   test("dot colours come from the design tokens", () => {
     const css = readFileSync(new URL("./atoms.css", import.meta.url), "utf8");
-    expect(css).toMatch(/\.px-assignee__dot \{[^}]*background: var\(--positive-600\)/);
-    expect(css).toMatch(/\.px-assignee__dot--idle \{\s*background: var\(--ink-3\)/);
-    expect(css).toMatch(/\.px-assignee__dot--blocked \{\s*background: var\(--caution-600\)/);
-    expect(css).toMatch(/\.px-assignee__dot--gone \{\s*background: var\(--negative-600\)/);
+    expect(css).toMatch(/\.px-agent__dot \{[^}]*background: var\(--positive-600\)/);
+    expect(css).toMatch(/\.px-agent__dot--idle \{\s*border-color: var\(--ink-3\)/);
+    expect(css).toMatch(/\.px-agent__dot--blocked \{\s*background: var\(--caution-600\)/);
+    expect(css).toMatch(/\.px-agent__dot--gone \{\s*background: var\(--negative-600\)/);
   });
 });
 

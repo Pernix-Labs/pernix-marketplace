@@ -65,7 +65,7 @@ export const SIZES = {
 
   "src/item/changes.tsx": 1330,
 
-  "src/needs/NeedsPage.tsx": 11212,
+  "src/needs/NeedsPage.tsx": 12281,
 
   "src/project/ProjectPage.tsx": 15961,
 
@@ -172,6 +172,7 @@ export const ENTRY_MODULES = [
   "src/ui/Copyable.tsx",
   "src/ui/CountBadge.tsx",
   "src/ui/Dialog.tsx",
+  "src/ui/EffortIcon.tsx",
   "src/ui/EmptyState.tsx",
   "src/ui/ErrorPage.tsx",
   "src/ui/FlagChip.tsx",
