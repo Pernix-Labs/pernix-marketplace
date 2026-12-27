@@ -434,9 +434,9 @@ pub fn run(
     };
     let started = match &launch {
         None => {
-            let sent_at = crate::expert_ask::now();
+            let sent_at = sent_at(env);
             orca_write::worker_start(&exe, &w, kill_after(env))
-                .map(|r| (first_turn(&exe, r, sent_at, until, err), None))
+                .map(|r| (first_turn(&exe, r, w.agent, sent_at, until, err), None))
         }
         .map_err(|e| failure(e, &exe)),
         Some((l, cmd)) => {
@@ -1042,9 +1042,12 @@ fn role_start(
             "could not record the role start: {e}; pernix worker sweep will close its terminal once its task is done"
         );
     }
-    let sent_at = crate::expert_ask::now();
+    let sent_at = sent_at(env);
     match orca_write::worker_start_in(exe, &task, h, r.from, wait, t) {
-        Ok(r) => Ok((first_turn(exe, r, sent_at, until, err), wt.clone())),
+        Ok(rc) => Ok((
+            first_turn(exe, rc, r.launch.agent, sent_at, until, err),
+            wt.clone(),
+        )),
         // Killed by a signal before it answered: Orca may have started the worker too.
         Err(
             e @ (StartError::Timeout
@@ -1080,11 +1083,12 @@ fn role_start(
 fn first_turn(
     exe: &Path,
     mut r: orca_write::Receipt,
+    agent: &str,
     sent_at: pernix_model::Millis,
     until: Instant,
     err: &mut dyn Write,
 ) -> orca_write::Receipt {
-    let turn = orca_write::first_turn(exe, &r, sent_at, until, || {
+    let turn = orca_write::first_turn(exe, &r, agent, sent_at, until, || {
         std::thread::sleep(Duration::from_secs(1));
     });
     let h = r.terminal.as_str();
@@ -1113,6 +1117,17 @@ fn first_turn(
     let _ = writeln!(err, "{line}");
     r.state = state.into();
     r
+}
+
+/// The time before a `worker-start` call; fake builds take `PERNIX_TEST_SENT_AT`, so a test
+/// needs no 10 s wait for the first-turn rule.
+fn sent_at(env: &Env) -> pernix_model::Millis {
+    let test = env
+        .pernix_test_sent_at
+        .as_deref()
+        .and_then(|v| v.to_str()?.parse().ok())
+        .filter(|_| cfg!(feature = "fake"));
+    test.map_or_else(crate::expert_ask::now, pernix_model::Millis)
 }
 
 /// Kill bound of the base fetch.

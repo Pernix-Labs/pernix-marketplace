@@ -1605,7 +1605,11 @@ fn start_prompt_folds_standards() {
 fn coordinator_starts_with_its_role() {
     let lmh: &[&str] = &["low", "medium", "high"];
     let (mut d, fakes, orca, main) = start_world_with("start-role", |d, _| {
-        serve_catalog(&d.fixtures, &["claude", "codex"], &[("opus-5.5", lmh)]);
+        serve_catalog(
+            &d.fixtures,
+            &["claude", "codex", "opencode"],
+            &[("opus-5.5", lmh)],
+        );
     });
     let dir = orca.parent().unwrap().to_path_buf();
     common::fakes(&fakes, &["claude"]);
@@ -1647,9 +1651,7 @@ fn coordinator_starts_with_its_role() {
         r#"{"ok":true,"result":{"taskId":"task_000000000001"}}"#,
     );
     put("ok.json", r#"{"ok":true,"result":{}}"#);
-    let rules = |id: &str, wait: &str, start: &Path| {
-        let cmd = "claude --agent pernix:pernix-coordinator --model opus-5.5 --effort high \
-                   --permission-mode auto";
+    let rules_cmd = |id: &str, wait: &str, start: &Path, cmd: &str| {
         let lines = [
             (
                 format!(
@@ -1706,6 +1708,11 @@ fn coordinator_starts_with_its_role() {
             + "\n";
         std::fs::write(dir.join("fake-orca.cfg"), cfg).unwrap();
         let _ = std::fs::remove_file(dir.join("fake-orca.log"));
+    };
+    let rules = |id: &str, wait: &str, start: &Path| {
+        let cmd = "claude --agent pernix:pernix-coordinator --model opus-5.5 --effort high \
+                   --permission-mode auto";
+        rules_cmd(id, wait, start, cmd);
     };
     let task = |t| planned_as(&d, &fakes, "task", t, "claude", "opus-5.5", "high");
     let start = |id: &str| run(&d, &fakes, &env, &["--json", "item", "start", id]);
@@ -1812,13 +1819,44 @@ fn coordinator_starts_with_its_role() {
     assert_eq!(status(&d, &fakes, &id), ("in-progress".into(), 1));
     assert!(prompt_files(&d).is_empty());
 
-    // it_ffafdcd595: Orca says `ready` for a turn it cannot watch, and the row is still its
-    // boot `done` after an idle wait: recorded as `not_sent`, the task never typed again.
-    let lost = task("Lost");
-    rules(
+    // No Orca model list: the role launch still passes the item's model and effort (rules).
+    let bare = task("Bare");
+    let lost = planned_as(&d, &fakes, "task", "Lost", "opencode", "opus-5.5", "high");
+    d.stop();
+    refuse_catalog(&d);
+    d.start();
+    agents_until(&d, &fakes, "agents-only");
+    rules(&bare, "idle-blocked.json", &receipt_fixture("ready.json"));
+    let (code, _, err) = run(&d, &fakes, &env, &["--json", "item", "start", &bare]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("not passed"), "{err}");
+
+    // it_ffafdcd595: opencode drops the Enter that comes right after its first idle state, and
+    // Orca still says `ready` in a concise receipt with no turn information. For opencode the
+    // start reads the row: still its boot `done` after an idle wait, so it is recorded as
+    // `not_sent`, the task never typed again.
+    common::fakes(&fakes, &["claude", "opencode"]);
+    let rows = serde_json::json!([
+        { "id": "pernix-coordinator", "mode": "primary", "system": common::role_text("coordinator") },
+    ]);
+    std::fs::write(
+        fakes.join("opencode.script"),
+        format!("debug agents --standalone\t0\t{rows}\n"),
+    )
+    .unwrap();
+    put(
+        "concise.json",
+        &serde_json::json!({"ok": true, "result": {"dispatchId": "ctx_000000000001",
+            "taskId": "task_000000000001", "runId": "run_000000000001", "state": "ready",
+            "mode": "terminal", "terminal": h, "workspace": wt,
+            "next": "orca orchestration check"}})
+        .to_string(),
+    );
+    rules_cmd(
         &lost,
         "idle-blocked.json",
-        &receipt_fixture("turn-unsupported.json"),
+        &dir.join("concise.json"),
+        r#"OPENCODE_CONFIG_CONTENT='{"agents":{"pernix-coordinator":{"model":"opus-5.5#high"}},"default_agent":"pernix-coordinator"}' opencode --standalone"#,
     );
     put(
         "ps-boot.json",
@@ -1833,6 +1871,9 @@ fn coordinator_starts_with_its_role() {
          worktree ps --json\tps-boot.json\t0\n"
     );
     std::fs::write(&cfg, std::fs::read_to_string(&cfg).unwrap() + &more).unwrap();
+    // The send time, so the 10 s of the lost rule are past without a wait.
+    let mut env_lost = env.clone();
+    env_lost.push(("PERNIX_TEST_SENT_AT", "1000".into()));
     let args = [
         "--json",
         "item",
@@ -1841,8 +1882,8 @@ fn coordinator_starts_with_its_role() {
         "--capacity-override",
         "test",
     ];
-    let (code, out, err) = run(&d, &fakes, &env, &args);
-    assert_eq!(code, 0, "{err}");
+    let (code, out, err) = run(&d, &fakes, &env_lost, &args);
+    assert_eq!(code, 0, "{out}{err}");
     assert!(
         err.contains("task not sent: the agent sits idle and no turn began"),
         "{err}"
@@ -1857,26 +1898,6 @@ fn coordinator_starts_with_its_role() {
         "{log}"
     );
     assert!(!log.contains("terminal send"), "{log}");
-
-    // No Orca model list: the role launch still passes the item's model and effort (rules).
-    let bare = task("Bare");
-    d.stop();
-    refuse_catalog(&d);
-    d.start();
-    agents_until(&d, &fakes, "agents-only");
-    rules(&bare, "idle-blocked.json", &receipt_fixture("ready.json"));
-    // The `Lost` start above holds the one in-progress place.
-    let args = [
-        "--json",
-        "item",
-        "start",
-        &bare,
-        "--capacity-override",
-        "test",
-    ];
-    let (code, _, err) = run(&d, &fakes, &env, &args);
-    assert_eq!(code, 0, "{err}");
-    assert!(!err.contains("not passed"), "{err}");
 }
 
 /// R1.1, R1.6 (K5): a foreman whose handle changed starts an item from its current terminal.

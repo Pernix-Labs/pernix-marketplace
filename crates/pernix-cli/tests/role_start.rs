@@ -744,23 +744,26 @@ fn one_start_choices_run_and_are_recorded() {
 }
 
 /// it_ffafdcd595: opencode drops the Enter that comes right after its first idle state, and Orca
-/// still says `ready` (`turnStart: unsupported`). The start reads the role's row: still its boot
-/// `done` after an idle wait, the task was not sent. It says so, never types again, never says
-/// `ready`. A row that shows a turn keeps `ready`.
+/// still says `ready` in a concise receipt with no turn information. For opencode the start reads
+/// the role's row: still its boot `done` after an idle wait, the task was not sent. It says so,
+/// never types again, never says `ready`. A row that shows a turn keeps `ready`.
 #[cfg(unix)]
 #[test]
 fn opencode_role_whose_enter_was_lost_is_not_ready() {
     let r = rig("role-start-not-sent");
-    let (dir, c) = (&r.dir, r.coordinator.clone());
+    let (dir, mut c) = (&r.dir, r.coordinator.clone());
+    // The send time, so the 10 s of the lost rule are past without a wait.
+    c.push(("PERNIX_TEST_SENT_AT", "1000".into()));
     let h = handle(ROLE);
     let put = |name: &str, v: Value| std::fs::write(dir.join(name), v.to_string()).unwrap();
     let receipt = |dispatch: &str| {
-        let name = format!("unsupported-{dispatch}.json");
+        let name = format!("concise-{dispatch}.json");
         put(
             &name,
+            // The keys of Orca's real concise `worker-start --json` receipt, no more.
             json!({"ok": true, "result": {"dispatchId": dispatch, "taskId": "task_000000000001",
-                "state": "ready", "turnStart": "unsupported", "terminal": h,
-                "prompt": {"submit": {"pastedAt": 900, "enteredAt": 1000}}}}),
+                "runId": "run_000000000001", "state": "ready", "mode": "terminal",
+                "terminal": h, "workspace": "r1::/wt/one", "next": "orca orchestration check"}}),
         );
         dir.join(name)
     };

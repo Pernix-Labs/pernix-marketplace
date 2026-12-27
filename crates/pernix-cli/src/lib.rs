@@ -60,6 +60,8 @@ pub struct Env {
     pub pernix_test_svc_fast: Option<OsString>,
     /// `pernix migrate` stops as if request n failed; honoured only by fake-feature builds.
     pub pernix_test_migrate_fail_at: Option<OsString>,
+    /// The first-turn check's send time in ms for tests; honoured only by fake-feature builds.
+    pub pernix_test_sent_at: Option<OsString>,
     /// Set in an expert's terminal (experts D9): the CLI refuses board writes.
     pub pernix_expert_run: Option<OsString>,
 }
@@ -90,6 +92,7 @@ impl Env {
             #[cfg(not(feature = "fake"))]
             pernix_test_svc_fast: None,
             pernix_test_migrate_fail_at: var("PERNIX_TEST_MIGRATE_FAIL_AT"),
+            pernix_test_sent_at: var("PERNIX_TEST_SENT_AT"),
             pernix_expert_run: var("PERNIX_EXPERT_RUN"),
         }
     }

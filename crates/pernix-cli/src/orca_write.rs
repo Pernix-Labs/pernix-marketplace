@@ -52,11 +52,6 @@ pub struct Receipt {
     /// `ready` = first turn seen; anything else is still a started dispatch.
     pub state: Box<str>,
     pub terminal: Handle,
-    /// Orca's `turnStart`: `observed` when it saw the turn begin; `unsupported` when it cannot
-    /// watch this agent and says `ready` anyway (opencode). Absent from older Orca.
-    pub turn_start: Option<Box<str>>,
-    /// `prompt.submit.enteredAt`: when Orca pressed Enter on the task.
-    pub entered_at: Option<Millis>,
 }
 
 #[derive(Debug)]
@@ -181,11 +176,6 @@ fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receip
             task: parse_task_id(field("taskId")?).ok()?,
             state: field("state")?.into(),
             terminal: parse_handle(field("terminal")?).ok()?,
-            turn_start: field("turnStart").map(Into::into),
-            entered_at: r
-                .and_then(|r| r.pointer("/prompt/submit/enteredAt"))
-                .and_then(Value::as_i64)
-                .map(Millis),
         })
     })();
     parsed.ok_or_else(|| StartError::BadReceipt(String::from_utf8_lossy(&out.stdout).into()))
@@ -634,25 +624,25 @@ pub(crate) enum Turn {
     Unseen,
 }
 
-/// Whether the turn of the `ready` start `r` began. Orca says `ready` also when it cannot watch
-/// the agent's turn start (`turnStart: unsupported`, opencode), so only `observed` and `queued`
-/// are trusted; anything else is read with the D9a rule ([`lost`]) until `until`, `sleep`
-/// between reads. `sent_at`: the time before the call, when Orca gives no `enteredAt`. Never
-/// types: a second send could run the task twice.
+/// Whether the turn of the `ready` start `r` of `agent` began. Orca says `ready` also when it
+/// cannot watch the agent's turn start, and its concise receipt does not say so: for an agent
+/// with a settle pause (opencode, D9a) the row is read with the D9a rule ([`lost`]) until `until`,
+/// `sleep` between reads; every other agent's `ready` stands. `sent_at`: the time before the
+/// call. Never types: a second send could run the task twice.
 pub(crate) fn first_turn(
     exe: &Path,
     r: &Receipt,
+    agent: &str,
     sent_at: Millis,
     until: Instant,
     mut sleep: impl FnMut(),
 ) -> Turn {
-    // An Orca without `turnStart` gave no other answer before: as before, its `ready` stands.
-    if &*r.state != "ready" || matches!(r.turn_start.as_deref(), None | Some("observed" | "queued"))
-    {
+    // The table's own value: `settle` is zero in `fake` builds.
+    let unwatched = crate::role::expert_agent(agent).is_some_and(|a| !a.settle.is_zero());
+    if &*r.state != "ready" || !unwatched {
         return Turn::Began;
     }
     let h = r.terminal.as_str();
-    let sent_at = r.entered_at.unwrap_or(sent_at);
     loop {
         let Some(row) = ps_row(exe, h) else {
             return Turn::Unseen;
@@ -830,13 +820,6 @@ mod tests {
         assert_eq!(&*run(&f).unwrap().state, "outcome_unknown");
         let f = fake("starting.json", 0, "");
         assert_eq!(&*run(&f).unwrap().state, "starting");
-        // Orca 1.4.321 says `ready` for a turn it cannot watch (opencode).
-        let r = run(&fake("turn-unsupported.json", 0, "")).unwrap();
-        assert_eq!(&*r.state, "ready");
-        assert_eq!(r.turn_start.as_deref(), Some("unsupported"));
-        assert_eq!(r.entered_at, Some(Millis(1000)));
-        let r = run(&fake("ready.json", 0, "")).unwrap();
-        assert_eq!((r.turn_start, r.entered_at), (None, None));
     }
 
     #[test]
@@ -1072,10 +1055,8 @@ mod tests {
             task: t(1),
             state: "ready".into(),
             terminal: parse_handle(TERM).unwrap(),
-            turn_start: Some("unsupported".into()),
-            entered_at: Some(Millis(0)),
         };
-        let turn = first_turn(&f.exe, &r, Millis(0), Instant::now(), || {});
+        let turn = first_turn(&f.exe, &r, "opencode", Millis(0), Instant::now(), || {});
         assert_eq!(turn, Turn::Unseen);
         assert!(log(&f).contains("worktree ps"), "{}", log(&f));
         assert!(!log(&f).contains("terminal wait"), "{}", log(&f));
