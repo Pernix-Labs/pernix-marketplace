@@ -15,8 +15,8 @@ use pernix_model::wire::{
     Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{
-    AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, Op, Outcome, RoleAgentChange,
-    RuleError, Status,
+    AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
+    RoleAgentChange, RuleError, Status,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,6 +30,8 @@ pub enum Shape {
     Board,
     Item,
     Applied,
+    /// `doc submit`: the applied events, then one line per required expert without an answer.
+    Submit,
     Notes,
     Staged,
     System,
@@ -123,6 +125,19 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
         Shape::Board => board(out, &decode(&v)?),
         Shape::Item => item(out, &decode(&v)?, o),
         Shape::Applied | Shape::Start(_) | Shape::Move(_) => applied(out, &decode(&v)?, o),
+        Shape::Submit => {
+            let a: Applied<'_> = decode(&v)?;
+            applied(out, &a, o)?;
+            let docs = a
+                .item_view
+                .as_ref()
+                .and_then(|x| x.missing_experts.as_deref());
+            w(write!(
+                out,
+                "{}",
+                missing_text(a.item, docs.unwrap_or_default())
+            ))
+        }
         Shape::Notes => notes(out, &decode(&v)?, o),
         Shape::MergeRequested => {
             let a: Applied<'_> = decode(&v)?;
@@ -761,6 +776,28 @@ fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
     Ok(())
 }
 
+/// One line per required expert a doc waits for without an answer, as `doc submit` and
+/// `item show` print them (required-consult "Texts").
+fn missing_text(item: ItemId, docs: &[MissingExperts]) -> String {
+    let mut s = String::new();
+    for d in docs {
+        let doc = match d.doc {
+            DocKind::Requirements => "requirements",
+            DocKind::Design => "design",
+            DocKind::TestCases => "test cases",
+            DocKind::Tasks => "tasks",
+        };
+        for e in &d.experts {
+            let _ = writeln!(
+                s,
+                "No answer from \"{0}\" yet. It is required for the {doc}. Run: pernix expert ask \"{0}\" --item {item} \"<question>\"",
+                e.name
+            );
+        }
+    }
+    s
+}
+
 fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
     let n = o.now;
     let mut s = String::new();
@@ -844,6 +881,9 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         for (kind, d) in DocKind::ALL.iter().zip(docs.iter()) {
             let _ = writeln!(s, "{}  {}  {}", name(kind), name(&d.gate), opt(d.current));
         }
+    }
+    if let Some(docs) = &v.missing_experts {
+        s.push_str(&missing_text(v.id, docs));
     }
     let _ = writeln!(
         s,

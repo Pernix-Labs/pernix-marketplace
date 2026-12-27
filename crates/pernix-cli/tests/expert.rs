@@ -634,6 +634,181 @@ fn item_experts_assign_change_unassign_and_list() {
     assert!(live.get("assignment").is_none(), "{live}");
 }
 
+/// The required mark (required-consult R1.6, CLI task 3): `assign --required yes` sets it, text
+/// and `--json` show it, and `change --required no` clears it.
+#[test]
+fn item_expert_required_mark_assign_change_and_list() {
+    let (d, fakes) = world("item-required");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--about",
+            "Schema design",
+            "--persona",
+            "b",
+        ]),
+        0,
+    );
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let header = format!(
+        "Experts for {item}. Ask with: pernix expert ask \"<name>\" --item {item} \"<question>\"\n"
+    );
+    let assign = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--required",
+            "yes",
+            "--key",
+            "r01",
+        ]),
+        0,
+    );
+    assert_eq!(
+        assign,
+        format!("Assigned \"PostgreSQL DBA\" to whole item on {item}\n")
+    );
+    let text = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        text,
+        format!("{header}Assigned:\n  PostgreSQL DBA (whole item, required): Schema design\n")
+    );
+    let assignment = |d: &Daemon, fakes: &Path, env: &[(&str, &str)]| -> Value {
+        let out = expect(
+            d,
+            fakes,
+            env,
+            &["--json", "expert", "list", "--item", &item],
+            0,
+        );
+        serde_json::from_str::<Value>(&out).expect("json")[0]["assignment"].clone()
+    };
+    assert_eq!(assignment(&d, &fakes, &env)["required"], true);
+    let change = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "change",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--required",
+            "no",
+            "--key",
+            "r02",
+        ]),
+        0,
+    );
+    assert_eq!(
+        change,
+        format!("Changed \"PostgreSQL DBA\" to \"PostgreSQL DBA\" for whole item on {item}\n")
+    );
+    let text = expect(&d, &fakes, &env, &["expert", "list", "--item", &item], 0);
+    assert_eq!(
+        text,
+        format!("{header}Assigned:\n  PostgreSQL DBA (whole item): Schema design\n")
+    );
+    assert_eq!(assignment(&d, &fakes, &env)["required"], false);
+}
+
+/// `doc submit` with a required expert who has no answer: exit 0, then one missing line after
+/// today's output (required-consult R3.5).
+#[test]
+fn doc_submit_prints_the_missing_required_expert() {
+    let (d, fakes) = world("doc-submit-missing");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--about",
+            "Schema design",
+            "--persona",
+            "b",
+        ]),
+        0,
+    );
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spec",
+        "Spec with a required expert",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "PostgreSQL DBA",
+            "--item",
+            &item,
+            "--part",
+            "design",
+            "--required",
+            "yes",
+            "--key",
+            "r03",
+        ]),
+        0,
+    );
+    let file = d.scratch.root.join("design.md");
+    std::fs::write(&file, "# D\n").expect("design doc");
+    let file = file.to_str().expect("utf-8 path");
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["doc", "upload", &item, "design", file],
+        0,
+    );
+    let out = expect(&d, &fakes, &[], &["doc", "submit", &item, "design"], 0);
+    assert_eq!(
+        out.lines().last(),
+        Some(
+            format!(
+                "No answer from \"PostgreSQL DBA\" yet. It is required for the design. Run: pernix expert ask \"PostgreSQL DBA\" --item {item} \"<question>\""
+            )
+            .as_str()
+        ),
+        "{out}"
+    );
+}
+
 /// Refusals name the reason: a part the item lacks, an assigned expert, a change with no
 /// `--to` or `--part`, another agent, and the expert-run guard (it_6ecb454421 R1.2-R1.7, R6.5).
 #[test]
@@ -699,7 +874,10 @@ fn item_expert_refusals_name_the_reason() {
         &ex(&["expert", "change", "PostgreSQL DBA", "--item", &item]),
         2,
     );
-    assert!(usage.contains("change needs --to or --part"), "{usage}");
+    assert!(
+        usage.contains("change needs --to, --part or --required"),
+        "{usage}"
+    );
     let again = refused(
         &d,
         &fakes,
