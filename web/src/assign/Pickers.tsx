@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { FieldState } from "../form/MainPanel";
 import { fieldKeyLabel, NO_EFFORT, RETRY } from "../form/text";
+import { agentLabel, modelLabel } from "../text/labels";
 import { logoFor } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -9,7 +10,6 @@ import { Select, type SelectOption } from "../ui/Select";
 import {
   AGENT_DEFAULT,
   AGENT_FIRST,
-  AGENT_ONLY,
   agentChange,
   lists,
   modelChange,
@@ -114,7 +114,11 @@ export function MatrixPickers({
         <Select
           label={fieldKeyLabel("agent")}
           options={
-            l ? (only ? l.agents.filter((o) => only.includes(o.value)) : l.agents) : one(v.agent)
+            l
+              ? only
+                ? l.agents.filter((o) => only.includes(o.value))
+                : l.agents
+              : one(v.agent, agentLabel(v.agent))
           }
           empty={NO_AGENTS}
           value={v.agent || null}
@@ -126,8 +130,9 @@ export function MatrixPickers({
       </div>
       {l?.agentOnly ? (
         <>
-          {fixed("model", AGENT_ONLY, noModels(label(l.agents, v.agent)), true)}
-          {fixed("effort", AGENT_ONLY, state.effort.helper, true)}
+          {fixed("model", NONE_OFFERED, undefined, true)}
+          {fixed("effort", NONE_OFFERED, undefined, true)}
+          <p class="px-pickers__helper">{noModels(agentLabel(v.agent))}</p>
         </>
       ) : (
         <>
@@ -139,7 +144,7 @@ export function MatrixPickers({
                   ? l.models
                   : asGiven && v.agent && !v.model
                     ? [{ value: "", label: AGENT_DEFAULT }]
-                    : one(v.model)
+                    : one(v.model, modelLabel(v.agent, v.model))
               }
               empty={
                 !v.agent

@@ -6,7 +6,8 @@ import { attachmentUrl } from "../client/attachments";
 import { useBoard } from "../live";
 import { Link } from "../router";
 import { hhmm } from "../time";
-import { Avatar, LOGOS } from "../ui/Avatar";
+import { AgentTag } from "../ui/Assignee";
+import { Avatar } from "../ui/Avatar";
 import { Copyable } from "../ui/Copyable";
 import { Icon } from "../ui/Icon";
 import { MarkdownHtml } from "../ui/MarkdownHtml";
@@ -87,17 +88,13 @@ export function Post({
       aria-label={`${name}, ${time}`}
     >
       <header class="px-post__head">
-        {a !== "system" && (
+        {agent && <AgentTag size="sm" who={agent} />}
+        {a === "human" && (
           <span class="px-post__avatar" aria-hidden="true">
-            <Avatar name={agent ? agent.agent : name} size="sm" agent={agent?.agent} />
+            <Avatar name={name} size="sm" />
           </span>
         )}
-        {a !== "system" && (
-          // K26: a logo already names the agent, so only the model shows beside it.
-          <span class="px-post__name">
-            {agent && LOGOS.has(agent.agent) ? (agent.model ?? name) : name}
-          </span>
-        )}
+        {a === "human" && <span class="px-post__name">{name}</span>}
         <span class="px-post__meta">{meta}</span>
         {agent && !p.needsReply && <span class="px-post__mark">No reply needed</span>}
         {unread && <span class="px-sr-only">Unread</span>}

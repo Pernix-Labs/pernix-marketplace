@@ -1,5 +1,5 @@
 import type { Outcome, Status, Until } from "../api";
-import { idSeg, type Seg, statusText } from "../text/labels";
+import { agentLabel, idSeg, type Seg, statusText } from "../text/labels";
 import { assertNever } from "../text/never";
 import type { FieldKey } from "./state";
 
@@ -87,7 +87,7 @@ export const DESCRIPTION_PLACEHOLDER = "Describe the outcome, constraints and ho
 export const PROJECT_HELPER = "Prefilled from the board filter.";
 export const REPO_HELPER = "The item lives in this repo's board.";
 export const AGENT_HELPER = "From the Pernix agent matrix.";
-export const modelHelper = (agent: string) => `Models of ${agent}.`;
+export const modelHelper = (agent: string) => `Models of ${agentLabel(agent)}.`;
 export const EFFORT_HELPER = "Passed to the worker.";
 export const ASSIGNEE_UNSET = "Set when the foreman starts it.";
 export const ASSIGNEE_SET = "Set by the foreman's start.";
@@ -149,7 +149,7 @@ export const TYPE_LOCKED = "Locked once the item is assigned.";
 export const LOCKED_ASSIGNED = "Locked while assigned.";
 export const APPROVE_LOCKED = "All docs are approved, so the set is locked.";
 export const lockedIn = (s: Status, o?: Outcome | null) => `Locked in ${statusText(s, o)}.`;
-export const assignedTo = (agent: string) => `Assigned to ${agent}`;
+export const assignedTo = (agent: string) => `Assigned to ${agentLabel(agent)}`;
 export const ASSIGNED_BODY =
   "Agent, model, effort and type are locked while it is assigned. Move it back to Planned to change them.";
 export const MOVE_TO_PLANNED = "Move to Planned";

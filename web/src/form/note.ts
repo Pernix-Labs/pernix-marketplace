@@ -1,6 +1,8 @@
 import {
+  agentLabel,
   categoryLabel,
   effortLabel,
+  modelLabel,
   NOT_SET,
   priorityLabel,
   sizeLabel,
@@ -13,9 +15,11 @@ import { CHANGED, changedTo, NO_EFFORT } from "./text";
 export function noteFor(k: FieldKey, v: FormValues): string {
   switch (k) {
     case "title":
-    case "agent":
-    case "model":
       return v[k] ? changedTo(v[k]) : CHANGED;
+    case "agent":
+      return v.agent ? changedTo(agentLabel(v.agent)) : CHANGED;
+    case "model":
+      return v.model ? changedTo(modelLabel(v.agent, v.model)) : CHANGED;
     case "type":
       return changedTo(typeLabel(v.type));
     case "effort":

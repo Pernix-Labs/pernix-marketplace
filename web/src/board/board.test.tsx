@@ -134,7 +134,7 @@ describe("Card", () => {
     expect(at("px-glyph--category")).toBeLessThan(at("px-card__title"));
     expect(at("px-card__title")).toBeLessThan(at("px-card__flags"));
     expect(at("px-card__flags")).toBeLessThan(at("px-card__foot"));
-    expect(at("px-who--planned")).toBeLessThan(at("px-pips"));
+    expect(at("px-agent--planned")).toBeLessThan(at("px-pips"));
   });
 
   test("Medium priority and Tiny size on a Task are shown; a missing priority is not", () => {
@@ -173,11 +173,11 @@ describe("Card", () => {
       startAgent: { state: "planned", agent: "claude", model: "opus", effort: "medium" },
     });
     const hp = card(planned);
-    expect(hp).toContain("px-who--planned");
-    expect(hp).toContain('data-tip="Claude, opus, not started yet"');
+    expect(hp).toContain("px-agent--planned");
+    expect(hp).toContain('data-tip="Claude, Opus, effort medium, planned"');
     expect(hp).not.toContain("px-who__plan");
     expect(hp).toContain('src="/agents/claude.png"');
-    expect(hp).toContain('data-tip="medium"');
+    expect(hp).toContain('data-tip="Effort medium"');
     expect(cardName(planned, NOW)).toBe(
       "p, Task, Title p, Opus, not started yet, Claude, Effort medium, Planned",
     );
@@ -188,8 +188,8 @@ describe("Card", () => {
       assignee: agentOf("claude", "claude-opus-5-5"),
       startAgent: { state: "started", agent: "claude", model: "claude-opus-5-5", effort: "high" },
     });
-    expect(card(working)).toContain("px-who__dot px-who__dot--working");
-    expect(card(working)).toContain('data-tip="Claude, claude-opus-5-5, working"');
+    expect(card(working)).toContain("px-agent__dot px-agent__dot--working");
+    expect(card(working)).toContain('data-tip="Claude, Opus 5.5, effort high, working"');
     expect(cardName(working, NOW)).toMatch(
       /, Opus 5\.5, Claude, Effort high, working, In Progress$/,
     );
@@ -199,7 +199,7 @@ describe("Card", () => {
       liveness: "working",
       startAgent: { state: "started", agent: "claude", model: "claude-opus-5-5", effort: "high" },
     });
-    expect(card(finished)).not.toContain("px-who__dot");
+    expect(card(finished)).not.toContain("px-agent__dot");
     expect(cardName(finished, NOW)).toMatch(/, Opus 5\.5, Claude, Effort high, Done$/);
 
     const none = entry("n", {
@@ -232,7 +232,7 @@ describe("Card", () => {
       }),
     );
     expect(h).not.toContain("px-glyph--effort");
-    expect(h).toContain('class="px-who__eff" data-tip="turbo">turbo<');
+    expect(h).toContain('class="px-agent__word">turbo<');
   });
 
   test("spoken name of a Spec with every detail", () => {

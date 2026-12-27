@@ -45,7 +45,7 @@ describe("Details rows at rest", () => {
         expect(dd(s, "Size")?.includes("<button")).toBe(type !== "task");
         expect(dd(s, "Skips")?.includes("<button")).toBe(type !== "spike");
         // D5: phone shows Agent and model too; Repo, Branch, Created stay desktop only.
-        expect(dd(s, "Agent and model")).toContain('aria-label="Agent and model: None"');
+        expect(dd(s, "Agent and model")).toContain('aria-label="Agent and model: No agent"');
         for (const k of ["Repo", "Branch", "Created"]) expect(dd(s, k) === null).toBe(mobile);
       }
     }
@@ -58,7 +58,7 @@ describe("Details rows at rest", () => {
     const s = html(<Details view={view} system={null} />);
     expect(dd(s, "Type")).toBe('Spec<span class="px-sr-only"> Locked in In Progress.</span>');
     expect(dd(s, "Agent and model")).toBe(
-      'None<span class="px-sr-only"> Locked in In Progress.</span>',
+      '<span class="px-agent px-agent--sm" title="No agent" data-tip="No agent"><span class="px-agent__tile" aria-hidden="true"><span class="px-avatar px-avatar--sm px-avatar--empty" aria-hidden="true"></span></span><span class="px-agent__text"><span class="px-agent__lines" aria-hidden="true"><span class="px-agent__line"><span class="px-agent__name">No agent</span></span></span></span><span class="px-sr-only">No agent</span></span><span class="px-sr-only"> Locked in In Progress.</span>',
     );
     expect(dd(s, "Priority")).toContain("<button");
   });

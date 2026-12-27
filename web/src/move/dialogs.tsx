@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "preact/hooks";
 import type { ItemView, Needs, PreconditionReport, Stage, Status } from "../api";
 import { STATUSES } from "../board/order";
 import { useBoard } from "../live";
-import { type Seg, stageLabel, statusLabel } from "../text/labels";
+import { agentLabel, type Seg, stageLabel, statusLabel } from "../text/labels";
 import { docsApprovedRows, preSegs } from "../text/pre";
 import { preFailureSegs } from "../text/rules";
 import { Assignee } from "../ui/Assignee";
@@ -178,7 +178,7 @@ export function InputDialog({
         a && <Assignee key="a" assignee={a} full term={(h) => <TermLink handle={h} />} />,
         a && (
           <p key="p" class={mobile ? "px-mv-drop" : "px-mv-drop px-mv-drop--label"}>
-            {`${a.agent.agent}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
+            {`${agentLabel(a.agent.agent)}'s assignment ends with reason dropped. The branch and its pushed commits stay.`}
           </p>
         ),
         to === "done" && needs.reason && (

@@ -9,6 +9,9 @@ export const TERM_RE = /^term_[0-9a-f-]{1,43}$/;
 
 export const label = (h: string) => `Focus terminal ${h}`;
 
+/** R10.2: `term_` + 8 chars + "…"; a handle of 13 chars or fewer shows whole. */
+export const shortHandle = (h: string) => (h.length <= 13 ? h : `${h.slice(0, 13)}…`);
+
 /** R1.3-R1.5: focus the terminal; when that fails, copy the handle with the tooltip. */
 export async function focusOrCopy(el: HTMLElement, h: string): Promise<void> {
   if (!(await focusTerminal(h))) await copyWithTip(el, h);
@@ -16,14 +19,15 @@ export async function focusOrCopy(el: HTMLElement, h: string): Promise<void> {
 
 export function TermLink({ handle }: { handle: string }) {
   return (
-    <Copyable text={handle}>
+    <Copyable text={handle} label="Copy handle" shown>
       <button
         type="button"
         class="px-link px-link--mono"
         aria-label={label(handle)}
+        title={handle}
         onClick={(e) => focusOrCopy(e.currentTarget, handle)}
       >
-        {handle}
+        {shortHandle(handle)}
       </button>
     </Copyable>
   );

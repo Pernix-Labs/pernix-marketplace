@@ -118,12 +118,7 @@ export function AssignTab(props: PartProps) {
       {open && (
         <Panel title="Current assignment" meta={`Attempt #${open.n}`}>
           <div class="px-assign__who">
-            <Assignee
-              assignee={assigneeOf(open.a)}
-              full
-              live={open.a.liveness?.state}
-              term={(h) => <TermLink handle={h} />}
-            />
+            <Assignee assignee={assigneeOf(open.a)} full live={open.a.liveness?.state} />
             <span class="px-assign__detail">{livenessLine(open.a, now)}</span>
           </div>
           <dl class="px-kvs">

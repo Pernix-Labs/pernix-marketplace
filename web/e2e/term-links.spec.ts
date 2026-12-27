@@ -42,7 +42,7 @@ test("assignment handle: focus ok shows nothing; focus fails copies with Copied"
   await signIn(page, fake, isMobile ? `/items/${v.id}` : `/items/${v.id}/assignments`);
   await page.evaluate(() => navigator.clipboard.writeText(""));
   const link = page.getByRole("button", { name: NAME, exact: true }).first();
-  await expect(link).toHaveText(HANDLE);
+  await expect(link).toHaveText(`${HANDLE.slice(0, 13)}…`);
 
   await link.click();
   await expect.poll(() => focuses(fake).length).toBe(1);
@@ -58,6 +58,17 @@ test("assignment handle: focus ok shows nothing; focus fails copies with Copied"
   await expect(page.getByText(/orca|socket|fallback|unavailable/i)).toHaveCount(0);
   await page.clock.runFor(1500);
   await expect(tip(page)).toBeHidden();
+});
+
+test("E3 copy icon shows without hover on desktop; a dispatch id's icon stays hidden", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop hover rule");
+  await signIn(page, fake, `/items/${v.id}/assignments`);
+  await expect(page.getByRole("button", { name: "Copy handle" }).first()).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("button", { name: /^Copy ctx_/ }).first()).toHaveCSS("opacity", "0");
 });
 
 test("inline-code handle in a post is the same control; prose and fenced code stay text", async ({

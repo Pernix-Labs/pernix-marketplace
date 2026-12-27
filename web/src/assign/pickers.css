@@ -1,3 +1,10 @@
 .px-pickers__notice {
   grid-column: 1 / -1;
 }
+/* One line under the picks, in the grid's own gap; the locked fields carry no helper. */
+.px-pickers__helper {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}

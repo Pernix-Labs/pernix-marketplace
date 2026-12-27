@@ -23,15 +23,27 @@ const COMMANDS = new Map<string, { cmd: string; note?: string }>([
 
 export const commandOf = (agent: string | null) => (agent ? COMMANDS.get(agent) : undefined);
 
-export type Option = { value: string; label: string; disabled?: boolean; helper?: string };
+export type Option = {
+  value: string;
+  label: string;
+  avatar?: string;
+  disabled?: boolean;
+  helper?: string;
+};
 
 export function options(agents: AgentEntryView[]): Option[] {
   const ok = agents
     .filter((a) => COMMANDS.has(a.name))
-    .map((a) => ({ value: a.name, label: agentLabel(a.name) }));
+    .map((a) => ({ value: a.name, label: agentLabel(a.name), avatar: a.name }));
   const codex = agents
     .filter((a) => a.name === "codex")
-    .map((a) => ({ value: a.name, label: a.label, disabled: true, helper: CODEX_WHY }));
+    .map((a) => ({
+      value: a.name,
+      label: agentLabel(a.name),
+      avatar: a.name,
+      disabled: true,
+      helper: CODEX_WHY,
+    }));
   return [...ok, ...codex];
 }
 

@@ -338,12 +338,13 @@ test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", asy
     if (isMobile(page)) await showStatus(page, e.status);
     const card = col(page, e.status).locator(`.px-card[data-id="${e.id}"]`);
     await expect(card).toBeVisible();
-    const dot = card.locator(".px-who__dot");
+    const dot = card.locator(".px-agent__dot");
     if (state === "unknown") {
       await expect(dot).toHaveCount(0);
       await expect(card.locator(".px-card__link")).not.toHaveAccessibleName(/unknown/);
     } else {
-      await expect(dot).toHaveClass(`px-who__dot px-who__dot--${state}`);
+      await expect(dot).toHaveClass(`px-agent__dot px-agent__dot--${state}`);
+      await expect(dot).toHaveCSS("width", "10px");
       await expect(card.locator(".px-card__link")).toHaveAccessibleName(
         new RegExp(`, ${state}(, .*)?, ${LABEL[e.status]}$`),
       );
@@ -421,8 +422,8 @@ test("card name states each fact once; the agent and the pips add no text of the
   for (const [id, name, visible, pips] of want) {
     if (isMobile(page)) await showStatus(page, "in-progress");
     await expect(card(id).locator(".px-card__link")).toHaveAccessibleName(name);
-    if (visible) await expect(card(id).locator(".px-who__name")).toHaveText(visible);
-    else await expect(card(id).locator(".px-who")).toHaveCount(0);
+    if (visible) await expect(card(id).locator(".px-agent__name")).toHaveText(visible);
+    else await expect(card(id).locator(".px-agent, .px-who")).toHaveCount(0);
     const p = card(id).locator(".px-pips");
     if (pips) await expect(p.locator(".px-pip")).toHaveCount(4);
     else await expect(p).toHaveCount(0);
@@ -444,8 +445,8 @@ for (const scheme of ["light", "dark"] as const)
       document.documentElement.style.setProperty("zoom", "2");
     });
     const letters = page.locator(".px-card [data-i]");
-    // codex C, You Y, and R D C T on each of the two spec cards.
-    await expect(letters).toHaveCount(10);
+    // You Y, and R D C T on each of the two spec cards (codex has its logo, no letter).
+    await expect(letters).toHaveCount(9);
     const shown = await letters.evaluateAll((els) =>
       els.map((el) => {
         const b = getComputedStyle(el, "::before");

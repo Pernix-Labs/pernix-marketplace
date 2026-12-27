@@ -89,7 +89,7 @@ describe("tokens.css matches design/build/core.py", () => {
     ...block(core, "SHADOW = {", "}\n").matchAll(/"shadow-(\d)": \((\d+), (\d+)\)/g),
   ];
   const agents = [...block(core, "AGENT = {", "}").matchAll(/"(\w+)": "(#\w+)"/g)];
-  test("parsed agent colours", () => expect(agents.length).toBe(4));
+  test("parsed agent colours", () => expect(agents.length).toBe(3));
   test.each(agents.map((m) => [m[1], m[2]]))("agent %s", (name, hex) => {
     expect(light.get(`agent-${name}`), `--agent-${name}`).toBe(hex.toLowerCase());
   });

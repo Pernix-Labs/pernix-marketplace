@@ -264,7 +264,7 @@ test.describe("in progress edit shows locks and assigned banner", () => {
   const AGENT = { agent: { handle: "claude-1", agent: "claude", model: "opus" } };
   const assigned = base({ status: "in-progress", assignee: AGENT });
   const assignedBanner = (page: Page) =>
-    page.locator(".px-banner").filter({ hasText: "Assigned to claude" });
+    page.locator(".px-banner").filter({ hasText: "Assigned to Claude" });
   const lockIcon = (page: Page, label: string) =>
     page.locator(".px-field", { has: field(page, label) }).locator(".px-field__box .px-icon");
 

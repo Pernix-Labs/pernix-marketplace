@@ -4,6 +4,7 @@ import { useLive } from "../live";
 import type { Seg } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { Button } from "../ui/Button";
+import type { DialogSize } from "../ui/Dialog";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Segs } from "../ui/TermLink";
@@ -12,6 +13,8 @@ import { Textarea } from "../ui/Textarea";
 export type ConfirmProps = {
   title: string;
   body: ComponentChildren;
+  /** Dialog width; `sm` when the caller does not pass one. */
+  size?: DialogSize;
   confirm: string;
   busyLabel: string;
   tone: "primary" | "danger";
@@ -49,7 +52,7 @@ export function Confirm(p: ConfirmProps) {
     !p.busy && !p.blocked && (writable || p.local) && (!p.reason || reason.trim() !== "");
   return (
     <Overlay
-      size="sm"
+      size={p.size ?? "sm"}
       title={p.title}
       summary={p.body}
       onClose={p.onClose}

@@ -1,6 +1,6 @@
 import type { DocGate, ItemView, Pre, Until } from "../api";
 import { KINDS } from "../board/Card";
-import { docLabel, idSeg, type Seg, segsText, untilLabel } from "./labels";
+import { agentModel, docLabel, idSeg, type Seg, segsText, untilLabel } from "./labels";
 import { assertNever } from "./never";
 import type { RuleCtx } from "./rules";
 
@@ -84,7 +84,7 @@ export function preText(p: Pre, ctx: RuleCtx = {}): string {
       const a = ctx.item?.assignee;
       if (a === "human") return "An assignee: you";
       return a && typeof a === "object"
-        ? `An assignee: ${a.agent.agent} · ${a.agent.model}`
+        ? `An assignee: ${agentModel(a.agent.agent, a.agent.model)}`
         : "An assignee";
     }
     case "start-edges":
