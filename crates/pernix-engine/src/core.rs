@@ -4324,47 +4324,43 @@ impl Core {
         }
     }
 
-    /// Wait-permission D13: keeps the last wait of each dispatch in `waited`, then writes one
-    /// start-blocked line for each remembered dispatch whose worker row turned `failed`. A
-    /// dispatch never seen waiting writes nothing.
+    /// Wait-permission D13: a dispatch that turns `failed` while still waiting, or right after
+    /// the last observation showed it waiting, gets one start-blocked line. `last_wait` then
+    /// keeps only the dispatches still waiting whose worker row is live; an answered wait or a
+    /// dispatch that left the worker list is dropped. A dispatch never seen waiting writes nothing.
     fn failed_waits(&mut self, p: &Published, waited: &[ItemId], now: Millis) {
+        let mut waiting = HashMap::new();
         for &id in waited {
             for w in self.waits.of(id) {
                 if let Some(d) = w.wait.dispatch {
-                    self.last_wait.insert(d, (id, w.wait.clone()));
+                    waiting.insert(d, (id, w.wait.clone()));
                 }
             }
         }
-        if self.last_wait.is_empty() {
-            return;
-        }
+        let mut seen = std::mem::take(&mut self.last_wait);
+        seen.extend(waiting.iter().map(|(d, v)| (*d, v.clone())));
         let mut failed = Vec::new();
         for r in p.snap.workers.rows.iter() {
             let Ok(d) = pernix_model::text::parse_dispatch_id(&r.dispatch_id) else {
                 continue;
             };
-            if !self.last_wait.contains_key(&d) {
+            let Some((id, w)) = seen.remove(&d) else {
                 continue;
-            }
+            };
             match liveness::dispatch_health(r) {
                 Some(pernix_model::DispatchHealth::Failed) => {
                     let reason = r.dispatch_status.as_deref().unwrap_or("failed");
-                    failed.push((d, Box::<str>::from(reason)));
+                    failed.push((d, id, w, Box::<str>::from(reason)));
                 }
-                // Lost or completed: it can no longer fail as a start.
-                Some(_) => {
-                    self.last_wait.remove(&d);
+                None if r.dispatch_status.as_deref() != Some("completed")
+                    && waiting.contains_key(&d) =>
+                {
+                    self.last_wait.insert(d, (id, w));
                 }
-                None if r.dispatch_status.as_deref() == Some("completed") => {
-                    self.last_wait.remove(&d);
-                }
-                None => {}
+                _ => {}
             }
         }
-        for (d, reason) in failed {
-            let Some((id, w)) = self.last_wait.remove(&d) else {
-                continue;
-            };
+        for (d, id, w, reason) in failed {
             let line = pernix_model::StartBlockedLine {
                 key: start_key(id, d.as_str()),
                 at: now,

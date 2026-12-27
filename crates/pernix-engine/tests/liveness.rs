@@ -892,6 +892,25 @@ fn observations_write_nothing() {
             vec![agent_row(pane, "idle", Some(true))],
         ));
         assert!(before == snap(&core), "a wait wrote");
+        // An answered wait, then the dispatch fails: no start-blocked line (wait-permission D13).
+        let waiting = vec![term(H1, pane, "pty1", Some(NOW))];
+        core.observe_orca(&live(
+            waiting.clone(),
+            vec![worker(&d(1), Some(H1))],
+            vec![agent_row(pane, "idle", Some(true))],
+        ));
+        core.observe_orca(&live(
+            waiting.clone(),
+            vec![worker(&d(1), Some(H1))],
+            vec![agent_row(pane, "idle", None)],
+        ));
+        let mut w = worker(&d(1), Some(H1));
+        w.dispatch_status = Some("failed".into());
+        core.observe_orca(&live(waiting, vec![w], vec![]));
+        assert!(
+            before == snap(&core),
+            "an answered wait then a failure wrote"
+        );
     }
     // A failed dispatch never seen waiting writes nothing (wait-permission D13).
     let env = Env::new();
