@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use pernix_model::wire::{ConsultFileView, ConsultLive, ConsultSessionView, ConsultTurnView};
 use pernix_model::{
     Actor, AgentRole, ConsultId, ConsultLine, ConsultPost, FailReason, Handle, IdemKey, Item,
-    ItemId, MachineName, Millis, RuleError, TurnOutcome,
+    ItemId, MachineName, Millis, RoleAgent, RuleError, TurnOutcome,
 };
 use pernix_orca::Snapshot;
 use pernix_rules::consult::{AgentRow, Live, RowState, live, turn_end};
@@ -28,6 +28,9 @@ struct Term {
     id: ConsultId,
     turn: u32,
     terminal: Handle,
+    /// Expert name and agent of the `started` line (wait-permission D7, D12).
+    name: Box<str>,
+    agent: RoleAgent,
     /// The asker's terminal (D16 4); None for a human asker.
     asker: Option<Handle>,
     sent_at: Option<Millis>,
@@ -37,6 +40,16 @@ struct Term {
     waiting_since: Option<Millis>,
     /// The item is sealed: never an open turn, its terminal is closed (review R2-1).
     sealed: bool,
+}
+
+/// One open consultation turn (`Consults::open_turns`).
+pub struct OpenTurn<'a> {
+    pub item: ItemId,
+    pub id: ConsultId,
+    pub terminal: Handle,
+    pub name: &'a str,
+    pub agent: &'a RoleAgent,
+    pub waiting_since: Option<Millis>,
 }
 
 /// What the watch asks the core to do.
@@ -191,6 +204,8 @@ impl Consults {
                 by,
                 machine: m,
                 terminal,
+                name,
+                agent,
                 ..
             } = l
             else {
@@ -217,6 +232,8 @@ impl Consults {
                 id,
                 turn,
                 terminal: *terminal,
+                name: name.clone(),
+                agent: *agent,
                 asker: match by {
                     Actor::Agent(a) => Some(a.handle),
                     Actor::Human | Actor::System => None,
@@ -244,6 +261,21 @@ impl Consults {
     fn set_open(&self) {
         let open = self.terms.iter().any(|t| t.ended.is_none() && !t.sealed);
         self.open.store(open, Ordering::Release);
+    }
+
+    /// Open turns on this machine, with since when each waits (wait-permission D5 3).
+    pub fn open_turns(&self) -> impl Iterator<Item = OpenTurn<'_>> {
+        self.terms
+            .iter()
+            .filter(|t| t.ended.is_none() && !t.sealed)
+            .map(|t| OpenTurn {
+                item: t.item,
+                id: t.id,
+                terminal: t.terminal,
+                name: &t.name,
+                agent: &t.agent,
+                waiting_since: t.waiting_since,
+            })
     }
 
     /// The oldest waiting open turn of `item` (D6a 5a).
