@@ -4329,8 +4329,15 @@ impl Core {
     /// keeps only the dispatches still waiting whose worker row is live; an answered wait or a
     /// dispatch that left the worker list is dropped. A dispatch never seen waiting writes nothing.
     fn failed_waits(&mut self, p: &Published, waited: &[ItemId], now: Millis) {
+        // Current waits of every item that can hold one, not only the changed ones in `waited`:
+        // an unchanged wait stays remembered.
+        let mut items: Vec<ItemId> = self.open.iter().map(|o| o.item).collect();
+        items.extend(waited.iter().copied());
+        items.extend(self.last_wait.values().map(|(id, _)| *id));
+        items.sort_unstable();
+        items.dedup();
         let mut waiting = HashMap::new();
-        for &id in waited {
+        for id in items {
             for w in self.waits.of(id) {
                 if let Some(d) = w.wait.dispatch {
                     waiting.insert(d, (id, w.wait.clone()));

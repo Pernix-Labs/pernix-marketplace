@@ -912,6 +912,35 @@ fn observations_write_nothing() {
             "an answered wait then a failure wrote"
         );
     }
+    // The same wait on two ticks, then the dispatch fails: one start-blocked line (D13).
+    {
+        let env = Env::new();
+        let mut core = env.core();
+        started(&mut core, "a", 1, H1);
+        let pane = "tab1:leaf1";
+        let waiting = vec![term(H1, pane, "pty1", Some(NOW))];
+        for _ in 0..2 {
+            core.observe_orca(&live(
+                waiting.clone(),
+                vec![worker(&d(1), Some(H1))],
+                vec![agent_row(pane, "idle", Some(true))],
+            ));
+        }
+        let mut w = worker(&d(1), Some(H1));
+        w.dispatch_status = Some("failed".into());
+        core.observe_orca(&live(waiting, vec![w], vec![]));
+        let mut files = Vec::new();
+        tree(&env.s.root, &mut files);
+        let lines: usize = files
+            .iter()
+            .filter(|f| f.0.ends_with("starts.jsonl"))
+            .map(|f| f.1.split(|&b| b == b'\n').filter(|l| !l.is_empty()).count())
+            .sum();
+        assert_eq!(
+            lines, 1,
+            "a wait seen on two ticks then a failure wrote no line"
+        );
+    }
     // A failed dispatch never seen waiting writes nothing (wait-permission D13).
     let env = Env::new();
     let mut core = env.core();
