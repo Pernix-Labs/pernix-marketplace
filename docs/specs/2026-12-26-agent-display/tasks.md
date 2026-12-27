@@ -159,7 +159,7 @@ roots: 1, 3
   - Acceptance: TC4 card part, TC8 board part.
   - Gate: web gate; vitest `src/board/board.test.tsx`; e2e `card-tips board live`.
 
-- [ ] 7 E2 fields: names, locked text, helper line, option tiles
+- [x] 7 E2 fields: names, locked text, helper line, option tiles
   - Deps: 1
   - Files: web/src/assign/Pickers.tsx, web/src/assign/matrix.ts, web/src/assign/matrix.test.ts, web/src/assign/pickers.css, web/src/system/experts.css, web/src/ui/Select.tsx, web/src/ui/Menu.tsx, web/src/system/foreman.ts, web/src/system/foreman.test.tsx, web/e2e/pickers.spec.ts, web/e2e/experts.spec.ts, web/e2e/choose-agent.spec.ts
   - Agent: claude:claude-haiku-5-5:high
