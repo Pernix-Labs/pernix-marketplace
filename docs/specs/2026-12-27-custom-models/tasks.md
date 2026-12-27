@@ -170,7 +170,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-cli` (lib tests, `--test` targets touching `settings`, `agents`, `expert`), test env of All tasks.
   - Acceptance: listed commands work against the fake daemon of the existing harness; tests green.
 
-- [ ] 6.2 CLI: OpenCode start with model, name check, quoting
+- [x] 6.2 CLI: OpenCode start with model, name check, quoting
   - Deps: 4, 5
   - Files: crates/pernix-cli/src/lib.rs, crates/pernix-cli/src/start.rs, crates/pernix-cli/src/role.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/src/opencode_check.rs, crates/pernix-cli/tests/role_start.rs, crates/pernix-cli/tests/item_start.rs
   - Agent: claude:claude-haiku-5-5:high
