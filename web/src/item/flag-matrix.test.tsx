@@ -644,7 +644,8 @@ describe("agent waits: the notice rows (wait-permission D19)", () => {
     const got = page(v);
     expect(got.notice.startsWith("An agent waits for you")).toBe(true);
     expect(got.notice).toContain("Architect waits for your permission since 11:54 · ");
-    expect(got.notice.endsWith(END)).toBe(true);
+    // D6 limits read as a visible line after the closing line, not only as a tooltip.
+    expect(got.notice).toContain(`${END}Not shown: workers started by another worker`);
     expect(got.offered).not.toContain("Open assignments");
     expect(got.text).not.toContain("The agent waits for your input in its terminal.");
     const html = renderToString(<Notice view={v} mobile={false} />);
