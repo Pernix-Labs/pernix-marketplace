@@ -227,7 +227,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests: none here; task 9 proves it end to end.
   - Gate: Rust gates, crates `pernix-engine`, `pernix-api`.
 
-- [ ] 9 Daemon integration test, CLI show, architecture doc
+- [x] 9 Daemon integration test, CLI show, architecture doc
   - Deps: 5, 8
   - Files: crates/pernix-daemon/tests/waits.rs, crates/pernix-orca/src/bin/fake-orca.rs, docs/architecture/assignee-start.md
   - Agent: claude:claude-opus-5-5:medium
