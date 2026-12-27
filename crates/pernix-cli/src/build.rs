@@ -1300,6 +1300,7 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
                 &CommandKind::SubmitDoc { doc: s.doc },
                 vec![],
             ));
+            p.shape = Shape::Submit;
         }
         D::Approve(a) => {
             // P5 `Via` consistency: claim-less callers approve as `cli` (R6.3).

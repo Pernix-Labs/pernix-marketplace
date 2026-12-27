@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::actor::Actor;
+use crate::docs::DocKind;
 use crate::history::Channel;
 use crate::id::ProjectEventId;
 use crate::role_agent::AgentRole;
@@ -46,6 +47,9 @@ pub enum ExpertAssignLine {
         /// The computer of a global expert; absent for a project expert.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         computer: Option<MachineName>,
+        /// Absent: not required (required-consult D1).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
     },
     /// `from` is the expert the row held before; the row moves to `expert`.
     Changed {
@@ -65,6 +69,12 @@ pub enum ExpertAssignLine {
         /// The computer of a global expert; absent for a project expert.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         computer: Option<MachineName>,
+        /// Absent: not required (required-consult D1).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
+        /// The mark the row had before this line (for History).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        was_required: bool,
     },
     Unassigned {
         key: IdemKey,
@@ -74,6 +84,34 @@ pub enum ExpertAssignLine {
         expert: ProjectEventId,
         name: Box<str>,
     },
+    /// The record of a doc approved while a required expert had no answer (required-consult D6).
+    /// It carries the approval's key. The names are kept, so later changes do not alter it.
+    ApprovedWithout {
+        key: IdemKey,
+        at: Millis,
+        by: Actor,
+        channel: Channel,
+        doc: DocKind,
+        experts: Vec<MissingExpert>,
+    },
+}
+
+/// An expert a doc waits for without an answer, with the name it had (required-consult D4).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingExpert {
+    pub expert: ProjectEventId,
+    pub name: Box<str>,
+}
+
+/// The experts one doc waits for without an answer, of the item view (required-consult D4).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingExperts {
+    pub doc: DocKind,
+    pub experts: Vec<MissingExpert>,
 }
 
 /// The body of `POST /api/items/{id}/experts` (D2): what the caller asks. pernixd fills the
@@ -89,11 +127,17 @@ pub enum ExpertAssignPost {
     Assign {
         expert: ProjectEventId,
         part: ItemPart,
+        /// Absent: not required (required-consult R1.1).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
     },
     Change {
         from: ProjectEventId,
         to: ProjectEventId,
         part: ItemPart,
+        /// Absent: keep the mark the row has (required-consult R1.2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        required: Option<bool>,
     },
     Unassign {
         expert: ProjectEventId,
@@ -144,6 +188,9 @@ pub struct AssignedExpert {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub computer: Option<Box<str>>,
     pub asked: ExpertAsked,
+    pub required: bool,
+    /// An answered question to this expert on the item, any part (required-consult Q1).
+    pub answered: bool,
 }
 
 /// The word of the item that matched an expert, and whether the title or the description holds

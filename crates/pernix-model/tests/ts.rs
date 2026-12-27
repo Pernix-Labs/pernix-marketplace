@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::AiHelpSet;
 use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
-use pernix_model::expert_assign::ItemExperts;
+use pernix_model::expert_assign::{ItemExperts, MissingExperts};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
 use pernix_model::wire::ExpertLookup;
@@ -113,6 +113,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ExpertDraft,
         ExpertAvailability,
         ItemExperts,
+        MissingExperts,
     );
     all!(ExpertLookup<'static>);
     let dir = root.join(API);
@@ -602,8 +603,14 @@ fn generated_types_additive() {
     // p119 P1 appends `needsQa?` and `spike?` after it, it_59e90fcbf6 `roleAgents?`.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, };"
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, "
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
+        "{item:?}"
+    );
+    // required-consult D4: `ItemView.missingExperts?` comes last, after its doc comment.
+    assert!(
+        item.iter()
+            .any(|l| l == "missingExperts?: Array<MissingExperts>, };"),
         "{item:?}"
     );
     // Review F8: `CreateItem.autoApprove` may be absent, as serde accepts and as `autoMerge`.
@@ -698,7 +705,7 @@ fn generated_types_additive() {
         // p119 P1 appends the QA declaration and Spike members after them.
         (
             "Op.ts",
-            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, } } | { "expert-unassigned": { expert: string, name: string, } };"#,
+            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } };"#,
         ),
         (
             "RuleError.ts",

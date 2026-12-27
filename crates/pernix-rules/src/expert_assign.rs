@@ -3,8 +3,9 @@
 
 use pernix_model::text::{MachineName, ModelName};
 use pernix_model::{
-    Actor, ExpertAssignLine, ExpertAssignPost, Item, ItemPart, ItemType, Millis, ProjectEventId,
-    RuleError, Stage, SuggestReason, SuggestedExpert,
+    Actor, AssignedExpert, DocGate, DocKind, ExpertAssignLine, ExpertAssignPost, Item, ItemPart,
+    ItemType, Millis, MissingExpert, MissingExperts, ProjectEventId, RuleError, Stage,
+    SuggestReason, SuggestedExpert,
 };
 
 /// Words that never make a suggestion (D9).
@@ -28,6 +29,8 @@ pub struct Row {
     pub at: Millis,
     /// The computer of a global expert, as its last line stored it (D4).
     pub computer: Option<MachineName>,
+    /// The mark of the line that set the row (required-consult D1).
+    pub required: bool,
 }
 
 /// A live expert the caller found, project or global: id, name, "Ask it about", agent unit.
@@ -43,7 +46,8 @@ fn line_key(l: &ExpertAssignLine) -> (Millis, &str) {
     match l {
         ExpertAssignLine::Assigned { at, key, .. }
         | ExpertAssignLine::Changed { at, key, .. }
-        | ExpertAssignLine::Unassigned { at, key, .. } => (*at, key.as_str()),
+        | ExpertAssignLine::Unassigned { at, key, .. }
+        | ExpertAssignLine::ApprovedWithout { at, key, .. } => (*at, key.as_str()),
     }
 }
 
@@ -64,6 +68,7 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                 model,
                 part,
                 computer,
+                required,
                 ..
             } => {
                 rows.retain(|r| r.expert != *expert);
@@ -76,6 +81,7 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                     by: *by,
                     at: *at,
                     computer: *computer,
+                    required: *required,
                 });
             }
             ExpertAssignLine::Changed {
@@ -88,6 +94,7 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                 model,
                 part,
                 computer,
+                required,
                 ..
             } => {
                 rows.retain(|r| r.expert != *from && r.expert != *expert);
@@ -100,12 +107,49 @@ pub fn fold(lines: &[ExpertAssignLine]) -> Vec<Row> {
                     by: *by,
                     at: *at,
                     computer: *computer,
+                    required: *required,
                 });
             }
             ExpertAssignLine::Unassigned { expert, .. } => rows.retain(|r| r.expert != *expert),
+            ExpertAssignLine::ApprovedWithout { .. } => {}
         }
     }
     rows
+}
+
+/// Whether `part` is `doc`'s part, or the whole item (required-consult D4).
+fn covers(part: ItemPart, doc: DocKind) -> bool {
+    match part {
+        ItemPart::Whole => true,
+        ItemPart::Requirements => doc == DocKind::Requirements,
+        ItemPart::Design => doc == DocKind::Design,
+        ItemPart::TestCases => doc == DocKind::TestCases,
+        ItemPart::Tasks => doc == DocKind::Tasks,
+    }
+}
+
+/// Per doc that waits for approval (gate `pending-review`): the required experts of that doc,
+/// unanswered (required-consult D4). A row's state does not matter (R3.10). Docs in gate order.
+pub fn missing(item: &Item, assigned: &[AssignedExpert]) -> Vec<MissingExperts> {
+    let Some(docs) = item.docs.as_deref() else {
+        return Vec::new();
+    };
+    DocKind::ALL
+        .into_iter()
+        .zip(docs.iter())
+        .filter(|(_, state)| state.gate == DocGate::PendingReview)
+        .filter_map(|(doc, _)| {
+            let experts: Vec<MissingExpert> = assigned
+                .iter()
+                .filter(|a| a.required && !a.answered && covers(a.part, doc))
+                .map(|a| MissingExpert {
+                    expert: a.expert,
+                    name: a.name.clone(),
+                })
+                .collect();
+            (!experts.is_empty()).then_some(MissingExperts { doc, experts })
+        })
+        .collect()
 }
 
 /// The parts an item has (R1.2, D12): Whole item always; Spec adds the four doc parts, Test
@@ -168,7 +212,7 @@ pub fn check(
         name: name_of(id).into(),
     };
     match *post {
-        ExpertAssignPost::Assign { expert, part } => {
+        ExpertAssignPost::Assign { expert, part, .. } => {
             if !live.iter().any(|(e, _)| *e == expert) {
                 return Err(RuleError::ExpertRemoved);
             }
@@ -179,7 +223,7 @@ pub fn check(
                 return Err(RuleError::PartNotOnItem);
             }
         }
-        ExpertAssignPost::Change { from, to, part } => {
+        ExpertAssignPost::Change { from, to, part, .. } => {
             if !assigned(from) {
                 return Err(not_assigned(from));
             }

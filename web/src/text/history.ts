@@ -264,16 +264,22 @@ export function opText(op: Op, item: ItemView): string {
     return `Start request cancelled${why(op["start-request-cancelled"].reason)}`;
   if ("dag" in op) return "DAG updated";
   if ("expert-assigned" in op) {
-    const { name, part } = op["expert-assigned"];
-    return `assigned ${name} to ${partLabel(part)}`;
+    const { name, part, required } = op["expert-assigned"];
+    return `assigned ${name} to ${partLabel(part)}${required ? ", required" : ""}`;
   }
   if ("expert-changed" in op) {
-    const { from, fromName, expert, name, part } = op["expert-changed"];
+    const { from, fromName, expert, name, part, required, wasRequired } = op["expert-changed"];
+    const mark = markText(!!required, !!wasRequired);
     return from === expert
-      ? `changed ${name} to ${partLabel(part)}`
-      : `replaced ${fromName} with ${name} on ${partLabel(part)}`;
+      ? `changed ${name} to ${partLabel(part)}${mark}`
+      : `replaced ${fromName} with ${name} on ${partLabel(part)}${mark}`;
   }
   if ("expert-unassigned" in op) return `unassigned ${op["expert-unassigned"].name}`;
+  if ("doc-approved-without" in op) {
+    const { doc, experts } = op["doc-approved-without"];
+    const names = andList(experts.map((e) => e.name));
+    return `approved the ${docLabel(doc).toLowerCase()} without an answer from ${names}`;
+  }
   if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
   if ("spike-report" in op) return "Spike report attached";
   if ("spike-accepted" in op) {
@@ -299,6 +305,17 @@ export function opText(op: Op, item: ItemView): string {
     return `${once ? "This start's" : "Item"} ${roleAgentText(role, to)}${q}`;
   }
   return assertNever(op, "Changed");
+}
+
+/** "A", "A and B", "A, B and C". */
+export function andList(xs: string[]): string {
+  return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+}
+
+/** The mark's change in History (design "Texts"); none when the mark stays. */
+function markText(required: boolean, was: boolean): string {
+  if (required === was) return "";
+  return required ? ", now required" : ", no longer required";
 }
 
 /** Part of an expert assignment as the History and lists say it (design "Texts"). */

@@ -3,6 +3,7 @@ import { useRef, useState } from "preact/hooks";
 import type { Applied, DocKind, EventView, ItemView } from "../api";
 import { KINDS } from "../board/Card";
 import { action, command, item } from "../client/routes";
+import { MissingNote } from "../item/MissingNote";
 import { part } from "../item/panels";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
@@ -265,7 +266,12 @@ export function DocHead({
           error={ask.error}
           onConfirm={sendAsk}
           onClose={() => setAsk(null)}
-        />
+        >
+          <MissingNote
+            list={view.missingExperts?.filter((m) => m.doc === ask.doc)}
+            mobile={mobile}
+          />
+        </mod.Confirm>
       )}
     </div>
   );

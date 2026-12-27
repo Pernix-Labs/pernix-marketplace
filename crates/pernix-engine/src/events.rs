@@ -10,12 +10,12 @@ use pernix_model::wire::{
     ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
 };
 use pernix_model::{
-    ActorRef, Channel, Handle, Item, ItemId, Millis, Op, ProjectKey, ThreadId, note,
+    ActorRef, Channel, Handle, Item, ItemId, Millis, MissingExpert, Op, ProjectKey, ThreadId, note,
 };
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
 
-use crate::kind::{kind, summary};
+use crate::kind::{kind, submitted_missing, summary};
 
 /// Ring and broadcast capacity.
 pub const RING_CAP: usize = 2048;
@@ -181,25 +181,27 @@ pub fn view<'a>(
     boot: u64,
     parts: &'a mut Parts,
 ) -> EventView<'a> {
-    view_in(item, ix, group(item, ix), pos, boot, parts)
+    view_in(item, ix, group(item, ix), pos, boot, &[], parts)
 }
 
-/// `view` with the event's `group` already known.
+/// `view` with the event's `group` already known. `missing`: the required experts without an
+/// answer that a `doc-submitted` line names (required-consult D8); empty for every other event.
 pub fn view_in<'a>(
     item: &'a Item,
     ix: usize,
     group: u16,
     pos: u64,
     boot: u64,
+    missing: &[MissingExpert],
     parts: &'a mut Parts,
 ) -> EventView<'a> {
     let ev = &item.history.as_slice()[ix];
-    summary(
-        item,
-        &item.history.as_slice()[..ix],
-        &ev.op,
-        &mut parts.summary,
-    );
+    match &ev.op {
+        Op::DocSubmitted(doc) if !missing.is_empty() => {
+            submitted_missing(item, *doc, missing, &mut parts.summary);
+        }
+        op => summary(item, &item.history.as_slice()[..ix], op, &mut parts.summary),
+    }
     parts.read.clear();
     let cr = match &ev.op {
         Op::ChangesRequested { submission, .. } => item
@@ -291,6 +293,16 @@ impl EventLog {
 
     /// Encodes history event `ix` of `item` once, pushes it to the ring and broadcasts it; returns `(pos, meta, frame)`.
     pub fn append(&mut self, item: &Item, ix: usize) -> (u64, Meta, Bytes) {
+        self.append_with(item, ix, &[])
+    }
+
+    /// `append` of a `doc-submitted` whose line names `missing` (required-consult D8).
+    pub fn append_with(
+        &mut self,
+        item: &Item,
+        ix: usize,
+        missing: &[MissingExpert],
+    ) -> (u64, Meta, Bytes) {
         let pos = self.next;
         let audience = audience(item, ix);
         let ev = &item.history.as_slice()[ix];
@@ -305,7 +317,15 @@ impl EventLog {
             audience,
             at: ev.at,
         };
-        let v = view(item, ix, pos, self.boot, &mut self.parts);
+        let v = view_in(
+            item,
+            ix,
+            meta.id.group,
+            pos,
+            self.boot,
+            missing,
+            &mut self.parts,
+        );
         let frame = encode(self.boot, pos, &v);
         let out = frame.clone();
         self.push(Ev {
