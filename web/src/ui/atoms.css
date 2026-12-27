@@ -130,7 +130,7 @@
 }
 .px-avatar--other {
   background: var(--sunken);
-  border: 1px solid var(--control);
+  border: 1px solid var(--border);
   color: var(--ink-2);
 }
 .px-avatar--opencode {
@@ -167,6 +167,7 @@
   min-width: 0;
 }
 .px-agent--md {
+  align-items: flex-start;
   gap: 8px;
 }
 .px-agent__tile {
@@ -176,18 +177,18 @@
 }
 .px-agent__dot {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
+  right: -4px;
+  bottom: -4px;
   box-sizing: border-box;
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
   border: 2px solid var(--surface);
   border-radius: 50%;
   background: var(--positive-600);
 }
 .px-agent__dot--idle {
-  border-color: var(--ink-3);
   background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
 }
 .px-agent__dot--blocked {
   background: var(--caution-600);
@@ -253,6 +254,9 @@
 }
 .px-agent--planned .px-agent__name,
 .px-agent--planned .px-agent__word {
+  color: var(--ink-2);
+}
+.px-agent:has(.px-avatar--empty) .px-agent__name {
   color: var(--ink-2);
 }
 .px-agent__handle {

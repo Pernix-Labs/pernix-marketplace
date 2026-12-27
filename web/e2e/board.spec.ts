@@ -344,6 +344,7 @@ test("liveness dot per state on agent cards; none for unknown (R4.1, DV11)", asy
       await expect(card.locator(".px-card__link")).not.toHaveAccessibleName(/unknown/);
     } else {
       await expect(dot).toHaveClass(`px-agent__dot px-agent__dot--${state}`);
+      await expect(dot).toHaveCSS("width", "10px");
       await expect(card.locator(".px-card__link")).toHaveAccessibleName(
         new RegExp(`, ${state}(, .*)?, ${LABEL[e.status]}$`),
       );

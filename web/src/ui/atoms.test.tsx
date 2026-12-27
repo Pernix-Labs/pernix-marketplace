@@ -179,7 +179,9 @@ describe("Assignee", () => {
   test("dot colours come from the design tokens", () => {
     const css = readFileSync(new URL("./atoms.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.px-agent__dot \{[^}]*background: var\(--positive-600\)/);
-    expect(css).toMatch(/\.px-agent__dot--idle \{\s*border-color: var\(--ink-3\)/);
+    expect(css).toMatch(
+      /\.px-agent__dot--idle \{[^}]*box-shadow: inset 0 0 0 1\.5px var\(--ink-2\)/,
+    );
     expect(css).toMatch(/\.px-agent__dot--blocked \{\s*background: var\(--caution-600\)/);
     expect(css).toMatch(/\.px-agent__dot--gone \{\s*background: var\(--negative-600\)/);
   });
