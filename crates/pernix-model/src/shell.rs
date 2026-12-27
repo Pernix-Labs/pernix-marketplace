@@ -32,6 +32,7 @@ pub fn shell_word(s: &str, windows: bool) -> Result<String, ShellRefused> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn word_round_trips_through_sh() {
         for name in [
@@ -49,6 +50,10 @@ mod tests {
                 .expect("/bin/sh");
             assert_eq!(String::from_utf8_lossy(&out.stdout), name, "{word}");
         }
+    }
+
+    #[test]
+    fn windows_refuses_a_word_with_a_space() {
         assert_eq!(shell_word("a b", true), Err(ShellRefused));
     }
 }

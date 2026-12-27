@@ -158,7 +158,8 @@ impl<const N: usize> Fingerprint for InlineStr<N> {
 }
 impl Fingerprint for ModelName {
     fn write(&self, h: &mut Fnv) {
-        self.as_str().write(h);
+        // The token in every scope: the same command gets the same fingerprint.
+        pernix_model::models::stored(|| self.as_str()).write(h);
     }
 }
 impl Fingerprint for GitSha {
