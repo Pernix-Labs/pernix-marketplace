@@ -1831,7 +1831,10 @@ impl Watch {
         let terms = Arc::clone(&self.terms);
         let wants =
             |k: &Key| for_key(k, m, &terms) && (subscribed(k, m) || board_now(k, m, index, e));
-        self.send_live(m.id, frame, now, |_, k| wants(k));
+        let id = m.id;
+        self.send_live(id, frame, now, |_, k| {
+            wants(k) && !k.is_delivered(id.item, &id.key, id.group)
+        });
         let (id, live) = (m.id, &self.live);
         let mut ops = Vec::new();
         let mut opened = false;

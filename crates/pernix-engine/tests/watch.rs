@@ -2889,7 +2889,7 @@ fn answered_wait_dropped_at_drain() {
 }
 
 /// D16, D17 (R8.2, R9.3): the same question seen again after a pernixd restart owes once and
-/// drains as one line.
+/// drains as one line; once acked, a live foreman stream gets it no more.
 #[test]
 fn same_wait_twice_owes_once() {
     let env = Env::new();
@@ -2913,5 +2913,23 @@ fn same_wait_twice_owes_once() {
     assert_eq!(got[0]["detail"]["wait"]["wait"]["terminal"], PZ_A);
     env.tick();
     wt_orca(&mut core, Some(5));
+    assert!(wt_owed(&core).is_empty());
+    // Acked before this restart: a live foreman stream gets nothing for the same question.
+    drop(core);
+    let mut core = env.core(&main, "data", "alice");
+    env.tick();
+    let row = term(PZ_FM, PZ_FM, PZ_FM, "wt");
+    let a = WatchArgs {
+        board: BoardArg::Set(BoardQuery::default()),
+        ..WatchArgs::default()
+    };
+    let mut live = arm(&mut core, &agent(PZ_FM), Some(&row), a);
+    wt_orca(&mut core, Some(5));
+    assert!(
+        !live
+            .drain()
+            .iter()
+            .any(|f| f.0 == "ev" && f.1["kind"] == "wait")
+    );
     assert!(wt_owed(&core).is_empty());
 }
