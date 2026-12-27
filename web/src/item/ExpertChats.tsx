@@ -5,10 +5,10 @@ import { bytes } from "../attach/text";
 import { call, refusal } from "../client/http";
 import { useConsultations, useLive } from "../live";
 import { LOST } from "../pause/lazy";
-import { agentLabel, modelLabel } from "../text/labels";
+import { agentLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { hhmm, useNow } from "../time";
-import { Avatar } from "../ui/Avatar";
+import { AgentTag, type Who, whoVisible } from "../ui/Assignee";
 import { Button } from "../ui/Button";
 import { copyWithTip } from "../ui/copy";
 import { Icon } from "../ui/Icon";
@@ -193,41 +193,38 @@ function Session({
   );
 }
 
+// The tag shows the agent and model; the name is left out when the tag already reads the same ("Foreman").
 function From({
   name,
-  agent,
+  who,
   rest,
   long,
 }: {
   name: string;
-  agent?: string;
+  who?: Who;
   rest: unknown[];
   long?: boolean;
 }) {
   return (
     <p class={long ? "px-xc__from px-xc__from--long" : "px-xc__from"}>
-      {agent && <Avatar name={agent} agent={agent} size="sm" />}
-      <strong>{name}</strong> <span>{rest.filter(Boolean).join(" · ")}</span>
+      {who && <AgentTag who={who} size="sm" />}
+      {(!who || name !== whoVisible(who)) && <strong>{name}</strong>}{" "}
+      <span>{rest.filter(Boolean).join(" · ")}</span>
     </p>
   );
 }
 
 function Asker({ t }: { t: ConsultTurnView }) {
-  const a = typeof t.asker === "object" ? t.asker.agent : null;
-  const model = a?.model && modelLabel(a.agent, a.model);
-  return <From name={askerName(t)} agent={a?.agent} rest={[model, hhmm(t.at)]} />;
+  const a = typeof t.asker === "object" ? t.asker.agent : undefined;
+  return <From name={askerName(t)} who={a} rest={[hhmm(t.at)]} />;
 }
 
 const ExpertFrom = ({ s, at }: { s: ConsultSessionView; at: number | null }) => (
   <From
     name={s.expertName}
-    agent={s.expertAgent}
+    who={{ agent: s.expertAgent, model: s.expertModel }}
     long={!!s.from}
-    rest={[
-      s.from ? `Expert from ${s.from}` : "Expert",
-      s.expertModel && modelLabel(s.expertAgent, s.expertModel),
-      at && hhmm(at),
-    ]}
+    rest={[s.from ? `Expert from ${s.from}` : "Expert", at && hhmm(at)]}
   />
 );
 
@@ -237,7 +234,10 @@ function pernixText(s: ConsultSessionView, t: ConsultTurnView): string[] {
   if (t.failed === "closed") return ["No answer: the expert stopped without reporting back."];
   if (t.failed === "not-sent") return ["The question did not reach the expert. Ask again."];
   if (t.failed === "stopped") {
-    const by = t.stoppedBy ? ` by ${nameOf(t.stoppedBy)}` : "";
+    const who = t.stoppedBy;
+    const by = who
+      ? ` by ${typeof who === "object" && who.agent.foreman ? "the foreman" : nameOf(who)}`
+      : "";
     return [`No answer: stopped${by} at ${hhmm(t.endedAt ?? t.at)}.`];
   }
   const out: string[] = [];

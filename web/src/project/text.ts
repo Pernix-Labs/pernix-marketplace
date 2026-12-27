@@ -1,6 +1,6 @@
 import type { ActorView, CharterView, ProjectEventView, RulingView } from "../api";
 import type { Fail } from "../client/http";
-import { idSeg, type Seg } from "../text/labels";
+import { agentModel, idSeg, type Seg } from "../text/labels";
 import { roleAgentText } from "../text/roles";
 import { ruleSegs } from "../text/rules";
 import { hhmm } from "../time";
@@ -57,7 +57,7 @@ export function webLink(s: string | undefined): string | null {
 export function whoText(a: ActorView): string {
   if (typeof a === "object") {
     const { handle, agent, model, foreman } = a.agent;
-    return foreman ? `foreman · ${handle}` : `${agent} · ${model} · ${handle}`;
+    return foreman ? `Foreman · ${handle}` : `${agentModel(agent, model)} · ${handle}`;
   }
   return a === "human" ? "you" : "system";
 }

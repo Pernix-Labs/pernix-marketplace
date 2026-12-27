@@ -162,7 +162,7 @@ test("conflicts shown in full before Save; Save resolves every shown conflict", 
   const shown = card(page).getByRole("region", { name: "Versions saved elsewhere" });
   await expect(shown.locator("article")).toHaveCount(2);
   await expect(shown.locator("article").nth(0)).toContainText(
-    "Version 1 · saved by foreman · fm-1",
+    "Version 1 · saved by Foreman · fm-1",
   );
   await expect(shown.locator(".px-proj__charter")).toHaveText(["Lost 1", "Lost 2"]);
   await box(page).fill("Merged");

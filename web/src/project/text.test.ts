@@ -1,8 +1,7 @@
 import { expect, test } from "vitest";
-import type { ActorView, Error as ApiError } from "../api";
+import type { Error as ApiError } from "../api";
 import { dayTimeText } from "../assign/model";
 import type { Fail } from "../client/http";
-import { actorText } from "../text/history";
 import { segsText } from "../text/labels";
 import { ruleText } from "../text/rules";
 import {
@@ -38,14 +37,18 @@ test("webLink: http(s) with a host and no credentials only", () => {
   expect(webLink(undefined)).toBeNull();
 });
 
-test("whoText and dayTime match actorText and dayTimeText", () => {
-  const actors: ActorView[] = [
-    "human",
-    "system",
-    { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } },
-    { agent: { handle: "w-2", agent: "codex", model: "gpt", foreman: false } },
-  ];
-  for (const a of actors) expect(whoText(a)).toBe(actorText(a));
+test("whoText names the agent with its model, and the foreman", () => {
+  expect(whoText("human")).toBe("you");
+  expect(whoText("system")).toBe("system");
+  expect(
+    whoText({ agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } }),
+  ).toBe("Foreman · fm-1");
+  expect(
+    whoText({ agent: { handle: "w-2", agent: "codex", model: "gpt-5", foreman: false } }),
+  ).toBe("Codex · GPT-5 · w-2");
+});
+
+test("dayTime matches dayTimeText", () => {
   for (const t of [0, 1_795_000_000_000, 1_795_043_999_000, Date.UTC(2026, 11, 31, 23, 59)])
     expect(dayTime(t)).toBe(dayTimeText(t));
 });

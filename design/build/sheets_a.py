@@ -581,7 +581,7 @@ def selects():
     # avatars come before the pickers that show them; sheet 03.2 combines them into its Avatar set later
     from sheets_b import avatar
     LIB["Avatar"] = {(k, z): avatar(k, z) for z in ("Sm", "Md")
-                     for k in ("claude", "opencode", "antigravity", "codex", "Other", "Human", "Unassigned")}
+                     for k in ("claude", "opencode", "antigravity", "Other", "Human", "Unassigned")}
     body = section(s, "Select · State × Size", d="v", note="Show avatar puts the agent's Avatar (instance swap "
                     "Avatar) before the value: used by the Agent and Assignee pickers.")
     comps = {(st, sz): select_field(st, sz) for sz in ("Md", "Touch") for st in states}
@@ -612,7 +612,7 @@ def selects():
     a = F(body, "Select open", d="v", gap=4)
     I(LIB["Select"][("Open", "Md")], a, {"Value": "claude", "Helper": "From the Pernix agent matrix."})
     menu(a, None, [("claude", "4 models", "Selected"), ("opencode", "3 models", "Default"),
-                   ("antigravity", "2 models", "Hover"), ("codex", "2 models", "Default")], search=False, footer=False,
+                   ("antigravity", "2 models", "Hover")], search=False, footer=False,
          w=280, kind="Agent")
     b = F(body, "Multi-select open", d="v", gap=4)
     I(LIB["Multi-select"][("Open", "Md")], b)

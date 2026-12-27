@@ -224,7 +224,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
     "It may need a restart.",
   ),
   "terminal-gone": (c) => ({
-    text: `claude's terminal is gone|No heartbeat since 00:00.${
+    text: `Claude's terminal is gone|No heartbeat since 00:00.${
       closed(c) ? "" : c.type === "spike" ? "" : " The branch and its pushed commits stay."
     }`,
     acts: run("", "")(c).acts,
@@ -234,7 +234,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   }),
   "seal-mismatch": () => ({ text: "Tampered after sealing", acts: ["Restore sealed version"] }),
   "start-requested": () => ({
-    text: "Waiting for the foreman to start claude · opus.",
+    text: "Waiting for the foreman to start Claude · Opus.",
     acts: ["Cancel request"],
   }),
   "dag-cap": (c) => ({

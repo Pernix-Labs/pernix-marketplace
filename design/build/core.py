@@ -84,7 +84,7 @@ for s, (wl, il, wd, idk) in STATUS.items():
 COLOR["flag/waiting-wash"] = ("#FDEDE1", "#2E1C10", "Waiting on you chip fill.")
 COLOR["flag/waiting-ink"] = ("#AE470C", "#F29A5C", "Waiting on you chip text and dot.")
 
-AGENT = {"claude": "#C96442", "opencode": "#3D4451", "antigravity": "#2F6FE4", "codex": "#10A37F"}
+AGENT = {"claude": "#C96442", "opencode": "#3D4451", "antigravity": "#2F6FE4"}
 
 # family, style, size, line height, letter spacing, use
 TYPE = {

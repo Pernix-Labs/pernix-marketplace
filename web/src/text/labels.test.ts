@@ -19,6 +19,7 @@ import type {
 } from "../api";
 import { ciLabel, prVerdictLabel, redCauseText, verdictLabel } from "./history";
 import {
+  agentModel,
   categoryLabel,
   docLabel,
   effortLabel,
@@ -227,4 +228,12 @@ test.each([
   ["mystery", null, "mystery"],
 ])("modelLabel(%s, %s) is %s", (agent, model, want) => {
   expect(modelLabel(agent, model)).toBe(want);
+});
+
+test.each([
+  ["codex", "gpt-5", "Codex · GPT-5"],
+  ["opencode", null, "OpenCode"],
+  ["claude", "default", "Claude"],
+])("agentModel(%s, %s) is %s", (agent, model, want) => {
+  expect(agentModel(agent, model)).toBe(want);
 });

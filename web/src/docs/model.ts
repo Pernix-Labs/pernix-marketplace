@@ -1,6 +1,6 @@
 import type { ActorView, DocKind, DocState, HistoryView, ItemView } from "../api";
 import { KINDS } from "../board/Card";
-import { idSeg, type Seg } from "../text/labels";
+import { agentLabel, idSeg, type Seg } from "../text/labels";
 import { assertNever } from "../text/never";
 import { approverText, gateText, viaText } from "../text/review";
 import { kindsOf } from "./kinds";
@@ -58,7 +58,13 @@ export function docState(v: ItemView, d: DocKind): DocView {
 }
 
 const who = (a: ActorView) =>
-  typeof a === "object" ? (a.agent.foreman ? "foreman" : a.agent.agent) : a === "human" ? "you" : a;
+  typeof a === "object"
+    ? a.agent.foreman
+      ? "the foreman"
+      : agentLabel(a.agent.agent)
+    : a === "human"
+      ? "you"
+      : a;
 
 /** R10.3 record line; `notes` = attachment id the "open the notes" link opens. */
 export function recordText(

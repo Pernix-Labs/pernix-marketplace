@@ -102,8 +102,8 @@ test("docState: changed after approval only when the latest approve/reset op of 
 test("recordText: submitted by the submitter, age, waits for you unless auto approved", () => {
   const sub = h({ "doc-submitted": "design" }, CLAUDE, NOW - 3 * 3_600_000);
   const v = spec(ds("pending-review", { submittedAt: NOW - 3 * 3_600_000 }), { history: [sub] });
-  expect(text(v)).toBe("Submitted by claude · 3h ago · waits for you");
-  expect(text({ ...v, autoApprove: ["design"] })).toBe("Submitted by claude · 3h ago");
+  expect(text(v)).toBe("Submitted by Claude · 3h ago · waits for you");
+  expect(text({ ...v, autoApprove: ["design"] })).toBe("Submitted by Claude · 3h ago");
 });
 
 test("recordText: approved in the UI and in the CLI carry the 7-char hash (DV5)", () => {
@@ -120,10 +120,10 @@ test("recordText: verbal approval quotes the human; auto approve names the gate"
     }),
   );
   expect(text(verbal)).toBe(
-    "Approved by foreman for you · quote: “design looks good, go” · 15 Nov 16:20",
+    "Approved by the foreman for you · quote: “design looks good, go” · 15 Nov 16:20",
   );
   const auto = spec(ds("approved", { approval: approval({ by: "foreman", via: "auto-approve" }) }));
-  expect(text(auto)).toBe("Approved by foreman · auto approve · 15 Nov 16:20");
+  expect(text(auto)).toBe("Approved by the foreman · auto approve · 15 Nov 16:20");
 });
 
 test("recordText: migrated approval names no approver", () => {
@@ -138,7 +138,7 @@ test("recordText: changed after approval names the editor and the new gate", () 
     h({ "doc-reset": { doc: "design", previous: prev } }),
   ];
   expect(text(spec(ds("draft"), { history }))).toBe(
-    "Edited by claude after approval · back to Draft · approval kept in history",
+    "Edited by Claude after approval · back to Draft · approval kept in history",
   );
 });
 

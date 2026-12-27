@@ -255,9 +255,9 @@ def atoms():
     s = sheet(pg, "03.2", "Assignee and avatars", "Who holds an item: an agent (with its model and terminal handle), "
               "you, or nobody. Agents are rounded squares showing their logo (claude, opencode, antigravity) or, without a logo, "
               "their initial. The human is a circle.")
-    body = section(s, "Avatar · Kind × Size", d="v", note="claude, opencode and antigravity show their logo "
-                    "(design/assets/agents/). codex and Other are the letter fallback: codex in its agent colour, Other "
-                    "for any agent the system does not know yet, on a neutral tile (text property Initial).")
+    body = section(s, "Avatar · Kind × Size", d="v", note="claude, codex, opencode and antigravity show their logo "
+                    "(web/public/agents/). Other is the letter fallback for any agent the system does not know yet, "
+                    "on a neutral tile (text property Initial).")
     combine(list(LIB["Avatar"].values()), "Avatar", body, cols=7, gap=16)
     body = section(s, "Liveness · State", d="v", note="Overlaid on the agent avatar's bottom-right corner.")
     LIB["Liveness"] = {st: liveness(st) for st in ("Working", "Idle", "Blocked", "Gone")}
@@ -270,7 +270,7 @@ def atoms():
     combine(list(LIB["Assignee"].values()), "Assignee", body, cols=3, gap=24)
     notes("Assignee and avatars", [
         ("Rules", ["When the avatar shows an agent's logo, the label is the model only (opus-5.5): the logo already "
-                   "names the agent. A letter avatar keeps <agent> · <model> (codex · gpt-5.5). Prose, such as a "
+                   "names the agent. A letter avatar keeps <agent> · <model> (new-agent · gpt-5.5). Prose, such as a "
                    "banner sentence, always names the agent.",
                    "The handle shows only in Full density, in mono.",
                    "The human appears as You on every board. Both GitHub logins map to You on the one merged board.",

@@ -133,10 +133,10 @@ test("every record line renders", () => {
     ds("approved", "d", { approval: approval({ by: "foreman", via: "verbal", quote: "go" }) }),
   );
   expect(verbal).toContain("Approved verbally");
-  expect(verbal).toContain("Approved by foreman for you · quote: “go” · 15 Nov 16:20");
+  expect(verbal).toContain("Approved by the foreman for you · quote: “go” · 15 Nov 16:20");
   expect(
     rec(ds("approved", "d", { approval: approval({ by: "foreman", via: "auto-approve" }) })),
-  ).toContain("Approved by foreman · auto approve · 15 Nov 16:20");
+  ).toContain("Approved by the foreman · auto approve · 15 Nov 16:20");
   const cr = rec(ds("changes-requested", "d", { changesOn: "at_d" }), {
     submissions: [{ id: "sb_1", by: "human", at: NOW - 60_000, target: "at_d", notes: ["a", "b"] }],
   });
@@ -148,7 +148,7 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
   const h = tab(base(), `/items/${ID}/docs?doc=tasks`);
   expect(h).toContain("Tasks comes after Design");
   expect(h).toContain(
-    "claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Test cases and Tasks.",
+    "Claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Test cases and Tasks.",
   );
   expect(h).toMatch(/href="\/items\/it_0123456789\/docs\?doc=design"[^>]*>Open Design/);
   expect(h).not.toContain("px-dochead__head");

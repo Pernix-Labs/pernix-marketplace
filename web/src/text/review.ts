@@ -53,7 +53,7 @@ export function approverText(a: Approver): string {
     case "human":
       return "you";
     case "foreman":
-      return "foreman";
+      return "the foreman";
     case "system":
       return "system";
     default:

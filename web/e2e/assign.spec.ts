@@ -92,7 +92,7 @@ test("Start -> request-start; banner, busy Start and locked pickers come from th
   await expect.poll(() => sent(fake, ASSIGN.ready.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Start requested.");
   await expect(banner(page)).toContainText("Start requested");
-  await expect(banner(page)).toContainText("Waiting for the foreman to start claude · opus.");
+  await expect(banner(page)).toContainText("Waiting for the foreman to start Claude · Opus.");
   await expect(action(page, "Start")).toBeDisabled();
   await expect(action(page, "Start")).toHaveAttribute("aria-busy", "true");
   await expect(card(page, "Start").getByLabel("Agent", { exact: true })).toHaveAttribute(
@@ -119,7 +119,7 @@ test("Cancel request sends cancel-start-request; the banner clears from the answ
 
 test("CL7: no model, the banner names the agent only", async ({ fake, page, isMobile }) => {
   await open(page, fake, ASSIGN.noModel, isMobile);
-  await expect(banner(page)).toContainText("Waiting for the foreman to start opencode.");
+  await expect(banner(page)).toContainText("Waiting for the foreman to start OpenCode.");
 });
 
 test.describe("refusals", () => {
@@ -161,7 +161,7 @@ test("Working: current assignment card and history, newest first", async ({
   const cur = card(page, "Current assignment");
   await expect(cur.locator(".px-panel__meta")).toHaveText("Attempt #2");
   await expect(cur).toContainText("working · ");
-  await expect(cur.locator(".px-assignee__dot--working")).toHaveCount(1);
+  await expect(cur.locator(".px-agent__dot--working")).toHaveCount(1);
   for (const [k, val] of [
     ["Worktree", "/scratch/worktrees/pernix/watch-cursor"],
     ["Dispatch", "ctx_7b2b7c647a30"],
@@ -201,9 +201,7 @@ test("Agent blocked on you: Waiting on you flag and blocked liveness", async ({
   await open(page, fake, ASSIGN.blocked, isMobile);
   await expect(page.locator(".px-ihead")).toContainText("Waiting on you");
   await expect(card(page, "Current assignment")).toContainText("blocked · ");
-  await expect(card(page, "Current assignment").locator(".px-assignee__dot--blocked")).toHaveCount(
-    1,
-  );
+  await expect(card(page, "Current assignment").locator(".px-agent__dot--blocked")).toHaveCount(1);
 });
 
 test("Terminal gone: Error banner, Request restart sends request-start", async ({
@@ -213,7 +211,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
 }) => {
   await open(page, fake, ASSIGN.gone, isMobile);
   await expect(banner(page)).toHaveClass(/px-banner--error/);
-  await expect(banner(page)).toContainText("claude's terminal is gone");
+  await expect(banner(page)).toContainText("Claude's terminal is gone");
   await expect(banner(page)).toContainText(
     /No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\./,
   );
@@ -226,7 +224,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await action(page, "Request restart").click();
   await expect.poll(() => sent(fake, ASSIGN.gone.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Restart requested.");
-  await expect(banner(page)).toContainText("claude's terminal is gone");
+  await expect(banner(page)).toContainText("Claude's terminal is gone");
 });
 
 test("Run failed: after Request restart, Cancel request is on every tab and sends the cancel", async ({
@@ -266,7 +264,7 @@ test("Drop assignment opens the Move back to Planned confirm", async ({ fake, pa
   await expect(d).toBeVisible();
   await expect(d).toContainText("This drops the current assignment.");
   await expect(d).toContainText(
-    "claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
+    "Claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
   );
   await d.getByRole("button", { name: "Move to Planned" }).click();
   await expect
@@ -442,7 +440,7 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
   await expect(card(page, "Current assignment")).toContainText("working · ");
   await expect(card(page, "Start")).toHaveCount(0);
   push(fake, { ...ASSIGN.gone, id: ASSIGN.ready.id }, "sse-3");
-  await expect(banner(page)).toContainText("claude's terminal is gone");
+  await expect(banner(page)).toContainText("Claude's terminal is gone");
   await expect(action(page, "Request restart")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __stay?: number }).__stay)).toBe(1);
 });
@@ -482,14 +480,14 @@ test("Start card model change clears the effort before edit-agent-model (F1)", a
 }) => {
   const v: ItemView = { ...ASSIGN.ready, agent: "codex", model: "gpt-5", effort: "minimal" };
   await open(page, fake, v, isMobile);
-  await pick(page, "Model", "GPT-5 mini");
+  await pick(page, "Model", "GPT-5 Mini");
   await expect
     .poll(() => sent(fake, v.id))
     .toEqual([
       { kind: "edit-effort", effort: null },
       { kind: "edit-agent-model", agent: "codex", model: "gpt-5-mini" },
     ]);
-  await expect(card(page, "Start").getByLabel("Model", { exact: true })).toHaveText("GPT-5 mini");
+  await expect(card(page, "Start").getByLabel("Model", { exact: true })).toHaveText("GPT-5 Mini");
   await expect(toasts(page).locator(".px-toast--error")).toHaveCount(0);
 });
 

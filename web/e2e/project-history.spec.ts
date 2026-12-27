@@ -106,7 +106,7 @@ test("history lists kinds, who, when, texts, imported", async ({ fake, page }) =
   ]);
   const t = await when(page, at);
   await expect(h.locator(".px-proj__row > .px-proj__meta")).toHaveText([
-    `foreman · fm-1 · ${t}`,
+    `Foreman · fm-1 · ${t}`,
     `you · ${t}`,
     `you · ${t}`,
     `you · ${t}`,

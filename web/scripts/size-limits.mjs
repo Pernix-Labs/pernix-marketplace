@@ -13,9 +13,9 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 57176,
+  entry: 58661,
 
-  "src/form/FormPage.tsx": 32204,
+  "src/form/FormPage.tsx": 33277,
 
   "src/item/ItemPage.tsx": 30803,
 
@@ -65,9 +65,9 @@ export const SIZES = {
 
   "src/item/changes.tsx": 1330,
 
-  "src/needs/NeedsPage.tsx": 11212,
+  "src/needs/NeedsPage.tsx": 12281,
 
-  "src/project/ProjectPage.tsx": 15961,
+  "src/project/ProjectPage.tsx": 17019,
 
   "src/project/CharterEditor.tsx": 7596,
 
@@ -77,9 +77,9 @@ export const SIZES = {
 
   "src/system/SystemPage.tsx": 23921,
 
-  "src/assign/AssignTab.tsx": 12586,
+  "src/assign/AssignTab.tsx": 13667,
 
-  "src/item/RoleAgents.tsx": 11782,
+  "src/item/RoleAgents.tsx": 13428,
 
   "src/item/ExpertChats.tsx": 3987,
 
@@ -87,7 +87,7 @@ export const SIZES = {
 
   "src/item/ExpertAssign.tsx": 4511,
 
-  "src/system/RoleDefaults.tsx": 15974,
+  "src/system/RoleDefaults.tsx": 17842,
 
   "src/system/Experts.tsx": 31463,
 
@@ -161,6 +161,7 @@ export const ENTRY_MODULES = [
   "src/text/rules.ts",
   "src/theme.ts",
   "src/time.ts",
+  "src/ui/Assignee.tsx",
   "src/ui/Avatar.tsx",
   "src/ui/Banner.tsx",
   "src/ui/BottomSheet.tsx",
@@ -172,6 +173,7 @@ export const ENTRY_MODULES = [
   "src/ui/Copyable.tsx",
   "src/ui/CountBadge.tsx",
   "src/ui/Dialog.tsx",
+  "src/ui/EffortIcon.tsx",
   "src/ui/EmptyState.tsx",
   "src/ui/ErrorPage.tsx",
   "src/ui/FlagChip.tsx",
@@ -202,7 +204,6 @@ export const ENTRY_MODULES = [
  * @type {string[]}
  */
 export const ENTRY_PRELOADS = [
-  "Assignee.js",
   "FormPage.css",
   "FormPage.js",
   "IconSheet.css",

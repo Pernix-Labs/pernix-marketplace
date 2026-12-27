@@ -71,9 +71,9 @@ describe("commands", () => {
       agent("claude", "Claude"),
     ];
     expect(options(list)).toEqual([
-      { value: "agy", label: "Antigravity" },
-      { value: "claude", label: "Claude" },
-      { value: "codex", label: "Codex", disabled: true, helper: CODEX_WHY },
+      { value: "agy", label: "Antigravity", avatar: "agy" },
+      { value: "claude", label: "Claude", avatar: "claude" },
+      { value: "codex", label: "Codex", avatar: "codex", disabled: true, helper: CODEX_WHY },
     ]);
   });
 
