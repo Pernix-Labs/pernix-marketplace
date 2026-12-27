@@ -68,7 +68,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: a line without the mark is written byte for byte as before. An assign or change with `required` comes back in `GET /api/items/{id}/experts` and History.
   - Gate: Rust gate, `pernix-model`, `pernix-rules` (`--test expert_assign`), `pernix-store` (`--lib --test roundtrip`), `pernix-engine` (`--lib --test prompt --test kind`), `pernix-cli` (`--lib`), `pernix-daemon` (`--test item_experts`). Web: typecheck, lint, vitest `src/text/history.test.ts src/item/Experts.test.tsx`.
 
-- [ ] 2 pernixd: missing experts in item view, approval record, watch line
+- [x] 2 pernixd: missing experts in item view, approval record, watch line
   - Deps: 1
   - Files: crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/kind.rs, crates/pernix-engine/src/watch.rs, crates/pernix-engine/tests/watch.rs, crates/pernix-daemon/tests/item_experts.rs
   - Agent: claude:claude-opus-5-5:medium
