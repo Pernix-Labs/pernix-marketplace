@@ -4,7 +4,6 @@ import type { AgentRole, ProjectView, ProjectWriteResult, RoleAgents, SetRoleAge
 import type { Saved } from "../assign/matrix";
 import { refusalText } from "../assign/model";
 import { AgentDialog, ROLES, type RoleRow, shortOf, toEntry, toSaved } from "../assign/RoleRows";
-import { EffortIcon } from "../board/glyphs";
 import { newKey } from "../client/key";
 import {
   projectRoleAgents,
@@ -13,10 +12,9 @@ import {
   setRoleAgent,
 } from "../client/settings";
 import { onResync, useLive } from "../live";
-import { agentLabel, modelLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { RECONNECT } from "../threads/title";
-import { Avatar, logoFor } from "../ui/Avatar";
+import { AgentTag } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select } from "../ui/Select";
@@ -174,9 +172,6 @@ export function RoleDefaults({
           {rows.map((r) => {
             const name = ROLE_NAMES[r.role];
             const { agent, model, effort } = r.entry;
-            const ident = [agentLabel(agent), model, effort && `effort ${effort}`]
-              .filter(Boolean)
-              .join(", ");
             return (
               <li
                 key={r.role}
@@ -184,20 +179,8 @@ export function RoleDefaults({
                 data-role={r.role}
               >
                 <span class="px-set__rname">{name}</span>
-                <span class="px-set__model" title={ident}>
-                  <span aria-hidden="true" class="px-set__agent">
-                    <Avatar name={agentLabel(agent)} agent={logoFor(agent)} size="sm" />
-                    {modelLabel(agent, model)}
-                  </span>
-                  <span class="px-sr-only">{ident}</span>
-                </span>
-                <span class="px-set__effort" aria-hidden="true">
-                  {effort && (
-                    <>
-                      <EffortIcon level={effort} />
-                      <span>{effort}</span>
-                    </>
-                  )}
+                <span class="px-set__model">
+                  <AgentTag who={{ agent, model }} size="sm" effort={effort} />
                 </span>
                 <span class="px-set__src">
                   <span class={r.own ? "px-set__own" : "px-set__inh"}>{r.from}</span>

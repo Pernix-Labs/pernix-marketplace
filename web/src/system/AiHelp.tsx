@@ -3,13 +3,12 @@ import type { AiHelpState, AiHelpView } from "../api";
 import type { Saved } from "../assign/matrix";
 import { refusalText } from "../assign/model";
 import { AgentDialog, shortOf, toEntry, toSaved } from "../assign/RoleRows";
-import { EffortIcon } from "../board/glyphs";
 import { newKey } from "../client/key";
 import { aiHelp, aiHelpState, setAiHelp } from "../client/settings";
 import { onResync } from "../live";
-import { agentLabel, modelLabel } from "../text/labels";
+import { agentLabel } from "../text/labels";
 import { RECONNECT } from "../threads/title";
-import { Avatar, logoFor } from "../ui/Avatar";
+import { AgentTag } from "../ui/Assignee";
 import { Button } from "../ui/Button";
 import { toast } from "../ui/toasts";
 import { retryOnce } from "./model";
@@ -84,11 +83,6 @@ export function AiHelp({
   const shown = view && toSaved(view.entry ?? view.builtIn);
   // The mark is about the agent shown: a read for another agent says nothing about this row.
   const mark = shown && state?.agent === shown.agent ? markText(state) : null;
-  const ident = shown
-    ? [agentLabel(shown.agent), shown.model, shown.effort && `effort ${shown.effort}`]
-        .filter(Boolean)
-        .join(", ")
-    : undefined;
   return (
     <>
       {loadFailed && (
@@ -116,20 +110,12 @@ export function AiHelp({
             data-ai-help=""
           >
             <span class="px-set__rname">AI help</span>
-            <span class="px-set__model" title={ident}>
-              <span aria-hidden="true" class="px-set__agent">
-                <Avatar name={agentLabel(shown.agent)} agent={logoFor(shown.agent)} size="sm" />
-                {modelLabel(shown.agent, shown.model)}
-              </span>
-              <span class="px-sr-only">{ident}</span>
-            </span>
-            <span class="px-set__effort" aria-hidden="true">
-              {shown.effort && (
-                <>
-                  <EffortIcon level={shown.effort} />
-                  <span>{shown.effort}</span>
-                </>
-              )}
+            <span class="px-set__model">
+              <AgentTag
+                who={{ agent: shown.agent, model: shown.model }}
+                size="sm"
+                effort={shown.effort}
+              />
             </span>
             <span class="px-set__src">
               <span class={own ? "px-set__own" : "px-set__inh"}>
