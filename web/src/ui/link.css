@@ -118,10 +118,6 @@
 }
 .px-copyable--shown .px-copy {
   opacity: 1;
-  color: var(--ink-2);
-}
-.px-copyable--shown .px-copy:hover {
-  color: var(--ink);
 }
 .px-copyable:hover .px-copy,
 .px-copy:focus-visible,

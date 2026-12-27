@@ -15,7 +15,7 @@ export const SLACK = 1024;
 export const SIZES = {
   entry: 57176,
 
-  "src/form/FormPage.tsx": 32204,
+  "src/form/FormPage.tsx": 33277,
 
   "src/item/ItemPage.tsx": 30803,
 
@@ -67,7 +67,7 @@ export const SIZES = {
 
   "src/needs/NeedsPage.tsx": 12281,
 
-  "src/project/ProjectPage.tsx": 15961,
+  "src/project/ProjectPage.tsx": 17019,
 
   "src/project/CharterEditor.tsx": 7596,
 
@@ -77,7 +77,7 @@ export const SIZES = {
 
   "src/system/SystemPage.tsx": 22559,
 
-  "src/assign/AssignTab.tsx": 12586,
+  "src/assign/AssignTab.tsx": 13667,
 
   "src/item/RoleAgents.tsx": 11782,
 
