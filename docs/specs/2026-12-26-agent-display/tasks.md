@@ -280,7 +280,7 @@ roots: 1, 3
   - Acceptance: TC3 on Experts panel and chats.
   - Gate: web gate; vitest `src/item/Experts.test.tsx src/item/ExpertChats.test.tsx`; e2e `item-experts expert-chats`.
 
-- [ ] 15 Closeout: full check, design Changelog
+- [x] 15 Closeout: full check, design Changelog
   - Deps: 4, 5, 6, 9, 10, 11, 12, 13, 14
   - Files: docs/specs/2026-12-26-agent-display/design.md
   - Agent: claude:claude-haiku-5-5:high
