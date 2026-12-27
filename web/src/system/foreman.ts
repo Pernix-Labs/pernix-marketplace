@@ -6,8 +6,7 @@ export const PLUGIN_URL = "https://github.com/Pernix-Labs/pernix-marketplace#ins
 export const CODEX_WHY = "Can't be a foreman: it gets no wake messages.";
 export const READ_FAILED = "Can't load the agent list";
 export const NONE_CAN = "No agent here can be a foreman";
-export const INSTALL_HINT =
-  "Install Claude, Codex, OpenCode or Antigravity, then open this page again.";
+export const INSTALL_HINT = "Install Claude, OpenCode or Antigravity, then open this page again.";
 export const ORCA_DOWN = "Orca is not answering";
 export const ORCA_DOWN_HINT = "Open Orca to see which agents are installed.";
 export const STALE_HINT = "Orca is not answering. Showing the agent list from the last Orca read.";
