@@ -86,7 +86,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: daemon `item_experts.rs`, one flow: assign required, submit, `missingExperts` in answer and in item view, approve, field gone and record in History, unassign, record stays. Mark by another agent refused. Answered question: field gone. `watch.rs`: replayed submit line names the expert.
   - Gate: Rust gate, `pernix-engine` (`--lib --test core --test kind --test watch --test watch_alloc`), `pernix-daemon` (`--test item_experts --test alloc --test watch_alloc --test watch_stream`).
 
-- [ ] 3 CLI: --required, list, submit and show, manual and architecture lines
+- [x] 3 CLI: --required, list, submit and show, manual and architecture lines
   - Deps: 2
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/expert_assign.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/commands.rs, src/pernix/skills/pernix/experts.md, pernix/skills/pernix/experts.md, pernix/agy/skills/pernix/experts.md, pernix/opencode/skills/pernix/experts.md, docs/architecture/experts.md
   - Agent: claude:claude-haiku-5-5:high
