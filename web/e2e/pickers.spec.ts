@@ -78,7 +78,37 @@ test("read normally: Orca order, no notice, resets on agent and model change", a
   );
 });
 
-test("agent-only agent: model and effort fixed, create sends null", async ({ fake, page }) => {
+test("agent-only agent: model and effort fixed, create sends null; OpenCode offers the New model line", async ({
+  fake,
+  page,
+}) => {
+  // Claude without models is agent-only; OpenCode lists one Orca model with efforts, which K1 locks.
+  const m = agentMatrix();
+  fake.onAgents(() => ({
+    status: 200,
+    body: {
+      ...m,
+      agents: m.agents.map((a) =>
+        a.name === "claude"
+          ? { ...a, models: [] }
+          : a.name === "opencode"
+            ? {
+                ...a,
+                models: [
+                  {
+                    id: "openrouter/anthropic/claude-sonnet-5.5",
+                    label: "Sonnet 5.5",
+                    isDefault: false,
+                    efforts: ["low", "high"],
+                    recommended: false,
+                    saved: false,
+                  },
+                ],
+              }
+            : a,
+      ),
+    },
+  }));
   await open(page, fake);
   await page.getByLabel("Title", { exact: true }).fill("Agent only");
   await field(page, "Project").click();
@@ -89,15 +119,21 @@ test("agent-only agent: model and effort fixed, create sends null", async ({ fak
   await pick(page, "Model", "GPT-5");
   await pick(page, "Effort", "low");
   await pick(page, "Agent", "OpenCode");
+  await agentPicker(page, "Model").click();
+  await expect(field(page, "New model")).toBeVisible();
+  await options(page)
+    .filter({ hasText: /^Sonnet 5\.5/ })
+    .click();
+  await expect(field(page, "Effort")).toHaveValue("None offered");
+  await expect(page.getByText("Orca lists no effort levels")).toHaveCount(0);
+  await pick(page, "Agent", "Claude");
   await expect(field(page, "Model")).toHaveValue("None offered");
-  await expect(page.locator(".px-pickers__helper")).toHaveText(
-    "Orca lists no models for OpenCode.",
-  );
+  await expect(page.locator(".px-pickers__helper")).toHaveText("Orca lists no models for Claude.");
   await expect(field(page, "Effort")).toHaveValue("None offered");
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page).toHaveURL(/\/items\/it_/);
   const body = fake.mutations().find((m) => m.path === "/api/items")?.body as CreateItem;
-  expect(body).toMatchObject({ agent: "opencode", model: null, effort: null });
+  expect(body).toMatchObject({ agent: "claude", model: null, effort: null });
 });
 
 test("recommended marker: in the option's name only, never preselected", async ({ fake, page }) => {
