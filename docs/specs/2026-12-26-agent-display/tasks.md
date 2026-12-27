@@ -59,7 +59,7 @@ roots: 1, 3
 
 ## Tasks
 
-- [ ] 1 E1 `AgentTag`, Codex logo, `EffortIcon` in `ui/`
+- [x] 1 E1 `AgentTag`, Codex logo, `EffortIcon` in `ui/`
   - Files: web/public/agents/codex.png, web/src/ui/Avatar.tsx, web/src/ui/EffortIcon.tsx, web/src/board/glyphs.tsx, web/src/ui/Assignee.tsx, web/src/ui/atoms.css, web/src/ui/tokens.css, web/src/ui/atoms.test.tsx, web/src/move/move.test.tsx, web/src/item/item.test.tsx, web/e2e/a11y.spec.ts, web/e2e/assign.spec.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
