@@ -85,7 +85,9 @@ export function lists(
   // A role entry's own model or effort stays in view and choosable, also when Orca lists none.
   const given = asGiven && sameAgent && !!(saved.model || saved.effort);
   const agentOnly = a !== undefined && !own && a.models.length === 0 && model === "" && !given;
-  const held = own && (!mo || mo.saved) ? own.efforts : mo?.efforts;
+  // K1: an own agent with no efforts (OpenCode) offers none for any model, Orca-listed ones too.
+  const noEffort = own !== null && own.efforts.length === 0;
+  const held = noEffort ? [] : own && (!mo || mo.saved) ? own.efforts : mo?.efforts;
   // Orca has no effort list for an alias or the agent's own default: offer every effort the agent knows.
   const offered = held ?? (asGiven ? [...new Set(a?.models.flatMap((x) => x.efforts))] : []);
   const efforts =
@@ -116,7 +118,9 @@ export function lists(
       ...(asGiven && agent ? [{ value: "", label: AGENT_DEFAULT }] : []),
       ...keep(saved.model, asGiven ? sameAgent : sameModel, modelOpts, unlisted),
     ],
-    efforts: keep(saved.effort, asGiven && !mo ? sameAgent : sameModel, efforts, unlisted),
+    efforts: noEffort
+      ? []
+      : keep(saved.effort, asGiven && !mo ? sameAgent : sameModel, efforts, unlisted),
     agentOnly,
     notice: n && asGiven && m.source === "unavailable" ? { ...n, body: ROLE_UNAVAILABLE } : n,
   };
@@ -124,7 +128,9 @@ export function lists(
 
 export const agentChange = (agent: string) => ({ agent, model: "", effort: "" });
 
-/** `given`: the saved role entry of an `asGiven` picker, which keeps every effort its list offers. */
+const NO_SAVED: Saved = { agent: "", model: "", effort: "" };
+
+/** `given`: the saved role entry of an `asGiven` picker, which keeps every effort its list offers. A typed own name is not in `m` yet, so its agent's efforts apply. */
 export function modelChange(
   m: AgentMatrixView,
   agent: string,
@@ -132,10 +138,8 @@ export function modelChange(
   effort: string,
   given?: Saved,
 ) {
-  const efforts: string[] | undefined = given
-    ? lists(m, agent, model, given, true).efforts.map((o) => o.value)
-    : m.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model)?.efforts;
-  return { model, effort: efforts?.includes(effort) ? effort : "" };
+  const efforts = lists(m, agent, model, given ?? NO_SAVED, !!given).efforts.map((o) => o.value);
+  return { model, effort: efforts.includes(effort) ? effort : "" };
 }
 
 const listed = (m: AgentMatrixView | null, s: Saved) => {

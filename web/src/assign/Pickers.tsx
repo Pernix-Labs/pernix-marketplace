@@ -18,7 +18,6 @@ import {
   NONE_YET,
   noEfforts,
   noModels,
-  ORCA_GROUP,
   READ_FAILED,
   SAVED_IN_SETTINGS,
   type Saved,
@@ -192,8 +191,8 @@ export function MatrixPickers({
             />
           </div>
           {l && l.efforts.length === 0 ? (
-            ownAgent && l.models.find((o) => o.value === v.model)?.group !== ORCA_GROUP ? (
-              fixed("effort", v.effort ? effortLabel(v.effort) : NONE_OFFERED, undefined)
+            ownAgent?.efforts.length === 0 ? (
+              fixed("effort", v.effort ? effortLabel(v.effort) : NONE_OFFERED, undefined, true)
             ) : (
               fixed("effort", NONE_OFFERED, noEfforts(label(l.models, v.model)))
             )
