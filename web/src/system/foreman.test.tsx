@@ -198,19 +198,65 @@ describe("follow", () => {
       vi.stubGlobal("ResizeObserver", RO);
       vi.stubGlobal("addEventListener", win.addEventListener.bind(win));
       vi.stubGlobal("removeEventListener", win.removeEventListener.bind(win));
-      const card = { focus: vi.fn(), scrollIntoView: vi.fn() };
-      const onStop = vi.fn();
-      follow(card as unknown as HTMLElement, {} as HTMLElement, onStop);
+      vi.stubGlobal("scrollY", 0);
+      const card = {
+        focus: vi.fn(),
+        scrollIntoView: vi.fn(),
+        getBoundingClientRect: () => ({ top: 0 }),
+      };
+      follow(card as unknown as HTMLElement, {} as HTMLElement);
       resize();
       expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
       // Passive listeners let the browser scroll before stop runs, and a resize in between pulled the page back.
       expect(add).toHaveBeenCalledWith(input, expect.any(Function), { passive: false });
       win.dispatchEvent(new Event(input));
-      expect(onStop).toHaveBeenCalledOnce();
       resize();
       win.dispatchEvent(new Event(input));
       expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
-      expect(onStop).toHaveBeenCalledOnce();
     }
+  });
+
+  test("a scroll by the person stops it, a landing part, scroll anchoring or a clamp does not", () => {
+    const win = new EventTarget();
+    let resize = () => {};
+    let on = false;
+    class RO {
+      constructor(cb: () => void) {
+        resize = () => on && cb();
+      }
+      observe() {
+        on = true;
+      }
+      disconnect() {
+        on = false;
+      }
+    }
+    vi.stubGlobal("ResizeObserver", RO);
+    vi.stubGlobal("addEventListener", win.addEventListener.bind(win));
+    vi.stubGlobal("removeEventListener", win.removeEventListener.bind(win));
+    let pushed = 0;
+    vi.stubGlobal("scrollY", 0);
+    const card = {
+      focus: vi.fn(),
+      scrollIntoView: vi.fn(() => vi.stubGlobal("scrollY", pushed)),
+      getBoundingClientRect: () => ({ top: pushed - scrollY }),
+    };
+    follow(card as unknown as HTMLElement, {} as HTMLElement);
+    pushed = 65;
+    win.dispatchEvent(new Event("scroll"));
+    resize();
+    expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
+    // Scroll anchoring, or a shorter page the browser clamps: the position and the card move.
+    pushed = 130;
+    vi.stubGlobal("scrollY", 100);
+    win.dispatchEvent(new Event("scroll"));
+    resize();
+    expect(card.scrollIntoView).toHaveBeenCalledTimes(3);
+    // The person drags the scrollbar up: the follower lets go and never scrolls again.
+    vi.stubGlobal("scrollY", 0);
+    win.dispatchEvent(new Event("scroll"));
+    pushed = 200;
+    resize();
+    expect(card.scrollIntoView).toHaveBeenCalledTimes(3);
   });
 });
