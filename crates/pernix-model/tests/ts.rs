@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pernix_model::AiHelpSet;
+use pernix_model::StartBlockedLine;
 use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::expert_assign::ItemExperts;
 use pernix_model::history::{Channel, Op};
@@ -23,8 +24,8 @@ use pernix_model::wire::{
     ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered,
     RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits,
     SessionExchange, SessionToken, SetAiHelp, SetAutoApproveDefault, SetAutoMergeDefault,
-    SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage, SystemStatus, TasksCheck,
-    WatchAck, WatchHello, WatchLine,
+    SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, StartPhase, SubmitMessage, SystemStatus,
+    TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -113,6 +114,8 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ExpertDraft,
         ExpertAvailability,
         ItemExperts,
+        StartBlockedLine,
+        StartPhase,
     );
     all!(ExpertLookup<'static>);
     let dir = root.join(API);
@@ -602,7 +605,7 @@ fn generated_types_additive() {
     // p119 P1 appends `needsQa?` and `spike?` after it, it_59e90fcbf6 `roleAgents?`.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, };"
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, waits?: Array<AgentWait>, };"
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -695,10 +698,10 @@ fn generated_types_additive() {
     // P3 (daemon merge) appends its members after them. it_6ecb454421 appends the expert
     // assignment members to Op, RuleError and EventKind.
     for (name, member) in [
-        // p119 P1 appends the QA declaration and Spike members after them.
+        // p119 P1 appends the QA declaration and Spike members after them; wait-permission D15 the start-blocked op.
         (
             "Op.ts",
-            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, } } | { "expert-unassigned": { expert: string, name: string, } };"#,
+            r#" | { "expert-unassigned": { expert: string, name: string, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch: string | null, reason: string, kind: WaitKind, terminal: string, } };"#,
         ),
         (
             "RuleError.ts",
@@ -713,7 +716,7 @@ fn generated_types_additive() {
         ),
         (
             "EventKind.ts",
-            r#" | "dag" | "consultation" | "item-experts";"#,
+            r#" | "item-experts" | "start-blocked" | "wait";"#,
         ),
         (
             "CmdTag.ts",

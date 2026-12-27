@@ -11,6 +11,7 @@ import type {
   PrVerdict,
   RedCause,
   Verdict,
+  WaitKind,
 } from "../api";
 import { lwwLine } from "../item/lww";
 import {
@@ -274,6 +275,10 @@ export function opText(op: Op, item: ItemView): string {
       : `replaced ${fromName} with ${name} on ${partLabel(part)}`;
   }
   if ("expert-unassigned" in op) return `unassigned ${op["expert-unassigned"].name}`;
+  if ("start-blocked" in op) {
+    const { role, kind, reason, terminal } = op["start-blocked"];
+    return `${role} start failed while waiting for ${waitKindText(kind)}: ${reason} (${terminal})`;
+  }
   if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
   if ("spike-report" in op) return "Spike report attached";
   if ("spike-accepted" in op) {
@@ -299,6 +304,22 @@ export function opText(op: Op, item: ItemView): string {
     return `${once ? "This start's" : "Item"} ${roleAgentText(role, to)}${q}`;
   }
   return assertNever(op, "Changed");
+}
+
+/** What an agent waited for, as the History says it (wait-permission D15). */
+export function waitKindText(k: WaitKind): string {
+  switch (k) {
+    case "trust":
+      return "trust";
+    case "permission":
+      return "permission";
+    case "sign-in":
+      return "sign-in";
+    case "other":
+      return "an answer";
+    default:
+      return assertNever(k, "an answer");
+  }
 }
 
 /** Part of an expert assignment as the History and lists say it (design "Texts"). */

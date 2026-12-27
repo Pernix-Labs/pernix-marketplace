@@ -352,6 +352,7 @@ pub fn run(
         let phase = StartPhase::Abort {
             lease: plan.lease.clone(),
             reason,
+            blocked: None,
         };
         // Unreachable: the lease expires on its own (design Error Handling 3).
         let _ = d.call(

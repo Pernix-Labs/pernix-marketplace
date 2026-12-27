@@ -15,8 +15,9 @@ use crate::pr::{Check, Ci, MergeRefusal, PrVerdict};
 use crate::qa::Waiver;
 use crate::review::Verdict;
 use crate::status::{Category, ItemType, Priority, Size, Skips, Stage, Status};
-use crate::text::{AgentName, GitSha, IdemKey, MachineName, ModelName};
+use crate::text::{AgentName, DispatchId, GitSha, Handle, IdemKey, MachineName, ModelName};
 use crate::time::Millis;
+use crate::wire::{WaitKind, WaitRole};
 
 /// How the actor reached the daemon (P5 R4.12). `System` = store-made events. 1 B.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -279,6 +280,40 @@ pub enum Op {
         expert: ProjectEventId,
         name: Box<str>,
     },
+    /// A start failed while its agent waited (wait-permission D15). Built from `starts.jsonl` by
+    /// the item view; the `history.jsonl` writer refuses it. Boxed: <= 128 B for `Event`.
+    StartBlocked(#[cfg_attr(feature = "ts", ts(inline))] Box<StartBlockedOp>),
+}
+
+/// Payload of `Op::StartBlocked` (wait-permission D15). Same JSON as the fields of the variant.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartBlockedOp {
+    pub role: WaitRole,
+    pub agent: AgentName,
+    pub dispatch: Option<DispatchId>,
+    pub reason: Box<str>,
+    pub kind: WaitKind,
+    pub terminal: Handle,
+}
+
+/// One line of `items/<id>/starts.jsonl` (wait-permission D14): a start that failed while its
+/// agent waited. `key` is `sb-` plus 16 hex of `fnv(item, dispatch)`, so a repeat writes nothing.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartBlockedLine {
+    pub key: IdemKey,
+    pub at: Millis,
+    pub role: WaitRole,
+    pub agent: AgentName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub dispatch: Option<DispatchId>,
+    pub reason: Box<str>,
+    pub kind: WaitKind,
+    pub terminal: Handle,
 }
 
 /// The losing side of a last-writer-wins merge, kept verbatim (P3 D8).

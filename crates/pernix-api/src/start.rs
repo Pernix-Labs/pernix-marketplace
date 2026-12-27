@@ -90,7 +90,7 @@ pub async fn start(
             })
             .await
         }
-        StartPhase::Abort { lease, reason } => {
+        StartPhase::Abort { lease, reason, .. } => {
             eprintln!("pernixd: start of {id} aborted by the CLI: {reason:?}");
             with_core(app, move |core, _| {
                 core.lease_release(id, LeaseRef::Token(&lease));
