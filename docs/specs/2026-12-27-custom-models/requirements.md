@@ -68,7 +68,7 @@ Terms: **own-model agent** = agent with a name pattern in Pernix code: `opencode
 
 ### Requirement 4: Command line
 
-1. A `pernix settings` command SHALL add, list and remove saved names per agent, with the R1.2 check and R2.3, R2.4 rules. Same rights as the other global settings writes (human, or foreman with `--quote`); see Q1.
+1. A `pernix settings` command SHALL add, list and remove saved names per agent, with the R1.2 check and R2.3, R2.4 rules. Add and remove: same rights as the other global settings (human, or foreman with `--quote`). List: every agent. An agent needing an unsaved name asks through its coordinator (foreman, Q1 ruling).
 2. `pernix agents` (text and `--json`) SHALL list saved names with each own-model agent's models, marked apart from Orca's.
 3. WHEN another command takes a model for an own-model agent (`item role-agent`, `project role-agent`, `settings role-agent`, `--use-model`, `expert add|edit`, `settings ai-help`, `item create`) THEN a matching name SHALL be accepted even when not saved and not listed by Orca, and SHALL NOT be saved.
 4. Every web action of R2, R3 SHALL be possible from the CLI (K14).
@@ -116,11 +116,8 @@ Terms: **own-model agent** = agent with a name pattern in Pernix code: `opencode
 - Builds on it_e72ec900de (E2) and it_4dffe2cdb3 (expert agents); implementation after both merge.
 - Design open per foreman: how effort reaches OpenCode (R7.6), what `pernix item start` does for a new OpenCode worktree (R6.7).
 
-## Open questions
-
-1. **Q1.** Who may add and remove saved names from the CLI? O1: human, or foreman with `--quote`, as other global settings (R4.1 assumes this). O2: any agent, no quote: list only, the web saves without asking too.
-
 ## Changelog
 
 - 2026-12-27: first draft.
 - 2026-12-27: review 1: R1-R3 foreman results folded in (F7 fixed, F10-F12, R6.3-R6.8, R7.5, R7.6 open for design), NG1 narrowed, R9 safe start command added.
+- 2026-12-27: Q1 ruled O1 by the foreman (msg_f99d4320911c): saved names are a global setting, human or foreman with `--quote`, every agent lists. Folded into R4.1.
