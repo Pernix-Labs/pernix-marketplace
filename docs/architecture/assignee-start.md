@@ -68,4 +68,4 @@ No matrix state blocks a start. The mode and its reason show in `pernix system`,
 - A daemon restart between check and record drops the lease, so a second worker is possible; the later record exits 21.
 - Lease expiry is lazy, so an expired lease can leave a stale `blocked (capacity)` on Planned items until the next rederive.
 - Leases and the `outcome_unknown` mark live in daemon memory only.
-- Agent waits and the last wait per dispatch live in daemon memory only: a daemon restart between a wait and its dispatch's failure writes no `start-blocked` line, and a wait without Orca's `since` may send its foreman line once more after a restart.
+- Agent waits and the last wait per dispatch live in daemon memory only: a daemon restart between a wait and its dispatch's failure writes no `start-blocked` line, and a wait without Orca's `since` may send its foreman line once more after a restart. A run worker missing from a cut (`partial`) Orca worker list keeps its last state, so its failure is not seen and no `start-blocked` line is written.
