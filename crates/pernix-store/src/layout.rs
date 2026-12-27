@@ -37,6 +37,9 @@ pub(crate) const PROJECT_EVENTS: &str = "events.jsonl";
 /// `<login>/project/experts.jsonl` (experts D4): expert events, a file an older pernixd never
 /// reads (D10).
 pub(crate) const PROJECT_EXPERTS: &str = "experts.jsonl";
+/// `<login>/project/models.jsonl` (custom-models D6): one `{"name":..}` line per wide model name,
+/// a file an older pernixd never reads.
+pub(crate) const PROJECT_MODELS: &str = "models.jsonl";
 
 /// Prefix of store temp files; deleted at open (D16).
 pub(crate) const TMP_PREFIX: &str = ".~px";
@@ -120,6 +123,11 @@ pub(crate) fn project_events(login: &str) -> String {
 /// `<login>/project/experts.jsonl`.
 pub(crate) fn project_experts(login: &str) -> String {
     format!("{login}/{PROJECT_DIR}/{PROJECT_EXPERTS}")
+}
+
+/// `<login>/project/models.jsonl`.
+pub(crate) fn project_models(login: &str) -> String {
+    format!("{login}/{PROJECT_DIR}/{PROJECT_MODELS}")
 }
 
 /// `<login>/quarantine.jsonl`.

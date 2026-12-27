@@ -1,7 +1,7 @@
 //! `Repo`: open, store lock, intents, recovery, foreign scan, save, commit, due times,
 //! fetch/merge/push folding (R6-R13, D2, D3, D11, D15, D16).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::{BuildHasher, RandomState};
 use std::io;
@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use pernix_model::text::parse_machine_name;
+use pernix_model::models;
+use pernix_model::text::{ModelName, parse_machine_name};
 use pernix_model::wire::{SealChanges, SealPathView};
 use pernix_model::{
     AttachmentId, ConsultLine, ContentHash, ExpertAssignLine, GitSha, Item, ItemId, MachineName,
@@ -333,6 +334,7 @@ impl Repo {
         crash: Option<CrashPoint>,
         now: Millis,
     ) -> Result<(Self, Vec<StoreError>), StoreError> {
+        intern_dictionaries(&paths.data);
         git.data_wt = paths
             .data_admin
             .as_ref()
@@ -1250,7 +1252,7 @@ impl Repo {
             };
             let out = &mut lines[f];
             let start = out.len();
-            project::write_event(ev, out).map_err(corrupt)?;
+            models::stored(|| project::write_event(ev, out)).map_err(corrupt)?;
             // A line the reader refuses or reads back differently would fail the whole file (D16).
             match project::read_event(&out[start..out.len() - 1]) {
                 Ok(back) if back == *ev => {}
@@ -1392,10 +1394,11 @@ impl Repo {
         if let Some(d) = intent.parent() {
             fs::create_dir_all(d).map_err(io_err(d))?;
         }
-        fs::write(&intent, body).map_err(io_err(&intent))?;
+        fs::write(&intent, &body).map_err(io_err(&intent))?;
         let mut buf = std::mem::take(&mut self.buf);
         let mut touched = Vec::new();
-        let r = write(&mut buf, &mut touched);
+        // Stored form: a wide model name goes to the files as its token (custom-models D5).
+        let r = models::stored(|| write(&mut buf, &mut touched));
         self.buf = buf;
         let out = match r {
             Ok(out) => out,
@@ -1406,6 +1409,16 @@ impl Repo {
                 return Err(e);
             }
         };
+        let dict = self.dictionary_lines(&touched)?;
+        if !dict.is_empty() {
+            // The intent names the dictionary too, so an interrupted write completes its lines.
+            let rel = layout::project_models(&self.login);
+            fs::write(&intent, [&body[..], rel.as_bytes(), b"\0"].concat())
+                .map_err(io_err(&intent))?;
+            let path = self.project_path(&rel)?;
+            append_file(&path, &dict)?;
+            touched.push(path);
+        }
         if !touched.is_empty() {
             let mut input = Vec::new();
             for p in &touched {
@@ -1426,6 +1439,33 @@ impl Repo {
             self.due.commit = Some(Millis(now.0.saturating_add(COMMIT_DELAY)));
         }
         fs::remove_file(&intent).map_err(io_err(&intent))?;
+        Ok(out)
+    }
+
+    /// D6: the dictionary lines, one per wide name in `touched` that this login's dictionary lacks.
+    fn dictionary_lines(&self, touched: &[PathBuf]) -> Result<Vec<u8>, StoreError> {
+        let mut names = BTreeSet::new();
+        for p in touched {
+            // A path a restore removed is no file to read.
+            if fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) {
+                names.extend(models::tokens_in(&fs::read(p).map_err(io_err(p))?));
+            }
+        }
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let path = self.project_path(&layout::project_models(&self.login))?;
+        let have: HashSet<String> = match fs::read(&path) {
+            Ok(b) => dictionary_names(&b).collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => HashSet::new(),
+            Err(e) => return Err(io_err(&path)(e)),
+        };
+        let mut out = Vec::new();
+        for name in names.into_iter().filter(|n| !have.contains(*n)) {
+            out.extend_from_slice(
+                format!("{{\"name\":{}}}\n", serde_json::Value::from(name)).as_bytes(),
+            );
+        }
         Ok(out)
     }
 
@@ -1863,6 +1903,41 @@ fn write_sealed(
         touched.push(p);
     }
     Ok(())
+}
+
+/// One `<login>/project/models.jsonl` line (custom-models D6).
+#[derive(serde::Deserialize)]
+struct DictLine {
+    name: String,
+}
+
+/// Names of the dictionary lines in `bytes`; a line that does not parse is skipped (D6).
+fn dictionary_names(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    bytes
+        .split(|&b| b == b'\n')
+        .filter_map(|l| serde_json::from_slice::<DictLine>(l).ok())
+        .map(|d| d.name)
+}
+
+/// D6: interns every name of every `<login>/project/models.jsonl` under `data`, before any item is
+/// read. A missing or unreadable dictionary leaves its tokens shown as codes.
+fn intern_dictionaries(data: &Path) {
+    let Ok(dirs) = fs::read_dir(data) else { return };
+    for dir in dirs.filter_map(Result::ok) {
+        if !dir.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let Some(login) = dir.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Ok(bytes) = fs::read(data.join(layout::project_models(&login))) else {
+            continue;
+        };
+        for name in dictionary_names(&bytes) {
+            // The check interns a wide name; a name that does not parse is skipped.
+            ModelName::new(&name);
+        }
+    }
 }
 
 /// JSONL append: copy to a `.~px` temp file, append, rename, so the file is replaced atomically.
