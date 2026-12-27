@@ -159,7 +159,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: `history.jsonl` untouched; an item without `starts.jsonl` loads as before.
   - Gate: Rust gates, crate `pernix-store`.
 
-- [ ] 5 CLI: role file line, blockedReason on abort, Waiting block, watch line texts
+- [x] 5 CLI: role file line, blockedReason on abort, Waiting block, watch line texts
   - Deps: 2
   - Files: crates/pernix-cli/src/worker.rs, crates/pernix-cli/src/start.rs, crates/pernix-cli/src/orca_write.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/tests/role_start.rs
   - Agent: claude:claude-haiku-5-5:high
