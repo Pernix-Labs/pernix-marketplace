@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
-import type { AgentEntryView, AgentMatrixView, OwnModelChange, OwnModelsView } from "../api";
+import type { AgentEntryView, AgentMatrixView } from "../api";
 import { agents } from "../client/assign";
-import { call, type Result, refusal } from "../client/http";
+import { refusal } from "../client/http";
 import { newKey } from "../client/key";
-import { addOwnModel } from "../client/settings";
+import { addOwnModel, removeOwnModel } from "../client/settings";
 import { useLive } from "../live";
 import { agentLabel } from "../text/labels";
 import { Button } from "../ui/Button";
@@ -12,15 +12,12 @@ import { Skeleton } from "../ui/Skeleton";
 import { TextField } from "../ui/TextField";
 import { Group, Line } from "./Row";
 
-const MODELS = "/api/settings/models";
 const HELP = "Your own model names. Pernix offers them wherever you choose a model.";
 const NONE_YET = "None yet";
 const NOT_SAVED = "Can't save the name";
 const NOT_REMOVED = "Can't remove the name";
-
-// Same call as client/settings.ts addOwnModel, which has no remove yet.
-const removeOwnModel = (b: OwnModelChange, key: string): Promise<Result<OwnModelsView>> =>
-  call<OwnModelsView>("DELETE", MODELS, { json: b, key, mutate: true });
+// Same order as OWN_MODELS in crates/pernix-model/src/own_model.rs (picture 1).
+const OWN_ORDER = ["opencode", "codex", "antigravity"];
 
 // The matrix read of assign/matrix.ts, kept out of this chunk: that module would become a new entry preload.
 const useAgents = () => {
@@ -63,7 +60,9 @@ export function OwnModels({ mobile }: { mobile: boolean }) {
         )}
       </Group>
     );
-  const owned = m.agents.filter((a) => a.own);
+  const owned = m.agents
+    .filter((a) => a.own)
+    .sort((a, b) => OWN_ORDER.indexOf(a.name) - OWN_ORDER.indexOf(b.name));
   if (owned.length === 0) return null;
   return (
     <Group id="px-set-models" title="Models" help={HELP}>

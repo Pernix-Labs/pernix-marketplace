@@ -213,6 +213,12 @@ const PINS: Record<string, Pin> = {
     "/api/settings/models",
     k,
   ],
+  "settings.removeOwnModel": [
+    () => settings.removeOwnModel({ agent: "codex", name: "gpt-6-luna" }, k),
+    "DELETE",
+    "/api/settings/models",
+    k,
+  ],
   "settings.projectRoleAgents": [
     () => settings.projectRoleAgents("a b"),
     "GET",

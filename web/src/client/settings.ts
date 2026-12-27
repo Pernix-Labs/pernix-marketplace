@@ -55,6 +55,8 @@ export const setAiHelp = (b: SetAiHelp, key: string) =>
 export const aiHelpState = () => call<AiHelpState>("GET", `${AI_HELP}/state`);
 export const addOwnModel = (b: OwnModelChange, key: string) =>
   call<OwnModelsView>("POST", MODELS, { json: b, key, mutate: true });
+export const removeOwnModel = (b: OwnModelChange, key: string) =>
+  call<OwnModelsView>("DELETE", MODELS, { json: b, key, mutate: true });
 // Same calls as project/api.ts: importing it would split the project page and add a preload to the entry.
 export const projectRoleAgents = (project: string) =>
   call<ProjectView>("GET", "/api/project", { query: { project } });
