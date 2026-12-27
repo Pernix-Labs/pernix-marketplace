@@ -93,6 +93,8 @@ export const SIZES = {
 
   "src/system/ExpertForm.tsx": 38975,
 
+  "src/system/OwnModels.tsx": 25315,
+
   "src/pause/PauseDialog.tsx": 4049,
 };
 
@@ -352,6 +354,7 @@ export const LAZY_IMPORTS = [
 
   "src/system/SettingsPage.tsx > src/system/Experts.tsx",
   "src/system/SettingsPage.tsx > src/system/RoleDefaults.tsx",
+  "src/system/SettingsPage.tsx > src/system/OwnModels.tsx",
 
   "src/threads/Composer.tsx > src/attach/upload.tsx",
 

@@ -401,3 +401,33 @@
     padding: 0;
   }
 }
+
+.px-set__models {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--space-2) 40px;
+  padding: var(--space-3) 0;
+}
+.px-set__models + .px-set__models {
+  border-top: 1px solid var(--hairline);
+}
+.px-set__model-agent {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+.px-set__model-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+  margin-top: var(--space-3);
+}
+.px-set__model-add > button {
+  margin-top: 22px;
+}
+@media (max-width: 639.98px) {
+  .px-set__models {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
