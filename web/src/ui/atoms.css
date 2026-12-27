@@ -253,7 +253,7 @@
 }
 .px-agent--planned .px-agent__name,
 .px-agent--planned .px-agent__word {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .px-agent__handle {
   display: flex;
