@@ -228,9 +228,9 @@ fn category_rules() {
 #[test]
 fn human_set_priority() {
     let ag = ag();
-    // Default on create: Medium, no event, not human-set (R3.1).
+    // No priority on create: none stored, no event, not human-set (R3.1).
     let i = create_with(ItemType::Task, Status::Draft, |_| {}, &H).unwrap();
-    assert_eq!(i.priority, Some(Priority::Medium));
+    assert_eq!(i.priority, None);
     assert!(!i.priority_human_set());
     assert!(
         !i.history
@@ -278,7 +278,7 @@ fn human_set_priority() {
         &fm(),
     )
     .unwrap();
-    assert_eq!(i.priority, Some(Priority::Medium));
+    assert_eq!(i.priority, None);
     assert!(!i.priority_human_set());
     // Edit: H sets High; the foreman's change without quote is refused, also to the same value.
     let mut i = fixture(ItemType::Task, Status::Draft);

@@ -164,12 +164,8 @@ function view(e: BoardEntry, now: number) {
   const terminal = !open(e);
   const replaced = isReplaced(e.status, e.outcome);
   const flags = sortedFlags(e.flags, entryAssigned(e));
-  const priority =
-    e.priority && e.priority !== "medium" ? valueTip("Priority", priorityLabel(e.priority)) : null;
-  const size =
-    e.size && !(e.size === "tiny" && e.type === "task")
-      ? valueTip("Size", sizeLabel(e.size))
-      : null;
+  const priority = e.priority ? valueTip("Priority", priorityLabel(e.priority)) : null;
+  const size = e.size ? valueTip("Size", sizeLabel(e.size)) : null;
   const category = e.category ? valueTip("Category", categoryLabel(e.category)) : null;
   const effort = e.startAgent?.effort ?? null;
   const who = whoOf(e);

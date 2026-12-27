@@ -364,13 +364,36 @@ impl Daemon {
         key: Option<&str>,
         err: &mut dyn Write,
     ) -> Result<Vec<u8>, u8> {
-        let (head, body) = self.call(method, path, body, key, true, err).map_err(|l| {
+        let (head, body) = self.reply(method, path, body, key, err)?;
+        self.ok_body(path, &head, body, err)
+    }
+
+    /// One request, its status and body as they came; a lost connection printed with its code.
+    pub(crate) fn reply(
+        &self,
+        method: Method,
+        path: &str,
+        body: &[u8],
+        key: Option<&str>,
+        err: &mut dyn Write,
+    ) -> Result<(Head, Vec<u8>), u8> {
+        self.call(method, path, body, key, true, err).map_err(|l| {
             let code = self.lost(err, l);
             if let Some(k) = key.filter(|_| l == Local::Unreachable) {
                 let _ = writeln!(err, "rerun with --key {k} to retry without a second write");
             }
             code
-        })?;
+        })
+    }
+
+    /// The 200 body of `reply`; anything else printed with its exit code.
+    pub(crate) fn ok_body(
+        &self,
+        path: &str,
+        head: &Head,
+        body: Vec<u8>,
+        err: &mut dyn Write,
+    ) -> Result<Vec<u8>, u8> {
         if head.status == 200 {
             return Ok(body);
         }

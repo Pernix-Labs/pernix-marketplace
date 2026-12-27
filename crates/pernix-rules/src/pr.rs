@@ -4,12 +4,13 @@
 //! RequestMerge, RecordMergeRefused.
 
 use pernix_model::{
-    Action, Ci, CommandKind, Item, MergeRefusal, MergeRequest, Op, PrVerdict, Pre, PreFailure,
-    Role, RowId, RuleError, TextError, TextField, WorktreeFate,
+    Action, CommandKind, Item, MergeRefusal, MergeRequest, Op, PrVerdict, Pre, PreFailure, Role,
+    RowId, RuleError, TextError, TextField, WorktreeFate,
     text::{check_reason, check_title},
 };
 
 use crate::board::{Board, Ctx, Stamp};
+use crate::deps::ci_counts_green;
 use crate::review::wrong;
 use crate::roles::{By, primary};
 use crate::table::{cleanup_done, linked_pr, live_pr, live_pr_mut, pass, report};
@@ -23,7 +24,6 @@ pub fn check<B: Board>(
     ctx: &Ctx<'_, B>,
 ) -> Result<Plan, RuleError> {
     use CommandKind as C;
-    let _ = ctx;
     let (action, needs, human_only) = match kind {
         C::RecordCi { .. } => (Action::RecordCi, Role::SYS, false),
         C::RecordConflict { .. } => (Action::RecordConflict, Role::SYS, false),
@@ -98,7 +98,7 @@ pub fn check<B: Board>(
             verdict: PrVerdict::Approved
         } | C::GrantMerge
     ) {
-        let green = pr.ci == Ci::Green && item.head == Some(pr.head);
+        let green = ci_counts_green(item, pr, ctx.board) && item.head == Some(pr.head);
         let check = [(Pre::CiGreen, pass(green, PreFailure::CiNotGreen))];
         report(RowId::T14, check.into_iter()).map_err(RuleError::Preconditions)?;
     }

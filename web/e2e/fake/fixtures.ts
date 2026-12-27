@@ -90,6 +90,7 @@ const LISTED: AgentEntryView[] = [
     name: "claude",
     label: "Claude",
     isDefault: true,
+    expert: true,
     models: [
       { id: "opus", label: "Opus", isDefault: true, efforts: EFFORTS, recommended: true },
       { id: "sonnet", label: "Sonnet", isDefault: false, efforts: EFFORTS, recommended: false },
@@ -99,6 +100,7 @@ const LISTED: AgentEntryView[] = [
     name: "codex",
     label: "Codex",
     isDefault: false,
+    expert: true,
     models: [
       {
         id: "gpt-5",
@@ -110,8 +112,25 @@ const LISTED: AgentEntryView[] = [
       { id: "gpt-5-mini", label: "GPT-5 mini", isDefault: false, efforts: [], recommended: false },
     ],
   },
-  { name: "opencode", label: "OpenCode", isDefault: false, models: [] },
+  { name: "opencode", label: "OpenCode", isDefault: false, expert: true, models: [] },
 ];
+const NO_MODELS = (name: string, label: string): AgentEntryView => ({
+  name,
+  label,
+  isDefault: false,
+  expert: true,
+  models: [],
+});
+/** The four agents experts run on (it_4dffe2cdb3). Orca lists no models for the last three. */
+export const expertMatrix = (): AgentMatrixView => ({
+  ...agentMatrix(),
+  agents: [
+    LISTED[0],
+    NO_MODELS("codex", "Codex"),
+    NO_MODELS("opencode", "OpenCode"),
+    NO_MODELS("antigravity", "Antigravity"),
+  ],
+});
 export const ROLES = ["coordinator", "product", "architect", "teamlead", "qa"] as const;
 export const ROLE_BUILT_IN = { agent: "claude", model: "opus", effort: "medium" };
 export const AI_HELP_BUILT_IN = { agent: "claude", model: "haiku", effort: "low" };
@@ -2103,6 +2122,7 @@ const turn = (o: Partial<ConsultTurnView>): ConsultTurnView => ({
 const session = (o: Partial<ConsultSessionView>): ConsultSessionView => ({
   id: "cs_0000000000",
   expertName: "PostgreSQL DBA",
+  expertAgent: "claude",
   machine: "this-mac",
   expertModel: "opus",
   turns: [],
@@ -2162,6 +2182,30 @@ export const chatStopped = (): ConsultSessionView => ({
   live: null,
   terminal: undefined,
   turns: [{ ...chats.c.turns[0], endedAt: CHATS_NOW, failed: "stopped", stoppedBy: "human" }],
+});
+/** Codex expert, no model (P3): the chat of `chats.a` with its agent. Not in the default list. */
+export const chatCodex = session({
+  ...chats.a,
+  id: "cs_3f9a12bc08",
+  expertAgent: "codex",
+  expertModel: undefined,
+});
+/** OpenCode expert whose last turn ended without an answer, terminal still open (P4). */
+export const chatNoAnswer = session({
+  id: "cs_3f9a12bc09",
+  expertAgent: "opencode",
+  expertModel: undefined,
+  turns: [
+    turn({
+      asker: coordinator,
+      askerRole: "coordinator",
+      at: at(13, 40),
+      q: "Is the migration safe to run live?",
+      endedAt: at(13, 40),
+      failed: "no-answer",
+    }),
+  ],
+  terminal: CHAT_TERMINAL,
 });
 export const chatsItem = (): ItemView => ({
   ...item(CHATS),
@@ -2233,7 +2277,15 @@ export const PAUSE_PROJECTS: ProjectRow[] = ["alpha", "beta", "gamma"].map((name
   key: `orca-${name}`,
   name,
 }));
-export const pauseSystem = withProjects(system, PAUSE_PROJECTS);
+export const pauseSystem = {
+  ...withProjects(system, PAUSE_PROJECTS),
+  repos: PAUSE_PROJECTS.map(({ name }) => ({
+    ...system.repos[0],
+    repo: `repo-${name}`,
+    name,
+    project: name,
+  })),
+} satisfies SystemStatus;
 export const PAUSES = {
   alpha: { project: "alpha", name: "alpha", reason: "Orca Restart", by: "human", at: at(14, 0) },
   beta: { project: "beta", name: "beta", by: "foreman", at: at(14, 5) },

@@ -1,5 +1,7 @@
 import { type ComponentType, h, render } from "preact";
 import type { Board, SystemStatus } from "../api";
+import { projectNames } from "../board/filters";
+import type { Match } from "../router";
 import { orcaProjects } from "../text/labels";
 import { agentCount, resumeBusyName } from "../text/pause";
 import { toast } from "../ui/toasts";
@@ -44,12 +46,38 @@ export function resumeState(board: Board | null): { busy: boolean; label: string
   return { busy, label: resumeBusyName(agentCount(working)) };
 }
 
-/** Top bar control: Resume once every Orca project is paused (R1.2), else Pause (R1.1). */
-export function barControl(board: Board | null, system: SystemStatus | null) {
+/** Orca project names the page shows (R1.2): the board's project filter, else the projects of its repo filter, an item's or a project page's project. Empty: all projects. */
+export function shownProjects(
+  { route, params, url }: Match & { url: string },
+  board: Board | null,
+  system: SystemStatus | null,
+): string[] {
+  if (route.key === "board") {
+    const q = new URLSearchParams(url.split("?")[1]);
+    if (q.has("project")) return projectNames(q.getAll("project"), system);
+    // Repo filter only: the projects of those repos; an unknown or project-less repo is dropped.
+    const repos = q.getAll("repo");
+    const names = (system?.repos ?? []).filter((r) => repos.includes(r.repo)).map((r) => r.project);
+    return [...new Set(names.filter((p) => p !== null))];
+  }
+  if (params.id) {
+    const p = board?.entries.find((e) => e.id === params.id)?.project;
+    return p ? [p] : [];
+  }
+  if (route.key !== "project") return [];
+  try {
+    return projectNames([decodeURIComponent(params.key)], system);
+  } catch {
+    return [];
+  }
+}
+
+/** Top bar control: Resume once every shown project is paused (R1.2), else Pause (R1.1). */
+export function barControl(board: Board | null, system: SystemStatus | null, shown: string[]) {
   const paused = new Set(board?.pauses?.map((p) => p.project));
-  const rows = orcaProjects(system);
   // Pauses are keyed by the Orca project name, not the row key.
-  if (rows.length && rows.every((r) => paused.has(r.name)))
+  const names = shown.length ? shown : orcaProjects(system).map((r) => r.name);
+  if (names.length && names.every((n) => paused.has(n)))
     return { icon: "play" as const, ...resumeState(board), open: openResume };
   return { icon: "pause" as const, label: "Pause agents", busy: false, open: openPause };
 }

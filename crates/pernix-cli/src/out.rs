@@ -702,6 +702,21 @@ fn flags(f: &FlagSet, now: i64) -> String {
     s
 }
 
+/// CI and why it has no checks: "no checks" apart from "checks passed" (it_80e0f27af1).
+fn ci_text(pr: &pernix_model::PrState) -> String {
+    use pernix_model::Ci;
+    let ci = name(&pr.ci);
+    match (pr.ci, pr.checks.is_some()) {
+        (Ci::Green, true) => format!("{ci}: checks passed"),
+        (Ci::Green, false) => format!("{ci}: no checks"),
+        (Ci::Pending, false) if pr.conflict => {
+            format!("{ci}: checks do not run while the PR conflicts")
+        }
+        (Ci::Pending, false) => format!("{ci}: no check has started"),
+        _ => ci,
+    }
+}
+
 fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
     v.map_or_else(|| "-".into(), |v| v.to_string())
 }
@@ -853,7 +868,7 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
             "PR  #{}  head {}  ci {}  conflict {}  verdict {}",
             pr.number,
             pr.head,
-            name(&pr.ci),
+            ci_text(pr),
             pr.conflict,
             name(&pr.verdict)
         );

@@ -697,7 +697,14 @@ impl Core {
         }
         let op = rules::check(fold, cmd, actor, channel, now).map_err(refused)?;
         // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
-        // An expert's agent must be installed here too (experts R1.3).
+        // An expert's agent must be installed here too (experts R1.3); an edit that keeps the
+        // stored agent passes (TC3: Edit of an expert whose agent is no longer installed).
+        let changes = |id: ProjectEventId, a: &pernix_model::RoleAgent| {
+            fold.live_experts()
+                .find(|x| x.id() == id)
+                .and_then(|x| x.def())
+                .is_none_or(|d| d.agent.agent != a.agent)
+        };
         let agent = match (cmd, &op) {
             (ProjectCommand::SetRoleAgent { entry: Some(e), .. }, _) => Some(e.agent),
             (
@@ -708,7 +715,7 @@ impl Core {
                     ..
                 },
             ) if expert.is_none()
-                || matches!(cmd, ProjectCommand::EditExpert { agent: Some(_), .. }) =>
+                || matches!(cmd, ProjectCommand::EditExpert { expert: id, agent: Some(a), .. } if changes(*id, a)) =>
             {
                 Some(d.agent.agent)
             }

@@ -185,6 +185,7 @@ fn snap_board_answers_as_index_board() {
     let ib = IndexBoard {
         index: core.index(),
         matrix: core.matrix(),
+        ci: &pernix_engine::ci::Recorder::default(),
         in_progress: core.in_progress(),
         auto_merge_default: false,
         auto_approve_default: true,

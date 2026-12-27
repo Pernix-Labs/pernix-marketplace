@@ -63,7 +63,7 @@ pub fn orca_world(d: &Daemon, terms: &[&str], repos: &[RepoRow<'_>]) {
         .collect();
     list["terminals"] = json!(rows);
     // The recorded `totalCount` counts the recorded rows: left in, the list reads as cut short.
-    // `omittedHostIds` stays: other hosts left out, the list complete for `local`.
+    // `omittedHostIds` stays as Orca wrote it: the ssh host is left out, so the list is partial.
     list.as_object_mut().expect("object").remove("totalCount");
     std::fs::write(d.fixtures.join("terminal.list.json"), list.to_string()).expect("terms");
     let mut rl = fixture("repo.list.json");

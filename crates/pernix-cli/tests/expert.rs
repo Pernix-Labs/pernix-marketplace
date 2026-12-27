@@ -364,24 +364,27 @@ fn refusals_name_the_reason() {
         "{clash}"
     );
 
-    let codex = refused(
+    let other = refused(
         &d,
         &fakes,
         &env,
         &ex(&[
             "expert",
             "add",
-            "Codex helper",
+            "Cursor helper",
             "--about",
             "a",
             "--persona",
             "b",
             "--agent",
-            "codex",
+            "cursor",
         ]),
         2,
     );
-    assert_eq!(codex, "Experts can't run on codex yet. Use claude.\n");
+    assert_eq!(
+        other,
+        "Experts can't run on cursor. Use claude, codex, opencode or antigravity.\n"
+    );
 
     let model = refused(
         &d,
@@ -1061,6 +1064,40 @@ fn verify_names_each_quote() {
     assert_eq!(stdout, format!("ok: matches {cs}#1\nok: matches {cs}#1\n"));
 }
 
+/// `--agent agy` is stored and shown as Orca's id `antigravity` (experts D4).
+#[test]
+fn agy_is_stored_as_antigravity() {
+    let (mut d, fakes) = world("expert-agy-name");
+    install(&mut d, &fakes, &["claude", "antigravity"]);
+    let fm = foreman_env(&d);
+    expect(
+        &d,
+        &fakes,
+        &env_ref(&fm),
+        &ex(&[
+            "expert",
+            "add",
+            "Antigravity helper",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--agent",
+            "agy",
+        ]),
+        0,
+    );
+    let show = expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["expert", "show", "Antigravity helper"]),
+        0,
+    );
+    assert!(show.contains("Agent: antigravity\n"), "{show}");
+    assert!(!show.contains("agy"), "{show}");
+}
+
 /// Adds the expert every availability test lists.
 fn add_postgres(d: &Daemon, fakes: &Path) {
     let fm = foreman_env(d);
@@ -1133,6 +1170,41 @@ fn edit_renames_and_keeps_the_creator() {
         &ex(&["expert", "show", "PostgreSQL DBA"]),
         2,
     );
+}
+
+/// TC3: Settings' Edit sends the agent each time. An edit that keeps the stored agent passes
+/// when that agent is no longer installed; a changed agent that is not installed is refused.
+#[test]
+fn edit_keeps_an_agent_that_is_no_longer_installed() {
+    let (mut d, fakes) = world("expert-edit-gone");
+    add_postgres(&d, &fakes);
+    d.clock.advance(1_000);
+    let x: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["--json", "expert", "show", "PostgreSQL DBA"]),
+        0,
+    ))
+    .expect("json");
+    install(&mut d, &fakes, &["codex"]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let edit = |key: &str, agent: &str| {
+        let body = json!({"kind": "edit-expert", "expert": x["id"], "description": "Indexes",
+            "agent": {"agent": agent, "model": x["model"], "effort": x["effort"]}});
+        rt.block_on(
+            d.cli()
+                .header("idempotency-key", key)
+                .post_json(&format!("/api/project/commands?project={KEY}"), &body),
+        )
+    };
+    let r = edit("tc3-keep", "claude");
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let r = edit("tc3-change", "opencode");
+    assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(&r.body));
 }
 
 /// `draft` prints the fields as text and as `--json`, from the prompt argument and from stdin,

@@ -1371,6 +1371,9 @@ pub struct AgentEntryView<'a> {
     #[serde(borrow)]
     pub label: Cow<'a, str>,
     pub is_default: bool,
+    /// Whether experts can run on this agent (`EXPERT_AGENTS`).
+    #[serde(default)]
+    pub expert: bool,
     #[serde(borrow)]
     pub models: Vec<ModelEntryView<'a>>,
 }
@@ -2894,6 +2897,9 @@ pub struct ConsultSessionView<'a> {
     pub id: crate::id::ConsultId,
     /// Expert name as its first turn recorded it.
     pub expert_name: Cow<'a, str>,
+    /// Agent of the expert as its first turn recorded it (`claude`, `antigravity`).
+    #[serde(default)]
+    pub expert_agent: Cow<'a, str>,
     /// Machine whose terminal runs the expert: that of the last turn's `started` line.
     pub machine: &'a str,
     /// Model of the expert's agent unit, as its first turn recorded it.

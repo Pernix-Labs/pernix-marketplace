@@ -4,9 +4,9 @@
 use pernix_model::{
     Action, Actor, ActorRef, Assignee, AssignmentEnd, AssignmentRecord, AssignmentStart, Ci,
     CommandKind, CreateItem, DocKind, DocSet, EndReason, History, IdemKey, Item, ItemId, ItemType,
-    MoveArgs, OnceAgent, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, Priority,
-    QaPhase, ReviewRound, Role, RoleSet, RowId, RuleError, Size, Skips, Stage, StartArgs,
-    StartAssignee, Status, Verdict,
+    MoveArgs, OnceAgent, Op, Outcome, OverrideOf, PrState, PrVerdict, Pre, PreFailure, QaPhase,
+    ReviewRound, Role, RoleSet, RowId, RuleError, Size, Skips, Stage, StartArgs, StartAssignee,
+    Status, Verdict,
     text::{check_body, check_quote, check_reason, check_title, check_worktree_path},
 };
 
@@ -212,7 +212,7 @@ pub fn create<B: Board>(
             Op::QaDeclared { from: None, to },
         );
     }
-    // Only a given priority has an event: the default never counts as human-set (R3.1).
+    // Only a given priority has an event; a create without one stores none (R3.1).
     if let Some(to) = cmd.priority {
         history.append(
             ctx.now,
@@ -260,7 +260,7 @@ pub fn create<B: Board>(
         agent: cmd.agent,
         model: cmd.model,
         effort: cmd.effort,
-        priority: Some(cmd.priority.unwrap_or(Priority::Medium)),
+        priority: cmd.priority,
         size: if task { Some(Size::Tiny) } else { cmd.size },
         category: cmd.category,
         assignee: Assignee::None,

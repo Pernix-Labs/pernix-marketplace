@@ -68,7 +68,6 @@ const GROUPS: Group[] = [
   },
   {
     title: "Priority",
-    note: "Medium is not shown on cards",
     items: [
       {
         name: "Low",
@@ -94,7 +93,6 @@ const GROUPS: Group[] = [
   },
   {
     title: "Size",
-    note: "Tiny is not shown on Tasks",
     items: [
       {
         name: "Tiny",

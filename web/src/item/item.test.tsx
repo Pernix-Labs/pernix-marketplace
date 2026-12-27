@@ -756,7 +756,7 @@ describe("stage card", () => {
     );
     for (const want of [
       "Pull request #41",
-      ">CI<",
+      ">No checks<",
       ">PASS<",
       "Conflict",
       "a91c3e2",

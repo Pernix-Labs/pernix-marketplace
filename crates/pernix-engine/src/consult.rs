@@ -48,6 +48,8 @@ pub enum Act {
     Close(ItemId, Handle),
     /// The item's `ExpertWaiting` observation changed with this session's row.
     Reflag(ItemId, ConsultId),
+    /// A good terminal list: sweep the leftover agent files of `expert ask` (expert-agents D3).
+    Sweep,
 }
 
 /// Memory only: rebuilt from the lines on every derive of an item.
@@ -105,17 +107,15 @@ fn listed(snap: &Snapshot, handle: &str) -> bool {
     snap.terminals.rows.iter().any(|t| &*t.handle == handle)
 }
 
-/// The `ended` line `row` gives a turn sent at `sent_at`, if it ended it (D6a 1).
+/// The `ended` line `row` gives a turn sent at `sent_at`, if it ended it (D6a 1): its answer, or
+/// `failed: no-answer` when the text is blank (expert-agents D8).
 fn answered(id: ConsultId, turn: u32, row: &AgentRow<'_>, sent_at: Millis) -> Option<ConsultLine> {
-    let end = turn_end(row, row.address, sent_at)?;
+    let outcome = turn_end(row, row.address, sent_at)?.into();
     Some(ConsultLine::Ended {
         id,
         turn,
         at: row.state_started_at,
-        outcome: TurnOutcome::Answered {
-            a: end.a.into(),
-            cut: end.cut,
-        },
+        outcome,
         ms: u64::try_from(row.state_started_at.0.saturating_sub(sent_at.0)).unwrap_or(0),
         changed_while_working: None,
         whole_wait: false,
@@ -267,6 +267,9 @@ impl Consults {
             self.list_at = list.read_at;
         }
         let mut acts = Vec::new();
+        if good {
+            acts.push(Act::Sweep);
+        }
         for t in &mut self.terms {
             let r = row(snap, t.terminal.as_str());
             if t.ended.is_none() && !t.sealed {
@@ -445,6 +448,7 @@ impl Consults {
                             out.push(ConsultSessionView {
                                 id: *id,
                                 expert_name: Cow::Borrowed(name),
+                                expert_agent: Cow::Borrowed(agent.agent.as_str()),
                                 machine: m.as_str(),
                                 expert_model: agent
                                     .model
@@ -615,6 +619,10 @@ impl crate::core::Core {
                     self.reflag(id, now);
                     // Answering and waiting are read from Orca: UI streams reread the sessions.
                     self.log.consultation(id, cs, now);
+                }
+                crate::consult::Act::Sweep => {
+                    let listed = |h: &str| listed(snap, h);
+                    crate::expert_run::sweep(&self.cfg.data.0, &listed, &*self.pid_alive);
                 }
             }
         }
