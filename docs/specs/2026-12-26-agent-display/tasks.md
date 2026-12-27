@@ -264,7 +264,7 @@ roots: 1, 3
   - Tests: update existing strings.
   - Gate: web gate; vitest `src/item/flag-matrix.test.tsx src/item/item.test.tsx`; e2e `item`.
 
-- [ ] 14 Experts panel, assign dialog, expert chats use E1
+- [x] 14 Experts panel, assign dialog, expert chats use E1
   - Deps: 1, 3
   - Files: web/src/item/Experts.tsx, web/src/item/ExpertAssign.tsx, web/src/item/ExpertChats.tsx, web/src/item/Experts.test.tsx, web/src/item/ExpertChats.test.tsx, web/e2e/item-experts.spec.ts, web/e2e/expert-chats.spec.ts
   - Agent: claude:claude-haiku-5-5:high
