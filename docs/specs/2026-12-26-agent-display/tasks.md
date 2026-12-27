@@ -112,7 +112,7 @@ roots: 1, 3
   - Acceptance: no lower-case agent id or raw model id left in these files' output strings.
   - Gate: web gate; vitest `src/text/labels.test.ts src/text/pre.test.ts src/text/rules.test.ts src/text/review.test.ts src/docs/model.test.ts src/docs/docs.test.tsx`; e2e `docs`.
 
-- [ ] 4 R4 names in form notes and project texts
+- [x] 4 R4 names in form notes and project texts
   - Deps: 3
   - Files: web/src/form/text.ts, web/src/form/note.ts, web/src/form/page.test.tsx, web/src/project/text.ts, web/src/project/text.test.ts, web/e2e/form-edit.spec.ts, web/e2e/project.spec.ts, web/e2e/project-charter.spec.ts, web/e2e/project-history.spec.ts
   - Agent: claude:claude-haiku-5-5:high
