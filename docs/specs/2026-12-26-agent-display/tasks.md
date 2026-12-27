@@ -221,7 +221,7 @@ roots: 1, 3
   - Acceptance: TC5.
   - Gate: web gate; vitest `src/assign/model.test.ts src/item/agentText.test.ts src/item/item.test.tsx`; e2e `item role-agents`.
 
-- [ ] 11 Thread post heads and thread texts
+- [x] 11 Thread post heads and thread texts
   - Deps: 1, 2, 3
   - Files: web/src/threads/Post.tsx, web/src/threads/text.ts, web/src/threads/threads.test.tsx, web/e2e/threads.spec.ts
   - Agent: claude:claude-haiku-5-5:high
