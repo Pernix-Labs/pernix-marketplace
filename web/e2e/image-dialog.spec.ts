@@ -1076,6 +1076,28 @@ test("phone: a finger move on the open picture or its sheet leaves the page behi
   await flick(page, head.x, head.y, 0, 150);
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 
+  // Two fingers down, one lifted: the finger left on the picture must not scroll the page behind.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      { x: picture.x - 20, y: picture.y, id: 1 },
+      { x: picture.x + 20, y: picture.y, id: 2 },
+    ],
+  });
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [{ x: picture.x + 20, y: picture.y, id: 2 }],
+  });
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: picture.x - 20, y: picture.y + (150 * i) / 10, id: 1 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
