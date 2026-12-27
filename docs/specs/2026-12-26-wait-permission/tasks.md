@@ -114,7 +114,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Acceptance: reader keeps both fields; `wait_kind` total; `terminal.show` unchanged; existing drift and allowlist tests green.
   - Gate: Rust gates, crate `pernix-orca`.
 
-- [ ] 2 Types: AgentWait, ItemView.waits, BoardEntry.wait, Op::StartBlocked, abort blocked, watch details
+- [x] 2 Types: AgentWait, ItemView.waits, BoardEntry.wait, Op::StartBlocked, abort blocked, watch details
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/src/history.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/ts.rs, crates/pernix-store/src/text.rs, crates/pernix-store/src/lines.rs, crates/pernix-engine/src/kind.rs, crates/pernix-engine/src/core.rs, web/src/api/AgentWait.ts, web/src/api/WaitKind.ts, web/src/api/WaitRole.ts, web/src/api/StartBlockedLine.ts, web/src/api/ItemView.ts, web/src/api/BoardEntry.ts, web/src/api/Op.ts, web/src/api/StartPhase.ts, web/src/api/EventKind.ts, web/src/api/EventDetail.ts, web/src/text/history.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
