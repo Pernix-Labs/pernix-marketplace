@@ -39,6 +39,8 @@ export function BottomSheet({
   const id = useId();
   useModal(ref, onClose, opener, initialFocus);
   const from = useRef<{ x: number; y: number } | null>(null);
+  // true: vertical, false: sideways, null: not decided yet.
+  const axis = useRef<boolean | null>(null);
   return (
     // A press on the scrim stops there: a popup inside would close the sheet before the click, and the tap would land on the page below.
     // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: pointer dismiss of the scrim; Escape already closes through useModal.
@@ -48,6 +50,7 @@ export function BottomSheet({
       onTouchStart={(e) => {
         const t = e.touches[0];
         from.current = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+        axis.current = null;
       }}
       // Keeps the page behind still: the browser would scroll it under a touch that no box in the sheet takes.
       onTouchMove={(e) => {
@@ -55,10 +58,18 @@ export function BottomSheet({
         if (!t || e.touches.length !== 1) return;
         // A finger left after a pinch has no start yet: its position now becomes the start.
         if (!from.current) from.current = { x: t.clientX, y: t.clientY };
-        const f = from.current;
+        const dx = t.clientX - from.current.x;
+        const dy = t.clientY - from.current.y;
+        // The first moves are 1 to 3 px and may lean either way: the axis waits for 10 px, then holds for the touch.
+        if (axis.current === null && Math.hypot(dx, dy) >= 10)
+          axis.current = Math.abs(dy) >= Math.abs(dx);
         if (!e.cancelable) return;
-        const vertical = Math.abs(t.clientY - f.y) >= Math.abs(t.clientX - f.x);
-        if (!takes(e.target as Element, e.currentTarget, vertical)) e.preventDefault();
+        const el = e.target as Element;
+        const keep =
+          axis.current === null
+            ? takes(el, e.currentTarget, true) || takes(el, e.currentTarget, false)
+            : takes(el, e.currentTarget, axis.current);
+        if (!keep) e.preventDefault();
       }}
       onClick={(e) => closeOnOutside && e.target === e.currentTarget && onClose()}
     >

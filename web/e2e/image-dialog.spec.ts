@@ -1076,8 +1076,48 @@ test("phone: a finger move on the open picture or its sheet leaves the page behi
   await flick(page, head.x, head.y, 0, 150);
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 
-  // Two fingers down, one lifted: the finger left on the picture must not scroll the page behind.
+  // A first move leaning sideways (dx 2, dy 1), then vertical: a short sheet stops it, a long body scrolls.
+  // Page events: CDP input drops moves inside Chromium's touch slop, so the 2 px move would never arrive.
+  const lean = () =>
+    page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y) as Element;
+      const at = (dx: number, dy: number) => [
+        new Touch({ identifier: 1, target: el, clientX: x + dx, clientY: y + dy }),
+      ];
+      const fire = (type: string, dx: number, dy: number) => {
+        const touches = type === "touchend" ? [] : at(dx, dy);
+        const e = new TouchEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          touches,
+          changedTouches: at(dx, dy),
+        });
+        el.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      fire("touchstart", 0, 0);
+      const stopped = [fire("touchmove", 2, -1)];
+      for (let i = 1; i <= 10; i++) stopped.push(fire("touchmove", 2, -1 - 15 * i));
+      fire("touchend", 2, -151);
+      return stopped;
+    }, picture);
+  expect(await lean()).toEqual(Array(11).fill(true));
+  const body = dialog.locator(".px-sheet__body");
+  await body.evaluate((el) => {
+    const tall = document.createElement("div");
+    tall.style.minHeight = "3000px";
+    el.append(tall);
+  });
+  expect(await lean()).toEqual(Array(11).fill(false));
+  await flick(page, picture.x, picture.y, 0, -150);
+  expect(await body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await body.evaluate((el) => {
+    el.lastElementChild?.remove();
+  });
+
   const cdp = await page.context().newCDPSession(page);
+  // Two fingers down, one lifted: the finger left on the picture must not scroll the page behind.
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
     touchPoints: [
