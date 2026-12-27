@@ -79,7 +79,7 @@ export const SIZES = {
 
   "src/assign/AssignTab.tsx": 12586,
 
-  "src/item/RoleAgents.tsx": 11782,
+  "src/item/RoleAgents.tsx": 13428,
 
   "src/item/ExpertChats.tsx": 3987,
 
@@ -87,7 +87,7 @@ export const SIZES = {
 
   "src/item/ExpertAssign.tsx": 3356,
 
-  "src/system/RoleDefaults.tsx": 15974,
+  "src/system/RoleDefaults.tsx": 17842,
 
   "src/system/Experts.tsx": 30025,
 

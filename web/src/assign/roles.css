@@ -27,18 +27,6 @@
 .px-roles__from {
   display: block;
 }
-.px-roles__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0;
-}
-.px-roles__effort {
-  display: inline-flex;
-  color: var(--ink-2);
-  font: var(--type-caption-12);
-}
 .px-roles__name {
   font: var(--type-label-13-strong);
 }
@@ -51,7 +39,19 @@
   gap: var(--space-2);
 }
 .px-roles__pickers {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-3);
+  align-items: start;
+}
+.px-roles__pickers > .px-pickers__helper {
+  grid-column: 1 / -1;
+}
+@media (max-width: 639.98px) {
+  .px-roles__pickers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .px-roles__pickers > [data-field="agent"] {
+    grid-column: 1 / -1;
+  }
 }
