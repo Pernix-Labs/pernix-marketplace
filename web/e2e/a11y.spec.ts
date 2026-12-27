@@ -1049,8 +1049,8 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await page.keyboard.press("Escape");
     await expect(model).toBeFocused();
     await VIEWS[4].go(page, fake, isMobile);
-    const who = assignments(page).locator(".px-assign__who .px-assignee");
-    await expect(who.locator(".px-sr-only")).toHaveText("working");
+    const who = assignments(page).locator(".px-assign__who .px-agent");
+    await expect(who.locator(".px-sr-only")).toContainText("working");
   });
 
   test("polite announcements: start request, cancel, refusal", async ({

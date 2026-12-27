@@ -165,7 +165,7 @@ test("dialog strings and disabled danger until a reason", () => {
     assignee: { agent: { agent: "claude", model: "opus-5.5", handle: "term_8ca9cf" } },
   } as ItemView;
   const drop = input("move-back", { ...none, confirmDrop: true }, agent);
-  expect(drop).toContain("px-assignee--full");
+  expect(drop).toContain("px-agent--md");
   expect(drop).toContain(
     "claude's assignment ends with reason dropped. The branch and its pushed commits stay.",
   );

@@ -161,7 +161,7 @@ test("Working: current assignment card and history, newest first", async ({
   const cur = card(page, "Current assignment");
   await expect(cur.locator(".px-panel__meta")).toHaveText("Attempt #2");
   await expect(cur).toContainText("working · ");
-  await expect(cur.locator(".px-assignee__dot--working")).toHaveCount(1);
+  await expect(cur.locator(".px-agent__dot--working")).toHaveCount(1);
   for (const [k, val] of [
     ["Worktree", "/scratch/worktrees/pernix/watch-cursor"],
     ["Dispatch", "ctx_7b2b7c647a30"],
@@ -201,9 +201,7 @@ test("Agent blocked on you: Waiting on you flag and blocked liveness", async ({
   await open(page, fake, ASSIGN.blocked, isMobile);
   await expect(page.locator(".px-ihead")).toContainText("Waiting on you");
   await expect(card(page, "Current assignment")).toContainText("blocked · ");
-  await expect(card(page, "Current assignment").locator(".px-assignee__dot--blocked")).toHaveCount(
-    1,
-  );
+  await expect(card(page, "Current assignment").locator(".px-agent__dot--blocked")).toHaveCount(1);
 });
 
 test("Terminal gone: Error banner, Request restart sends request-start", async ({
