@@ -122,15 +122,43 @@ for (const scheme of ["light", "dark"] as const) {
 
   test(`axe: item Experts panel and Assign dialog ${scheme}`, async ({ fake, page }) => {
     fake.setItem(itemFor("in-progress", { id: EXPERTS, title: "Cache the board query" }));
-    fake.setItemExperts(EXPERTS, itemExperts());
+    const v = itemExperts();
+    fake.setItemExperts(EXPERTS, {
+      ...v,
+      assigned: [{ ...v.assigned[0], required: true }, ...v.assigned.slice(1)],
+    });
     await page.emulateMedia({ colorScheme: scheme });
     await signIn(page, fake, `/items/${EXPERTS}`);
     const panel = page.getByRole("region", { name: "Experts", exact: true });
     await expect(panel.locator("[data-suggested]")).toBeVisible();
+    await expect(panel.locator(".px-ex__tag")).toHaveText("Required");
     await scan(page, "item Experts panel", scheme);
     await panel.locator("[data-suggested] button", { hasText: "Assign" }).click();
     await expect(page.getByRole("dialog", { name: "Assign an expert" })).toBeVisible();
     await scan(page, "item Experts Assign dialog", scheme);
+  });
+
+  test(`axe: missing expert note on the item page and in the approve dialog ${scheme}`, async ({
+    fake,
+    page,
+  }) => {
+    fake.setItem(spec);
+    const v = itemExperts();
+    fake.setItemExperts(SPEC, {
+      ...v,
+      assigned: [{ ...v.assigned[0], required: true }, ...v.assigned.slice(1)],
+    });
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, fake, `/items/${SPEC}`);
+    await expect(page.getByText("No answer from PostgreSQL DBA yet.")).toBeVisible();
+    await scan(page, "item page with missing expert note", scheme);
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "Docs", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Approve Design?" })).toBeVisible();
+    await scan(page, "approve dialog with missing expert note", scheme);
   });
 
   test(`axe: Spec item Auto Merge menu open ${scheme}`, async ({ fake, page, isMobile }) => {

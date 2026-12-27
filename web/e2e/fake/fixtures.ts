@@ -2023,6 +2023,8 @@ export const itemExperts = (o: Partial<ItemExperts> = {}): ItemExperts => ({
         lastRole: null,
         lastAt: T0 + 60_000,
       },
+      required: false,
+      answered: false,
     },
     {
       expert: peId("x", 3),
@@ -2035,6 +2037,8 @@ export const itemExperts = (o: Partial<ItemExperts> = {}): ItemExperts => ({
       at: T0,
       state: "removed-project",
       asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+      required: false,
+      answered: false,
     },
   ],
   suggested: [

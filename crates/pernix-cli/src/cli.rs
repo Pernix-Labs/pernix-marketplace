@@ -325,9 +325,13 @@ pub struct ExpertAssign {
     /// Part of the item: whole, requirements, design, test-cases or tasks.
     #[arg(long, value_parser = de::<ItemPart>, default_value = "whole")]
     pub part: ItemPart,
+    /// `yes`: agents must ask this expert before the part is approved; `no` or absent: not required.
+    #[arg(long, value_parser = yes_no)]
+    pub required: Option<bool>,
 }
 
-/// `pernix expert change <name> --item <id> [--to <name>] [--part <part>]`: needs `--to` or `--part`.
+/// `pernix expert change <name> --item <id> [--to <name>] [--part <part>] [--required <yes|no>]`:
+/// needs `--to`, `--part` or `--required`.
 #[derive(Debug, Args)]
 pub struct ExpertChange {
     /// The name or id of the expert assigned to the item.
@@ -341,6 +345,9 @@ pub struct ExpertChange {
     /// Part of the item: whole, requirements, design, test-cases or tasks. Default: the current part.
     #[arg(long, value_parser = de::<ItemPart>)]
     pub part: Option<ItemPart>,
+    /// `yes` or `no`: sets or clears the required mark. Absent: keeps it.
+    #[arg(long, value_parser = yes_no)]
+    pub required: Option<bool>,
 }
 
 /// `pernix expert unassign <name> --item <id>`.

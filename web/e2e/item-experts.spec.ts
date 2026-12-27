@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { EXPERTS, event, itemExperts, itemFor, ruleError } from "./fake/fixtures";
+import { EXPERTS, event, itemExperts, itemFor, ruleError, SPEC, spec } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -70,6 +70,8 @@ test("an item-experts event shows the new row", async ({ page, fake }) => {
         at: 0,
         state: "here",
         asked: { count: 0, lastBy: null, lastRole: null, lastAt: null },
+        required: false,
+        answered: false,
       },
     ],
   });
@@ -121,6 +123,8 @@ test("an older answer that arrives last keeps the newer view (F14)", async ({ pa
   await open(page, fake);
   const v = itemExperts();
   const removed = page.locator(`[data-expert="${v.assigned[1].expert}"]`);
+  // `open` sees the skeleton region; wait for the first read so the route holds only the reread.
+  await expect(removed).toBeVisible();
   // The first reread is answered late, after the second one.
   let held = 0;
   let late = false;
@@ -159,12 +163,15 @@ test("suggested Assign opens the dialog with that expert and Whole item, and sav
   const d = dialog(page, "Assign an expert");
   await expect(d.getByRole("button", { name: "Expert" })).toHaveText("Mongo DBA");
   await expect(d.getByRole("button", { name: "Part" })).toHaveText("Whole item");
-  await expect(d.getByText("Required")).toHaveCount(0);
+  await expect(d.getByRole("switch", { name: "Required" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
   await d.getByRole("button", { name: "Assign" }).click();
   await expect(d).toHaveCount(0);
   await expect(panel(page).locator(`[data-expert="${mongo.expert}"]`)).toContainText("Whole item");
   expect(expertPosts(fake).map((m) => m.body)).toEqual([
-    { op: "assign", expert: mongo.expert, part: "whole" },
+    { op: "assign", expert: mongo.expert, part: "whole", required: false },
   ]);
 });
 
@@ -181,8 +188,49 @@ test("Change keeps the expert and saves a new part", async ({ page, fake }) => {
   await expect(d).toHaveCount(0);
   await expect(panel(page).locator(`[data-expert="${dba}"]`)).toContainText("Tasks · Team lead");
   expect(expertPosts(fake).map((m) => m.body)).toEqual([
-    { op: "change", from: dba, to: dba, part: "tasks" },
+    { op: "change", from: dba, to: dba, part: "tasks", required: false },
   ]);
+});
+
+const NOTE = "No answer from PostgreSQL DBA yet. This expert is required for the design.";
+
+test("a Required switch shows the tag, a note on the page and in the approve dialog until an answer", async ({
+  page,
+  fake,
+}) => {
+  fake.setItem(spec);
+  fake.setItemExperts(SPEC, itemExperts());
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${SPEC}`);
+  await expect.poll(() => fake.streams()).toBe(1);
+  const dba = itemExperts().assigned[0].expert;
+  await panel(page).locator(`[data-expert="${dba}"] button`, { hasText: "Change" }).click();
+  const change = dialog(page, "Change assignment");
+  await change.getByRole("switch", { name: "Required" }).click();
+  await change.getByRole("button", { name: "Save" }).click();
+  await expect(change).toHaveCount(0);
+  await expect(panel(page).locator(`[data-expert="${dba}"] .px-ex__tag`)).toHaveText("Required");
+  await expect(page.getByText(NOTE)).toBeVisible();
+
+  await page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: "Docs", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  const approve = dialog(page, "Approve Design?");
+  await expect(approve.getByText(NOTE)).toBeVisible();
+
+  // The answer lands: the item rereads on `consultation` and the note goes from page and dialog.
+  fake.setItemExperts(SPEC, {
+    ...itemExperts(),
+    assigned: itemExperts().assigned.map((a) =>
+      a.expert === dba ? { ...a, required: true, answered: true } : a,
+    ),
+  });
+  fake.emit(event(SPEC, "consultation"));
+  await expect(approve.getByText(NOTE)).toHaveCount(0);
+  await approve.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(NOTE)).toHaveCount(0);
 });
 
 test.describe(() => {
