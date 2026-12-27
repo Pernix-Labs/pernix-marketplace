@@ -44,17 +44,28 @@ export function chosen(agents: AgentEntryView[], kept: string | null): string | 
 const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 export function follow(card: HTMLElement, root: HTMLElement): () => void {
+  const place = () => scrollY + card.getBoundingClientRect().top;
+  let y = 0;
+  let at = 0;
+  const scroll = () => {
+    card.scrollIntoView({ block: "start" });
+    y = scrollY;
+    at = place();
+  };
   card.focus();
-  card.scrollIntoView({ block: "start" });
-  const ro =
-    typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => card.scrollIntoView({ block: "start" }));
+  scroll();
+  const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scroll);
   ro?.observe(root);
+  // The person scrolled, also by a scrollbar drag that fires no input event: the position changed and the card kept its place in the page. Scroll anchoring and a page that got shorter change both.
+  const away = () => {
+    if (scrollY !== y && Math.abs(place() - at) < 1) stop();
+  };
   const stop = () => {
     ro?.disconnect();
     for (const t of USER_INPUT) removeEventListener(t, stop);
+    removeEventListener("scroll", away);
   };
+  addEventListener("scroll", away, { passive: true });
   // Not passive: the browser then holds a wheel or touch scroll until stop has run, so a resize between the scroll and its event cannot pull the page back.
   for (const t of USER_INPUT) addEventListener(t, stop, { passive: false });
   return stop;

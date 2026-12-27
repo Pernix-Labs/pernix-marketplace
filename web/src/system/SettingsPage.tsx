@@ -165,6 +165,8 @@ export function SettingsPage() {
   // The card is the last section: follow it down until the user scrolls, types or clicks. Parts above it load late and in any order (status, network, default agents, AI help, experts).
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
+  // The card's own skeleton is shorter than the loaded card: reserved space lets its top reach the viewport top from the start, so filling it moves nothing.
+  const [toCard] = useState(() => location.hash === FOREMAN_HASH);
   useLayoutEffect(() => {
     const card = cardRef.current;
     const root = rootRef.current;
@@ -177,7 +179,7 @@ export function SettingsPage() {
   const inProgress = limit && limit.from === got ? limit.v : got?.s.inProgress;
 
   return (
-    <div class="px-set" ref={rootRef}>
+    <div class={toCard ? "px-set px-set--to-card" : "px-set"} ref={rootRef}>
       <header class="px-set__head">
         <h1 ref={h1} class="px-page__title" tabindex={-1}>
           Settings

@@ -214,6 +214,10 @@
 .px-foreman {
   outline-offset: 4px;
 }
+.px-set--to-card .px-foreman {
+  min-height: 100vh;
+  align-content: start;
+}
 /* Settings keeps 44 px touch areas: the copy button and the plugin link are smaller by default. */
 @media (max-width: 639.98px) {
   .px-foreman .px-copy {

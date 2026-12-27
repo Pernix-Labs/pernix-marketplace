@@ -53,7 +53,7 @@ async function wheelToTop(page: Page) {
     const w = window as unknown as { pxWheel: Promise<unknown> };
     w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
   });
-  await page.mouse.wheel(0, -2000);
+  await page.mouse.wheel(0, -10000);
   await page.evaluate(() =>
     (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
   );
@@ -135,6 +135,7 @@ test("the card stays in view and focused while Settings is still loading", async
   await page.evaluate(() => {
     document.documentElement.style.overflowAnchor = "none";
   });
+  const releaseAgents = fake.hold("/api/agents");
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
   release();
@@ -143,13 +144,16 @@ test("the card stays in view and focused while Settings is still loading", async
     "true",
   );
   await expect(card(page)).toBeFocused();
-  // The agent list fills the card when it lands: a card still on its skeleton is shorter, and grows up the page.
-  await expect(card(page).locator("[aria-busy=true]")).toHaveCount(0);
+  // The card is still on its own skeleton, which is shorter than the loaded card.
+  await expect(card(page).locator("[aria-busy=true]")).toHaveCount(1);
   const top = (await card(page).boundingBox())?.y;
-  // Every part above the card lands after this point, the lazy ones last: none of them may move it, on desktop or phone.
+  // Every part lands after this point, the lazy ones and the card's agent list last: none of them may move it, on desktop or phone.
   releaseListen();
   await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
   releaseLate();
+  await expect(page.getByRole("button", { name: "Change AI help agent" })).toBeVisible();
+  await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(1);
+  releaseAgents();
   await settled(page);
   await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
   await expect(card(page)).toBeFocused();
