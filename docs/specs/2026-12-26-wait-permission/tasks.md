@@ -144,7 +144,7 @@ Size (`web/scripts/size-limits.mjs`, foreman ruling): growth inside the slack ne
   - Tests (`tests/flags.rs`): `agent_waiting` alone raises `AgentBlocked` at its time; with an older `BlockedOnInput` the older time wins; expert waiting stays `ExpertWaiting`.
   - Gate: Rust gates, crates `pernix-model`, `pernix-rules`.
 
-- [ ] 4 Store: starts.jsonl, keyed append
+- [x] 4 Store: starts.jsonl, keyed append
   - Deps: 2
   - Files: crates/pernix-store/src/item_io.rs, crates/pernix-store/src/layout.rs, crates/pernix-store/src/repo.rs, crates/pernix-store/src/lib.rs, crates/pernix-store/tests/repo.rs
   - Agent: claude:claude-haiku-5-5:high
