@@ -11,6 +11,10 @@ export const noModels = (agent: string) => `Orca lists no models for ${agent}.`;
 export const NO_AGENTS = "No agents from Orca yet";
 export const AGENT_FIRST = "Choose an agent first";
 export const NONE_OFFERED = "None offered";
+export const SAVED_GROUP = "Saved";
+export const ORCA_GROUP = "Orca";
+export const SAVED_IN_SETTINGS = "Saved in Settings";
+export const NONE_YET = "None yet";
 export const noEfforts = (model: string) => `Orca lists no effort levels for ${model}.`;
 export const UNLISTED = "Orca no longer lists this. Pick another before starting.";
 export const AGENT_DEFAULT = "Agent's own default";
@@ -75,15 +79,17 @@ export function lists(
 ): Lists {
   const a = m.agents.find((x) => x.name === agent);
   const mo = a?.models.find((x) => x.id === model);
+  const own = a?.own ?? null;
   const sameAgent = agent === saved.agent;
   const sameModel = sameAgent && model === saved.model;
   // A role entry's own model or effort stays in view and choosable, also when Orca lists none.
   const given = asGiven && sameAgent && !!(saved.model || saved.effort);
-  const agentOnly = a !== undefined && a.models.length === 0 && model === "" && !given;
+  const agentOnly = a !== undefined && !own && a.models.length === 0 && model === "" && !given;
+  const held = own && (!mo || mo.saved) ? own.efforts : mo?.efforts;
   // Orca has no effort list for an alias or the agent's own default: offer every effort the agent knows.
-  const offered = mo?.efforts ?? (asGiven ? [...new Set(a?.models.flatMap((x) => x.efforts))] : []);
+  const offered = held ?? (asGiven ? [...new Set(a?.models.flatMap((x) => x.efforts))] : []);
   const efforts =
-    agentOnly || mo?.efforts.length === 0
+    agentOnly || held?.length === 0
       ? []
       : [
           { value: "", label: NO_EFFORT },
@@ -91,6 +97,13 @@ export function lists(
         ];
   const unlisted = asGiven ? "" : UNLISTED;
   const n = notice(m.source, m.reason);
+  const modelOpts = (a?.models ?? []).map((x): SelectOption => {
+    const group = own ? { group: x.saved ? SAVED_GROUP : ORCA_GROUP } : {};
+    if (x.saved) return { value: x.id, label: x.id, ...group };
+    return x.recommended
+      ? { value: x.id, label: modelLabel(agent, x.id), helper: RECOMMENDED, ...group }
+      : { value: x.id, label: modelLabel(agent, x.id), ...group };
+  });
   return {
     agents: keep(
       saved.agent,
@@ -101,16 +114,7 @@ export function lists(
     ),
     models: [
       ...(asGiven && agent ? [{ value: "", label: AGENT_DEFAULT }] : []),
-      ...keep(
-        saved.model,
-        asGiven ? sameAgent : sameModel,
-        (a?.models ?? []).map((x) =>
-          x.recommended
-            ? { value: x.id, label: modelLabel(agent, x.id), helper: RECOMMENDED }
-            : { value: x.id, label: modelLabel(agent, x.id) },
-        ),
-        unlisted,
-      ),
+      ...keep(saved.model, asGiven ? sameAgent : sameModel, modelOpts, unlisted),
     ],
     efforts: keep(saved.effort, asGiven && !mo ? sameAgent : sameModel, efforts, unlisted),
     agentOnly,

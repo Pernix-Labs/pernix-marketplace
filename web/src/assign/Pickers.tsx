@@ -1,8 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { FieldState } from "../form/MainPanel";
 import { fieldKeyLabel, NO_EFFORT, RETRY } from "../form/text";
-import { agentLabel, modelLabel } from "../text/labels";
+import { agentLabel, effortLabel, modelLabel } from "../text/labels";
 import { logoFor } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -15,12 +15,16 @@ import {
   modelChange,
   NO_AGENTS,
   NONE_OFFERED,
+  NONE_YET,
   noEfforts,
   noModels,
+  ORCA_GROUP,
   READ_FAILED,
+  SAVED_IN_SETTINGS,
   type Saved,
   useMatrix,
 } from "./matrix";
+import { NewModel } from "./NewModel";
 import "./pickers.css";
 
 type Key = "agent" | "model" | "effort";
@@ -68,6 +72,12 @@ export function MatrixPickers({
     if (aim === true) agentField.current?.scrollIntoView({ block: "center" });
   }, [aim, m, failed]);
   const l = m && lists(m, v.agent, v.model, saved, asGiven);
+  const [typed, setTyped] = useState<string | null>(null);
+  const pick = (patch: Partial<Saved>) => {
+    setTyped(null);
+    onChange(patch);
+  };
+  const ownAgent = m?.agents.find((x) => x.name === v.agent)?.own ?? null;
   const banner = size === "touch" ? "mobile" : "desktop";
   const label = (os: SelectOption[], x: string) => os.find((o) => o.value === x)?.label ?? x;
   // R2.8: until the list is read, the selects show the held values read-only.
@@ -125,7 +135,7 @@ export function MatrixPickers({
           avatar={v.agent ? logoFor(v.agent) : undefined}
           size={size}
           {...ro("agent")}
-          onChange={(a) => a !== v.agent && onChange(agentChange(a))}
+          onChange={(a) => a !== v.agent && pick(agentChange(a))}
         />
       </div>
       {l?.agentOnly ? (
@@ -151,20 +161,42 @@ export function MatrixPickers({
                   ? AGENT_FIRST
                   : m?.source === "unavailable"
                     ? NO_AGENTS
-                    : noModels(label(l?.agents ?? [], v.agent))
+                    : ownAgent
+                      ? NONE_YET
+                      : noModels(label(l?.agents ?? [], v.agent))
               }
               value={asGiven && v.agent ? v.model : v.model || null}
               size={size}
               {...ro("model")}
+              helper={typed !== null && typed === v.model ? SAVED_IN_SETTINGS : ro("model").helper}
+              head={
+                ownAgent && m ? (
+                  <NewModel
+                    agent={v.agent}
+                    own={ownAgent}
+                    onSaved={(name) => {
+                      setTyped(name);
+                      onChange(
+                        modelChange(m, v.agent, name, v.effort, asGiven ? saved : undefined),
+                      );
+                      retry();
+                    }}
+                  />
+                ) : undefined
+              }
               onChange={(x) =>
                 m &&
                 x !== v.model &&
-                onChange(modelChange(m, v.agent, x, v.effort, asGiven ? saved : undefined))
+                pick(modelChange(m, v.agent, x, v.effort, asGiven ? saved : undefined))
               }
             />
           </div>
           {l && l.efforts.length === 0 ? (
-            fixed("effort", NONE_OFFERED, noEfforts(label(l.models, v.model)))
+            ownAgent && l.models.find((o) => o.value === v.model)?.group !== ORCA_GROUP ? (
+              fixed("effort", v.effort ? effortLabel(v.effort) : NONE_OFFERED, undefined)
+            ) : (
+              fixed("effort", NONE_OFFERED, noEfforts(label(l.models, v.model)))
+            )
           ) : (
             <div data-field="effort">
               <Select
@@ -173,7 +205,7 @@ export function MatrixPickers({
                 value={v.effort}
                 size={size}
                 {...ro("effort")}
-                onChange={(effort) => onChange({ effort })}
+                onChange={(effort) => pick({ effort })}
               />
             </div>
           )}

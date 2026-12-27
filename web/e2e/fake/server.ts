@@ -39,6 +39,7 @@ import type {
   Messages,
   MessageView,
   NoteView,
+  OwnModelChange,
   PairLink,
   PauseRequest,
   PauseView,
@@ -456,10 +457,87 @@ export async function startFake(opts: {
     return n.state === "sent" ? rule("note-sent") : n;
   };
   const isReply = (x: object): x is Refused => "status" in x;
+  // custom-models D15, K2-K5: the own-model rows of `own_model.rs`, and the names saved in Settings.
+  const OWN: Record<
+    string,
+    {
+      placeholder: string;
+      hint: string;
+      pattern: string;
+      efforts: string[];
+      max: number;
+      ok: RegExp;
+    }
+  > = {
+    opencode: {
+      placeholder: "provider/model",
+      hint: "provider/model",
+      pattern: "<provider>/<model>",
+      efforts: [],
+      max: 128,
+      ok: /^[a-z0-9][a-z0-9-]*\/[A-Za-z0-9._:@/-]+$/,
+    },
+    codex: {
+      placeholder: "model",
+      hint: "A-Z, a-z, 0-9, . _ : / and -",
+      pattern: "[A-Za-z0-9][A-Za-z0-9._:/-]*",
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+      max: 128,
+      ok: /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/,
+    },
+    antigravity: {
+      placeholder: "model",
+      hint: "a-z, 0-9, . and -",
+      pattern: "[a-z0-9][a-z0-9.-]*",
+      efforts: ["low", "medium", "high", "xhigh"],
+      max: 64,
+      ok: /^[a-z0-9][a-z0-9.-]*$/,
+    },
+  };
+  const ownSaved = new Map<string, string[]>();
+  const ownView = () => ({
+    agents: Object.keys(OWN).map((agent) => ({ agent, names: ownSaved.get(agent) ?? [] })),
+  });
+  const withOwn = (m: AgentMatrixView): AgentMatrixView => ({
+    ...m,
+    agents: m.agents.map((a) => {
+      const row = OWN[a.name];
+      if (!row) return a;
+      const names = ownSaved.get(a.name) ?? [];
+      const efforts = row.efforts as Effort[];
+      const saved = names.map((id) => ({
+        id,
+        label: id,
+        isDefault: false,
+        efforts,
+        recommended: false,
+        saved: true,
+      }));
+      const listed = a.models.filter((x) => !names.includes(x.id));
+      const own = { placeholder: row.placeholder, hint: row.hint, pattern: row.pattern, efforts };
+      return { ...a, own, models: [...saved, ...listed] };
+    }),
+  });
+  const ownModels = (method: string, body: unknown): CommandReply => {
+    if (method === "GET") return { status: 200, body: ownView() };
+    const { agent, name } = body as OwnModelChange;
+    const row = OWN[agent];
+    if (method === "POST") {
+      if (!row?.ok.test(name) || name.length > row.max)
+        return rule({ "own-model": { pattern: { agent } } });
+      const names = ownSaved.get(agent) ?? [];
+      if (!names.includes(name)) ownSaved.set(agent, [...names, name]);
+    } else
+      ownSaved.set(
+        agent,
+        (ownSaved.get(agent) ?? []).filter((n) => n !== name),
+      );
+    return { status: 200, body: ownView() };
+  };
   const matrix = (): AgentMatrixView => {
     const r = onAgents();
     return typeof r === "object" && r.status === 200
-      ? (r.body as AgentMatrixView)
+      ? withOwn(r.body as AgentMatrixView)
       : fx.agentMatrix("unavailable");
   };
   // Matrix::check (matrix.rs:121-138): primary failure or null.
@@ -1632,7 +1710,16 @@ export async function startFake(opts: {
           : fx.listenRefusal("loopback-only");
       return reply(onListen(method, p, b) ?? (desk ? listenDefault(method, p, b) : deskless()));
     }
-    if (r === "GET /api/agents") return reply(onAgents());
+    if (r === "GET /api/agents") {
+      const x = onAgents();
+      return reply(
+        x === "destroy" || x.status !== 200
+          ? x
+          : { ...x, body: withOwn(x.body as AgentMatrixView) },
+      );
+    }
+    if (["GET", "POST", "DELETE"].includes(method) && r.endsWith(" /api/settings/models"))
+      return reply(ownModels(method, parsed));
     if (r === "POST /api/terminal/focus")
       return focusOk
         ? send(res, 204, undefined)
