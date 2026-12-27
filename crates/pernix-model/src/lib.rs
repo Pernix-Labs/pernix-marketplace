@@ -87,7 +87,7 @@ pub use error::{
 pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX, same_name};
 pub use expert_assign::{
     AssignedExpert, ExpertAsked, ExpertAssignLine, ExpertAssignPost, ExpertChoice, ExpertRowState,
-    ItemExperts, ItemPart, SuggestReason, SuggestedExpert,
+    ItemExperts, ItemPart, MissingExpert, MissingExperts, SuggestReason, SuggestedExpert,
 };
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,

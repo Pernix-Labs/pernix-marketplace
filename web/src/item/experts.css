@@ -87,6 +87,19 @@
 .px-ex__group > .px-ex__empty {
   margin-bottom: var(--space-6);
 }
+.px-ex__part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.px-ex__tag {
+  padding: var(--space-0-5) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
 .px-ex__mark {
   display: inline-flex;
   align-self: flex-start;

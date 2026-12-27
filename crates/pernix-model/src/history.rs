@@ -7,7 +7,7 @@ use crate::assignment::EndReason;
 use crate::dag::DagChange;
 use crate::docs::{Approval, DocKind, DocSet, DocState};
 use crate::error::Field;
-use crate::expert_assign::ItemPart;
+use crate::expert_assign::{ItemPart, MissingExpert};
 use crate::id::{AttachmentId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId};
 use crate::item::{Assignee, Dependency, Effort, Outcome, SpikeAccept};
 use crate::note::Note;
@@ -262,11 +262,15 @@ pub enum Op {
     /// CI loop only; no command or view names it (it_a420aa4cb8).
     PrClosed(bool),
     /// Expert assignment, shown in the item History (it_6ecb454421 D7). Built from
-    /// `experts.jsonl` by the item view; the `history.jsonl` writer refuses these three.
+    /// `experts.jsonl` by the item view; the `history.jsonl` writer refuses these four.
     ExpertAssigned {
         expert: ProjectEventId,
         name: Box<str>,
         part: ItemPart,
+        // Absent: not required (required-consult D7).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts", ts(type = "boolean", optional))]
+        required: bool,
     },
     /// `from` is the expert the row held before.
     ExpertChanged {
@@ -275,10 +279,21 @@ pub enum Op {
         expert: ProjectEventId,
         name: Box<str>,
         part: ItemPart,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts", ts(type = "boolean", optional))]
+        required: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "ts", ts(type = "boolean", optional))]
+        was_required: bool,
     },
     ExpertUnassigned {
         expert: ProjectEventId,
         name: Box<str>,
+    },
+    /// A doc approved while these required experts had no answer (required-consult D7).
+    DocApprovedWithout {
+        doc: DocKind,
+        experts: Vec<MissingExpert>,
     },
     /// A start failed while its agent waited (wait-permission D15). Built from `starts.jsonl` by
     /// the item view; the `history.jsonl` writer refuses it. Boxed: <= 128 B for `Event`.

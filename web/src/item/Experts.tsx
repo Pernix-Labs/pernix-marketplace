@@ -204,7 +204,10 @@ export function Experts({ view }: PartProps) {
                         {modelLabel(a.agent, a.model)}
                       </span>
                     </span>
-                    <span class="px-ex__meta">{PART[a.part]}</span>
+                    <span class="px-ex__part">
+                      <span class="px-ex__meta">{PART[a.part]}</span>
+                      {a.required && <span class="px-ex__tag">Required</span>}
+                    </span>
                     <span class="px-ex__meta">{askedText(a)}</span>
                     {a.state !== "here" && <span class="px-ex__mark">{STATE[a.state](a)}</span>}
                     {mark && <span class="px-ex__mark">{mark}</span>}

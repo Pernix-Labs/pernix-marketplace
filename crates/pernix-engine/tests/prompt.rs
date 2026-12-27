@@ -144,7 +144,29 @@ fn row(n: u8, name: &str, part: ItemPart, state: ExpertRowState) -> AssignedExpe
             last_role: None,
             last_at: None,
         },
+        required: false,
+        answered: false,
     }
+}
+
+/// Required-consult R2.1, R2.2: a required row says so, for the whole item and for its part.
+#[test]
+fn required_expert_line_for_part_and_whole_item() {
+    let item = support::fixture(ItemType::Spec, Status::Specifying);
+    let id = item.id;
+    let mut whole = row(1, "PostgreSQL DBA", ItemPart::Whole, ExpertRowState::Here);
+    whole.required = true;
+    let got = expert_lines(id, &[whole], None);
+    assert!(
+        got[0].contains(
+            "is assigned to the whole item. You must ask it at least once. Ask it about:"
+        )
+    );
+    let mut part = row(2, "Mongo DBA", ItemPart::Design, ExpertRowState::Here);
+    part.required = true;
+    let got = expert_lines(id, &[part], Some(ItemPart::Design));
+    assert!(got[0].contains("is assigned to this part. You must ask it at least once."));
+    assert!(!got[0].contains("Ask it when it can help."));
 }
 
 /// R5.1, R5.2: a whole-item expert gets its line before the standards, and a coordinator the

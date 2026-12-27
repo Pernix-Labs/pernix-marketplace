@@ -1004,7 +1004,8 @@ fn op_dto<'e>(
         Op::ExpertAssigned { .. }
         | Op::ExpertChanged { .. }
         | Op::ExpertUnassigned { .. }
-        | Op::StartBlocked(_) => {
+        | Op::StartBlocked(_)
+        | Op::DocApprovedWithout { .. } => {
             return Err(Corruption::Name);
         }
         Op::PrVerdict(x) => D::PrVerdict {

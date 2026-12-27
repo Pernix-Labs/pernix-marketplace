@@ -23,8 +23,14 @@ pub fn expert_lines(
             } else {
                 "this part"
             };
+            // Required rows (required-consult R2.1) get the stronger sentence.
+            let ask = if a.required {
+                "You must ask it at least once."
+            } else {
+                "Ask it when it can help."
+            };
             format!(
-                "Expert \"{}\" is assigned to {at}. Ask it when it can help. Ask it about: {} Run: pernix expert ask \"{}\" --item {item} \"<question>\"\n",
+                "Expert \"{}\" is assigned to {at}. {ask} Ask it about: {} Run: pernix expert ask \"{}\" --item {item} \"<question>\"\n",
                 a.name, a.description, a.name
             )
             .into()

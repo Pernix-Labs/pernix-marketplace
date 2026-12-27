@@ -154,6 +154,7 @@ fn item_view<'a>(
         size: None,
         category: None,
         waits: None,
+        missing_experts: None,
         id: item(),
         ty: ItemType::Spec,
         status: Status::InProgress,
@@ -556,6 +557,7 @@ fn item_board_events() {
             priority: None,
             size: None,
             category: None,
+            missing_experts: None,
             locks: Some(Field::ALL.to_vec()),
             pr_url: Some("https://github.com/o/r/pull/12".into()),
             tampered: Some(vec![
@@ -577,6 +579,7 @@ fn item_board_events() {
             priority: None,
             size: None,
             category: None,
+            missing_experts: None,
             locks: Some(vec![]),
             tampered: Some(vec![]),
             ..item_view(&op, &err, &docs, &cases)
@@ -2683,6 +2686,7 @@ fn types_spike_qa_wire() {
             priority: None,
             size: None,
             category: None,
+            missing_experts: None,
             ty: ItemType::Task,
             needs_qa: Some(false),
             ..v.clone()
@@ -2692,6 +2696,7 @@ fn types_spike_qa_wire() {
         priority: None,
         size: None,
         category: None,
+        missing_experts: None,
         ty: ItemType::Spike,
         spike: Some(Cow::Owned(spike())),
         ..v
@@ -3185,6 +3190,7 @@ fn expert_assign_computer_wire() {
         model: None,
         part: ItemPart::Whole,
         computer: Some(text::parse_machine_name("mac-7f3a").unwrap()),
+        required: true,
     };
     let v = serde_json::to_value(&line).unwrap();
     roundtrip!(ExpertAssignLine, line);
@@ -3214,6 +3220,8 @@ fn expert_assign_computer_wire() {
             last_role: None,
             last_at: None,
         },
+        required: true,
+        answered: false,
     };
     let v = serde_json::to_value(&row).unwrap();
     roundtrip!(AssignedExpert, row);
@@ -3287,4 +3295,58 @@ fn agent_wait_and_start_blocked_wire() {
             terminal: parse_handle("term_0b7a11").unwrap(),
         }
     );
+}
+
+/// required-consult D1, D6: the mark is written only when set, an older line reads as not
+/// required, and the approval record keeps its names.
+#[test]
+fn expert_assign_required_wire() {
+    let key = parse_idem_key("k2").unwrap();
+    let expert = ProjectEventId::from_raw([1; 5]);
+    let changed = |required: bool, was_required: bool| ExpertAssignLine::Changed {
+        key,
+        at: Millis(10),
+        by: Actor::Human,
+        channel: Channel::Ui,
+        from: expert,
+        from_name: "PostgreSQL DBA".into(),
+        expert,
+        name: "PostgreSQL DBA".into(),
+        agent: parse_agent_name("claude").unwrap(),
+        model: None,
+        part: ItemPart::Design,
+        computer: None,
+        required,
+        was_required,
+    };
+    let unmarked = changed(false, false);
+    assert!(
+        !serde_json::to_string(&unmarked)
+            .unwrap()
+            .contains("required")
+    );
+    roundtrip!(ExpertAssignLine, unmarked);
+    let marked = changed(true, true);
+    let v = serde_json::to_value(&marked).unwrap();
+    assert_eq!(
+        (&v["required"], &v["wasRequired"]),
+        (&Value::Bool(true), &Value::Bool(true))
+    );
+    roundtrip!(ExpertAssignLine, marked);
+
+    let record = ExpertAssignLine::ApprovedWithout {
+        key,
+        at: Millis(20),
+        by: Actor::Human,
+        channel: Channel::Ui,
+        doc: DocKind::Design,
+        experts: vec![MissingExpert {
+            expert,
+            name: "PostgreSQL DBA".into(),
+        }],
+    };
+    let v = serde_json::to_value(&record).unwrap();
+    assert_eq!(v["line"], "approved-without");
+    assert_eq!(v["doc"], "design");
+    roundtrip!(ExpertAssignLine, record);
 }
