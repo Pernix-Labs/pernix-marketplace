@@ -150,7 +150,8 @@ pub struct Key {
     pub delivered: HashMap<ItemId, Delivered>,
     /// Board matches journaled while the key had no stream (R3.5): replayed exactly these.
     pub hits: HashMap<ItemId, Vec<(IdemKey, u16)>>,
-    /// Undelivered attention notices (doorbell DB6): `(dispatch, group, at)` per item.
+    /// Undelivered attention notices and wait lines (doorbell DB6, wait-permission D17):
+    /// `(dispatch or wt- key, group, at)` per item.
     pub notes: HashMap<ItemId, Vec<(IdemKey, u16, Millis)>>,
     pub bell: Bell,
     /// Last doorbell send of the key, any cycle (R4.1, R1-F1): kept through `quiet`.
@@ -330,7 +331,7 @@ pub enum Op<'a> {
         w: u32,
         at: Option<Millis>,
     },
-    /// Durable attention notice `(item, dispatch k, group g)` (DB6).
+    /// Durable attention notice or wait line `(item, dispatch or wt- key k, group g)` (DB6).
     Note {
         w: u32,
         item: ItemId,

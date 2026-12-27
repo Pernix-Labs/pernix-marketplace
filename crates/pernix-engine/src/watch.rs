@@ -1850,10 +1850,10 @@ impl Watch {
         }
     }
 
-    /// Non-history line (dead-worker `attention`, Q7 a2): `Streaming` streams whose key passes
-    /// audience, not self and a subscription (item, thread or board now) get the frame. Every
-    /// such key not yet acked journals a `note` (DB6): replayed at the next arm or drain, and
-    /// owed (doorbell) by a key with no live stream.
+    /// Non-history line (dead-worker `attention`, Q7 a2; agent wait, wait-permission D17):
+    /// `Streaming` streams whose key passes audience, not self and a subscription (item, thread
+    /// or board now) get the frame. Every such key not yet acked journals a `note` (DB6):
+    /// replayed at the next arm or drain, and owed (doorbell) by a key with no live stream.
     pub fn notice(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
         let now = m.at;
         let terms = Arc::clone(&self.terms);
