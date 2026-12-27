@@ -43,7 +43,7 @@ export function chosen(agents: AgentEntryView[], kept: string | null): string | 
 
 const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-export function follow(card: HTMLElement, root: HTMLElement, onStop?: () => void): () => void {
+export function follow(card: HTMLElement, root: HTMLElement): () => void {
   card.focus();
   card.scrollIntoView({ block: "start" });
   const ro =
@@ -54,7 +54,6 @@ export function follow(card: HTMLElement, root: HTMLElement, onStop?: () => void
   const stop = () => {
     ro?.disconnect();
     for (const t of USER_INPUT) removeEventListener(t, stop);
-    onStop?.();
   };
   // Not passive: the browser then holds a wheel or touch scroll until stop has run, so a resize between the scroll and its event cannot pull the page back.
   for (const t of USER_INPUT) addEventListener(t, stop, { passive: false });

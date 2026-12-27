@@ -87,10 +87,32 @@ test("the item button on a waiting start request does the same", async ({ fake, 
   await expect(card(page)).toBeInViewport();
 });
 
+/** Holds the lazy parts of Settings (default agents with AI help, experts) until the returned function runs. */
+async function holdLateParts(page: Page, fake: Fake) {
+  let open = () => {};
+  const gate = new Promise<void>((ok) => (open = ok));
+  await page.route(/\/assets\/(RoleDefaults|Experts)-[^/]+\.js$/, async (r) => {
+    await gate;
+    await r.continue();
+  });
+  const releaseAi = fake.hold("/api/settings/ai-help");
+  return () => {
+    open();
+    releaseAi();
+  };
+}
+
+/** Waits until every part of Settings has landed: the page no longer grows. */
+async function settled(page: Page) {
+  await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change AI help agent" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Experts", exact: true })).toBeVisible();
+}
+
 test("the card stays in view and focused while Settings is still loading", async ({
   fake,
   page,
-}, info) => {
+}) => {
   const ADDRS = ["10.0.0.11", "10.0.0.12", "10.0.0.13", "10.0.0.14"];
   const entry = (addr: string): ListenEntry => ({
     addr,
@@ -107,7 +129,12 @@ test("the card stays in view and focused while Settings is still loading", async
   );
   const release = fake.hold("/api/system");
   const releaseListen = fake.hold("/api/settings/listen");
+  const releaseLate = await holdLateParts(page, fake);
   await emptyBoard(page, fake);
+  // Safari has no scroll anchoring and Chrome's does not always hold: the page must keep the card by itself.
+  await page.evaluate(() => {
+    document.documentElement.style.overflowAnchor = "none";
+  });
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
   release();
@@ -119,15 +146,12 @@ test("the card stays in view and focused while Settings is still loading", async
   // The agent list fills the card when it lands: a card still on its skeleton is shorter, and grows up the page.
   await expect(card(page).locator("[aria-busy=true]")).toHaveCount(0);
   const top = (await card(page).boundingBox())?.y;
-  // The network rows load after the status: they must not push the card down.
+  // Every part above the card lands after this point, the lazy ones last: none of them may move it, on desktop or phone.
   releaseListen();
   await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
-  // Mobile: the whole card must be on screen, not at its exact top.
-  if (info.project.name === "mobile") {
-    await expect(card(page)).toBeInViewport({ ratio: 1 });
-  } else {
-    await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
-  }
+  releaseLate();
+  await settled(page);
+  await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
 });
@@ -141,11 +165,8 @@ test("a later poll does not pull the scroll back after the user scrolls", async 
   await emptyBoard(page, fake);
   await page.getByRole("link", { name: "Start a foreman" }).click();
   await expect(card(page)).toBeFocused();
-  // The first status makes the page longer: one that lands during the wheel ends its scroll early.
-  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
-    "aria-busy",
-    "true",
-  );
+  // A part that lands during the wheel makes the page longer and ends its scroll early.
+  await settled(page);
   await wheelToTop(page);
   await land(page, fake, systemAll);
   await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(

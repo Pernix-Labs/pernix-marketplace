@@ -199,18 +199,15 @@ describe("follow", () => {
       vi.stubGlobal("addEventListener", win.addEventListener.bind(win));
       vi.stubGlobal("removeEventListener", win.removeEventListener.bind(win));
       const card = { focus: vi.fn(), scrollIntoView: vi.fn() };
-      const onStop = vi.fn();
-      follow(card as unknown as HTMLElement, {} as HTMLElement, onStop);
+      follow(card as unknown as HTMLElement, {} as HTMLElement);
       resize();
       expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
       // Passive listeners let the browser scroll before stop runs, and a resize in between pulled the page back.
       expect(add).toHaveBeenCalledWith(input, expect.any(Function), { passive: false });
       win.dispatchEvent(new Event(input));
-      expect(onStop).toHaveBeenCalledOnce();
       resize();
       win.dispatchEvent(new Event(input));
       expect(card.scrollIntoView).toHaveBeenCalledTimes(2);
-      expect(onStop).toHaveBeenCalledOnce();
     }
   });
 });

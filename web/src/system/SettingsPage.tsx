@@ -162,27 +162,15 @@ export function SettingsPage() {
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus();
   }, []);
-  const [netRead, setNetRead] = useState(false);
-  // The card is the last section: follow it down until the status and the network rows land.
+  // The card is the last section: follow it down until the user scrolls, types or clicks. Parts above it load late and in any order (status, network, default agents, AI help, experts).
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
-  const stopFollow = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const card = cardRef.current;
     const root = rootRef.current;
     if (location.hash !== FOREMAN_HASH || !card || !root) return;
-    stopFollow.current = follow(card, root, () => {
-      stopFollow.current = null;
-    });
-    return () => stopFollow.current?.();
+    return follow(card, root);
   }, []);
-  const loaded = !!got && netRead;
-  useLayoutEffect(() => {
-    if (!loaded || !stopFollow.current) return;
-    cardRef.current?.scrollIntoView({ block: "start" });
-    stopFollow.current();
-    stopFollow.current = null;
-  }, [loaded]);
   useNow();
   const now = Date.now();
   // The answer of a save stands until the next read lands.
@@ -258,7 +246,7 @@ export function SettingsPage() {
       <Shortcuts />
       <Agents mobile={mobile} />
       <ExpertsPart mobile={mobile} />
-      <Network mobile={mobile} tick={got} onRead={() => setNetRead(true)} />
+      <Network mobile={mobile} tick={got} />
       <ForemanCard cardRef={cardRef} host={got?.s.daemon.host || null} />
     </div>
   );
