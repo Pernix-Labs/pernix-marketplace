@@ -64,14 +64,14 @@ function agentRow(v: ItemView): AgentRow | null {
 
 export function agentText(v: ItemView): string {
   const r = agentRow(v);
-  if (!r) return "None";
+  if (!r) return whoTip(null);
   const tip = whoTip(r.agent, r.effort);
   return r.level ? `${tip} (${r.level})` : tip;
 }
 
 function agentShown(v: ItemView): ComponentChildren {
   const r = agentRow(v);
-  if (!r) return "None";
+  if (!r) return <AgentTag who={null} size="sm" />;
   return (
     <>
       <AgentTag who={r.agent} size="sm" effort={r.effort} />

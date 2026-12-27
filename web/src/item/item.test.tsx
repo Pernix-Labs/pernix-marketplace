@@ -616,6 +616,7 @@ describe("details", () => {
   });
   test("defaults: None, Created on start, Task Approvals has Auto Merge and Auto Approve", () => {
     const s = html(<Details view={v()} system={null} />);
+    expect(s).toContain("No agent");
     expect(s).toContain(">None<");
     expect(s).toContain("Created on start");
     expect(s).toContain("Auto Merge");
