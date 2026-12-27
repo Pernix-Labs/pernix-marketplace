@@ -206,7 +206,7 @@ roots: 1, 3
   - Acceptance: TC4 Settings part.
   - Gate: web gate; vitest `src/system/RoleDefaults.test.tsx src/system/AiHelp.test.tsx src/system/Experts.test.tsx`; e2e `ai-help settings experts`.
 
-- [ ] 10 Item Details: Assignee, Agent and model, Created
+- [x] 10 Item Details: Assignee, Agent and model, Created
   - Deps: 1, 2, 5, 8
   - Files: web/src/item/Details.tsx, web/src/assign/model.ts, web/src/assign/model.test.ts, web/src/item/agentText.test.ts, web/src/item/item.test.tsx, web/e2e/item.spec.ts, web/e2e/role-agents.spec.ts
   - Agent: claude:claude-haiku-5-5:high
