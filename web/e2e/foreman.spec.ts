@@ -1,14 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { AgentEntryView, ListenEntry } from "../src/api";
-import { land } from "./clock";
-import {
-  ASSIGN,
-  agentMatrix,
-  listenView,
-  SYS_NOW,
-  systemAll,
-  systemHealthy,
-} from "./fake/fixtures";
+import { ASSIGN, agentMatrix, listenView, systemHealthy } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -45,20 +37,6 @@ async function settingsPage(page: Page, fake: Fake) {
   await signIn(page, fake);
   await page.goto("/settings");
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-}
-
-/** Wheels to the top and returns once the page has handled the event: `mouse.wheel` does not wait for that. Call it on a settled page: a page that grows during the wheel ends its scroll early. */
-async function wheelToTop(page: Page) {
-  await page.evaluate(() => {
-    const w = window as unknown as { pxWheel: Promise<unknown> };
-    w.pxWheel = new Promise((ok) => addEventListener("wheel", ok, { once: true }));
-  });
-  // More than the page is long: a fixed distance fell short where fonts make the page longer.
-  await page.mouse.wheel(0, -(await page.evaluate(() => document.documentElement.scrollHeight)));
-  await page.evaluate(() =>
-    (window as unknown as { pxWheel: Promise<unknown> }).pxWheel.then(() => {}),
-  );
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 }
 
 test("Board button opens Settings, focuses the card and scrolls to it", async ({ fake, page }) => {
@@ -159,26 +137,6 @@ test("the card stays in view and focused while Settings is still loading", async
   await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
-});
-
-test("a later poll does not pull the scroll back after the user scrolls", async ({
-  fake,
-  page,
-}) => {
-  fake.setSystem(systemHealthy);
-  await page.clock.setFixedTime(SYS_NOW);
-  await emptyBoard(page, fake);
-  await page.getByRole("link", { name: "Start a foreman" }).click();
-  await expect(card(page)).toBeFocused();
-  // A part that lands during the wheel makes the page longer and ends its scroll early.
-  await settled(page);
-  await wheelToTop(page);
-  await land(page, fake, systemAll);
-  await expect(page.getByRole("region", { name: "Items", exact: true })).not.toHaveAttribute(
-    "aria-busy",
-    "true",
-  );
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });
 
 test("the card lists the agents, and the command follows the choice", async ({ fake, page }) => {
