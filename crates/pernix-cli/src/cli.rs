@@ -868,6 +868,35 @@ pub enum Settings {
     RoleAgent(RoleAgentArgs),
     /// Agent for Pernix's own AI help, such as filling in a new expert.
     AiHelp(AiHelpArgs),
+    /// Your own model names for opencode, codex and antigravity. GET /api/settings/models
+    Models(ModelsArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ModelsArgs {
+    #[command(subcommand)]
+    pub op: Option<ModelsOp>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ModelsOp {
+    /// Save a model name for an agent (human, or foreman with --quote). POST /api/settings/models
+    Add(ModelChange),
+    /// Forget a saved model name (human, or foreman with --quote). DELETE /api/settings/models
+    Rm(ModelChange),
+}
+
+#[derive(Debug, Args)]
+pub struct ModelChange {
+    /// `opencode`, `codex` or `antigravity`.
+    #[arg(value_parser = de::<AgentName>)]
+    pub agent: AgentName,
+    /// The name as the agent takes it. Saved names are never checked against Orca's list.
+    #[arg(value_parser = de::<ModelName>)]
+    pub name: ModelName,
+    /// The human's words, verbatim: needed by the foreman.
+    #[arg(long)]
+    pub quote: Option<String>,
 }
 
 /// AI help's entry: agent, model and effort as one unit, or `--unset`.
