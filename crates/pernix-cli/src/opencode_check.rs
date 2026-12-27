@@ -9,8 +9,9 @@ use crate::spawn::{self, Prog};
 use crate::start::{clip, scrub};
 
 /// `Ok` when `opencode models --standalone`, run in `dir`, lists `model` on a line of its own.
-/// `model` is the name without an effort: the `#<effort>` of a held entry is not part of it.
+/// The `#<effort>` of a held entry's model is not part of the match.
 pub fn listed(model: &str, dir: &Path, env: &Env) -> Result<(), String> {
+    let name = model.split_once('#').map_or(model, |(name, _)| name);
     let fail = |why: &str| format!("OpenCode model check failed: {}", clip(&scrub(why)));
     let args = [OsStr::new("models"), OsStr::new("--standalone")];
     let out = spawn::run_in(Prog::OpenCode, &args, dir, env).map_err(|e| fail(&e.to_string()))?;
@@ -22,11 +23,11 @@ pub fn listed(model: &str, dir: &Path, env: &Env) -> Result<(), String> {
     if text.trim().is_empty() {
         return Err(fail("no output"));
     }
-    if text.lines().any(|line| line == model) {
+    if text.lines().any(|line| line == name) {
         return Ok(());
     }
     Err(format!(
-        "OpenCode does not list model {model}. Check the name: opencode models"
+        "OpenCode does not list model {name}. Check the name: opencode models"
     ))
 }
 

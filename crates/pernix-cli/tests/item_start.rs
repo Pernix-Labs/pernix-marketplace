@@ -1904,8 +1904,8 @@ fn coordinator_starts_with_its_role() {
         .to_string(),
     );
     let cfg = dir.join("fake-orca.cfg");
-    // Windows has no shell quoting for the role launch, so opencode takes the single call there:
-    // the same receipt and the same first-turn check.
+    // Windows has no shell quoting for the role launch, so the start refuses the opencode model
+    // there before any call (checked below).
     let single = worker_argv(&lost, "Lost", &main, 1)
         .replace("--agent claude", "--agent opencode")
         .replace("--model opus-5.5", "--model openai/gpt-6-luna");
@@ -1928,6 +1928,16 @@ fn coordinator_starts_with_its_role() {
         "test",
     ];
     let (code, out, err) = run(&d, &fakes, &env_lost, &args);
+    if cfg!(windows) {
+        assert_ne!(code, 0, "{out}{err}");
+        assert!(
+            err.contains("opencode with model openai/gpt-6-luna cannot start here"),
+            "{err}"
+        );
+        let log = orca_log(&orca);
+        assert!(!log.contains("worker-start"), "{log}");
+        return;
+    }
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         err.contains("task not sent: the agent sits idle and no turn began"),
