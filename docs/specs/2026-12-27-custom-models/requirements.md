@@ -21,7 +21,7 @@ Orca cannot list (all) models of OpenCode, Codex and Antigravity. Pernix offers 
 - **F4.** Expert `check_agent` refuses a model outside Orca's list when the list is not empty (`crates/pernix-cli/src/expert.rs:1100-1108`). Orca lists only the account's 2 Codex models, bundled catalog has 15 (spike Q2, Q4).
 - **F5.** Web picker shows `AGENT_ONLY` "Agent only, no model/effort choice" for an agent without models (`web/src/assign/matrix.ts:10`, `:82`). it_e72ec900de approved design replaces it: E2 `MatrixPickers`, "None offered" plus `noModels` line.
 - **F6.** Older pernixd reading a name with `/`, upper case or >32 B: `item.md` `model:`, history lines, DAG picks, project role agents, project experts -> `Corrupt` -> whole repo `Unreadable`. Global settings entries dropped. `experts.jsonl`, `consultations.jsonl` lines skipped (spike Q6, `crates/pernix-engine/src/core.rs:758-768`).
-- **F7.** Pernix passes `--model`/`--effort` to Orca worker-start with `--worktree new-child|new-top-level` (`crates/pernix-cli/src/orca_write.rs:95-109`). Orca takes Codex, Antigravity ids as opaque. OpenCode model only with an existing worktree, verified CLI, available model (spike Q5).
+- **F7.** Pernix passes `--model`/`--effort` to Orca worker-start with `--worktree new-child|new-top-level` (`crates/pernix-cli/src/orca_write.rs:95-109`). Orca takes Codex, Antigravity ids as opaque. OpenCode: see F12.
 - **F8.** Spike patterns: OpenCode `provider/model` (model part may hold `/ : @ . _`, upper case; optional `#variant`), up to 128 B. Codex `[A-Za-z0-9][A-Za-z0-9._:/-]*` up to 128 B. Antigravity `[a-z0-9][a-z0-9.-]*`, base id, effort separate.
 - **F9.** `ROLE_AGENT_WRITES` switch pattern (`crates/pernix-model/src/role_agent.rs:16`).
 - **F10.** Foreman real runs 2026-12-27 (Codex 0.180.0, OpenCode 2.6.7, agy 1.6.4), unknown name: OpenCode `run --model` exits 1 "Model unavailable"; OpenCode config `model` unknown -> no error, silently runs default model. Codex starts, fails only at first question ("model is not supported ..."). agy exits 1 before any call ("invalid model selection ..."), knows custom models from its own settings.
@@ -85,10 +85,9 @@ Terms: **own-model agent** = agent with a name pattern in Pernix code: `opencode
 3. No own-model agent SHALL start silently on another model than the chosen one.
 4. WHEN an OpenCode start has a model THEN Pernix SHALL check it against OpenCode's own list (`opencode models`) before the start. IF not listed THEN the start SHALL fail, naming agent and model, and OpenCode SHALL NOT start (F10: config fallback is silent).
 5. IF Antigravity exits at start on an unknown model THEN Pernix SHALL report the start as failed, naming agent and model (F10).
-6. Codex with an unknown name SHALL start; its error shows at the first question in its own terminal (F10). Pernix SHALL NOT check Codex names before the start (R5).
+6. Codex with an unknown name SHALL start as today; Codex's own error shows at the first question in its terminal, unchanged (F10). Pernix SHALL NOT check Codex names before the start (R5) and SHALL show the chosen model wherever the assignment shows, so the person sees which name ran.
 7. OpenCode with a model SHALL start for items, roles and experts without Orca's OpenCode model support and without any Orca setting of the person (F12). New worktrees included.
 8. The model SHALL reach OpenCode without writing a file into the worktree, the repo or OpenCode's config.
-9. A name SHALL reach the agent unchanged through the start command: no shell or JSON character of a name runs a command or changes the command (names come from the person).
 
 ### Requirement 7: Effort
 
@@ -97,13 +96,17 @@ Terms: **own-model agent** = agent with a name pattern in Pernix code: `opencode
 3. The chosen effort SHALL reach the agent at start in the form it takes (OpenCode `#variant`, Codex `model_reasoning_effort`, Antigravity `--effort`).
 4. Effort SHALL NOT be part of the saved name for OpenCode (`#variant` stored as effort).
 5. Antigravity: base id plus effort is the stored form. IF an Antigravity name ends in an effort suffix (`-high`) AND an effort is chosen THEN Pernix SHALL refuse it in web and CLI, naming the conflict, and SHALL NOT pass both at start (F11).
-6. IF the design finds no way to pass an OpenCode variant at start (F12) THEN OpenCode's level set SHALL be empty and the effort field SHALL show none offered.
+6. [Open for design: OpenCode variant through the config route untested, F12.] IF the design finds no way to pass an OpenCode variant at start THEN OpenCode's level set SHALL be empty and the effort field SHALL show none offered.
 
 ### Requirement 8: Compatibility with the previous release
 
 1. WHILE new names (with `/`, upper case, or >32 B) are stored in any place (item, history, DAG picks, project role agents, project experts, item experts and consultations, global settings, saved-name list) the previous release SHALL open every repo without `Corrupt` or `Unreadable` caused by them.
 2. WHEN the previous release runs on such data THEN it SHALL lose no other data; at most it ignores the new names. Design picks the way: field or file older versions skip, or writes behind a switch for one release as `ROLE_AGENT_WRITES` (F9).
 3. No UI or CLI text SHALL expose a switch state.
+
+### Requirement 9: Safe start command
+
+1. A model name comes from the person and can land in a shell command or JSON text. WHEN a start passes a name THEN it SHALL reach the agent quoted, unchanged, so no name can run a command or change the command. The R1 pattern alone SHALL NOT be the guard.
 
 ## Constraints
 
@@ -120,4 +123,4 @@ Terms: **own-model agent** = agent with a name pattern in Pernix code: `opencode
 ## Changelog
 
 - 2026-12-27: first draft.
-- 2026-12-27: R1-R3 foreman results folded in: R6.3-R6.9, R7.5, R7.6, F10-F12.
+- 2026-12-27: review 1: R1-R3 foreman results folded in (F7 fixed, F10-F12, R6.3-R6.8, R7.5, R7.6 open for design), NG1 narrowed, R9 safe start command added.
