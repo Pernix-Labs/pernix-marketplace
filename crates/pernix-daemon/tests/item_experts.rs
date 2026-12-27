@@ -470,3 +470,93 @@ async fn project_expert_stands_in_for_a_global_one() {
         .await);
     assert_eq!(view(&h, &other).await["assigned"], json!([]));
 }
+
+/// Uploads and submits `doc` of `id`; returns the submit's answer and the file hash.
+async fn submit(h: &Client, id: &str, k: &str, doc: &str) -> (Value, Value) {
+    let file = md(h, id, &format!("{doc}.md"), "text\n").await;
+    let hash = file["hash"].clone();
+    let up = json!({"kind": "upload-doc", "doc": doc, "file": file});
+    ok(&cmd(h, id, &format!("{k}-u"), &up).await);
+    let s = json!({"kind": "submit-doc", "doc": doc});
+    (ok(&cmd(h, id, &format!("{k}-s"), &s).await), hash)
+}
+
+/// The History ops of an approval without a required expert's answer.
+async fn approved_without(h: &Client, id: &str) -> Vec<Value> {
+    item(h, id).await["history"]
+        .as_array()
+        .expect("history")
+        .iter()
+        .filter(|e| e["op"].get("doc-approved-without").is_some())
+        .cloned()
+        .collect()
+}
+
+/// required-consult R1.3, R3.1, R3.7, R4.2-R4.4: a required expert without an answer is named
+/// in the submit's answer and the item view until the doc is approved; the approval writes one
+/// record that History shows under the approval's key, and it stays after unassign. Another
+/// agent can't set the mark.
+#[tokio::test(flavor = "current_thread")]
+async fn required_expert_missing_until_approved() {
+    let (d, session) = world("ie-required").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let body = json!({"op": "assign", "expert": dba, "part": "requirements", "required": true});
+    let e = err(&post(&agent(&d, "a1"), &id, "a0", &body).await, 403);
+    assert!(text_of(&e).contains("Only the human or the foreman"), "{e}");
+    assert_eq!(view(&h, &id).await["assigned"], json!([]));
+    ok(&post(&h, &id, "a1", &body).await);
+
+    let (applied, hash) = submit(&h, &id, "r", "requirements").await;
+    let want = json!([{"doc": "requirements",
+        "experts": [{"expert": dba, "name": "PostgreSQL DBA"}]}]);
+    assert_eq!(applied["itemView"]["missingExperts"], want, "{applied}");
+    assert_eq!(item(&h, &id).await["missingExperts"], want);
+
+    let approve = json!({"kind": "approve-doc", "doc": "requirements", "hash": hash, "via": "ui", "quote": null});
+    ok(&cmd(&h, &id, "r-a", &approve).await);
+    // A retry under the same key writes no second record.
+    ok(&cmd(&h, &id, "r-a", &approve).await);
+    let v = item(&h, &id).await;
+    assert!(v.get("missingExperts").is_none(), "{v}");
+    let rec = approved_without(&h, &id).await;
+    assert_eq!(rec.len(), 1, "{rec:?}");
+    assert_eq!(
+        rec[0]["op"],
+        json!({"doc-approved-without": {"doc": "requirements",
+            "experts": [{"expert": dba, "name": "PostgreSQL DBA"}]}})
+    );
+    assert_eq!(rec[0]["id"]["key"], "r-a", "{rec:?}");
+    assert!(rec[0]["id"]["group"].as_u64() > Some(0), "{rec:?}");
+
+    ok(&post(&h, &id, "a2", &json!({"op": "unassign", "expert": dba})).await);
+    assert_eq!(approved_without(&h, &id).await, rec);
+}
+
+/// required-consult Q1, R3.8: an answered question to the expert, from any asker, settles it.
+#[tokio::test(flavor = "current_thread")]
+async fn answered_question_clears_missing() {
+    let (d, session) = world("ie-answered").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let body = json!({"op": "assign", "expert": dba, "part": "whole", "required": true});
+    ok(&post(&h, &id, "a1", &body).await);
+    submit(&h, &id, "r", "requirements").await;
+    assert!(item(&h, &id).await.get("missingExperts").is_some());
+
+    let path = format!("/api/items/{id}/consultations");
+    let started = json!({"line": "started", "id": "cs_3f9a12bc04", "turn": 1,
+        "at": 1_767_225_600_100u64, "terminal": handle("07"), "q": "Which index?",
+        "files": [], "expert": {"project": dba}});
+    let r = idem(&d.cli(), "c-started").post_json(&path, &started).await;
+    let cs = ok(&r)["id"].as_str().expect("session id").to_owned();
+    let ended = json!({"line": "ended", "id": cs, "turn": 1, "at": 1_767_225_600_900u64,
+        "outcome": {"answered": {"a": "Use a partial index.", "cut": false}},
+        "ms": 700, "changedWhileWorking": null, "wholeWait": true});
+    ok(&idem(&d.cli(), "c-ended").post_json(&path, &ended).await);
+    let v = item(&h, &id).await;
+    assert!(v.get("missingExperts").is_none(), "{v}");
+    assert_eq!(view(&h, &id).await["assigned"][0]["answered"], true);
+}

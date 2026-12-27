@@ -1603,6 +1603,7 @@ impl Core {
             a.actor.handle = self.watch.terms().first(a.actor.handle);
         }
         let (slot, mut item) = self.load(id)?;
+        let without = self.approved_without(slot, &item, &cmd);
         self.case_ids(slot, &item, &mut cmd)?;
         self.tasks_gate(&item, &cmd.kind)?;
         self.correction_gate(&item, &cmd.kind)?;
@@ -1681,6 +1682,28 @@ impl Core {
                 _ => return Err(CoreError::BadRequest("attachment")),
             }
         }
+        // Record first, then the approval, both under its key (required-consult D6): a crash or
+        // refusal between them leaves a record History doesn't show, and a retry writes no second.
+        if let Some((doc, experts)) = without
+            && let Some(at) = item.history.as_slice()[before..]
+                .iter()
+                .find_map(|e| match &e.op {
+                    Op::DocApproved { doc: d, approval } if *d == doc => Some(approval.at),
+                    _ => None,
+                })
+        {
+            let line = pernix_model::ExpertAssignLine::ApprovedWithout {
+                key: cmd.key,
+                at,
+                by: *actor,
+                channel,
+                doc,
+                experts,
+            };
+            repo.append_expert_assign(id, &line, now)
+                .map_err(save_error)?;
+            self.expert_lines.entry(id).or_default().push(line);
+        }
         // A failed save drops `item`: memory equals disk (R1.5).
         repo.save(&item, now).map_err(save_error)?;
         self.index.put(repo, &item);
@@ -1730,6 +1753,28 @@ impl Core {
             out,
         );
         Ok(())
+    }
+
+    /// The doc an approval in `cmd` approves and its missing experts, unless a record of that key
+    /// is on file already (required-consult D6). Read before the rules, while the doc waits.
+    fn approved_without(
+        &mut self,
+        slot: usize,
+        item: &Item,
+        cmd: &Command,
+    ) -> Option<(pernix_model::DocKind, Vec<pernix_model::MissingExpert>)> {
+        let pernix_model::CommandKind::ApproveDoc { doc, .. } = cmd.kind else {
+            return None;
+        };
+        let experts = self
+            .missing_experts(slot, item)
+            .into_iter()
+            .find(|m| m.doc == doc)?
+            .experts;
+        let on_file = self.expert_lines(slot, item.id).iter().any(|l| {
+            matches!(l, pernix_model::ExpertAssignLine::ApprovedWithout { key, .. } if *key == cmd.key)
+        });
+        (!on_file).then_some((doc, experts))
     }
 
     /// Derived refresh after a save of `item` (DE4).
@@ -1792,7 +1837,20 @@ impl Core {
 
     /// `EventLog::append` plus watch dispatch of the same frame (DW1).
     fn append(&mut self, item: &Item, ix: usize) -> u64 {
-        let (pos, meta, frame) = self.log.append(item, ix);
+        // A submit names the required experts its doc waits for (required-consult D8).
+        let missing = match item.history.as_slice()[ix].op {
+            Op::DocSubmitted(d) => self
+                .slot_of(item.id)
+                .map(|slot| self.missing_experts(slot, item))
+                .unwrap_or_default()
+                .into_iter()
+                .find(|m| m.doc == d)
+                .map(|m| m.experts),
+            _ => None,
+        };
+        let (pos, meta, frame) =
+            self.log
+                .append_with(item, ix, missing.as_deref().unwrap_or_default());
         if let Some(e) = self.index.index(item.id).map(|i| self.index.get(i)) {
             self.watch.dispatch(&self.index, e, &meta, &frame);
         }
@@ -2468,6 +2526,7 @@ impl Core {
             }
         }
         let experts = self.expert_lines(slot, item.id);
+        let missing = self.missing_experts(slot, item);
         let board = IndexBoard {
             index: &self.index,
             matrix: &self.matrix,
@@ -2487,6 +2546,7 @@ impl Core {
             files,
             moves: moves(item, viewer, &board, self.limit()),
             experts,
+            missing,
         }
     }
 
@@ -2955,7 +3015,7 @@ impl Core {
                     .collect();
                 // D7: assignment lines join History by time; item events first on a tie.
                 if !t.experts.is_empty() {
-                    v.extend(t.experts.iter().map(|l| expert_history(item.id, l)));
+                    v.extend(t.experts.iter().filter_map(|l| expert_history(item, l)));
                     v.sort_by_key(|e| e.at);
                 }
                 v
@@ -3002,7 +3062,7 @@ impl Core {
             needs_qa: item.needs_qa,
             spike: item.spike.as_deref().map(Cow::Borrowed),
             role_agents: Some(pernix_rules::role_agent::all(item, &self.role_board())),
-            missing_experts: None,
+            missing_experts: (!t.missing.is_empty()).then(|| t.missing.clone()),
         }
     }
 
@@ -4022,9 +4082,15 @@ impl Core {
             orca: None,
             entropy: &*self.cfg.entropy,
         };
-        let (repos, src) = (&mut self.repos, &self.src);
-        let mut load = |id| load_from(repos, ctx.index, src, id).map(|(_, i)| i);
-        self.watch.arm_slice(sid, &ctx, &mut load, budget)
+        let (repos, src, cache) = (&mut self.repos, &self.src, &mut self.expert_lines);
+        let (projects, global) = (&self.projects, &self.settings.experts);
+        let mut load = |id| {
+            let (slot, item) = load_from(repos, ctx.index, src, id)?;
+            let missing =
+                crate::item_experts::missing_in(cache, &mut repos[slot], projects, global, &item);
+            Ok((item, missing))
+        };
+        self.watch.arm_slice_with(sid, &ctx, &mut load, budget)
     }
 
     /// Replay step 3: the frames to write before the stream's channel.
@@ -4975,10 +5041,16 @@ struct Texts {
     moves: [pernix_rules::MoveOption; 9],
     /// Expert assignment lines, shown in History (it_6ecb454421 D7).
     experts: Vec<pernix_model::ExpertAssignLine>,
+    /// Docs that wait for a required expert's answer (required-consult D4).
+    missing: Vec<pernix_model::MissingExperts>,
 }
 
-/// History row of one assignment line (it_6ecb454421 D7).
-fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryView<'_> {
+/// History row of one assignment line (it_6ecb454421 D7). A record of an approval shows only
+/// beside that approval (required-consult D6).
+fn expert_history<'a>(
+    item: &Item,
+    l: &'a pernix_model::ExpertAssignLine,
+) -> Option<HistoryView<'a>> {
     use pernix_model::ExpertAssignLine as L;
     let (key, at, by, channel, group, op) = match l {
         L::Assigned {
@@ -5051,7 +5123,8 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
                 name: name.clone(),
             },
         ),
-        // The approval holds group 0 of its key, so the record takes group 1 (required-consult D7).
+        // The approval's events hold the first groups of its key: the record takes the next free
+        // one (required-consult D7).
         L::ApprovedWithout {
             key,
             at,
@@ -5059,21 +5132,30 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
             channel,
             doc,
             experts,
-        } => (
-            key,
-            at,
-            by,
-            channel,
-            1,
-            Op::DocApprovedWithout {
-                doc: *doc,
-                experts: experts.clone(),
-            },
-        ),
+        } => {
+            let h = item.history.as_slice();
+            if !h.iter().any(|e| {
+                e.key == *key && matches!(e.op, Op::DocApproved { doc: d, .. } if d == *doc)
+            }) {
+                return None;
+            }
+            let group = h.iter().filter(|e| e.key == *key).count();
+            (
+                key,
+                at,
+                by,
+                channel,
+                u16::try_from(group).unwrap_or(u16::MAX),
+                Op::DocApprovedWithout {
+                    doc: *doc,
+                    experts: experts.clone(),
+                },
+            )
+        }
     };
-    HistoryView {
+    Some(HistoryView {
         id: wire::EventId {
-            item,
+            item: item.id,
             key: key.as_str(),
             group,
         },
@@ -5081,7 +5163,7 @@ fn expert_history(item: ItemId, l: &pernix_model::ExpertAssignLine) -> HistoryVi
         actor: crate::project::actor_view(by),
         channel: *channel,
         op: Cow::Owned(op),
-    }
+    })
 }
 
 fn viewer_key(a: &Actor) -> Option<ActorKey> {

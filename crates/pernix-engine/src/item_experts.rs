@@ -5,17 +5,20 @@
 //! No answer carries an expert's instructions.
 
 use pernix_model::text::MachineName;
+use std::collections::HashMap;
+
 use pernix_model::{
-    Actor, AgentRole, AssignedExpert, Assignee, Channel, ConsultLine, ExpertAsked,
-    ExpertAssignLine, ExpertAssignPost, ExpertChoice, ExpertRef, ExpertRowState, Handle, IdemKey,
-    Item, ItemExperts, ItemId, ItemPart, ProjectEventId, ProjectOp, RuleError,
+    Actor, AgentRole, AssignedExpert, Assignee, Channel, ConsultId, ConsultLine, DocGate,
+    ExpertAsked, ExpertAssignLine, ExpertAssignPost, ExpertChoice, ExpertRef, ExpertRowState,
+    Handle, IdemKey, Item, ItemExperts, ItemId, ItemPart, Millis, MissingExperts, ProjectEvent,
+    ProjectEventId, ProjectOp, RuleError, TurnOutcome,
 };
 use pernix_rules::expert::{self, Found};
-use pernix_rules::expert_assign::{Candidate, Row, check, fold, parts_of, suggest};
+use pernix_rules::expert_assign::{Candidate, Row, check, fold, missing, parts_of, suggest};
 use pernix_rules::project::{ExpertState, Fold};
 
-use crate::core::{Core, CoreError, open_repo_mut, save_error};
-use crate::project::global_fold;
+use crate::core::{Core, CoreError, Slot, open_repo_mut, save_error};
+use crate::project::{SlotProject, global_fold};
 use crate::prompt::expert_lines;
 
 /// The state of an assigned expert's row (D5, D6), by id: the project's history first, then this
@@ -160,6 +163,40 @@ pub fn role_part(role: AgentRole) -> Option<ItemPart> {
     }
 }
 
+/// The turn a `started` line opened when it asked `row`'s expert: the one match `asked` and
+/// `answered` share (required-consult D4).
+fn turn_of<'l>(
+    l: &'l ConsultLine,
+    global: &Fold<'_>,
+    row: &Row,
+) -> Option<(ConsultId, u32, Millis, &'l Actor)> {
+    let ConsultLine::Started {
+        id,
+        turn,
+        at,
+        by,
+        expert: e,
+        rev,
+        name,
+        machine,
+        ..
+    } = l
+    else {
+        return None;
+    };
+    let hit = match e {
+        ExpertRef::Project(e) => *e == row.expert,
+        // A rev unknown here: the line's name and computer decide (F12).
+        ExpertRef::Global => match rev.and_then(|r| global_expert(global, r)) {
+            Some(g) => g == row.expert,
+            None => {
+                row.computer.as_ref() == Some(machine) && pernix_model::same_name(name, &row.name)
+            }
+        },
+    };
+    hit.then_some((*id, *turn, *at, by))
+}
+
 /// How often `expert` was asked on this item, and by whom last (R3.3). A turn two computers both
 /// wrote counts once. `coordinator`: the assignee's handle, the only asker whose role the board
 /// knows.
@@ -169,53 +206,40 @@ fn asked(
     row: &Row,
     coordinator: Option<&Handle>,
 ) -> ExpertAsked {
-    let expert = row.expert;
-    let mut turns: Vec<(pernix_model::ConsultId, u32)> = Vec::new();
+    let mut turns: Vec<(ConsultId, u32)> = Vec::new();
     let mut a = ExpertAsked {
         count: 0,
         last_by: None,
         last_role: None,
         last_at: None,
     };
-    for l in lines {
-        let ConsultLine::Started {
-            id,
-            turn,
-            at,
-            by,
-            expert: e,
-            rev,
-            name,
-            machine,
-            ..
-        } = l
-        else {
-            continue;
-        };
-        let hit = match e {
-            ExpertRef::Project(e) => *e == expert,
-            // A rev unknown here: the line's name and computer decide (F12).
-            ExpertRef::Global => match rev.and_then(|r| global_expert(global, r)) {
-                Some(g) => g == expert,
-                None => {
-                    row.computer.as_ref() == Some(machine)
-                        && pernix_model::same_name(name, &row.name)
-                }
-            },
-        };
-        if !hit || turns.contains(&(*id, *turn)) {
+    for (id, turn, at, by) in lines.iter().filter_map(|l| turn_of(l, global, row)) {
+        if turns.contains(&(id, turn)) {
             continue;
         }
-        turns.push((*id, *turn));
+        turns.push((id, turn));
         a.count = a.count.saturating_add(1);
-        if a.last_at.is_none_or(|t| t <= *at) {
-            a.last_at = Some(*at);
+        if a.last_at.is_none_or(|t| t <= at) {
+            a.last_at = Some(at);
             a.last_by = Some(*by);
             a.last_role = matches!(by, Actor::Agent(x) if Some(&x.handle) == coordinator)
                 .then_some(AgentRole::Coordinator);
         }
     }
     a
+}
+
+/// Whether a turn to `row`'s expert ended `answered`: any part, any asker (required-consult Q1).
+fn answered(lines: &[ConsultLine], global: &Fold<'_>, row: &Row) -> bool {
+    lines
+        .iter()
+        .filter_map(|l| turn_of(l, global, row))
+        .any(|(id, turn, ..)| {
+            lines.iter().any(|e| {
+                matches!(e, ConsultLine::Ended { id: i, turn: t, outcome: TurnOutcome::Answered { .. }, .. }
+                    if *i == id && *t == turn)
+            })
+        })
 }
 
 /// The item view (design "Data and wire changes"). A live expert shows its current name and
@@ -256,8 +280,7 @@ pub fn view(
                     .flatten(),
                 asked: asked(consults, global, r, coordinator),
                 required: r.required,
-                // Set from the consultation lines (required-consult Q1).
-                answered: false,
+                answered: answered(consults, global, r),
             }
         })
         .collect();
@@ -439,22 +462,75 @@ fn line_of(
     })
 }
 
+/// `Core::expert_lines` on borrowed parts, for callers that hold other parts of the core.
+pub(crate) fn cached_lines(
+    cache: &mut HashMap<ItemId, Vec<ExpertAssignLine>>,
+    slot: &mut Slot,
+    id: ItemId,
+) -> Vec<ExpertAssignLine> {
+    if let Some(l) = cache.get(&id) {
+        return l.clone();
+    }
+    let Some(repo) = slot.repo.as_mut() else {
+        return Vec::new();
+    };
+    // An unreadable file shows no rows and is read again next time; the route reports the error.
+    let Ok(lines) = repo.expert_assigns(id) else {
+        return Vec::new();
+    };
+    cache.insert(id, lines.clone());
+    lines
+}
+
+/// Missing experts of `item` (required-consult D4), computed on read. Costs nothing more unless
+/// a doc waits and a required row applies to it; only then are consultations read. Unreadable
+/// `experts.jsonl` or `consultations.jsonl`: none (design "Error handling").
+pub(crate) fn missing_in(
+    cache: &mut HashMap<ItemId, Vec<ExpertAssignLine>>,
+    slot: &mut Slot,
+    projects: &[SlotProject],
+    global: &[ProjectEvent],
+    item: &Item,
+) -> Vec<MissingExperts> {
+    let waits = item
+        .docs
+        .as_deref()
+        .is_some_and(|d| d.iter().any(|s| s.gate == DocGate::PendingReview));
+    if !waits {
+        return Vec::new();
+    }
+    let lines = cached_lines(cache, slot, item.id);
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let f = pernix_rules::project::fold(projects.iter().flat_map(|p| &p.events), &item.project);
+    let g = global_fold(global);
+    // Without consultations every required row reads as not answered: none here, none at all.
+    if missing(item, &view(item, &lines, &[], &f, &g).assigned).is_empty() {
+        return Vec::new();
+    }
+    let Some(Ok(consults)) = slot.repo.as_mut().map(|r| r.consults(item.id)) else {
+        return Vec::new();
+    };
+    missing(item, &view(item, &lines, &consults, &f, &g).assigned)
+}
+
 impl Core {
     /// Assignment lines of `id` as the last read or write left them; read from disk on the first
     /// use. A warm item read adds no allocation for an item without assignments (task 2 step 4).
     pub(crate) fn expert_lines(&mut self, slot: usize, id: ItemId) -> Vec<ExpertAssignLine> {
-        if let Some(l) = self.expert_lines.get(&id) {
-            return l.clone();
-        }
-        let Some(repo) = self.repos[slot].repo.as_mut() else {
-            return Vec::new();
-        };
-        // An unreadable file shows no rows and is read again next time; the route reports the error.
-        let Ok(lines) = repo.expert_assigns(id) else {
-            return Vec::new();
-        };
-        self.expert_lines.insert(id, lines.clone());
-        lines
+        cached_lines(&mut self.expert_lines, &mut self.repos[slot], id)
+    }
+
+    /// Docs of `item` that wait for a required expert without an answer (required-consult D4).
+    pub(crate) fn missing_experts(&mut self, slot: usize, item: &Item) -> Vec<MissingExperts> {
+        missing_in(
+            &mut self.expert_lines,
+            &mut self.repos[slot],
+            &self.projects,
+            &self.settings.experts,
+            item,
+        )
     }
 
     /// Reads `id`'s lines from disk again and keeps them; true when they changed. A merge calls
