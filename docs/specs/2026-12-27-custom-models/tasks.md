@@ -71,7 +71,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
 
 ## Tasks
 
-- [ ] 1 Model names: own-model table, token store form, shell quoting, wire types
+- [x] 1 Model names: own-model table, token store form, shell quoting, wire types
   - Files: crates/pernix-model/Cargo.toml, crates/pernix-model/src/lib.rs, crates/pernix-model/src/text.rs, crates/pernix-model/src/models.rs, crates/pernix-model/src/own_model.rs, crates/pernix-model/src/shell.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/src/error.rs, crates/pernix-model/tests/ts.rs, web/src/api/ModelEntryView.ts, web/src/api/AgentEntryView.ts, web/src/api/RuleError.ts, web/src/api/PreFailure.ts, web/src/api/OwnModelView.ts, web/src/api/OwnModelsView.ts, web/src/api/OwnModelRefusal.ts, web/src/api/OwnModelChange.ts, Cargo.lock
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
