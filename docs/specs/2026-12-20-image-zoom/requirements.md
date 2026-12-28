@@ -96,6 +96,7 @@ New: click on the image zooms. Before, it did nothing.
 - **NG1.** Image editing, drawing, notes on images, rotate, download button.
 - **NG2.** New dependency.
 - **NG3.** Whole-window mode, side by side, thumbnail strip, slideshow, swipe to next image, minimap.
+  - Note 2026-12-28 (it_07c4c879c4): "swipe to next image" is outdated by it_0ca207c4b8 (human's phone test of 2026-12-26 in it_0184b09fb3, PR #290 merged 2026-12-27): on a phone a swipe left shows the next picture, a swipe right the previous one.
 - **NG4.** Zoom percent display, size presets, more than one zoom button, zoom shortcut keys.
 - **NG5.** Previous/Next in the Attachments card. Its files come from many places, they are no set to compare. Zoom works there.
 - **NG6.** Images inside markdown text. They do not open the dialog today.
@@ -187,3 +188,4 @@ New: click on the image zooms. Before, it did nothing.
 
 - 2026-12-20: first version.
 - 2026-12-20: coordinator changes: zoom and spot stay for same width (R5.4, R5.5, R5.8-R5.10), separate limits for dialog and phone sheet (R2.10, R2.11), checkable first-page rule (R8.1), hand-over allowed in the threads group (R8.2).
+- 2026-12-28: note under NG3: swipe to next image outdated by it_0ca207c4b8 (it_07c4c879c4).

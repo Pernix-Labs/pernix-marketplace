@@ -9,7 +9,7 @@ Spec: [2026-12-23-faster-tests](../specs/2026-12-23-faster-tests/design.md). CI 
 | Rule | Where | What |
 |---|---|---|
 | Phone project | `web/playwright.config.ts` | Project `mobile` runs a spec only when its source matches `isMobile`, `viewportSize()` or `project.name`, plus the named set `board`, `item`, `nav`, `form-create`, `project-history`, `foreman`. `perf.spec.ts` never. A new spec that branches on the phone joins by itself; one that detects the phone layout from the page at run time must be added to the named set by hand. |
-| axe | `web/e2e/axe.spec.ts` | Light scans run the WCAG 2.1 A and AA tags, dark scans `color-contrast` only. On the phone only tests that read `isMobile` and the `MOBILE_PAGES` (`/board`, the item page) run, the rest skip as "same screen as desktop". |
+| axe | `web/e2e/axe.spec.ts` | Light scans run the WCAG 2.1 A and AA tags, dark scans `color-contrast` only. Page scans run on the phone only for `MOBILE_PAGES` (`/board`, the item page). A test not built for the phone starts with `test.skip(isMobile, "same screen as desktop (A10)")`. The others run on both projects. |
 | No fixed waits | `web/e2e/clock.ts` | `advance` moves `page.clock` past a debounce. `settled` sends a `/healthz` barrier and waits until the fake server saw it, so a request the page sent earlier is already recorded. |
 | Allocation binaries | `.github/workflows/build.yml` | The nextest filter skips `pernix-daemon::alloc`, `watch_alloc`, `idle_allocs`, `pernix-cli::alloc` and `pernix-store::alloc` outside Linux. Local runs keep them on every OS. |
 | d1 seeds | `crates/pernix-store/tests/d1.rs` | `PERNIX_TEST_ONE_SEED=1` (set by `build.yml` on pull requests) runs the first seed only. Empty or unset runs all seeds. |

@@ -163,7 +163,7 @@ Not rendered: two missing experts, switch help for whole item and for an item wi
 
 ## Integration tests
 
-- `pernix-store`: unknown line kind and unknown field in `experts.jsonl` are skipped, other lines stay (stands for the older pernixd).
+- `pernix-store`: unknown line kind and unknown field in `experts.jsonl` are skipped, other lines stay (`expert_assigns_append_and_reload`, `crates/pernix-store/tests/roundtrip.rs`). That an older pernixd skips the `approved-without` record is checked by this store test only, never with an older pernixd binary.
 - Daemon and CLI, one flow: assign required, submit names the expert, `watch --drain` line, approve, History record, then unassign and record stays. Mark by another agent refused.
 - Web: extend `item-experts.spec.ts`: switch, tag, note on page and in dialog, note leaves after an answer. Note, tag and switch join the axe spec.
 - QA covers end to end.
@@ -176,3 +176,4 @@ Not rendered: two missing experts, switch help for whole item and for an item wi
 ## Changelog
 
 - 2026-12-26: first draft.
+- 2026-12-28: as built: switch help "until this expert answers", missing experts as an own field of the item view, not a `ConsultMissing` flag (D3), older pernixd checked by a store test only (it_07c4c879c4).

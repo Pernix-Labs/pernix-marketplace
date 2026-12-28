@@ -59,6 +59,7 @@ Item description is binding. Report = `board-cards-design.md`, sheet = `board-ca
 2. THE card SHALL show type icon, id and title on every readable item of type Spec, Task and Spike in every status.
 3. IF priority is Medium or not set THEN THE card SHALL show no priority icon.
 4. IF size is not set, or is Tiny on a Task, THEN THE card SHALL show no size icon. Tiny on a Spec or Spike is shown.
+   > Note 2026-12-28 (it_07c4c879c4): 1.3 and 1.4 are outdated by the human's decision in it_1fecbd6608 (2026-12-26, PR #282): "The only case where they should not be shown is if they were never set." A card shows Medium and Tiny like every other value, and no icon only for a value never set.
 5. IF category is not set THEN THE card SHALL show no category icon.
 6. IF a row has no content THEN THE card SHALL leave no empty row.
 7. THE card SHALL show the full title at every length. Long titles, names without spaces and many flags make the card taller. Nothing is cut off or overlaps at card widths 200, 256 and 358 px, nor at 358 px with text at 200 %.
@@ -145,3 +146,4 @@ Item description is binding. Report = `board-cards-design.md`, sheet = `board-ca
 ## Changelog
 
 - 2026-12-19: first version.
+- 2026-12-28: note under 1.4: 1.3 and 1.4 outdated by it_1fecbd6608 (it_07c4c879c4).

@@ -80,6 +80,7 @@ Code read at `38fd16da`.
 ### Requirement 3: Create
 
 1. IF create gives no priority THEN item SHALL get `medium`, and that value SHALL NOT count as human-set, also when human created it. [item: Medium; human create: req]
+   > Note 2026-12-28 (it_07c4c879c4): 3.1 is outdated by it_1fecbd6608 (2026-12-26, PR #282): an item created without a priority is stored without one and shows no priority icon. It sorts as Medium (5.4).
 2. WHEN a Task is created THEN its size SHALL be `tiny` without asking. [item]
 3. IF foreman creates a Spec or Spike without a size THEN daemon SHALL refuse and name `--size`. [req]
 4. Human, or an agent that is not foreman, SHALL be able to create a Spec or Spike without a size. Item then has no size until human or foreman sets it. [req: estimate is foreman's job]
@@ -127,6 +128,7 @@ Code read at `38fd16da`.
 5. Human SHALL change all three in the existing create and edit form, as agent and effort today. No second editor on item page. [req]
 6. Form SHALL offer only sizes allowed for chosen type. Task SHALL show Tiny, not editable. Task to Spec SHALL ask for a size before save.
 7. Create form SHALL start with priority Medium. Left untouched, it follows 3.1. For a Spec or Spike, size SHALL start as "Not set" and may stay so (3.4). Category SHALL start as "Not set" for every type and may stay so (3.7).
+   > Note 2026-12-28 (it_07c4c879c4): 8.7 "Create form SHALL start with priority Medium" is outdated by it_1fecbd6608 (2026-12-26, PR #282): the create form starts with no priority (`web/src/form/state.ts:139`), and an item created without one is stored without one.
 8. Saving other fields of an item without values SHALL NOT write a priority, size or category.
 
 ### Requirement 9: Foreman manual and skill
@@ -163,3 +165,4 @@ Code read at `38fd16da`.
 - 2026-12-18: Q1 ruled O1 (10.5, 10.6), open questions removed. 2.3 settles priority given on create and which quote counts.
 - 2026-12-18: 10.1 and 10.6 corrected: known limit when same item is edited on older and upgraded clone between two syncs (foreman ruling msg_e66028b8516c).
 - 2026-12-18: category added as third field (human: "add category to the priority and size spec"; foreman msg_41d408bba59a). New 1.6, 1.7, 3.6, 3.7, 4.6, 6.6, 9.7; category named in existing criteria where it follows size. Rules for priority and size unchanged.
+- 2026-12-28: notes under 3.1 and 8.7: both outdated by it_1fecbd6608 (it_07c4c879c4).

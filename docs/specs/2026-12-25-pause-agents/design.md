@@ -86,8 +86,8 @@ flowchart LR
 - **Purpose:** R3.1-R3.3, R5.3, R5.4 on the doorbell path.
 - **Identity:** `EventIdent { item: NO_ITEM, key: "pz<i>", group: 0 }`, `i` = index in `projectPauses`. Fits `parse_idem_key`; never collides with `ms_` keys.
 - **Frame:** `event: pause`, `WatchLine::Pause { pause: PauseEvent }`.
-- **Live set:** `Watch.pauses: Vec<(Got3, ProjectKey)>`, the last change of each project only. A pause line drops when its project is resumed (as `message_done`).
-- **Audience** (`Watch.pause_audience: HashMap<ProjectKey, Vec<Handle>>`, set by Core whenever `open` or pauses change): foreman keys (`foreman(k, terms)`) plus keys whose `handles` hold an open assignment handle of that project. A resume line is owed only to keys that have the pause line delivered: an agent that never heard the pause hears no resume. Starts are refused while paused, so this equals R5.3's set minus agents never reached.
+- **Live set:** `Watch.pauses: Vec<PauseLine>` (`got: Got3`, `project`, `after: Option<Box<[(bool, EventIdent)]>>`), the last change of each project only. For a resume, `after` holds the earlier changes of its project, newest first, each with its `paused`. A pause line drops when its project is resumed (as `message_done`).
+- **Audience** (`Watch.pause_audience: HashMap<ProjectKey, Vec<Handle>>`, set by Core whenever `open` or pauses change): foreman keys (`foreman(k, terms)`) plus keys whose `handles` hold an open assignment handle of that project. A resume line is owed only to a key whose last delivered change of the project (the first delivered entry of `after`) is a pause: an agent that never heard the pause, or already heard a later resume, hears no resume. Starts are refused while paused, so this equals R5.3's set minus agents never reached.
 - **Owe:** `Watch::pause(ev)` on store (like `message`); `owe_pauses(now)` on every `Watch::orca` next to `owe_messages`. Drain replays undelivered lines of the key in `at` order with messages. No new journal op: `delivered` for `NO_ITEM` is kept at rewrite.
 - **Line** (`line::pause`, fixed text in the CLI, data from the frame):
   - `<project> pause by <you|the foreman> at <utc>: <reason>. Finish the current step, commit finished work, leave no half-written file, start nothing new, end the turn and wait for resume.` (no reason: no `: <reason>`)
@@ -259,7 +259,7 @@ sequenceDiagram
 - `ForemanClear` is memory only: after a daemon restart a working foreman counts until its turn ends once.
 - A pause line not yet drained by a key that ignores two bells waits for its next drain (doorbell limit).
 
-## Open questions
+## Decided questions
 
 1. **Q1.** Ruled (foreman): <who> for an agent Pernix cannot tie to an item or the foreman = "An agent in Orca".
 2. **Q2.** Ruled (foreman): busy Resume icon button = `px-edit__spin` ring replaces the `play` icon.
@@ -270,3 +270,4 @@ sequenceDiagram
 - 2026-12-25: approved R9 correction: Orca turn state only, unseen agents, other projects, one sentence by priority (C9, C10).
 - 2026-12-25: foreman change request: line bell counts owed and just-rung agents as stopping (C9), busy button aria-disabled not disabled (C10), M1 fields named, Q1 and Q2 ruled.
 - 2026-12-25: ruled by the foreman (code review round 1): resume works on the stored pause alone, no Orca lookup (C2).
+- 2026-12-28: C5 matched to the code: `PauseLine.after` type, resume owed to a key whose last delivered change of the project is a pause; ruled Q1 and Q2 moved word for word from "Open questions" to a new "Decided questions" section, "Open questions" removed (it_07c4c879c4).
