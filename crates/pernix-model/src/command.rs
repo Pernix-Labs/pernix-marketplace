@@ -88,6 +88,27 @@ pub struct NewDependency {
     pub until: Until,
 }
 
+/// The effort an agent and model edit sets with them; absent keeps the stored one.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EffortEdit {
+    Set(Effort),
+    /// `--effort none`.
+    Clear,
+}
+
+impl EffortEdit {
+    /// The effort after an edit, given the stored one.
+    pub fn resolve(edit: Option<Self>, stored: Option<Effort>) -> Option<Effort> {
+        match edit {
+            None => stored,
+            Some(Self::Set(e)) => Some(e),
+            Some(Self::Clear) => None,
+        }
+    }
+}
+
 /// One variant per command in design "Command actors", plus moves.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -112,6 +133,9 @@ pub enum CommandKind {
     EditAgentModel {
         agent: Option<AgentName>,
         model: Option<ModelName>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        effort: Option<EffortEdit>,
     },
     EditEffort {
         effort: Option<Effort>,

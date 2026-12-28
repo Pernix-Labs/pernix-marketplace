@@ -549,6 +549,7 @@ fn record_keeps_model_of_the_check() {
     let edit = CommandKind::EditAgentModel {
         agent: parse_agent_name("claude").ok(),
         model: parse_model_name("sonnet-5.5").ok(),
+        effort: None,
     };
     run(&mut core, b, "b-edit", edit, &Actor::Human);
     let receipt = StartReceipt {

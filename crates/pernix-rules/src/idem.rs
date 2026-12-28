@@ -6,8 +6,8 @@
 use pernix_model::{
     AgentActor, AgentRole, AssignmentStart, CaseOutcome, CaseResult, Category, Check, CheckState,
     Ci, CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind,
-    DocSet, Effort, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr, ItemType,
-    LineRange, MaterializeResult, MediaType, Millis, ModelName, MoveArgs, NewAttachment,
+    DocSet, Effort, EffortEdit, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr,
+    ItemType, LineRange, MaterializeResult, MediaType, Millis, ModelName, MoveArgs, NewAttachment,
     NewDependency, NewPost, Pick, PrVerdict, Priority, RedCause, RoleAgent, Round, RuleError, Size,
     Skips, Stage, StartArgs, StartAssignee, Status, Until, Verdict, VerifyMode, Via, Waiver,
     WorktreeFate,
@@ -218,6 +218,16 @@ impl Fingerprint for Effort {
             Effort::Medium => h.tag(1),
             Effort::High => h.tag(2),
             Effort::Other(_) => h.tag(3).put(self.as_str()),
+        };
+    }
+}
+
+/// Written only when an edit sets or clears the effort, so older edits keep their fingerprint.
+impl Fingerprint for EffortEdit {
+    fn write(&self, h: &mut Fnv) {
+        match self {
+            EffortEdit::Set(e) => h.tag(0).put(e),
+            EffortEdit::Clear => h.tag(1),
         };
     }
 }
@@ -528,7 +538,17 @@ impl Fingerprint for CommandKind {
             C::Override { reason } => h.tag(2).put(reason),
             C::EditTitle { title } => h.tag(3).put(title),
             C::EditDescription { description } => h.tag(4).put(description),
-            C::EditAgentModel { agent, model } => h.tag(5).put(agent).put(model),
+            C::EditAgentModel {
+                agent,
+                model,
+                effort,
+            } => {
+                h.tag(5).put(agent).put(model);
+                if let Some(edit) = effort {
+                    h.put(edit);
+                }
+                h
+            }
             C::EditEffort { effort } => h.tag(6).put(effort),
             C::EditType { ty, size } => {
                 h.tag(7).put(ty);

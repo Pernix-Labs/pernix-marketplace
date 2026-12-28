@@ -1009,8 +1009,8 @@ fn item_entry_model_refusal_prints_fix() {
             "{err}"
         );
     }
-    // A stored effort the new model does not list: the rule checks the stored effort, not the
-    // call's --effort, so no edit line works and none is printed.
+    // A stored effort the new model does not list, and no --effort in the call: refused, and no
+    // fix line is printed for the effort.
     let argv = [
         "item",
         "edit",
@@ -1032,8 +1032,6 @@ fn item_entry_model_refusal_prints_fix() {
         "claude",
         "--model",
         "haiku-5-5",
-        "--effort",
-        "low",
     ];
     let (code, out, err) = run(&d, &fakes, &[], &argv);
     assert_eq!(code, 10, "{out}{err}");
@@ -1041,6 +1039,20 @@ fn item_entry_model_refusal_prints_fix() {
         err.ends_with("\nefforts Orca lists for haiku-5-5: low\n"),
         "{err}"
     );
+    // Named with its own effort, the same change is one check, and it is written (it_20abe2c9ab).
+    let argv = [
+        "item",
+        "edit",
+        &edit,
+        "--agent",
+        "claude",
+        "--model",
+        "haiku-5-5",
+        "--effort",
+        "low",
+    ];
+    let (code, out, err) = run(&d, &fakes, &[], &argv);
+    assert_eq!(code, 0, "{out}{err}");
     assert!(orca_log(&orca).is_empty(), "nothing ran");
     assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
 }
@@ -1228,6 +1240,93 @@ fn stale_effort_passed_or_omitted() {
             .unwrap();
         assert_eq!(a.replace(spec, "@SPEC"), want);
     }
+}
+
+/// it_20abe2c9ab: one `item edit` with a new model and effort is checked as one change. The
+/// stored effort, high, is not listed for sonnet-5.5, so it must not refuse the call.
+#[test]
+fn item_edit_new_model_and_effort_in_one_call() {
+    let (mut d, fakes, orca, _) = start_world("edit-model-effort");
+    let env = fm_env(&d, Some(&orca));
+    // The foreman creates the item: a human create would make its agent a human-set value.
+    let desc = d.scratch.root.join("desc.md");
+    std::fs::write(&desc, "Do the work.\n").expect("description");
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--json",
+            "item",
+            "create",
+            "--type",
+            "spike",
+            "--title",
+            "Edit both",
+            "--project",
+            "proj",
+            "--repo",
+            "r1",
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+            "--effort",
+            "high",
+            "--category",
+            "feature",
+            "--size",
+            "small",
+            "--description-file",
+            desc.to_str().expect("utf-8"),
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let a = serde_json::from_str::<serde_json::Value>(&out).expect("json")["item"]
+        .as_str()
+        .expect("item id")
+        .to_owned();
+    restart_with(
+        &mut d,
+        &fakes,
+        &[("opus-5.5", &["high"]), ("sonnet-5.5", &["low", "medium"])],
+    );
+    let (code, out, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item",
+            "edit",
+            &a,
+            "--agent",
+            "claude",
+            "--model",
+            "sonnet-5.5",
+            "--effort",
+            "low",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let (_, out, _) = run(&d, &fakes, &env, &["item", "show", &a, "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&out).expect("item json");
+    assert_eq!(v["model"], "sonnet-5.5", "{out}");
+    assert_eq!(v["effort"], "low", "{out}");
+
+    // An effort the new model does not list is still refused, with the efforts it lists.
+    let (code, _, err) = run(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "item", "edit", &a, "--agent", "claude", "--model", "opus-5.5", "--effort", "low",
+        ],
+    );
+    assert_eq!(code, 10, "{err}");
+    assert!(
+        err.contains("efforts Orca lists for opus-5.5: high\n"),
+        "{err}"
+    );
 }
 
 /// it_59e90fcbf6: an item without its own agent starts on the built-in default. Orca does not

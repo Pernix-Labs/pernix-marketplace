@@ -171,6 +171,7 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             model: q
                 .is_multiple_of(2)
                 .then(|| parse_model_name("opus-5.5").unwrap()),
+            effort: None,
         },
         6 => C::EditEffort {
             effort: [

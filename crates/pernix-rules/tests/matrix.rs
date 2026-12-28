@@ -113,6 +113,7 @@ fn create_and_edit_refuse_pair_outside_matrix() {
             let bad_agent = CommandKind::EditAgentModel {
                 agent: agent("nobody"),
                 model: model("opus-5.5"),
+                effort: None,
             };
             assert_eq!(
                 try_apply(&mut i, bad_agent),
@@ -121,6 +122,7 @@ fn create_and_edit_refuse_pair_outside_matrix() {
             let bad_model = CommandKind::EditAgentModel {
                 agent: agent("claude"),
                 model: model("gpt-6"),
+                effort: None,
             };
             assert_eq!(
                 try_apply(&mut i, bad_model),
@@ -129,6 +131,7 @@ fn create_and_edit_refuse_pair_outside_matrix() {
             let ok = CommandKind::EditAgentModel {
                 agent: agent("claude"),
                 model: model("opus-5.5"),
+                effort: None,
             };
             assert_eq!(try_apply(&mut i, ok), Ok(()));
         }
@@ -269,6 +272,7 @@ fn recommended_marker_display_only() {
             let kind = CommandKind::EditAgentModel {
                 agent: agent("claude"),
                 model: model(name),
+                effort: None,
             };
             assert_eq!(try_apply(&mut i, kind), Ok(()), "{name}");
             let b1 = VecBoard::of(&[&i]);
@@ -313,6 +317,7 @@ fn create_edit_start(
     let edit_am = CommandKind::EditAgentModel {
         agent: agent(a),
         model: md.and_then(model),
+        effort: None,
     };
     i.effort = None;
     let edited = try_apply_in(m.clone(), &mut i, edit_am);

@@ -194,6 +194,7 @@ fn human_set_entry_needs_the_human_word() {
     let model = CommandKind::EditAgentModel {
         agent: i.agent,
         model: ModelName::new("sonnet-5.5"),
+        effort: None,
     };
     for kind in [CommandKind::EditEffort { effort }, model] {
         assert_eq!(run(&mut i.clone(), kind, &fm(), &b), want);

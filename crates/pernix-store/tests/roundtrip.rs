@@ -1224,6 +1224,7 @@ fn kind_of(ix: u8, [p, q, r, s]: [u8; 4], item: &Item) -> CommandKind {
             model: q
                 .is_multiple_of(2)
                 .then(|| parse_model_name("opus-5").unwrap()),
+            effort: None,
         },
         6 => C::EditEffort {
             effort: [None, Some(Effort::Low), Some(Effort::High)][usize::from(p % 3)],
