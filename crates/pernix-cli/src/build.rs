@@ -370,6 +370,10 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
             p.shape = Shape::AutoApproveDefault;
         }
         Cmd::Settings(cli::Settings::Models(m)) => {
+            p.shape = Shape::OwnModels(match &m.op {
+                None => None,
+                Some(cli::ModelsOp::Add(a) | cli::ModelsOp::Rm(a)) => Some(a.agent),
+            });
             p.steps.push(match &m.op {
                 None => Step::Read(Route::new(OWN_MODELS, None)),
                 Some(op) => {
@@ -385,7 +389,6 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                     mutate(route, None, &body, vec![])
                 }
             });
-            p.shape = Shape::OwnModels;
         }
         Cmd::Settings(cli::Settings::Listen(l)) => {
             // No client-side address check: the daemon validates (listen-addresses R1.11).

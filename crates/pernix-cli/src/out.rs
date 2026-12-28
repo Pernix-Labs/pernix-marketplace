@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 
 use pernix_model::error::{PreFailure, PreconditionReport, RowId};
+use pernix_model::text::{TextError, TextField};
 use pernix_model::wire::{
     ActorView, AgentMatrixView, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
     AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health,
@@ -15,8 +16,8 @@ use pernix_model::wire::{
     Staged, SystemStatus, ThreadStateView, VerifyReason,
 };
 use pernix_model::{
-    AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
-    RoleAgentChange, RuleError, Status,
+    AgentName, AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op,
+    Outcome, RoleAgentChange, RuleError, Status, own_model,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,8 +30,8 @@ use crate::line::CUT;
 pub enum Shape {
     Board,
     Item,
-    /// `settings models`: the saved names of each own-model agent.
-    OwnModels,
+    /// `settings models`: the saved names of each own-model agent; the agent of `add` and `rm`.
+    OwnModels(Option<AgentName>),
     Applied,
     /// `doc submit`: the applied events, then one line per required expert without an answer.
     Submit,
@@ -193,7 +194,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
         Shape::Agents => agents(out, &decode(&v)?, o.now),
-        Shape::OwnModels => own_models(out, &decode(&v)?),
+        Shape::OwnModels(_) => own_models(out, &decode(&v)?),
         Shape::Limit => {
             let l: InProgressView = decode(&v)?;
             w(writeln!(out, "in-progress: {}/{}", l.count, l.limit))
@@ -514,10 +515,16 @@ fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>, now: i64) -> Result<(), 
         // Saved names come after Orca's (custom-models D21); the sort is stable.
         let mut listed: Vec<_> = a.models.iter().collect();
         listed.sort_by_key(|x| x.saved);
+        // An own-model agent with no efforts takes none, Orca's listed models included (K1).
+        let no_effort = a.own.as_ref().is_some_and(|o| o.efforts.is_empty());
         let models: Vec<String> = listed
             .iter()
             .map(|x| {
-                let e: Vec<&str> = x.efforts.iter().map(Effort::as_str).collect();
+                let e: Vec<&str> = if no_effort {
+                    Vec::new()
+                } else {
+                    x.efforts.iter().map(Effort::as_str).collect()
+                };
                 let saved = if x.saved { " (saved)" } else { "" };
                 if e.is_empty() {
                     format!("{} (no effort){saved}", x.id)
@@ -1364,6 +1371,30 @@ fn variant<T: Serialize>(v: &T) -> String {
 
 /// [`error`], except `item restore`'s human-only refusal prints restore text (Q-D1).
 pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Local> {
+    // `settings models add|rm` (custom-models D2, D20): the CLI text, not the web text.
+    if let Shape::OwnModels(Some(agent)) = shape {
+        let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+        let e: Error<'_> = decode(&v)?;
+        if let ErrorDetail::Rule(r) = &e.detail {
+            let text = match &**r {
+                RuleError::HumanOnly { .. } => Some(
+                    "only the human, or the foreman with --quote, may change saved models"
+                        .to_owned(),
+                ),
+                RuleError::Text(TextError::Shape {
+                    field: TextField::ModelName,
+                }) => Some(match own_model::of(agent.as_str()) {
+                    Some(row) => format!("{} takes `{}`", row.agent, row.pattern),
+                    None => format!("{} takes no saved model names", agent.as_str()),
+                }),
+                _ => None,
+            };
+            if let Some(text) = text {
+                w(writeln!(err, "{text}"))?;
+                return Ok(crate::exit::code(e.kind));
+            }
+        }
+    }
     if let Shape::Start(id) = shape {
         let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
         if let Some((count, limit)) = limit_full(&decode(&v)?) {
