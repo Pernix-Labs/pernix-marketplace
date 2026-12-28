@@ -194,6 +194,19 @@ test("F8: the main menu opens Settings and marks it current (R5.2, R6.3)", async
   await expect(nav.locator('[aria-current="page"]')).toHaveAccessibleName("Settings");
 });
 
+test("Keyboard shortcuts: hidden on the phone, shown on the desktop (it_64b3da15c9)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  fake.setSystem(systemHealthy);
+  await open(page, fake);
+  await expect(page.getByRole("region", { name: "Board", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Keyboard shortcuts", exact: true })).toHaveCount(
+    isMobile ? 0 : 1,
+  );
+});
+
 const cards = (page: Page) => page.getByRole("region", { name: "Board", exact: true });
 const cardsPuts = (fake: Fake) =>
   fake.mutations().filter((m) => m.path === "/api/settings/cards-per-column");

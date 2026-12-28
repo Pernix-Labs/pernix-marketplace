@@ -13,7 +13,7 @@ import {
 import { DESTS } from "../shell/TabBar";
 import { useStore } from "../store";
 import { Button } from "../ui/Button";
-import { isMac, useMobile } from "../ui/media";
+import { isMac } from "../ui/media";
 import { Group, Line, Row } from "./Row";
 
 const name = (a: ShortcutAction): string =>
@@ -51,7 +51,6 @@ function setShortcut(a: ShortcutAction, c: string | null): string | null {
 
 export function Shortcuts() {
   const s = useStore(shortcuts);
-  const mobile = useMobile();
   // One row records or shows a refusal at a time; idle: not recording, msg stays until the next Change or Reset.
   const [rec, setRec] = useState<{ a: ShortcutAction; msg?: string; idle?: boolean } | null>(null);
   const d = defaults();
@@ -101,7 +100,7 @@ export function Shortcuts() {
               <>
                 <kbd class="px-fb-kbd">{label(s[a])}</kbd>
                 <Button
-                  size={mobile ? "touch" : "sm"}
+                  size="sm"
                   onClick={(e) => start(a, e.currentTarget)}
                   onKeyDown={press(a)}
                   onBlur={() => cancel(a)}
@@ -109,7 +108,7 @@ export function Shortcuts() {
                   Change
                 </Button>
                 <Button
-                  size={mobile ? "touch" : "sm"}
+                  size="sm"
                   disabled={s[a] === d[a]}
                   onClick={() => {
                     const msg = setShortcut(a, d[a]);

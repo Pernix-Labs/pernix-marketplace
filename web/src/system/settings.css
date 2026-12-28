@@ -222,13 +222,6 @@
   }
 }
 @media (max-width: 639.98px) {
-  /* Shortcut controls go below the name when both do not fit, as in Network access. */
-  .px-set__group[aria-labelledby="px-set-keys"] .px-set__main {
-    flex-wrap: wrap;
-  }
-  .px-set__group[aria-labelledby="px-set-keys"] .px-set__control {
-    margin-left: auto;
-  }
   .px-set {
     padding: var(--space-4) var(--space-4) var(--space-6);
   }
