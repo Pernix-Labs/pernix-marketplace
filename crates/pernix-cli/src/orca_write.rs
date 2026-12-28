@@ -206,13 +206,24 @@ fn blocked_reason(v: &Value) -> Option<&str> {
 }
 
 /// The `blockedReason` of a failed `worker-start` reply, read where `terminal_wait` reads it.
+/// No `result.terminal`: the `terminal <handle>` entry of `residualResources` (`result.*`, else
+/// the top-level key, as `failure` reads it).
 fn blocked_of(v: &Value) -> Option<Blocked> {
     let reason = blocked_reason(v)?;
+    let residual = || {
+        let rs = v
+            .pointer("/result/residualResources")
+            .or_else(|| v.get("residualResources"));
+        rs.and_then(Value::as_array)?
+            .iter()
+            .find_map(|r| r.as_str()?.strip_prefix("terminal "))
+    };
     Some(Blocked {
         reason: reason.into(),
         terminal: v
             .pointer("/result/terminal")
             .and_then(Value::as_str)
+            .or_else(residual)
             .and_then(|s| parse_handle(s).ok()),
         dispatch: v
             .pointer("/result/dispatchId")
@@ -819,6 +830,26 @@ mod tests {
         assert_eq!(b.terminal.unwrap().as_str(), TERM);
         assert_eq!(b.dispatch.unwrap().as_str(), "ctx_000000000001");
         assert!(blocked_of(&serde_json::json!({"ok": false, "error": "x"})).is_none());
+    }
+
+    /// Review round 2 API-2 (R4.1): a failed reply without `result.terminal`, as the recorded
+    /// sample, gives the terminal of its `residualResources`, for both start paths.
+    #[test]
+    fn blocked_of_falls_back_to_the_residual_terminal() {
+        let mut v: Value = serde_json::from_slice(
+            &fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/orca/worker-start/failed.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        v["result"]["blockedReason"] = "agent-trust-workspace".into();
+        let b = blocked_of(&v).unwrap();
+        assert_eq!(
+            b.terminal.unwrap().as_str(),
+            "term_00000000-0000-4000-8000-000000000001"
+        );
     }
 
     #[test]

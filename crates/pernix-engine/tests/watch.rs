@@ -28,8 +28,8 @@ use pernix_model::text::{
 use pernix_model::wire::{BoardQuery, EventIdent, WatchAck};
 use pernix_model::{
     Actor, ActorRef, AgentActor, Assignee, AssignmentStart, Channel, Command, CommandKind,
-    CreateItem, GitSha, Handle, IdemKey, ItemId, ItemType, Millis, NewPost, ReviewRound, StartArgs,
-    StartAssignee, Status, ThreadId,
+    CreateItem, EndReason, GitSha, Handle, IdemKey, ItemId, ItemType, Millis, NewPost, ReviewRound,
+    StartArgs, StartAssignee, Status, ThreadId,
 };
 use pernix_orca::{Agent, Inbox, Message, OrcaState, Run, Sections, Snapshot, Terminal, Worker};
 use pernix_store::{GitEnv, Index};
@@ -107,6 +107,11 @@ impl Env {
     }
 
     fn core(&self, main: &Path, data: &str, login: &str) -> Core {
+        self.core_with(main, data, login, &[])
+    }
+
+    /// `core` plus `extra` roots after the first.
+    fn core_with(&self, main: &Path, data: &str, login: &str, extra: &[Root]) -> Core {
         let root = Root {
             orca_id: REPO.into(),
             name: "".into(),
@@ -114,7 +119,8 @@ impl Env {
             folder: false,
             remote: None,
         };
-        let mut core = Core::open(self.config(&self.s.root.join(data)), &[root], 7);
+        let roots: Vec<Root> = std::iter::once(root).chain(extra.iter().cloned()).collect();
+        let mut core = Core::open(self.config(&self.s.root.join(data)), &roots, 7);
         if core.slots()[0].state == RepoState::NeedsLogin {
             core.bind_login(REPO, login, None).unwrap();
         }
@@ -2575,7 +2581,7 @@ fn pz_orca(core: &mut Core) {
 }
 
 /// An item of `project` with an open agent assignment of `hd`.
-fn pz_assigned(core: &mut Core, k: &str, project: &str, hd: &str) {
+fn pz_assigned(core: &mut Core, k: &str, project: &str, hd: &str) -> ItemId {
     let mut out = Vec::new();
     let item = CreateItem {
         project: parse_project_key(project).unwrap(),
@@ -2594,6 +2600,7 @@ fn pz_assigned(core: &mut Core, k: &str, project: &str, hd: &str) {
     let qa = CommandKind::DeclareQa { needs: true };
     assert!(run(core, id, &format!("{k}qa"), qa, &Actor::Human));
     assert!(run(core, id, &format!("{k}st"), start(hd), &Actor::Human));
+    id
 }
 
 fn pz(i: usize) -> EventIdent {
@@ -2975,6 +2982,58 @@ fn pending_wait_kept_until_agents_read() {
     wt_orca(&mut core, Some(5));
     let got = wt_drain(&mut core);
     assert_eq!(got.len(), 1, "{got:?}");
+}
+
+/// Review round 2 DATA-1 (R9.1): a repo that does not open keeps no foreman `wait` line back,
+/// and a wait first seen in a join before Orca's agents were read still gets its line later.
+#[test]
+fn wait_line_with_a_repo_not_open() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let broken = Root {
+        orca_id: "repo-missing".into(),
+        name: "".into(),
+        path: env.s.root.join("missing"),
+        folder: false,
+        remote: None,
+    };
+    let mut core = env.core_with(&main, "data", "alice", &[broken]);
+    assert!(core.slots()[1].repo.is_none());
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    wt_orca(&mut core, None);
+    assert!(wt_drain(&mut core).is_empty());
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert_eq!(wt_drain(&mut core).len(), 1, "one repo not open");
+    env.tick();
+    wt_orca_read(&mut core, Some(6), false);
+    env.tick();
+    wt_orca(&mut core, Some(6));
+    assert_eq!(wt_drain(&mut core).len(), 1, "a wait of a skipped join");
+}
+
+/// Review round 2 DATA-2 (R9.5): an assignment ended by a command takes its wait out of the
+/// foreman's set too: a foreman that drains later is not asked about it.
+#[test]
+fn ended_assignment_wait_not_sent_to_the_foreman() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = pz_assigned(&mut core, "c1", "proj", PZ_A);
+    wt_orca(&mut core, None);
+    assert!(wt_drain(&mut core).is_empty());
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert_eq!(wt_owed(&core).len(), 1);
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Failed,
+        cause: Some("gone".into()),
+    };
+    assert!(run(&mut core, id, "c1end", end, &Actor::Human));
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert!(wt_drain(&mut core).is_empty());
+    assert!(wt_owed(&core).is_empty());
 }
 
 // --- required-consult D8 ----------------------------------------------------------------------

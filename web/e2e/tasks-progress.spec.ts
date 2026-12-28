@@ -19,7 +19,7 @@ const test = shared.extend<{ allowed: RegExp[] }>({
 });
 
 const record = (page: Page) => page.locator(".px-dochead__record");
-const banner = (page: Page) => page.locator(".px-item > .px-banner");
+const banner = (page: Page) => page.locator(".px-item__notice > .px-banner");
 
 async function open(page: Page, fake: Fake, path: string) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });

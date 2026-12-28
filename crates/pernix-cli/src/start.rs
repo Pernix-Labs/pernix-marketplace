@@ -1075,7 +1075,7 @@ fn role_start(
             | StartError::BadReceipt(_)
             | StartError::Failed { code: None, .. }),
         ) => {
-            let (reason, code, line, blocked) = blocked_in(with_blocked(e, exe), h);
+            let (reason, code, line, blocked) = with_own_terminal(with_blocked(e, exe), h);
             Err((
                 reason,
                 code,
@@ -1087,7 +1087,7 @@ fn role_start(
             ))
         }
         Err(e) => {
-            let (reason, code, line, blocked) = blocked_in(with_blocked(e, exe), h);
+            let (reason, code, line, blocked) = with_own_terminal(with_blocked(e, exe), h);
             if let Place::Own { data, .. } = r.place {
                 let _ = fs::remove_file(crate::worker::role_record(data, h));
             }
@@ -1185,7 +1185,7 @@ fn prompt_file(text: &str) -> io::Result<PathBuf> {
 
 /// A blocked start with no terminal in Orca's reply: the agent waits in `h`, the start's own
 /// terminal (API-3), so the start-blocked line names it.
-fn blocked_in(f: Failure, h: &str) -> Failure {
+fn with_own_terminal(f: Failure, h: &str) -> Failure {
     let (reason, code, line, blocked) = f;
     let blocked = blocked.map(|b| Blocked {
         terminal: b

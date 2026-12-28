@@ -431,9 +431,14 @@ impl EventLog {
     }
 
     /// The agent waits of `item` changed (wait-permission R1.1, R3.1): an `ev` frame for UI
-    /// streams, kind `waits`, like `item_experts`.
-    pub fn waits(&mut self, item: ItemId, at: Millis) -> u64 {
-        self.ui_item(item, EventKind::Waits, EventDetail::Waits { item }, at)
+    /// streams, kind `item-waits`, like `item_experts`.
+    pub fn item_waits(&mut self, item: ItemId, at: Millis) -> u64 {
+        self.ui_item(
+            item,
+            EventKind::ItemWaits,
+            EventDetail::ItemWaits { item },
+            at,
+        )
     }
 
     fn ui_item(

@@ -22,8 +22,8 @@ use pernix_model::text::{
 use pernix_model::wire::{LivenessState, LivenessView};
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, DispatchHealth,
-    DispatchId, EndReason, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, RuleError,
-    StartArgs, StartAssignee, Status,
+    DispatchId, EndReason, FlagKind, FlagReason, ItemId, ItemType, Liveness, Millis, RestartArgs,
+    RuleError, StartArgs, StartAssignee, Status,
 };
 use pernix_orca::{
     Agent, OrcaState, Path as ReadPath, Reason, Sections, Snapshot, Terminal, Worker,
@@ -887,7 +887,7 @@ fn observations_write_nothing() {
             // A `waits` frame tells open pages to reread; it is no write.
             let log = match core.log().since(core.log().boot(), 0) {
                 pernix_engine::events::Since::Replay(it) => it
-                    .filter(|e| ev(&e.frame).is_none_or(|v| v["kind"] != "waits"))
+                    .filter(|e| ev(&e.frame).is_none_or(|v| v["kind"] != "item-waits"))
                     .count(),
                 pernix_engine::events::Since::Resync => 0,
             };
@@ -1003,12 +1003,14 @@ fn start_lines(env: &Env) -> Vec<Value> {
         .collect()
 }
 
-/// UI `waits` frames of `id` in the event ring.
+/// UI `item-waits` frames of `id` in the event ring.
 fn ui_waits(core: &Core, id: ItemId) -> usize {
     match core.log().since(core.log().boot(), 0) {
         pernix_engine::events::Since::Replay(it) => it
             .filter_map(|e| ev(&e.frame))
-            .filter(|v| v["kind"] == "waits" && v["detail"]["waits"]["item"] == id.to_string())
+            .filter(|v| {
+                v["kind"] == "item-waits" && v["detail"]["item-waits"]["item"] == id.to_string()
+            })
             .count(),
         pernix_engine::events::Since::Resync => 0,
     }
@@ -1046,6 +1048,42 @@ fn waits_reach_pages_and_end_with_the_assignment() {
     assert_eq!(board_entry(&core, id).get("wait"), None);
     assert_eq!(flag(&core, id, FlagKind::WaitingHuman), None);
     assert_eq!(ui_waits(&core, id), 4, "the ended assignment's wait");
+}
+
+/// Review round 2 API-1 (R3.2): a restart ends the waiting assignment and opens a new one in one
+/// write: the replaced agent's wait goes at once, with no Orca change.
+#[test]
+fn restart_drops_the_replaced_agents_wait() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let pane = "tab1:leaf1";
+    core.observe_orca(&live(
+        vec![term(H1, pane, "pty1", Some(NOW))],
+        vec![],
+        vec![agent_row(pane, "idle", Some(true))],
+    ));
+    assert!(item(&mut core, id)["waits"].is_array());
+    let restart = CommandKind::Restart(RestartArgs {
+        cause: "gone".into(),
+        start: AssignmentStart {
+            dispatch: d(2),
+            task: parse_task_id("task_000000000002").unwrap(),
+            worktree: "/wt".into(),
+            actor: agent_actor(H2, false),
+            once: None,
+        },
+    });
+    run(
+        &mut core,
+        id,
+        "restart",
+        restart,
+        &Actor::Agent(agent_actor(H3, true)),
+    );
+    assert_eq!(item(&mut core, id).get("waits"), None);
+    assert_eq!(board_entry(&core, id).get("wait"), None);
+    assert_eq!(flag(&core, id, FlagKind::WaitingHuman), None);
 }
 
 /// Review DATA-4 (R4.1): a start-blocked line a store error kept out is written on a later join.

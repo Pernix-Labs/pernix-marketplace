@@ -48,12 +48,15 @@ Flags (checked before connecting; an error exits 2):
 Lines:
   <item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]
   <message> message|message-answer <message>/<group> by=human <summary> | read: pernix message show <message>
+  <item> wait <role> <kind> <terminal>: the person answers in the terminal
+  <item> start-blocked <role> <reason> <terminal>
   pernix: <state text>
   pernix: caught up         (--drain: everything missed is printed and acknowledged)
 
   <key>/<group> is the event identity: a line repeated after a kill between write and ack
   carries the same <item> <key>/<group>; drop repeats on it. <actor> is human, system or the
   agent handle (foreman: handle + *). th= on thread-open, thread-post, thread-state.
+  wait and start-blocked lines carry no <key>/<group> and no by=.
   changes-requested ends with ' | read: pernix item notes <item> <file>'.
   Summaries: CR, LF, TAB -> space, at most 200 chars.
 

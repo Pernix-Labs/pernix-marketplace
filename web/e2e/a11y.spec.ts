@@ -1064,7 +1064,7 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
     await action(page, "Start").click();
     await expect(polite(page, "Start requested.")).toHaveCount(1);
     await page
-      .locator(".px-item > .px-banner")
+      .locator(".px-item__notice > .px-banner")
       .getByRole("button", { name: "Cancel request" })
       .click();
     await expect(polite(page, "Start request cancelled.")).toHaveCount(1);

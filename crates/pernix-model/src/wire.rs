@@ -990,6 +990,18 @@ pub enum WaitKind {
     Other,
 }
 
+impl WaitKind {
+    /// What an agent waited for, as the History says it (wait-permission D15).
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Trust => "trust",
+            Self::Permission => "permission",
+            Self::SignIn => "sign-in",
+            Self::Other => "an answer",
+        }
+    }
+}
+
 /// One agent of an item that waits for the person (wait-permission D12).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2322,7 +2334,7 @@ pub enum EventKind {
     /// An agent of the item started to wait for the person (wait-permission R9), not history.
     Wait,
     /// The item's agent waits changed (wait-permission R1.1, R3.1): UI streams only, not history.
-    Waits,
+    ItemWaits,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2365,7 +2377,7 @@ pub enum EventDetail<'a> {
         wait: AgentWait,
     },
     /// The item's agent waits changed (wait-permission R1.1, R3.1): UI streams only, not history.
-    Waits {
+    ItemWaits {
         item: ItemId,
     },
 }

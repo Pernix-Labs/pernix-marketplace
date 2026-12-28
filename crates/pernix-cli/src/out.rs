@@ -12,10 +12,10 @@ use pernix_model::wire::{
     InProgressView, ItemPath, ItemView, ListenState, ListenView, LoginBound, MatrixSource,
     MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
     RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken,
-    Staged, SystemStatus, ThreadStateView, VerifyReason,
+    Staged, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
 };
 use pernix_model::{
-    AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
+    Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
     RoleAgentChange, RuleError, Status,
 };
 use serde::{Deserialize, Serialize};
@@ -413,16 +413,23 @@ fn role_entry(e: &pernix_model::RoleAgent) -> String {
     )
 }
 
+/// The web's name of a role (`ROLE_NAMES` of `web/src/text/roles.ts`, `WAIT_ROLE_NAMES`).
+const fn role_label(r: WaitRole) -> &'static str {
+    match r {
+        WaitRole::Coordinator => "Coordinator",
+        WaitRole::Product => "Product",
+        WaitRole::Architect => "Architect",
+        WaitRole::Teamlead => "Team lead",
+        WaitRole::Qa => "QA",
+        WaitRole::Expert => "Expert",
+        WaitRole::Worker => "Worker",
+    }
+}
+
 /// The web's words for a role-agent history op (`web/src/text/roles.ts`), on one line.
 fn role_agent_text(c: &RoleAgentChange) -> String {
     let scope = if c.once { "This start's" } else { "Item" };
-    let role = match c.role {
-        AgentRole::Coordinator => "Coordinator",
-        AgentRole::Product => "Product",
-        AgentRole::Architect => "Architect",
-        AgentRole::Teamlead => "Team lead",
-        AgentRole::Qa => "QA",
-    };
+    let role = role_label(c.role.into());
     let value = match &c.to {
         Some(e) => {
             let model = e.model.as_ref().map(|m| m.as_str());
@@ -973,8 +980,8 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
             let _ = write!(
                 s,
                 "  {} start failed while waiting for {}: {} ({})",
-                name(&b.role),
-                name(&b.kind),
+                role_label(b.role),
+                b.kind.text(),
                 b.reason,
                 name(&b.terminal)
             );

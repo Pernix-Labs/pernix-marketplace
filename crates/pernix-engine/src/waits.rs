@@ -6,7 +6,7 @@ use std::path::Path;
 
 use pernix_model::text::{parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key};
 use pernix_model::wire::{AgentWait, WaitKind, WaitRole};
-use pernix_model::{AgentRole, IdemKey, ItemId, Millis};
+use pernix_model::{AgentRole, DispatchId, IdemKey, ItemId, Millis};
 use pernix_orca::{Agent, Terminal, Worker};
 use pernix_rules::Fnv;
 
@@ -191,6 +191,8 @@ pub struct Waits {
     first: HashMap<Box<str>, Millis>,
     /// Role per waiting run-worker dispatch, read once when it starts to wait (D7).
     roles: HashMap<Box<str>, WaitRole>,
+    /// The open dispatch each item's non-expert waits were computed for.
+    computed_for: HashMap<ItemId, DispatchId>,
 }
 
 impl Waits {
@@ -214,9 +216,11 @@ impl Waits {
     }
 
     /// Drops `id`'s waits whose agent ended since the last join (R3.2): an expert wait whose
-    /// turn is no longer open, any other wait when the item has no open assignment.
-    /// Returns whether a wait was dropped.
-    pub fn prune(&mut self, id: ItemId, open: bool, consults: &Consults) -> bool {
+    /// turn is no longer open, any other wait when the item's open dispatch (`open`) is not the
+    /// one it was computed for (none, or a restart's new record). Returns whether a wait was
+    /// dropped.
+    pub fn prune(&mut self, id: ItemId, open: Option<DispatchId>, consults: &Consults) -> bool {
+        let same = open.is_some() && open == self.computed_for.get(&id).copied();
         let Some(v) = self.by_item.get_mut(&id) else {
             return false;
         };
@@ -225,7 +229,7 @@ impl Waits {
             WaitRole::Expert => consults
                 .open_turns()
                 .any(|t| t.item == id && key(id, &t.id.to_string(), w.wait.since) == w.key),
-            _ => open,
+            _ => same,
         });
         let dropped = v.len() != n;
         if v.is_empty() {
@@ -314,6 +318,7 @@ impl Waits {
                 next.insert(id, v);
             }
         }
+        self.computed_for = open.iter().map(|o| (o.item, o.dispatch)).collect();
         first.retain(|k, _| used.contains(k));
         roles.retain(|k, _| used.contains(k));
         let mut changed: Vec<ItemId> = next

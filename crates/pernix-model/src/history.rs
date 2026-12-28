@@ -316,7 +316,8 @@ pub struct StartBlockedOp {
 }
 
 /// One line of `items/<id>/starts.jsonl` (wait-permission D14): a start that failed while its
-/// agent waited. `key` is `sb-` plus 16 hex of `fnv(item, dispatch)`, so a repeat writes nothing.
+/// agent waited. `key` is `sb-` plus 16 hex of `fnv(item, dispatch)`, else of `fnv(item, lease
+/// token)` for a line without a dispatch, so a repeat writes nothing.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

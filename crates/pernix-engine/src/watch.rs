@@ -668,7 +668,7 @@ pub fn wait_frame(
     let summary = format!(
         "{} waits for {}",
         crate::kind::wait_role_text(w.role),
-        crate::kind::wait_kind_text(w.kind)
+        w.kind.text()
     );
     let v = EventView {
         id: EventId {
@@ -1014,7 +1014,6 @@ impl Watch {
     /// waits for the next Orca change (`park`).
     pub fn bell_job(&mut self, now: Millis) -> Option<(u32, Millis, Ring, Arc<Snapshot>)> {
         self.sweep(now);
-        self.drop_answered();
         self.idle = ("other", None);
         let mut parked = None;
         loop {
@@ -1574,7 +1573,6 @@ impl Watch {
     /// until acked.
     pub fn arm_finish(&mut self, sid: u64) -> Vec<Bytes> {
         let t0 = Instant::now();
-        self.drop_answered();
         let Some(live) = self.live.iter_mut().find(|l| l.sid == sid) else {
             return Vec::new();
         };
@@ -1922,10 +1920,17 @@ impl Watch {
         self.waits.is_some()
     }
 
-    /// R9.5 (D18): a `wt-` note whose wait is gone is marked delivered, not sent; a cycle left
-    /// with nothing owed ends. Nothing before Orca was first read up.
-    fn drop_answered(&mut self) {
+    /// Items of the current waits.
+    pub(crate) fn wait_items(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.waits.iter().flat_map(|m| m.keys().map(|k| k.0))
+    }
+
+    /// R9.5 (D18): a `wt-` note of a `held` item (in the index) whose wait is gone is marked
+    /// delivered, not sent; a cycle left with nothing owed ends. Nothing before Orca was first
+    /// read up. Core runs it before a doorbell job and a replay's last step.
+    pub(crate) fn drop_answered(&mut self, held: impl Fn(ItemId) -> bool) {
         let Some(waits) = &self.waits else { return };
+        let held = &held;
         let gone: Vec<(u32, ItemId, IdemKey, u16)> = self
             .state
             .keys
@@ -1933,7 +1938,9 @@ impl Watch {
             .flat_map(|(&w, k)| {
                 k.notes.iter().flat_map(move |(&item, v)| {
                     v.iter()
-                        .filter(move |n| is_wait(&n.0) && !waits.contains_key(&(item, n.0)))
+                        .filter(move |n| {
+                            is_wait(&n.0) && !waits.contains_key(&(item, n.0)) && held(item)
+                        })
                         .map(move |n| (w, item, n.0, n.1))
                 })
             })

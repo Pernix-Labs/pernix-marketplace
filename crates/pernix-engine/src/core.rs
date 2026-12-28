@@ -474,6 +474,9 @@ pub struct Core {
     pub(crate) consults: crate::consult::Consults,
     /// Agents of each item that wait for the person (wait-permission D8), memory only.
     waits: crate::waits::Waits,
+    /// A join without workers, runs or agents read changed waits: the next read join hands the
+    /// foreman's set every wait (review round 2 DATA-1).
+    waits_skipped: bool,
     /// `terminal.close` writer for expert terminals (D16), made on first use.
     pub(crate) closer: Option<crate::consult::Closer>,
     /// Whether a pid runs, for the sweep of expert agent files (expert-agents D3). Default: every
@@ -844,6 +847,7 @@ impl Core {
             scans: Arc::new(AtomicU32::new(0)),
             consults: crate::consult::Consults::default(),
             waits: crate::waits::Waits::default(),
+            waits_skipped: false,
             closer: None,
             pid_alive: Arc::new(|_| true),
             expert_lines: HashMap::new(),
@@ -4144,6 +4148,8 @@ impl Core {
 
     /// Replay step 3: the frames to write before the stream's channel.
     pub fn watch_arm_finish(&mut self, sid: u64) -> Vec<bytes::Bytes> {
+        let index = &self.index;
+        self.watch.drop_answered(|id| index.index(id).is_some());
         self.watch.arm_finish(sid)
     }
 
@@ -4253,6 +4259,8 @@ impl Core {
             !std::mem::take(&mut self.bell_panic),
             "seam: bell_job panic"
         );
+        let index = &self.index;
+        self.watch.drop_answered(|id| index.index(id).is_some());
         let (w, since, ring, snap) = self.watch.bell_job(now)?;
         Some(BellJob {
             w,
@@ -4353,11 +4361,26 @@ impl Core {
 
     /// Drops `id`'s waits of an assignment or expert turn that ended by a command or a merge,
     /// before the next Orca change (R3.2); an open page hears of it.
+    /// The foreman's set holds the remaining waits (R9.5).
     fn prune_waits(&mut self, id: ItemId, now: Millis) {
-        let open = self.open.iter().any(|o| o.item == id);
+        let open = self.open.iter().find(|o| o.item == id).map(|o| o.dispatch);
         if self.waits.prune(id, open, &self.consults) {
-            self.log.waits(id, now);
+            self.log.item_waits(id, now);
+            if self.watch.waits_known() {
+                self.foreman_waits(&[id], now);
+            }
         }
+    }
+
+    /// Hands the current waits of `items` to the foreman's set (D17): a new `wt-` key is one line.
+    fn foreman_waits(&mut self, items: &[ItemId], now: Millis) {
+        let (waits, boot) = (&self.waits, self.log.boot());
+        let frames = items.iter().map(|&id| {
+            let v = waits.of(id).iter();
+            let v = v.map(|w| crate::watch::wait_frame(boot, id, w.key, &w.wait, now));
+            (id, v.collect())
+        });
+        self.watch.waits(&self.index, frames);
     }
 
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
@@ -4378,31 +4401,30 @@ impl Core {
         );
         // An open page rereads the item and board (R1.1, R3.1).
         for &id in &waited {
-            self.log.waits(id, now);
+            self.log.item_waits(id, now);
         }
         // A new `wt-` key: one foreman line (D17). Orca down keeps the last waits (R3.3).
         if crate::orca::up(&p.state) {
-            // The foreman's set (and the drop of answered notes, R9.5) waits for a complete
-            // join: workers, runs and agents read and every repo open; its first set holds
-            // every wait, not only the changed ones.
+            // The foreman's set (and the drop of answered notes, R9.5) waits for a join with
+            // workers, runs and agents read. The first set, and the first after a skipped join
+            // that changed waits, holds every wait and every item of the last set.
             let ages = p.ages(p.at);
             use pernix_orca::snapshot::Sections;
             let read = [Sections::WORKERS, Sections::RUNS, Sections::AGENTS]
                 .iter()
                 .all(|s| ages.iter().any(|a| a.0 == *s && a.2.is_some()));
-            if read && self.all_open() {
-                let items: Vec<ItemId> = if self.watch.waits_known() {
-                    waited.clone()
+            if read {
+                let full = !self.watch.waits_known() || std::mem::take(&mut self.waits_skipped);
+                let mut items: Vec<ItemId> = if full {
+                    self.waits.items().chain(self.watch.wait_items()).collect()
                 } else {
-                    self.waits.items().collect()
+                    waited.clone()
                 };
-                let (waits, boot) = (&self.waits, self.log.boot());
-                let frames = items.iter().map(|&id| {
-                    let v = waits.of(id).iter();
-                    let v = v.map(|w| crate::watch::wait_frame(boot, id, w.key, &w.wait, now));
-                    (id, v.collect())
-                });
-                self.watch.waits(&self.index, frames);
+                items.sort_unstable();
+                items.dedup();
+                self.foreman_waits(&items, now);
+            } else if !waited.is_empty() {
+                self.waits_skipped = true;
             }
             self.failed_waits(p, &waited, now);
         }
@@ -4498,7 +4520,7 @@ impl Core {
                 terminal: w.terminal,
             };
             // Not written: the next join tries again; the key keeps it to one line (R4.1).
-            if self.append_start_blocked(id, line, now) {
+            if self.append_start_blocked(id, line, now) == StartLine::Retry {
                 self.last_wait.insert(d, (id, w));
             }
         }
@@ -4537,15 +4559,15 @@ impl Core {
 
     /// Appends `line` to `id`'s `starts.jsonl` and sends it as one item event to UI streams and
     /// watchers (D15). A key already there, a sealed item or a refused write sends nothing (R4.5).
-    /// Returns true when the line was not written for an error a later try may not meet.
+    /// `Retry`: not written for an error a later try may not meet.
     fn append_start_blocked(
         &mut self,
         id: ItemId,
         line: pernix_model::StartBlockedLine,
         now: Millis,
-    ) -> bool {
+    ) -> StartLine {
         let Some(ix) = self.index.index(id) else {
-            return false;
+            return StartLine::Settled;
         };
         // The cached lines first: a known key loads nothing (repeated joins of a failed wait).
         let slot = self.src[usize::from(self.index.source(ix))];
@@ -4553,26 +4575,31 @@ impl Core {
             .iter()
             .any(|l| l.key == line.key)
         {
-            return false;
+            return StartLine::Settled;
         }
         let Ok((slot, mut item)) = load_from(&mut self.repos, &self.index, &self.src, id) else {
-            return true;
+            return StartLine::Retry;
         };
         let Some(repo) = self.repos[slot].repo.as_mut() else {
-            return true;
+            return StartLine::Retry;
         };
         match repo.append_start_blocked(id, &line, now) {
             Ok(()) => {}
-            Err(StoreError::Sealed { .. } | StoreError::NotOwnItem { .. }) => return false,
+            // Lasting: a newer schema refuses every write until an upgrade (review round 2 DATA-3).
+            Err(
+                StoreError::Sealed { .. }
+                | StoreError::NotOwnItem { .. }
+                | StoreError::SchemaTooNew { .. },
+            ) => return StartLine::Settled,
             Err(e) => {
                 eprintln!("pernixd: start-blocked line of {id} not written: {e:?}");
-                return true;
+                return StartLine::Retry;
             }
         }
         fold_start(&mut item, &line);
         self.start_lines.entry(id).or_default().push(line);
         self.append(&item, item.history.len() - 1);
-        false
+        StartLine::Settled
     }
 
     /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5), agent-unreachable and
@@ -5257,6 +5284,15 @@ impl Core {
 fn note_open(open: &mut Vec<Open>, item: &Item) {
     open.retain(|o| o.item != item.id);
     open.extend(open_of(item));
+}
+
+/// Outcome of [`Core::append_start_blocked`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StartLine {
+    /// Written, already there, or refused for good.
+    Settled,
+    /// Not written for an error a later join may not meet.
+    Retry,
 }
 
 /// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.

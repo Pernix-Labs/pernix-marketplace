@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use pernix_model::wire::{EventKind, WaitKind, WaitRole};
+use pernix_model::wire::{EventKind, WaitRole};
 use pernix_model::{
     Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemPart, MissingExpert,
     Op, PrVerdict, Status, Until, Verdict,
@@ -83,16 +83,6 @@ pub const fn wait_role_text(r: WaitRole) -> &'static str {
         WaitRole::Qa => "qa",
         WaitRole::Expert => "expert",
         WaitRole::Worker => "worker",
-    }
-}
-
-/// What an agent waited for, as the History says it (wait-permission D15).
-pub const fn wait_kind_text(k: WaitKind) -> &'static str {
-    match k {
-        WaitKind::Trust => "trust",
-        WaitKind::Permission => "permission",
-        WaitKind::SignIn => "sign-in",
-        WaitKind::Other => "an answer",
     }
 }
 
@@ -216,7 +206,7 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
             out,
             "{} start failed while waiting for {}: {} ({})",
             wait_role_text(b.role),
-            wait_kind_text(b.kind),
+            b.kind.text(),
             b.reason,
             b.terminal
         ),
