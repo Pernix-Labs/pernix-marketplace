@@ -93,7 +93,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Isolation: worktree
   - Purpose: codex starts with expert's instructions unchanged (R2.1, R2.4, R2.5). Waits for M. Read design D2, permission table.
   - Steps:
-    1. Move `toml_string` with its test from `crates/pernix-store/src/assist.rs` to `crates/pernix-model/src/toml.rs`. Store and CLI call that one. Design D2 names `pernix-rules`, but store may use that crate in tests only (`crates/pernix-store/Cargo.toml:31`), and `pernix-rules` has no `serde_json`. `pernix-model` has it and both depend on it. No `Cargo.toml` change, `Cargo.lock` only if cargo rewrites it.
+    1. Move `toml_string` with its test from `crates/pernix-store/src/assist.rs` to `crates/pernix-model/src/toml.rs`. Store and CLI call that one. Design D2 names `pernix-rules`, but store may use that crate in tests only (`crates/pernix-store/Cargo.toml:31`), and `pernix-rules` has no `serde_json`. `pernix-model` has it only as a dev-dependency, so `toml.rs` writes the TOML escape by hand; both depend on `pernix-model`. No `Cargo.toml` change, `Cargo.lock` only if cargo rewrites it.
     2. codex entry: command of D2, `developer_instructions` value from `toml_string`, whole argument through `word()`. `-m`, `-c model_reasoning_effort=` only when set. Permission flags of the design table, `flags` extended, roles unchanged.
   - Tests: `role.rs`: codex command with and without model and effort, per permission choice; shell round trip as in 2, then the TOML value decodes to the same text.
   - Gate: Rust gate, `pernix-model`, `pernix-store` (`--lib --test assist`), `pernix-cli` (`--lib --test role`).
