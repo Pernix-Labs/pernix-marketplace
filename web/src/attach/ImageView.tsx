@@ -9,6 +9,7 @@ import { Overlay } from "../ui/Overlay";
 import { display } from "./display";
 
 const FAILED = "Couldn't load this image.";
+const SWIPE_MIN = 48;
 
 /** Preact clears a replaced element's ref after its replacement has set it, so a null is ignored. */
 const keep =
@@ -88,6 +89,7 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
   const drag = useRef<{ x: number; y: number; sx: number; sy: number; on: boolean } | null>(null);
   const moved = useRef(false);
   const pinch = useRef<{ d: number; s: number } | null>(null);
+  const swipe = useRef<Pt | null>(null);
   const down = useRef<EventTarget | null>(null);
   const up = useRef<EventTarget | null>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -223,7 +225,12 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
   };
 
   const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0];
     if (e.touches.length === 2) pinch.current = { d: gap(e.touches), s: cur() };
+    const el = area.current;
+    const panning = !!el && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
+    swipe.current =
+      e.touches.length === 1 && t && n > 1 && !panning ? { x: t.clientX, y: t.clientY } : null;
   };
 
   const onTouchMove = (e: TouchEvent) => {
@@ -241,6 +248,13 @@ function ImageView({ a, all, onClose }: { a: Pic; all: Pic[]; onClose: () => voi
 
   const onTouchEnd = (e: TouchEvent) => {
     if (e.touches.length < 2) pinch.current = null;
+    const s = swipe.current;
+    swipe.current = null;
+    const t = e.changedTouches[0];
+    if (!s || !t || e.touches.length) return;
+    const dx = t.clientX - s.x;
+    const dy = t.clientY - s.y;
+    if (Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
   };
 
   useEffect(() => {

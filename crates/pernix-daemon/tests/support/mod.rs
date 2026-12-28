@@ -613,6 +613,15 @@ impl Daemon {
         assert!(self.running.is_none(), "daemon already running");
         let running = pernix_api::start(self.opts()).expect("start daemon");
         running.wait_loaded();
+        // pernixd finds agents on this process's PATH and HOME: an empty hook keeps the computer's
+        // claude, codex, agy and opencode out of every test. A test that needs one sets its own.
+        let (done, _) = std::sync::mpsc::channel();
+        let agents = Vec::new();
+        running.assist_hook(pernix_api::assist::Hook {
+            agents,
+            limit: None,
+            done,
+        });
         self.running.insert(running)
     }
 
