@@ -58,7 +58,7 @@ The item, not the asking terminal, decides the folder (it_03a183860d). `ask` tak
 
 Whenever the chosen folder is the main checkout, also when the asker stands in it, `--allow-changes` is refused before anything starts (compared as real paths).
 
-So `ask` works from any folder, still from a terminal in Orca. A follow-up with `--session` stays in the folder its chat started in (the `root` of its last `sent` snapshot); when that folder is gone, it is a chat whose terminal is gone, and the folder is chosen again. A live chat terminal that Orca lists under another worktree (opened by v0.0.28 to v0.0.30) is closed and replaced the same way. pernixd maps the folder to Orca's worktree id from its Orca read (`worktree.ps`); a folder Orca does not know is refused before anything starts, and nothing is recorded. The git snapshots for the changed files list and `wait` use the same folder. When it is not the asker's own worktree, `ask` prints `The expert works in <folder>, ...` on stderr and adds `folder` to its JSON (`advice`, `running`, `waiting`); `wait` adds `folder` when it runs outside that folder.
+So `ask` works from any folder, still from a terminal in Orca. A follow-up with `--session` stays in the folder its chat started in (the `root` of its last `sent` snapshot); when that folder is gone, it is a chat whose terminal is gone, and the folder is chosen again. A live chat terminal that Orca lists under another worktree (opened by v0.0.28 to v0.0.30) is closed and replaced the same way once its answer is done; while it works or waits, `ask` waits as for every other terminal. pernixd maps the folder to Orca's worktree id from its Orca read (`worktree.ps`); a folder Orca does not know is refused before anything starts, and nothing is recorded. The git snapshots for the changed files list and `wait` use the same folder. When it is not the asker's own worktree, `ask` prints `The expert works in <folder>, ...` on stderr and adds `folder` to its JSON (`advice`, `running`, `waiting`); `wait` adds `folder` when it runs outside that folder.
 
 ## Expert agents
 
@@ -85,7 +85,7 @@ A global expert is one expert for all projects on this computer. It is an `exper
 - **rev**: a global `started` line carries `rev`, the id of the expert's last add or edit event. `ConsultPost::Started` requires it for a global expert and answers 400 without it. The global history keeps every event, so `rev` finds the expert after a rename, edit or removal.
 - **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
 - **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
-- **Protocol**: `PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
+- **Protocol**: `PROTOCOL` 15 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
 
 ## Assigned experts
 

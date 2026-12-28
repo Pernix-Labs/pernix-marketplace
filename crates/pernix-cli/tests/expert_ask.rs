@@ -767,19 +767,23 @@ fn follow_up_terminal_in_another_worktree_is_replaced() {
     let o = w.ask(&[], "Which index?");
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
     let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    let mut working = ps("working", SENT - 400, "");
+    working["result"]["worktrees"][0]["worktreeId"] = json!("r2::/wt/other");
     let mut elsewhere = ps("done", SENT - 500, "First.");
     elsewhere["result"]["worktrees"][0]["worktreeId"] = json!("r2::/wt/other");
     w.script(&turn(
         &w,
-        &[elsewhere, ps("done", SENT + 100, "Second.")],
+        &[working, elsewhere, ps("done", SENT + 100, "Second.")],
         &[list(true)],
     ));
     let o = w.ask(&["--session", &cs], "And the order?");
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    // The working row waits; the close comes only after the done row.
     let calls = w.calls();
     assert_eq!(calls[0], "worktree ps --json", "{calls:#?}");
-    assert_eq!(calls[1], close_key(), "{calls:#?}");
-    assert!(calls[2].starts_with(CREATE), "{calls:#?}");
+    assert_eq!(calls[1], "worktree ps --json", "{calls:#?}");
+    assert_eq!(calls[2], close_key(), "{calls:#?}");
+    assert!(calls[3].starts_with(CREATE), "{calls:#?}");
     assert!(
         calls
             .iter()

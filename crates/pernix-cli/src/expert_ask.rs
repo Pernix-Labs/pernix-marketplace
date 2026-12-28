@@ -718,8 +718,8 @@ fn report(
 }
 
 /// D6a 2: a question goes only to an idle agent: waits while its row is `working` or `waiting`,
-/// until `deadline` (D6a 6), then the `running` or `waiting` report. False: Orca lists `h` in
-/// another worktree than `wt`.
+/// until `deadline` (D6a 6), then the `running` or `waiting` report. False: Orca lists `h` as done
+/// in another worktree than `wt`.
 #[allow(clippy::too_many_arguments)]
 fn idle_row(
     exe: &Path,
@@ -733,7 +733,6 @@ fn idle_row(
 ) -> Result<bool, u8> {
     loop {
         let waiting = match ps_row(exe, h) {
-            Some(row) if row.worktree.as_deref().is_some_and(|w| w != wt) => return Ok(false),
             Some(row) if row.state != "done" => match live(&row.rule()) {
                 Live::Waiting(kind, msg) => Some((
                     kind.unwrap_or("permission").to_owned(),
@@ -741,6 +740,8 @@ fn idle_row(
                 )),
                 Live::Answering => None,
             },
+            // Replaced only once done, so a running answer in another worktree is kept.
+            Some(row) if row.worktree.as_deref().is_some_and(|w| w != wt) => return Ok(false),
             _ => return Ok(true),
         };
         if Instant::now() >= deadline {
