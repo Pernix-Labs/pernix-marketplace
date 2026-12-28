@@ -122,9 +122,6 @@ function useExpertName(v: ItemView): string | undefined {
   return list?.find((s) => s.id === wait)?.expertName;
 }
 
-const WAITS_HELP =
-  "Not shown: workers started by another worker, agents whose assignment has ended, chat workers without a terminal, the foreman's own terminals.";
-
 function waitsNotice(waits: AgentWait[], now: number): NoticeData {
   const rows = [...waits].sort((a, b) => a.since - b.since);
   return {
@@ -147,7 +144,6 @@ function waitsNotice(waits: AgentWait[], now: number): NoticeData {
           </span>
         ))}
         <span class="px-wait__end">Answer in its terminal. Pernix never answers for you.</span>
-        <span class="px-wait__help">{WAITS_HELP}</span>
       </>
     ),
   };

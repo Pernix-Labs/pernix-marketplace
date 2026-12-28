@@ -374,8 +374,7 @@
   align-items: center;
   gap: var(--space-3);
 }
-.px-wait__end,
-.px-wait__help {
+.px-wait__end {
   display: block;
   margin-top: var(--space-1);
   color: var(--ink-2);
