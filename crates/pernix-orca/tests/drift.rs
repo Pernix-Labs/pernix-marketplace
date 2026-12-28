@@ -139,6 +139,9 @@ fn agent(worktree_id: &str, a: &Value) -> Agent {
         last_assistant_message: st(a, "lastAssistantMessage"),
         program_kind: st(&a["programStatus"], "kind"),
         program_message: st(&a["programStatus"], "message"),
+        wait_source: st(&a["agentWait"], "source"),
+        wait_reason: st(&a["agentWait"], "reason"),
+        wait_since: a["agentWait"]["since"].as_i64(),
     }
 }
 

@@ -31,11 +31,13 @@ pub enum ActorKey {
     Agent(Handle),
 }
 
-/// Draft-note events go to their author only (R3.9).
+/// Draft-note events go to their author only (R3.9); wait lines to foreman keys only
+/// (wait-permission D17).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Audience {
     All,
     Author(ActorKey),
+    Foreman,
 }
 
 /// What a watch filter needs of one appended event, built without allocation (P7).
@@ -420,6 +422,32 @@ impl EventLog {
     /// kind `item-experts`. No history line, no `Meta`, so `pernix watch` and the doorbell never
     /// see it.
     pub fn item_experts(&mut self, item: ItemId, at: Millis) -> u64 {
+        self.ui_item(
+            item,
+            EventKind::ItemExperts,
+            EventDetail::ItemExperts { item },
+            at,
+        )
+    }
+
+    /// The agent waits of `item` changed (wait-permission R1.1, R3.1): an `ev` frame for UI
+    /// streams, kind `item-waits`, like `item_experts`.
+    pub fn item_waits(&mut self, item: ItemId, at: Millis) -> u64 {
+        self.ui_item(
+            item,
+            EventKind::ItemWaits,
+            EventDetail::ItemWaits { item },
+            at,
+        )
+    }
+
+    fn ui_item(
+        &mut self,
+        item: ItemId,
+        kind: EventKind,
+        detail: EventDetail<'_>,
+        at: Millis,
+    ) -> u64 {
         let pos = self.next;
         let v = EventView {
             id: EventId {
@@ -432,9 +460,9 @@ impl EventLog {
             at,
             actor: ActorView::System,
             channel: Channel::System,
-            kind: EventKind::ItemExperts,
+            kind,
             summary: "".into(),
-            detail: EventDetail::ItemExperts { item },
+            detail,
             thread: None,
         };
         let frame = encode(self.boot, pos, &v);

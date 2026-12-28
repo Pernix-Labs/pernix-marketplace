@@ -9,7 +9,7 @@ Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirement
 | Component | Where | Role |
 |---|---|---|
 | Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome, failing run). Owe hooks in `dispatch`, `notice`, `message`, `orca` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
-| Journal ops | `crates/pernix-engine/src/journal.rs` | `bell` (cycle start), `rang` (mailbox, time, outcome), `quiet` (cycle end), `note` (durable attention notice) in `<data>/watch.jsonl`. Old `mail`, `pend`, `mack` ops parse, fold to nothing and drop at the next rewrite. |
+| Journal ops | `crates/pernix-engine/src/journal.rs` | `bell` (cycle start), `rang` (mailbox, time, outcome), `quiet` (cycle end), `note` (durable attention notice or agent wait line) in `<data>/watch.jsonl`. Old `mail`, `pend`, `mack` ops parse, fold to nothing and drop at the next rewrite. |
 | `Core` glue | `crates/pernix-engine/src/core.rs` | `bell_due`, `bell_job`, `fold_bell`, `bell_wake`, `bell_recover`. |
 | Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
 | Ring | `crates/pernix-orca/src/bell.rs` | `Mailbox` (`run:run_…` or `term_…`, validated constructors only), `Ring { to, events }`, pinned 13-element argv, `ring(cli, &Ring, roots) -> Outcome` (`Accepted`, `Held`, `NotFound`, `Failed(Code)`). Subject and body built from fixed text and the count. |
@@ -37,7 +37,7 @@ sequenceDiagram
   E->>E: owed all delivered -> quiet op
 ```
 
-1. **Owe.** An event for a key with no live stream (UI, CLI, merge, CI and System events alike), or a dead-worker attention notice, starts a cycle. Self events, events before the key started, and human keys never ring. A stream that closes or stalls with unacked lines owes them and wakes the lane.
+1. **Owe.** An event for a key with no live stream (UI, CLI, merge, CI and System events alike), or a dead-worker attention notice, or a new agent wait line to a foreman key ([wait-permission](../specs/2026-12-26-wait-permission/design.md) D17, dropped once answered, D18), starts a cycle. Self events, events before the key started, and human keys never ring. A stream that closes or stalls with unacked lines owes them and wakes the lane.
 2. **Mailbox.** From the last Orca snapshot: the key's current terminal handle. A handle with no row is looked up through the agent's recorded terminal process (`TermIndex::at`), only while that process lives. Then a run it coordinates (`run:<id>`), else a worker on that terminal (`term_<h>`, skipped when any worker field is in `SETTLED`), else a plain agent terminal (`term_<h>`), all with the current handle. A run still bound to another handle of the agent rings the current terminal, before the worker rows. Never `dispatch:<id>`. No row, Orca down, a settled worker or a repo at `/` means no send; the next Orca change re-evaluates.
 3. **Send.** First ring 2 s after the cycle starts. At most one send per key per 60 s and two accepted or held sends per mailbox per cycle (first plus one re-ring at 30 min). `NotFound` is never resent to the same mailbox. A mailbox change resets the count.
 4. **Retry.** A failed or timed-out send (`Failed`, journaled `unknown`) uses up neither of the two. A kill at 15 s does not say whether the message arrived, and a second message for the same events is harmless. It is tried again 1, 2, 4, 8, then every 16 min after the last failure, until Orca accepts one or the agent drains. The wait survives a restart. A new event or a moved mailbox brings it back to the 60 s spacing.
@@ -77,7 +77,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Protocol
 
-`PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)) and with agent waits and start-blocked lines ([wait-permission](../specs/2026-12-26-wait-permission/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 
@@ -92,6 +92,8 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 11 -> 12 by docs/specs/2026-12-24-experts: items and board reads carry the new `expert-waiting` flag reason, project history the three expert event kinds and project commands the `instructions` field, which an older CLI does not decode.
 
 12 -> 13 by docs/specs/2026-12-26-global-experts: `ExpertStartView.expert` becomes an `ExpertRef` (a global expert is named by its `rev`), which an older CLI does not decode.
+
+13 -> 14 by docs/specs/2026-12-26-wait-permission (agent waits and start-blocked lines) and docs/specs/2026-12-27-custom-models (own model names, it_55cd94a589, PR #295): item and board reads carry `waits` and `wait`, history the `start-blocked` op and the watch stream the `start-blocked` and `wait` events, which an older CLI does not decode.
 
 ## Limits
 

@@ -11,7 +11,9 @@ import type {
   PrVerdict,
   RedCause,
   Verdict,
+  WaitKind,
 } from "../api";
+import { WAIT_ROLE_NAMES } from "../board/Card";
 import { lwwLine } from "../item/lww";
 import {
   agentLabel,
@@ -289,6 +291,10 @@ export function opText(op: Op, item: ItemView): string {
     const names = andList(experts.map((e) => e.name));
     return `approved the ${docLabel(doc).toLowerCase()} without an answer from ${names}`;
   }
+  if ("start-blocked" in op) {
+    const { role, kind, reason, terminal } = op["start-blocked"];
+    return `${WAIT_ROLE_NAMES[role]} start failed while waiting for ${waitKindText(kind)}: ${reason} (${terminal})`;
+  }
   if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
   if ("spike-report" in op) return "Spike report attached";
   if ("spike-accepted" in op) {
@@ -314,6 +320,22 @@ export function opText(op: Op, item: ItemView): string {
     return `${once ? "This start's" : "Item"} ${roleAgentText(role, to)}${q}`;
   }
   return assertNever(op, "Changed");
+}
+
+/** What an agent waited for, as the History says it (wait-permission D15). */
+export function waitKindText(k: WaitKind): string {
+  switch (k) {
+    case "trust":
+      return "trust";
+    case "permission":
+      return "permission";
+    case "sign-in":
+      return "sign-in";
+    case "other":
+      return "an answer";
+    default:
+      return assertNever(k, "an answer");
+  }
 }
 
 /** "A", "A and B", "A, B and C". */

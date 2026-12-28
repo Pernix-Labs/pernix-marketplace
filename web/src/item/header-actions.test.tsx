@@ -160,7 +160,6 @@ describe("flags -> header actions", () => {
       revoke: false,
       restore: false,
       threads: [],
-      blocked: false,
       openSystem: false,
     });
     const s = html(all);
@@ -693,14 +692,14 @@ describe("waiting on you: what it waits for, and the action", () => {
     const s = shown(v({ status: "in-progress" }));
     expect(s).not.toContain("waits for");
   });
-  test("agent-blocked on a Spec in progress: Open assignments, never Override", () => {
+  test("agent-blocked on a Spec in progress: no Open assignments (D19), never Override", () => {
     const blocked = {
       ...v({ type: "spec", status: "in-progress" }),
       flags: [waiting("agent-blocked")],
     };
     const s = shown(blocked);
     expect(s).not.toContain(">Override<");
-    expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/assignments"[^>]*>Open assignments<`));
+    expect(s).not.toContain(">Open assignments<");
     expect(humanActions(blocked).dag).toBe(false);
   });
   test("the Waiting on you chip links to the thread; on a doc wait it stays plain", () => {
@@ -821,7 +820,6 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "agent-blocked": {
       kind: "waiting-human",
       text: "The agent waits for your input in its terminal.",
-      action: "Open assignments",
     },
     "pr-verdict": {
       kind: "waiting-foreman",
@@ -944,6 +942,27 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       if (r.action) expect(s).toContain(`>${r.action}<`);
     }
     expect(s).not.toContain(">Override<");
+  });
+  test("one and two agent waits: rows in the notice, oldest first, the sentence once, no Open assignments", () => {
+    const at = (m: number) => new Date(2026, 0, 1, 12, m).getTime();
+    const wait = (role: "architect" | "qa", m: number) => ({
+      role,
+      agent: "claude",
+      model: "claude-opus-5-5",
+      kind: "permission" as const,
+      since: at(m),
+      terminal: `term_0000000${m}-0000-4000-8000-000000000000`,
+    });
+    const flags = [raised({ ...rows["agent-blocked"], tag: "agent-blocked" })];
+    const one = textOf(page(spec(flags, { waits: [wait("architect", 5)] })));
+    expect(count(one, "An agent waits for you")).toBe(1);
+    expect(count(one, "Architect waits for your permission")).toBe(1);
+    expect(count(one, "The agent waits for your input in its terminal.")).toBe(0);
+    const two = page(spec(flags, { waits: [wait("qa", 9), wait("architect", 5)] }));
+    const t = textOf(two);
+    expect(count(t, "2 agents wait for you")).toBe(1);
+    expect(t.indexOf("Architect waits")).toBeLessThan(t.indexOf("QA waits"));
+    expect(two).not.toContain(">Open assignments<");
   });
   test("a start request behind an attention notice is still said", () => {
     const at = { startRequest: { by: "human" as const, at: 0, restart: true } };

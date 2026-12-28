@@ -11,8 +11,8 @@ use pernix_model::text::{
 use pernix_model::{
     Actor, ActorRef, Assignee, AttachmentId, ConsultLine, Dependency, DispatchId, DocKind, DocSet,
     ExpertAssignLine, GitSha, History, Id, IdError, Item, ItemId, ItemType, MachineName, Millis,
-    NoteId, Op, Priority, QaState, ReviewState, Skips, Stage, TextError, Thread, ThreadId,
-    ThreadState,
+    NoteId, Op, Priority, QaState, ReviewState, Skips, Stage, StartBlockedLine, TextError, Thread,
+    ThreadId, ThreadState,
 };
 
 use crate::attach::{self, io_err};
@@ -21,7 +21,7 @@ use crate::error::{Corruption, StoreError};
 use crate::frontmatter::{self, FM_MAX, FmError, Reader, Value, Writer};
 use crate::layout::{
     ACTORS, ASSIGNMENTS, ATTACHMENT_DIR, ATTACHMENTS, CONSULTATIONS, HISTORY, ITEM_EXPERTS,
-    ITEM_MD, NOTES, QA, REVIEWS, SEAL, STATE_JSON, THREAD_DIR, TMP_PREFIX, media_ext,
+    ITEM_MD, ITEM_STARTS, NOTES, QA, REVIEWS, SEAL, STATE_JSON, THREAD_DIR, TMP_PREFIX, media_ext,
 };
 use crate::lines::{self, ActorTable, NotesRec, ThreadRec};
 use crate::seal;
@@ -60,11 +60,11 @@ pub struct Persisted {
     notes: Vec<Snap<NoteId>>,
     threads: Vec<ThreadSnap>,
     /// FNV-1a of each `JSONL` file as last read or written; 0 = missing.
-    jsonl: [u64; 9],
+    jsonl: [u64; 10],
 }
 
 /// Append-only files with a hash in `Persisted::jsonl`, in slot order.
-const JSONL: [&str; 9] = [
+const JSONL: [&str; 10] = [
     ACTORS,
     ATTACHMENTS,
     ASSIGNMENTS,
@@ -74,6 +74,7 @@ const JSONL: [&str; 9] = [
     HISTORY,
     CONSULTATIONS,
     ITEM_EXPERTS,
+    ITEM_STARTS,
 ];
 
 impl Persisted {
@@ -618,6 +619,10 @@ pub fn load_dir(dir: &Path, buf: &mut Vec<u8>) -> Result<(Item, Persisted), Stor
     if read_opt(&dir.join(ITEM_EXPERTS), buf)? {
         *p.h(ITEM_EXPERTS) = fnv1a(buf);
     }
+    // Same for `starts.jsonl` (wait-permission D14).
+    if read_opt(&dir.join(ITEM_STARTS), buf)? {
+        *p.h(ITEM_STARTS) = fnv1a(buf);
+    }
 
     let path = dir.join(REVIEWS);
     if read_opt(&path, buf)? {
@@ -974,6 +979,57 @@ pub fn append_expert_assign(
         touched: &mut paths,
     };
     out.append(ITEM_EXPERTS, buf, p.h(ITEM_EXPERTS))?;
+    Ok(Touched { paths })
+}
+
+/// Lines of `starts.jsonl` in file order; none when the file is missing. Read leniently, as
+/// `load_expert_assigns` (wait-permission D14): a line this version cannot decode is skipped.
+pub fn load_start_blocked_lines(
+    dir: &Path,
+    buf: &mut Vec<u8>,
+) -> Result<Vec<StartBlockedLine>, StoreError> {
+    let path = dir.join(ITEM_STARTS);
+    let mut out = Vec::new();
+    if read_opt(&path, buf)? {
+        jsonl(&path, buf, |l| {
+            out.extend(serde_json::from_slice(l).ok());
+            Ok(())
+        })?;
+    }
+    Ok(out)
+}
+
+/// Appends `line` to `starts.jsonl`, as `append_expert_assign` does for its file. A sealed item
+/// writes nothing and returns `Sealed`. A line whose `key` is already in the file writes nothing
+/// and touches no path (R4.5).
+pub fn append_start_blocked(
+    dir: &Path,
+    item: ItemId,
+    p: &mut Persisted,
+    line: &StartBlockedLine,
+    buf: &mut Vec<u8>,
+    crash: Option<CrashPoint>,
+) -> Result<Touched, StoreError> {
+    if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
+        return Err(StoreError::Sealed { item });
+    }
+    if load_start_blocked_lines(dir, buf)?
+        .iter()
+        .any(|l| l.key == line.key)
+    {
+        return Ok(Touched { paths: Vec::new() });
+    }
+    buf.clear();
+    serde_json::to_writer(&mut *buf, line)
+        .map_err(|_| corrupt(&dir.join(ITEM_STARTS), 0, Corruption::Json))?;
+    buf.push(b'\n');
+    let mut paths = Vec::new();
+    let mut out = Out {
+        dir,
+        crash,
+        touched: &mut paths,
+    };
+    out.append(ITEM_STARTS, buf, p.h(ITEM_STARTS))?;
     Ok(Touched { paths })
 }
 

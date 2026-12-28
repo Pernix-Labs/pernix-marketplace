@@ -17,7 +17,7 @@ const test = shared.extend<{ allowed: RegExp[] }>({
   },
 });
 
-const banner = (page: Page) => page.locator(".px-item > .px-banner");
+const banner = (page: Page) => page.locator(".px-item__notice > .px-banner");
 const dialog = (page: Page) => page.getByRole("dialog");
 const override = (page: Page) =>
   page.locator(".px-ihead__actions button", { hasText: /^Override$/ });

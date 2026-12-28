@@ -199,6 +199,34 @@ pub struct Agent {
     pub program_kind: Option<Box<str>>,
     /// `programStatus.message`, e.g. `approve Bash: …`.
     pub program_message: Option<Box<str>>,
+    /// `agentWait.source`: `prompt-text`, `title` or `hook`.
+    pub wait_source: Option<Box<str>>,
+    /// `agentWait.reason`, Orca's reason code.
+    pub wait_reason: Option<Box<str>>,
+    /// `agentWait.since`, Orca wall-clock ms when the wait began.
+    pub wait_since: Option<i64>,
+}
+
+/// What a waiting agent asks of the person.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitKind {
+    Trust,
+    Permission,
+    SignIn,
+    Other,
+}
+
+/// Maps an Orca wait to its kind (D4). `permission` is `programStatus.kind == "permission"`.
+/// A code outside the table is `Other` unless the permission state says otherwise.
+pub fn wait_kind(source: Option<&str>, reason: Option<&str>, permission: bool) -> WaitKind {
+    match reason {
+        Some(r) if r.ends_with("-trust-workspace") => WaitKind::Trust,
+        Some("agent-sign-in-prompt") => WaitKind::SignIn,
+        Some("agent-approval-prompt") => WaitKind::Permission,
+        Some(r) if r.ends_with("-interactive-prompt") => WaitKind::Permission,
+        _ if permission || matches!(source, Some("hook" | "title")) => WaitKind::Permission,
+        _ => WaitKind::Other,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

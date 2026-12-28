@@ -9,7 +9,7 @@ use pernix_model::wire::{
     self, AgentSeen, AgentState, AgentWho, PauseBy, PauseView, ProjectPauseChange,
 };
 use pernix_model::{Action, Actor, Handle, Item, ItemId, Millis, ProjectKey, RuleError};
-use pernix_orca::{Agent, Terminal};
+use pernix_orca::{Agent, Terminal, Worker};
 
 use crate::core::{Core, CoreError};
 use crate::liveness::Open;
@@ -241,8 +241,30 @@ impl ForemanClear {
     }
 }
 
+/// Running workers of `o` (wait-permission D5 2): rows of the runs it coordinates on any of its
+/// handles, not over. A run coordinated by one of these workers is not followed.
+pub(crate) fn workers_of<'p>(p: &'p Published, o: &Open) -> Vec<&'p Worker> {
+    let snap = &p.snap;
+    let hs = p.terms.ids().handles(o.handle.as_str(), &p.terms);
+    snap.runs
+        .rows
+        .iter()
+        .filter(|r| {
+            r.coordinator_handle
+                .as_deref()
+                .is_some_and(|c| hs.iter().any(|h| h.as_str() == c))
+        })
+        .flat_map(|r| {
+            snap.workers
+                .rows
+                .iter()
+                .filter(move |w| w.run_id.as_deref() == Some(&*r.id) && !over(w))
+        })
+        .collect()
+}
+
 /// The Orca agent row on terminal `r` (liveness join).
-fn agent_row<'p>(p: &'p Published, r: &Terminal) -> Option<&'p Agent> {
+pub(crate) fn agent_row<'p>(p: &'p Published, r: &Terminal) -> Option<&'p Agent> {
     p.snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key)
 }
 
@@ -326,38 +348,25 @@ pub fn seen(
         if let Some(s) = state {
             push(&mut out, project, AgentWho::Agent, title.clone(), s);
         }
-        // Its running workers: runs it coordinates on any of its handles, their unsettled rows.
-        let hs = p.terms.ids().handles(o.handle.as_str(), &p.terms);
-        for r in snap.runs.rows.iter().filter(|r| {
-            r.coordinator_handle
-                .as_deref()
-                .is_some_and(|c| hs.iter().any(|h| h.as_str() == c))
-        }) {
-            for w in snap
-                .workers
-                .rows
-                .iter()
-                .filter(|w| w.run_id.as_deref() == Some(&*r.id) && !over(w))
+        for w in workers_of(p, o) {
+            let Some(t) = w.terminal_handle.as_deref() else {
+                push(
+                    &mut out,
+                    project,
+                    AgentWho::Worker,
+                    title.clone(),
+                    AgentState::Unseen,
+                );
+                continue;
+            };
+            let term = p.terms.row(t);
+            if let Some(r) = term
+                && !panes.insert(&r.pane_key)
             {
-                let Some(t) = w.terminal_handle.as_deref() else {
-                    push(
-                        &mut out,
-                        project,
-                        AgentWho::Worker,
-                        title.clone(),
-                        AgentState::Unseen,
-                    );
-                    continue;
-                };
-                let term = p.terms.row(t);
-                if let Some(r) = term
-                    && !panes.insert(&r.pane_key)
-                {
-                    continue;
-                }
-                if let Some(s) = state_of(p, term, None) {
-                    push(&mut out, project, AgentWho::Worker, title.clone(), s);
-                }
+                continue;
+            }
+            if let Some(s) = state_of(p, term, None) {
+                push(&mut out, project, AgentWho::Worker, title.clone(), s);
             }
         }
     }
@@ -463,6 +472,9 @@ mod tests {
             last_assistant_message: None,
             program_kind: None,
             program_message: None,
+            wait_source: None,
+            wait_reason: None,
+            wait_since: None,
         }
     }
 

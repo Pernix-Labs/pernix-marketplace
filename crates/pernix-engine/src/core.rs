@@ -471,6 +471,11 @@ pub struct Core {
     scans: Arc<AtomicU32>,
     /// Consultation watch over this machine's expert terminals (experts D6a, D16), memory only.
     pub(crate) consults: crate::consult::Consults,
+    /// Agents of each item that wait for the person (wait-permission D8), memory only.
+    waits: crate::waits::Waits,
+    /// A join without workers, runs or agents read changed waits: the next read join hands the
+    /// foreman's set every wait (review round 2 DATA-1).
+    waits_skipped: bool,
     /// `terminal.close` writer for expert terminals (D16), made on first use.
     pub(crate) closer: Option<crate::consult::Closer>,
     /// Whether a pid runs, for the sweep of expert agent files (expert-agents D3). Default: every
@@ -479,6 +484,11 @@ pub struct Core {
     /// Each read item's `experts.jsonl` lines (it_6ecb454421 D2), memory only: kept by every
     /// read, append and merge of the file, so a warm item read never opens it.
     pub(crate) expert_lines: HashMap<ItemId, Vec<pernix_model::ExpertAssignLine>>,
+    /// Each read item's `starts.jsonl` lines (wait-permission D14), memory only, as `expert_lines`.
+    start_lines: HashMap<ItemId, Vec<pernix_model::StartBlockedLine>>,
+    /// Last wait of each assignment or run-worker dispatch (wait-permission D13), memory only: a
+    /// pernixd restart forgets it, so a later failure writes no line.
+    last_wait: HashMap<pernix_model::DispatchId, (ItemId, wire::AgentWait)>,
     /// First handle of each open assignee in a paused project -> its stderr line (pause-agents C6).
     paused_lines: PausedLines,
     /// Handles of `open`, shared with every `TermIndex` (R4.6).
@@ -598,6 +608,7 @@ fn obs(
     ci: &Recorder,
     item: &Item,
     cs: &crate::consult::Consults,
+    waits: &crate::waits::Waits,
 ) -> Observations {
     let o = open_record(item)
         .map(|r| live.obs(&r.dispatch))
@@ -610,6 +621,7 @@ fn obs(
         ci_auth: ci.auth_since(item.id),
         ci_stalled: ci.stalled_since(item.id),
         expert_waiting: cs.waiting(item.id),
+        agent_waiting: waits.agent_waiting(item.id),
         ..o
     }
 }
@@ -832,9 +844,13 @@ impl Core {
             scan_ms: None,
             scans: Arc::new(AtomicU32::new(0)),
             consults: crate::consult::Consults::default(),
+            waits: crate::waits::Waits::default(),
+            waits_skipped: false,
             closer: None,
             pid_alive: Arc::new(|_| true),
             expert_lines: HashMap::new(),
+            start_lines: HashMap::new(),
+            last_wait: HashMap::new(),
             paused_lines: PausedLines::default(),
             assignees: crate::verify::Assignees::default(),
             orca_pub: None,
@@ -1059,6 +1075,7 @@ impl Core {
         self.src = open.iter().map(|(i, _)| *i).collect();
         self.index = index;
         self.expert_lines.clear(); // slots changed: cached lines may name another repo's file
+        self.start_lines.clear();
         for e in errors {
             if let Some(s) = self.repos.first_mut() {
                 s.reports.push(e);
@@ -1180,7 +1197,7 @@ impl Core {
             let mut d = derive(
                 &item,
                 &board,
-                &obs(e, &self.live, &self.ci, &item, &self.consults),
+                &obs(e, &self.live, &self.ci, &item, &self.consults, &self.waits),
                 self.limit(),
                 now,
             );
@@ -1787,6 +1804,7 @@ impl Core {
         now: Millis,
     ) {
         note_open(&mut self.open, item);
+        self.prune_waits(item.id, now);
         self.note_assignees();
         self.note_pause_audience();
         let board = IndexBoard {
@@ -1808,6 +1826,7 @@ impl Core {
                 &self.ci,
                 item,
                 &self.consults,
+                &self.waits,
             )
         });
         let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
@@ -2228,6 +2247,7 @@ impl Core {
             }),
             outcome: d.and_then(|d| d.outcome),
             start_agent: self.start_agent(e, d),
+            wait: self.waits.of(e.id).first().map(|w| w.wait.clone()),
         }
     }
 
@@ -2527,6 +2547,7 @@ impl Core {
             }
         }
         let experts = self.expert_lines(slot, item.id);
+        let starts = cached_starts(&mut self.repos, &mut self.start_lines, slot, item.id).to_vec();
         let missing = self.missing_experts(slot, item);
         let board = IndexBoard {
             index: &self.index,
@@ -2547,6 +2568,7 @@ impl Core {
             files,
             moves: moves(item, viewer, &board, self.limit()),
             experts,
+            starts,
             missing,
         }
     }
@@ -2793,6 +2815,7 @@ impl Core {
             .filter(|&i| match crate::events::audience(item, i) {
                 crate::events::Audience::All => true,
                 crate::events::Audience::Author(k) => Some(k) == me,
+                crate::events::Audience::Foreman => false,
             })
             .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
@@ -2800,6 +2823,9 @@ impl Core {
             priority: item.priority,
             size: item.size_resolved(),
             category: item.category,
+            waits: Some(self.waits.of(item.id))
+                .filter(|v| !v.is_empty())
+                .map(|v| v.iter().map(|w| w.wait.clone()).collect()),
             id: item.id,
             ty: item.ty,
             status: item.status,
@@ -3016,8 +3042,9 @@ impl Core {
                     })
                     .collect();
                 // D7: assignment lines join History by time; item events first on a tie.
-                if !t.experts.is_empty() {
+                if !t.experts.is_empty() || !t.starts.is_empty() {
                     v.extend(t.experts.iter().filter_map(|l| expert_history(item, l)));
+                    v.extend(t.starts.iter().map(|l| start_history(item.id, l)));
                     v.sort_by_key(|e| e.at);
                 }
                 v
@@ -3945,6 +3972,23 @@ impl Core {
             if self.expert_lines_fresh(slot, id) {
                 self.log.item_experts(id, now);
             }
+            // Start-blocked lines a merge brought in reach streams like a local one (D15). An
+            // uncached item was read by no page or watch since this pernixd started: no event.
+            let old = self.start_lines.remove(&id);
+            if let Some(lines) = self.repos[slot]
+                .repo
+                .as_mut()
+                .and_then(|r| r.start_blocked_lines(id).ok())
+            {
+                if let Some(old) = old {
+                    let mut with = item.clone();
+                    for l in lines.iter().filter(|l| old.iter().all(|o| o.key != l.key)) {
+                        fold_start(&mut with, l);
+                        self.append(&with, with.history.len() - 1);
+                    }
+                }
+                self.start_lines.insert(id, lines);
+            }
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
             self.watch.reopen(&item, &fresh);
@@ -4146,11 +4190,16 @@ impl Core {
             entropy: &*self.cfg.entropy,
         };
         let (repos, src, cache) = (&mut self.repos, &self.src, &mut self.expert_lines);
+        let starts = &mut self.start_lines;
         let (projects, global) = (&self.projects, &self.settings.experts);
         let mut load = |id| {
-            let (slot, item) = load_from(repos, ctx.index, src, id)?;
+            let (slot, mut item) = load_from(repos, ctx.index, src, id)?;
             let missing =
                 crate::item_experts::missing_in(cache, &mut repos[slot], projects, global, &item);
+            // Start-blocked lines replay as item events (wait-permission D15); this copy is never saved.
+            for l in cached_starts(repos, starts, slot, id) {
+                fold_start(&mut item, l);
+            }
             Ok((item, missing))
         };
         self.watch.arm_slice_with(sid, &ctx, &mut load, budget)
@@ -4158,6 +4207,8 @@ impl Core {
 
     /// Replay step 3: the frames to write before the stream's channel.
     pub fn watch_arm_finish(&mut self, sid: u64) -> Vec<bytes::Bytes> {
+        let index = &self.index;
+        self.watch.drop_answered(|id| index.index(id).is_some());
         self.watch.arm_finish(sid)
     }
 
@@ -4267,6 +4318,8 @@ impl Core {
             !std::mem::take(&mut self.bell_panic),
             "seam: bell_job panic"
         );
+        let index = &self.index;
+        self.watch.drop_answered(|id| index.index(id).is_some());
         let (w, since, ring, snap) = self.watch.bell_job(now)?;
         Some(BellJob {
             w,
@@ -4331,6 +4384,7 @@ impl Core {
 
     /// Flags of `id` recomputed after its observations changed.
     pub(crate) fn reflag(&mut self, id: ItemId, now: Millis) {
+        self.prune_waits(id, now);
         let Ok((_, item)) = self.load(id) else {
             return;
         };
@@ -4343,6 +4397,7 @@ impl Core {
             &self.ci,
             &item,
             &self.consults,
+            &self.waits,
         );
         let board = IndexBoard {
             index: &self.index,
@@ -4363,6 +4418,30 @@ impl Core {
         }
     }
 
+    /// Drops `id`'s waits of an assignment or expert turn that ended by a command or a merge,
+    /// before the next Orca change (R3.2); an open page hears of it.
+    /// The foreman's set holds the remaining waits (R9.5).
+    fn prune_waits(&mut self, id: ItemId, now: Millis) {
+        let open = self.open.iter().find(|o| o.item == id).map(|o| o.dispatch);
+        if self.waits.prune(id, open, &self.consults) {
+            self.log.item_waits(id, now);
+            if self.watch.waits_known() {
+                self.foreman_waits(&[id], now);
+            }
+        }
+    }
+
+    /// Hands the current waits of `items` to the foreman's set (D17): a new `wt-` key is one line.
+    fn foreman_waits(&mut self, items: &[ItemId], now: Millis) {
+        let (waits, boot) = (&self.waits, self.log.boot());
+        let frames = items.iter().map(|&id| {
+            let v = waits.of(id).iter();
+            let v = v.map(|w| crate::watch::wait_frame(boot, id, w.key, &w.wait, now));
+            (id, v.collect())
+        });
+        self.watch.waits(&self.index, frames);
+    }
+
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
     /// assignments, flags recomputed only for items whose observations changed. A dead worker
     /// becomes a durable `attention` note per watcher key (doorbell DB6); a gone terminal also
@@ -4370,7 +4449,48 @@ impl Core {
     pub fn observe_orca(&mut self, p: &Published) {
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
-        for &id in &changed {
+        // Waits per item (wait-permission D8).
+        let waited = self.waits.refresh(
+            p,
+            &self.open,
+            &self.live,
+            &self.consults,
+            &self.cfg.data.0,
+            now,
+        );
+        // An open page rereads the item and board (R1.1, R3.1).
+        for &id in &waited {
+            self.log.item_waits(id, now);
+        }
+        // A new `wt-` key: one foreman line (D17). Orca down keeps the last waits (R3.3).
+        if crate::orca::up(&p.state) {
+            // The foreman's set (and the drop of answered notes, R9.5) waits for a join with
+            // workers, runs and agents read. The first set, and the first after a skipped join
+            // that changed waits, holds every wait and every item of the last set.
+            let ages = p.ages(p.at);
+            use pernix_orca::snapshot::Sections;
+            let read = [Sections::WORKERS, Sections::RUNS, Sections::AGENTS]
+                .iter()
+                .all(|s| ages.iter().any(|a| a.0 == *s && a.2.is_some()));
+            if read {
+                let full = !self.watch.waits_known() || std::mem::take(&mut self.waits_skipped);
+                let mut items: Vec<ItemId> = if full {
+                    self.waits.items().chain(self.watch.wait_items()).collect()
+                } else {
+                    waited.clone()
+                };
+                items.sort_unstable();
+                items.dedup();
+                self.foreman_waits(&items, now);
+            } else if !waited.is_empty() {
+                self.waits_skipped = true;
+            }
+            self.failed_waits(p, &waited, now);
+        }
+        for &id in changed
+            .iter()
+            .chain(waited.iter().filter(|w| !changed.contains(w)))
+        {
             self.reflag(id, now);
         }
         // Dead worker: one watch line per (dispatch, reason), not history (Q7 a2).
@@ -4404,6 +4524,141 @@ impl Core {
                 eprintln!("pernixd: end {id} {d} refused: {e:?}");
             }
         }
+    }
+
+    /// Wait-permission D13: a dispatch that turns `failed` while still waiting, or right after
+    /// the last observation showed it waiting, gets one start-blocked line. `last_wait` then
+    /// keeps only the dispatches still waiting whose worker row is live; an answered wait or a
+    /// dispatch that left the worker list is dropped. A dispatch never seen waiting writes nothing.
+    fn failed_waits(&mut self, p: &Published, waited: &[ItemId], now: Millis) {
+        // Current waits of every item that can hold one, not only the changed ones in `waited`:
+        // an unchanged wait stays remembered.
+        let mut items: Vec<ItemId> = self.open.iter().map(|o| o.item).collect();
+        items.extend(waited.iter().copied());
+        items.extend(self.last_wait.values().map(|(id, _)| *id));
+        items.sort_unstable();
+        items.dedup();
+        let mut waiting = HashMap::new();
+        for id in items {
+            for w in self.waits.of(id) {
+                if let Some(d) = w.wait.dispatch {
+                    waiting.insert(d, (id, w.wait.clone()));
+                }
+            }
+        }
+        let mut seen = std::mem::take(&mut self.last_wait);
+        seen.extend(waiting.iter().map(|(d, v)| (*d, v.clone())));
+        let mut failed = Vec::new();
+        for r in p.snap.workers.rows.iter() {
+            let Ok(d) = pernix_model::text::parse_dispatch_id(&r.dispatch_id) else {
+                continue;
+            };
+            let Some((id, w)) = seen.remove(&d) else {
+                continue;
+            };
+            match liveness::dispatch_health(r) {
+                // `Failed` means `dispatchStatus` or `outcome` is `failed` (D5), never another word.
+                Some(pernix_model::DispatchHealth::Failed) => failed.push((d, id, w)),
+                None if r.dispatch_status.as_deref() != Some("completed")
+                    && waiting.contains_key(&d) =>
+                {
+                    self.last_wait.insert(d, (id, w));
+                }
+                _ => {}
+            }
+        }
+        for (d, id, w) in failed {
+            let line = pernix_model::StartBlockedLine {
+                key: start_key(id, d.as_str()),
+                at: now,
+                role: w.role,
+                agent: w.agent,
+                dispatch: Some(d),
+                reason: "failed".into(),
+                kind: w.kind,
+                terminal: w.terminal,
+            };
+            // Not written: the next join tries again; the key keeps it to one line (R4.1).
+            if self.append_start_blocked(id, line, now) == StartLine::Retry {
+                self.last_wait.insert(d, (id, w));
+            }
+        }
+    }
+
+    /// `pernix item start` aborted on a start that failed while it waited (wait-permission D13):
+    /// releases the lease, then writes the coordinator's start-blocked line. The agent is the
+    /// one the start check picked; no pick left (lease gone) writes no line.
+    pub fn abort_blocked_start(
+        &mut self,
+        id: ItemId,
+        lease: &str,
+        reason: &str,
+        terminal: Handle,
+        dispatch: Option<pernix_model::DispatchId>,
+    ) {
+        let now = self.cfg.clock.now();
+        let agent = self.leases.pick(id, lease, now).and_then(|p| p.0);
+        self.lease_release(id, LeaseRef::Token(lease));
+        let Some(agent) = agent else {
+            return;
+        };
+        let kind = crate::waits::wait_kind(None, Some(reason), false);
+        let line = pernix_model::StartBlockedLine {
+            key: start_key(id, dispatch.as_ref().map_or(lease, |d| d.as_str())),
+            at: now,
+            role: wire::WaitRole::Coordinator,
+            agent,
+            dispatch,
+            reason: reason.into(),
+            kind,
+            terminal,
+        };
+        self.append_start_blocked(id, line, now);
+    }
+
+    /// Appends `line` to `id`'s `starts.jsonl` and sends it as one item event to UI streams and
+    /// watchers (D15). A key already there, a sealed item or a refused write sends nothing (R4.5).
+    /// `Retry`: not written for an error a later try may not meet.
+    fn append_start_blocked(
+        &mut self,
+        id: ItemId,
+        line: pernix_model::StartBlockedLine,
+        now: Millis,
+    ) -> StartLine {
+        let Some(ix) = self.index.index(id) else {
+            return StartLine::Settled;
+        };
+        // The cached lines first: a known key loads nothing (repeated joins of a failed wait).
+        let slot = self.src[usize::from(self.index.source(ix))];
+        if cached_starts(&mut self.repos, &mut self.start_lines, slot, id)
+            .iter()
+            .any(|l| l.key == line.key)
+        {
+            return StartLine::Settled;
+        }
+        let Ok((slot, mut item)) = load_from(&mut self.repos, &self.index, &self.src, id) else {
+            return StartLine::Retry;
+        };
+        let Some(repo) = self.repos[slot].repo.as_mut() else {
+            return StartLine::Retry;
+        };
+        match repo.append_start_blocked(id, &line, now) {
+            Ok(()) => {}
+            // Lasting: a newer schema refuses every write until an upgrade (review round 2 DATA-3).
+            Err(
+                StoreError::Sealed { .. }
+                | StoreError::NotOwnItem { .. }
+                | StoreError::SchemaTooNew { .. },
+            ) => return StartLine::Settled,
+            Err(e) => {
+                eprintln!("pernixd: start-blocked line of {id} not written: {e:?}");
+                return StartLine::Retry;
+            }
+        }
+        fold_start(&mut item, &line);
+        self.start_lines.entry(id).or_default().push(line);
+        self.append(&item, item.history.len() - 1);
+        StartLine::Settled
     }
 
     /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5), agent-unreachable and
@@ -5090,6 +5345,15 @@ fn note_open(open: &mut Vec<Open>, item: &Item) {
     open.extend(open_of(item));
 }
 
+/// Outcome of [`Core::append_start_blocked`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StartLine {
+    /// Written, already there, or refused for good.
+    Settled,
+    /// Not written for an error a later join may not meet.
+    Retry,
+}
+
 /// A staged upload the hourly sweep removed is `upload-expired`; the client uploads again.
 /// `Core::load` over split borrows (watch slices load while `Core.watch` is borrowed).
 fn load_from(
@@ -5102,6 +5366,77 @@ fn load_from(
     let slot = src[usize::from(index.source(ix))];
     let repo = open_repo_mut(&mut repos[slot])?;
     Ok((slot, repo.load(id).map_err(CoreError::Store)?))
+}
+
+/// `id`'s `starts.jsonl` lines as the last read or write left them; read on the first use. An
+/// unreadable file shows no lines and is read again next time.
+fn cached_starts<'c>(
+    repos: &mut [Slot],
+    cache: &'c mut HashMap<ItemId, Vec<pernix_model::StartBlockedLine>>,
+    slot: usize,
+    id: ItemId,
+) -> &'c [pernix_model::StartBlockedLine] {
+    match cache.entry(id) {
+        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::hash_map::Entry::Vacant(e) => {
+            let Some(lines) = repos[slot]
+                .repo
+                .as_mut()
+                .and_then(|r| r.start_blocked_lines(id).ok())
+            else {
+                return &[];
+            };
+            e.insert(lines)
+        }
+    }
+}
+
+/// `sb-` + 16 hex of `fnv(item, id)`; `id` = the dispatch, else the CLI's lease token (D14).
+fn start_key(item: ItemId, id: &str) -> IdemKey {
+    let mut h = pernix_rules::Fnv::new();
+    h.bytes(&item.raw()).bytes(id.as_bytes());
+    // 19 chars of `[a-z0-9-]` always fit the idem key shape.
+    pernix_model::text::parse_idem_key(&format!("sb-{:016x}", h.finish()))
+        .unwrap_or_else(|_| unreachable!())
+}
+
+fn start_op(l: &pernix_model::StartBlockedLine) -> Op {
+    Op::StartBlocked(Box::new(pernix_model::StartBlockedOp {
+        role: l.role,
+        agent: l.agent,
+        dispatch: l.dispatch,
+        reason: l.reason.clone(),
+        kind: l.kind,
+        terminal: l.terminal,
+    }))
+}
+
+/// Appends line `l` to a loaded copy of the item as a `system` event (D15), for the watch only.
+fn fold_start(item: &mut Item, l: &pernix_model::StartBlockedLine) {
+    let op = start_op(l);
+    item.history.append(
+        l.at,
+        pernix_model::ActorRef::System,
+        Channel::System,
+        l.key,
+        0,
+        op,
+    );
+}
+
+/// History row of one start-blocked line (wait-permission D15), actor `system`.
+fn start_history(item: ItemId, l: &pernix_model::StartBlockedLine) -> HistoryView<'_> {
+    HistoryView {
+        id: wire::EventId {
+            item,
+            key: l.key.as_str(),
+            group: 0,
+        },
+        at: l.at,
+        actor: ActorView::System,
+        channel: Channel::System,
+        op: Cow::Owned(start_op(l)),
+    }
 }
 
 pub(crate) fn save_error(e: StoreError) -> CoreError {
@@ -5129,6 +5464,8 @@ struct Texts {
     moves: [pernix_rules::MoveOption; 9],
     /// Expert assignment lines, shown in History (it_6ecb454421 D7).
     experts: Vec<pernix_model::ExpertAssignLine>,
+    /// `starts.jsonl` lines (wait-permission D15), folded into History.
+    starts: Vec<pernix_model::StartBlockedLine>,
     /// Docs that wait for a required expert's answer (required-consult D4).
     missing: Vec<pernix_model::MissingExperts>,
 }

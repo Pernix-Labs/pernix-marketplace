@@ -589,6 +589,7 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::ExpertAssigned { .. } => return "expert-assigned",
         Op::ExpertChanged { .. } => return "expert-changed",
         Op::ExpertUnassigned { .. } => return "expert-unassigned",
+        Op::StartBlocked(_) => return "start-blocked",
         Op::DocApprovedWithout { .. } => return "doc-approved-without",
     };
     OP_NAMES[i]

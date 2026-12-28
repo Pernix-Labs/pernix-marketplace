@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, thread};
 
+use pernix_model::{AgentRole, ItemId};
+
 use crate::cli::{Global, Worker as Cmd};
 use crate::exit::Worker as Code;
 use crate::orca_worker::{self as orca, Live, Row, settled};
@@ -849,16 +851,17 @@ pub fn record_created(data: &Path, d: &str, id: &str) -> std::io::Result<()> {
     owner_file(&p, id.as_bytes())
 }
 
-/// `<data>/role-starts/<h>`, empty: `pernix role start` opened terminal `h`.
+/// `<data>/role-starts/<h>`: `pernix role start` opened terminal `h`, one line `<item> <role>`.
 pub fn role_record(data: &Path, h: &str) -> PathBuf {
     data.join("role-starts").join(h)
 }
 
-/// Records, owner-only, that terminal `h` is a role start: a sweep keeps it.
-pub fn record_role(data: &Path, h: &str) -> std::io::Result<()> {
+/// Records, owner-only, that terminal `h` is a role start of `item` in `role`: a sweep keeps it,
+/// and a run worker that waits reads its role from it (wait-permission D7).
+pub fn record_role(data: &Path, h: &str, item: ItemId, role: AgentRole) -> std::io::Result<()> {
     let p = role_record(data, h);
     owner_dir(p.parent().unwrap_or(data))?;
-    owner_file(&p, b"")
+    owner_file(&p, format!("{item} {}\n", role.as_str()).as_bytes())
 }
 
 fn owner_dir(dir: &Path) -> std::io::Result<()> {

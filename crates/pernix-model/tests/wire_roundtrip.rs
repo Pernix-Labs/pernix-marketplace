@@ -153,6 +153,7 @@ fn item_view<'a>(
         priority: None,
         size: None,
         category: None,
+        waits: None,
         missing_experts: None,
         id: item(),
         ty: ItemType::Spec,
@@ -649,7 +650,9 @@ fn item_board_events() {
             model: Some(parse_model_name("m").unwrap()),
             effort: Effort::parse("high"),
         }),
+        wait: None,
     };
+    assert!(serde_json::to_value(&entry).unwrap().get("wait").is_none());
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
         Board,
@@ -1659,6 +1662,23 @@ fn agent_matrix_and_start_route() {
         StartPhase::Abort {
             lease: "00ff00ff00ff00ff".into(),
             reason: StartAbort::BadReceipt,
+            blocked: None,
+            terminal: None,
+            dispatch: None,
+        },
+        StartPhase::Abort {
+            lease: "00ff00ff00ff00ff".into(),
+            reason: StartAbort::Failed,
+            blocked: Some(TRICKY.into()),
+            terminal: None,
+            dispatch: None,
+        },
+        StartPhase::Abort {
+            lease: "00ff00ff00ff00ff".into(),
+            reason: StartAbort::Failed,
+            blocked: Some("agent-trust-workspace".into()),
+            terminal: Some(parse_handle("term_0b7a11").unwrap()),
+            dispatch: Some(text::parse_dispatch_id("ctx_0123456789ab").unwrap()),
         },
     ] {
         roundtrip!(
@@ -3215,6 +3235,70 @@ fn expert_assign_computer_wire() {
     assert_eq!(
         serde_json::to_value(ExpertRowState::RemovedComputer).unwrap(),
         "removed-computer"
+    );
+}
+
+/// wait-permission D12, D13, D15: an agent wait is absent-when-none, and a start that failed while
+/// waiting keeps its Op and line shape.
+#[test]
+fn agent_wait_and_start_blocked_wire() {
+    let wait = AgentWait {
+        role: WaitRole::Architect,
+        name: None,
+        agent: parse_agent_name("claude").unwrap(),
+        model: None,
+        kind: WaitKind::Permission,
+        since: Millis(1),
+        terminal: parse_handle("term_0b7a11").unwrap(),
+        dispatch: None,
+    };
+    let json = serde_json::to_value(&wait).unwrap();
+    assert_eq!(json["role"], "architect");
+    assert_eq!(json["kind"], "permission");
+    for absent in ["name", "model", "dispatch"] {
+        assert!(json.get(absent).is_none(), "{json}");
+    }
+    roundtrip!(
+        AgentWait,
+        AgentWait {
+            role: WaitRole::Expert,
+            name: Some(TRICKY.into()),
+            agent: parse_agent_name("claude").unwrap(),
+            model: Some(parse_model_name("claude-opus-5-5").unwrap()),
+            kind: WaitKind::SignIn,
+            since: Millis(1),
+            terminal: parse_handle("term_0b7a11").unwrap(),
+            dispatch: Some(text::parse_dispatch_id("ctx_0123456789ab").unwrap()),
+        }
+    );
+    roundtrip!(AgentWait, wait);
+
+    let (view_op, view_err) = (op(), rule_error());
+    let docs: [DocState; 4] = Default::default();
+    let view = serde_json::to_value(item_view(&view_op, &view_err, &docs, &[])).unwrap();
+    assert!(view.get("waits").is_none(), "{view}");
+
+    let op = Op::StartBlocked(Box::new(StartBlockedOp {
+        role: WaitRole::Worker,
+        agent: parse_agent_name("claude").unwrap(),
+        dispatch: Some(text::parse_dispatch_id("ctx_0123456789ab").unwrap()),
+        reason: TRICKY.into(),
+        kind: WaitKind::Trust,
+        terminal: parse_handle("term_0b7a11").unwrap(),
+    }));
+    roundtrip!(Op, op);
+    roundtrip!(
+        StartBlockedLine,
+        StartBlockedLine {
+            key: parse_idem_key("sb-0123456789abcdef").unwrap(),
+            at: Millis(2),
+            role: WaitRole::Coordinator,
+            agent: parse_agent_name("claude").unwrap(),
+            dispatch: None,
+            reason: "failed".into(),
+            kind: WaitKind::Other,
+            terminal: parse_handle("term_0b7a11").unwrap(),
+        }
     );
 }
 

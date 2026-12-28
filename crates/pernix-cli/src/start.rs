@@ -15,8 +15,8 @@ use pernix_model::wire::{
     StartFlowRequest, StartPhase, StartPlan, StartReceipt,
 };
 use pernix_model::{
-    Action, AgentName, CommandKind, Effort, IdemKey, ItemId, ModelName, OnceAgent, RoleAgent,
-    RuleError,
+    Action, AgentName, AgentRole, CommandKind, Effort, IdemKey, ItemId, ModelName, OnceAgent,
+    RoleAgent, RuleError,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,7 +28,7 @@ use crate::exit::{self, Local};
 use crate::http::{self, Body, Head, Headers, Method};
 use crate::opencode_check;
 use crate::orca_worker;
-use crate::orca_write::{self, CallError, ORCA_CALL_KILL, StartError, WorkerStart};
+use crate::orca_write::{self, Blocked, CallError, ORCA_CALL_KILL, StartError, WorkerStart};
 use crate::out::{self, Shape};
 use crate::role::{self, Role, RoleError, RoleLaunch};
 
@@ -349,10 +349,13 @@ pub fn run(
     };
     // Every step of a role start ends inside the lease the check took (D: lease).
     let until = Instant::now() + ROLE_BUDGET;
-    let abort = |reason: StartAbort| {
+    let abort = |reason: StartAbort, blocked: Option<&Blocked>| {
         let phase = StartPhase::Abort {
             lease: plan.lease.clone(),
             reason,
+            blocked: blocked.map(|b| b.reason.clone()),
+            terminal: blocked.and_then(|b| b.terminal),
+            dispatch: blocked.and_then(|b| b.dispatch),
         };
         // Unreachable: the lease expires on its own (design Error Handling 3).
         let _ = d.call(
@@ -366,14 +369,14 @@ pub fn run(
 
     // 2. Spawn in this process (R4.4, R4.5).
     let Some(exe) = orca_write::orca_source(cfg!(feature = "fake"), env) else {
-        abort(StartAbort::OrcaMissing);
+        abort(StartAbort::OrcaMissing, None);
         let _ = writeln!(err, "orca not found: install Orca or put orca on PATH");
         return Local::Local.code();
     };
     let spec = match prompt_file(&plan.prompt) {
         Ok(p) => p,
         Err(e) => {
-            abort(StartAbort::PromptFile);
+            abort(StartAbort::PromptFile, None);
             let _ = writeln!(err, "prompt file: {e}");
             return Local::Local.code();
         }
@@ -395,7 +398,7 @@ pub fn run(
                 Some(m) => format!("{} with model {m} cannot start here: {e}", plan.agent),
                 None => e.to_string(),
             };
-            abort(StartAbort::Failed);
+            abort(StartAbort::Failed, None);
             let _ = fs::remove_file(&spec);
             let _ = writeln!(err, "{line}");
             return exit::Start::StartFailed.code();
@@ -440,11 +443,12 @@ pub fn run(
             orca_write::worker_start(&exe, &w, kill_after(env))
                 .map(|r| (first_turn(&exe, r, w.agent, sent_at, until, err), None))
                 .map_err(|e| {
-                    let (reason, code, line) = failure(e, &exe);
+                    let (reason, code, line, blocked) = with_blocked(e, &exe);
                     (
                         reason,
                         code,
                         format!("{line}{}", agent_note(w.agent, model)),
+                        blocked,
                     )
                 })
         }
@@ -462,8 +466,8 @@ pub fn run(
     let _ = fs::remove_file(&spec);
     let (receipt, created_worktree) = match started {
         Ok(r) => r,
-        Err((reason, code, line)) => {
-            abort(reason);
+        Err((reason, code, line, blocked)) => {
+            abort(reason, blocked.as_ref());
             let _ = writeln!(err, "{line}");
             return code;
         }
@@ -703,6 +707,8 @@ pub fn run_role(
         place: Place::Own {
             wt: &plan.worktree,
             data: &data,
+            item: s.id,
+            role: s.role,
         },
         dir: Path::new(&*plan.worktree_path),
         from: plan
@@ -715,7 +721,7 @@ pub fn run_role(
     let _ = fs::remove_file(&spec);
     let receipt = match started {
         Ok((r, _)) => r,
-        Err((_, code, line)) => {
+        Err((_, code, line, _)) => {
             let _ = writeln!(err, "{line}");
             return code;
         }
@@ -919,14 +925,21 @@ fn agent_note(agent: &str, model: Option<&str>) -> String {
     }
 }
 
-type Failure = (StartAbort, u8, String);
+/// Abort reason, exit code, the line, and the blocked answer of a failed `worker-start`.
+type Failure = (StartAbort, u8, String, Option<Blocked>);
 
 /// Where a role starts.
 enum Place<'a> {
     /// A new worktree, created from these fields and removed when the start fails.
     New(&'a WorkerStart<'a>),
-    /// The caller's own worktree (Orca id), never removed. `data` holds the role start record.
-    Own { wt: &'a str, data: &'a Path },
+    /// The caller's own worktree (Orca id), never removed. `data` holds the role start record of
+    /// `role` on `item`.
+    Own {
+        wt: &'a str,
+        data: &'a Path,
+        item: ItemId,
+        role: AgentRole,
+    },
 }
 
 struct RoleStart<'a> {
@@ -950,7 +963,14 @@ fn role_start(
     env: &Env,
     err: &mut dyn Write,
 ) -> Result<(orca_write::Receipt, Box<str>), Failure> {
-    let fail = |line: String| (StartAbort::Failed, exit::Start::StartFailed.code(), line);
+    let fail = |line: String| {
+        (
+            StartAbort::Failed,
+            exit::Start::StartFailed.code(),
+            line,
+            None,
+        )
+    };
     // Kill bound of the next step: at most `cap`, ending before the cleanup reserve at `until`.
     let left = |step: &str, cap: Duration| {
         let t = until
@@ -1095,8 +1115,10 @@ fn role_start(
     // As the single call Orca waits 120 s, less when the lease leaves less; our kill comes after.
     let wait = (t - MARGIN).min(START_WAIT).as_millis();
     // Before the call: the worker may run even when its answer never comes.
-    if let Place::Own { data, .. } = r.place
-        && let Err(e) = crate::worker::record_role(data, h)
+    if let Place::Own {
+        data, item, role, ..
+    } = r.place
+        && let Err(e) = crate::worker::record_role(data, h, item, role)
     {
         let _ = writeln!(
             err,
@@ -1115,7 +1137,7 @@ fn role_start(
             | StartError::BadReceipt(_)
             | StartError::Failed { code: None, .. }),
         ) => {
-            let (reason, code, line) = failure(e, exe);
+            let (reason, code, line, blocked) = with_own_terminal(with_blocked(e, exe), h);
             Err((
                 reason,
                 code,
@@ -1123,10 +1145,11 @@ fn role_start(
                     "{line}\nnothing removed: worktree {wts} terminal {h} task {task}; \
                      check orca orchestration worker-list before starting again"
                 ),
+                blocked,
             ))
         }
         Err(e) => {
-            let (reason, code, line) = failure(e, exe);
+            let (reason, code, line, blocked) = with_own_terminal(with_blocked(e, exe), h);
             if let Place::Own { data, .. } = r.place {
                 let _ = fs::remove_file(crate::worker::role_record(data, h));
             }
@@ -1134,6 +1157,7 @@ fn role_start(
                 reason,
                 code,
                 format!("{line}{}", undo(Some(h), Some(&task))),
+                blocked,
             ))
         }
     }
@@ -1219,6 +1243,29 @@ fn prompt_file(text: &str) -> io::Result<PathBuf> {
         return Err(e);
     }
     Ok(p)
+}
+
+/// A blocked start with no terminal in Orca's reply: the agent waits in `h`, the start's own
+/// terminal (API-3), so the start-blocked line names it.
+fn with_own_terminal(f: Failure, h: &str) -> Failure {
+    let (reason, code, line, blocked) = f;
+    let blocked = blocked.map(|b| Blocked {
+        terminal: b
+            .terminal
+            .or_else(|| pernix_model::text::parse_handle(h).ok()),
+        ..b
+    });
+    (reason, code, line, blocked)
+}
+
+/// [`failure`] with the blocked answer of the failed `worker-start`, if Orca gave one.
+fn with_blocked(e: StartError, exe: &Path) -> Failure {
+    let blocked = match &e {
+        StartError::Failed { blocked, .. } => blocked.clone(),
+        _ => None,
+    };
+    let (reason, code, line) = failure(e, exe);
+    (reason, code, line, blocked)
 }
 
 /// Abort reason, exit code and the stderr line of a failed `worker-start` (D8, R5.1, R5.2).
@@ -1594,6 +1641,7 @@ mod tests {
         let failed = StartError::Failed {
             code: Some(1),
             error: echo.clone().into(),
+            blocked: None,
         };
         for line in [
             failure(failed, exe).2,
@@ -1620,6 +1668,7 @@ mod tests {
         let failed = StartError::Failed {
             code: Some(1),
             error: long.clone().into(),
+            blocked: None,
         };
         for line in [
             failure(failed, exe).2,
@@ -1631,6 +1680,7 @@ mod tests {
         let short = StartError::Failed {
             code: Some(1),
             error: "short".into(),
+            blocked: None,
         };
         assert_eq!(failure(short, exe).2, "short");
     }

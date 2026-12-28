@@ -2,6 +2,7 @@ import { renderToString } from "preact-render-to-string";
 import { describe, expect, test, vi } from "vitest";
 import { assignment, item, merging, movesFor, tamperedItem } from "../../e2e/fake/fixtures";
 import type {
+  AgentWait,
   DagCoordView,
   Flag,
   FlagReason,
@@ -205,10 +206,8 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
           acts: ["Approve merge"],
         },
   proposal: () => ({ text: "This Draft waits for your go.", acts: ["Move to Planned"] }),
-  "agent-blocked": () => ({
-    text: "The agent waits for your input in its terminal.",
-    acts: ["Open assignments"],
-  }),
+  // D19: the terminal links are in the notice's wait rows, no header button.
+  "agent-blocked": () => ({ text: "The agent waits for your input in its terminal." }),
   "pr-verdict": (c) => ({
     text: closed(c)
       ? "The pull request is merged."
@@ -610,5 +609,66 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     expect(start(requested)).toMatch(
       /disabled[^>]*title="Waits for the foreman to start the agent."/,
     );
+  });
+});
+
+describe("agent waits: the notice rows (wait-permission D19)", () => {
+  const at = (h: number, m: number) => new Date(2026, 0, 1, h, m).getTime();
+  const architect: AgentWait = {
+    role: "architect",
+    agent: "claude",
+    model: "claude-opus-5-5",
+    kind: "permission",
+    since: at(11, 54),
+    terminal: "term_3f1c9a2e-0000-4000-8000-000000000001",
+  };
+  const dba: AgentWait = {
+    role: "expert",
+    name: "PostgreSQL DBA",
+    agent: "agy",
+    kind: "trust",
+    since: at(12, 2),
+    terminal: "term_b82e6f14-0000-4000-8000-000000000002",
+  };
+  const c: Cell = {
+    name: "agent-blocked",
+    kind: "waiting-human",
+    type: "spec",
+    status: "specifying",
+    cond: "",
+  };
+  const END = "Answer in its terminal. Pernix never answers for you.";
+
+  test("one wait: one row with its agent and terminal, no Open assignments, no header sentence", () => {
+    const v = viewOf(c, { waits: [architect] });
+    const got = page(v);
+    expect(got.notice.startsWith("An agent waits for you")).toBe(true);
+    expect(got.notice).toContain("Architect waits for your permission since 11:54 · ");
+    expect(got.notice).toContain(END);
+    expect(got.notice).not.toContain("Not shown");
+    expect(got.offered).not.toContain("Open assignments");
+    expect(got.text).not.toContain("The agent waits for your input in its terminal.");
+    const html = renderToString(<Notice view={v} mobile={false} />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain(`aria-label="Focus terminal ${architect.terminal}"`);
+    expect(html).toContain("px-agent--blocked");
+  });
+
+  test("two waits: oldest first, whatever order they come in; the expert said once", () => {
+    const v = viewOf(c, { waits: [dba, architect] });
+    const expert: Flag = {
+      kind: "waiting-human",
+      reason: { "expert-waiting": "cs_0123456789" },
+      raisedAt: 0,
+    };
+    const got = page({ ...v, flags: [...v.flags, expert] });
+    expect(got.text).not.toContain("expert waits for you in its terminal");
+    expect(got.notice.startsWith("2 agents wait for you")).toBe(true);
+    const a = got.notice.indexOf("Architect waits for your permission since 11:54");
+    const b = got.notice.indexOf("PostgreSQL DBA waits for you to trust the folder since 12:02");
+    expect(a).toBeGreaterThan(-1);
+    expect(b).toBeGreaterThan(a);
+    expect(count(got.notice, END)).toBe(1);
+    expect(got.offered).not.toContain("Open assignments");
   });
 });

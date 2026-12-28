@@ -15,7 +15,7 @@ use pernix_model::{
     AgentName, Channel, DispatchHealth, DispatchId, EndReason, Flag, FlagKind, FlagReason, Handle,
     ItemId, Liveness, Millis, ModelName, Observations,
 };
-use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
+use pernix_orca::{Path, Sections, Terminal, Worker};
 use pernix_rules::HEARTBEAT_GRACE;
 
 use crate::events::{ActorKey, Audience, Meta};
@@ -98,6 +98,7 @@ impl Track {
             ci_auth: None,
             ci_stalled: None,
             expert_waiting: None,
+            agent_waiting: None,
         }
     }
 
@@ -116,12 +117,14 @@ fn grace_end(started: Millis) -> Millis {
     Millis(started.0.saturating_add(HEARTBEAT_GRACE))
 }
 
-/// Liveness joins only on a publish whose terminals, workers or agents rows changed (R6.8).
+/// Liveness joins only on a publish whose terminals, workers, agents or runs rows changed
+/// (R6.8); runs place a run worker's wait (wait-permission D5).
 pub fn joins(prev: &Published, next: &Published) -> bool {
     let (a, b) = (&prev.snap, &next.snap);
     !Arc::ptr_eq(&a.terminals.rows, &b.terminals.rows)
         || !Arc::ptr_eq(&a.workers.rows, &b.workers.rows)
         || !Arc::ptr_eq(&a.agents.rows, &b.agents.rows)
+        || !Arc::ptr_eq(&a.runs.rows, &b.runs.rows)
 }
 
 /// D5 dispatch strings; unknown strings are no observation.
@@ -156,10 +159,7 @@ impl LiveTracker {
     /// Orca down or unsupported: nothing changes (R6.3).
     pub fn update(&mut self, p: &Published, open: &[Open], now: Millis) -> Vec<ItemId> {
         let mut changed = Vec::new();
-        if matches!(
-            p.state,
-            OrcaState::Unavailable { .. } | OrcaState::Unsupported { .. }
-        ) {
+        if !crate::orca::up(&p.state) {
             return changed;
         }
         let ages = p.ages(p.at);
@@ -196,8 +196,7 @@ impl LiveTracker {
                 .get(&o.dispatch)
                 .map(|t| t.key(o.started, Millis(self.at)));
             let term = resolve(p, worker, self.rows.get(&o.dispatch), o.handle.as_str());
-            let agent =
-                term.and_then(|r| snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key));
+            let agent = term.and_then(|r| crate::pause::agent_row(p, r));
             let t = self.rows.entry(o.dispatch).or_insert_with(|| Track {
                 pane: None,
                 pty: None,
@@ -284,6 +283,17 @@ impl LiveTracker {
             }
         }
         out
+    }
+
+    /// The terminal row the join resolves for `o` (wait-permission D5 1).
+    pub fn term<'p>(&self, p: &'p Published, o: &Open) -> Option<&'p Terminal> {
+        let w = p
+            .snap
+            .workers
+            .rows
+            .iter()
+            .find(|w| *w.dispatch_id == *o.dispatch.as_str());
+        resolve(p, w, self.rows.get(&o.dispatch), o.handle.as_str())
     }
 
     /// Marks `d` as started with an unknown outcome (D3a): no-heartbeat skips the grace.

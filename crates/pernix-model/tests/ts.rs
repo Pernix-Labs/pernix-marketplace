@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pernix_model::AiHelpSet;
+use pernix_model::StartBlockedLine;
 use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::expert_assign::{ItemExperts, MissingExperts};
 use pernix_model::history::{Channel, Op};
@@ -23,8 +24,8 @@ use pernix_model::wire::{
     ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
     RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents,
     SealChanges, SearchHits, SessionExchange, SessionToken, SetAiHelp, SetAutoApproveDefault,
-    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, SubmitMessage,
-    SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, StartPhase,
+    SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
 };
 use ts_rs::{Config, TS};
 
@@ -113,6 +114,8 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         ExpertDraft,
         ExpertAvailability,
         ItemExperts,
+        StartBlockedLine,
+        StartPhase,
         MissingExperts,
         OwnModelsView,
         OwnModelChange,
@@ -605,7 +608,7 @@ fn generated_types_additive() {
     // p119 P1 appends `needsQa?` and `spike?` after it, it_59e90fcbf6 `roleAgents?`.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, "
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, waits?: Array<AgentWait>, "
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -678,6 +681,16 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // wait-permission: the agent wait and start-blocked types.
+    for name in [
+        "AgentWait.ts",
+        "WaitKind.ts",
+        "WaitRole.ts",
+        "StartBlockedLine.ts",
+        "StartPhase.ts",
+    ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     // pause-agents: the six new files of the project pause types.
     for name in [
         "AgentSeen.ts",
@@ -705,10 +718,10 @@ fn generated_types_additive() {
     // P3 (daemon merge) appends its members after them. it_6ecb454421 appends the expert
     // assignment members to Op, RuleError and EventKind.
     for (name, member) in [
-        // p119 P1 appends the QA declaration and Spike members after them.
+        // p119 P1 appends the QA declaration and Spike members after them; wait-permission D15 the start-blocked op.
         (
             "Op.ts",
-            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } };"#,
+            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch?: string, reason: string, kind: WaitKind, terminal: string, } };"#,
         ),
         (
             "RuleError.ts",
@@ -726,7 +739,7 @@ fn generated_types_additive() {
         ),
         (
             "EventKind.ts",
-            r#" | "dag" | "consultation" | "item-experts";"#,
+            r#" | "dag" | "consultation" | "item-experts" | "start-blocked" | "wait" | "item-waits";"#,
         ),
         (
             "CmdTag.ts",

@@ -1,7 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
   ActorView,
+  AgentWait,
   AttachmentView,
   Board,
   EventView,
@@ -11,6 +12,7 @@ import type {
   Stage,
 } from "../api";
 import { isGone, itemAssigned, offReason, openAssignment, sendApplied } from "../assign/model";
+import { waitText } from "../board/Card";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useConsultations, useLive } from "../live";
@@ -21,11 +23,12 @@ import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } fro
 import { actorText, redCauseText } from "../text/history";
 import { agentLabel, agentModel, quietLabel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";
-import { hhmm, useNow } from "../time";
+import { age, hhmm, useNow } from "../time";
+import { AgentTag } from "../ui/Assignee";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
-import { Segs } from "../ui/TermLink";
+import { Segs, TermLink } from "../ui/TermLink";
 import { Who } from "../ui/Who";
 import { dayText } from "./HistoryList";
 import { lwwNotice } from "./lww";
@@ -103,6 +106,7 @@ export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (sealView(v)) return "seal-mismatch";
   if (isGone(v)) return "terminal-gone";
   if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
+  if (v.waits?.length) return "agent-blocked";
   const assigned = itemAssigned(v);
   const flag =
     v.flags.find((f) => f.kind === "attention" && quietLabel(f, assigned) === null) ??
@@ -116,6 +120,33 @@ function useExpertName(v: ItemView): string | undefined {
   const wait = expertWait(v);
   const list = useConsultations(v.id, wait !== undefined);
   return list?.find((s) => s.id === wait)?.expertName;
+}
+
+function waitsNotice(waits: AgentWait[], now: number): NoticeData {
+  const rows = [...waits].sort((a, b) => a.since - b.since);
+  return {
+    tone: "warning",
+    title: rows.length === 1 ? "An agent waits for you" : `${rows.length} agents wait for you`,
+    body: (
+      <>
+        {rows.map((w) => (
+          <span key={w.terminal} class="px-wait">
+            <span class="px-wait__what">
+              <strong>{waitText(w)}</strong>{" "}
+              <span class="px-wait__since">
+                since {hhmm(w.since)} · {age(w.since, now)}
+              </span>
+            </span>
+            <span class="px-wait__who">
+              <AgentTag who={{ agent: w.agent, model: w.model }} size="sm" state="blocked" />
+              <TermLink handle={w.terminal} />
+            </span>
+          </span>
+        ))}
+        <span class="px-wait__end">Answer in its terminal. Pernix never answers for you.</span>
+      </>
+    ),
+  };
 }
 
 export function noticeFor(
@@ -151,6 +182,7 @@ export function noticeFor(
       resume: true,
     };
   }
+  if (r === "agent-blocked" && v.waits?.length) return waitsNotice(v.waits, now);
   if (r === "paused") {
     const sha = openAssignment(v)?.pause?.sha;
     const body =
@@ -316,6 +348,16 @@ export function Notice({
   const expert = useExpertName(view);
   const now = useNow();
   const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now, expert);
+  // D20: a wait that comes or goes keeps the line the reader reads in place.
+  const slot = useRef<HTMLDivElement>(null);
+  const seen = useRef<{ key: string; h: number } | null>(null);
+  const key = view.waits?.map((w) => w.terminal).join(" ") ?? "";
+  useLayoutEffect(() => {
+    const h = slot.current?.offsetHeight ?? 0;
+    const was = seen.current;
+    seen.current = { key, h };
+    if (was && was.key !== key && scrollY > 0 && h !== was.h) scrollBy(0, h - was.h);
+  });
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
   const a = n.action;
@@ -357,23 +399,25 @@ export function Notice({
   );
   return (
     <>
-      <Banner
-        tone={n.tone}
-        title={n.title}
-        size={size}
-        role={n.tone === "error" ? "alert" : "status"}
-        iconAction={n.resume && <ResumeAction board={board} mobile={mobile} />}
-        action={
-          (own || withdraw) && (
-            <>
-              {own}
-              {withdraw}
-            </>
-          )
-        }
-      >
-        {n.body}
-      </Banner>
+      <div ref={slot} class="px-item__notice">
+        <Banner
+          tone={n.tone}
+          title={n.title}
+          size={size}
+          role={n.tone === "error" ? "alert" : "status"}
+          iconAction={n.resume && <ResumeAction board={board} mobile={mobile} />}
+          action={
+            (own || withdraw) && (
+              <>
+                {own}
+                {withdraw}
+              </>
+            )
+          }
+        >
+          {n.body}
+        </Banner>
+      </div>
       {m === "failed" && (
         <Banner
           tone="error"

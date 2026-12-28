@@ -15,6 +15,7 @@ import {
   NEEDS,
   NEEDS_NOW,
   needsBoard,
+  needsWithWait,
   question,
   ruleError,
   system,
@@ -574,4 +575,15 @@ test("D6a 5a: a waiting expert shows on Needs you, its card and its item until i
   await expect(card.locator(".px-flag--waiting-human")).toHaveCount(0);
   await expect(item.getByText(/waits for you in its terminal/)).toHaveCount(0);
   expect([...boardErrors, ...itemErrors], "console errors").toEqual([]);
+});
+
+test("wait line sits under the row title on Needs you", async ({ fake, page }) => {
+  await open(page, fake, "fixed", needsWithWait());
+  const title = page.locator(".px-needs__title", { hasText: "Watch doorbell wake" }).first();
+  const wait = page.locator(".px-needs__wait");
+  await expect(wait).toHaveCount(1);
+  await expect(wait).toContainText("Architect waits for your permission");
+  const [t, w] = await Promise.all([title.boundingBox(), wait.boundingBox()]);
+  expect(t).not.toBeNull();
+  expect(w?.y).toBeGreaterThanOrEqual((t?.y ?? 0) + (t?.height ?? 0));
 });

@@ -9,7 +9,7 @@ use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{
     EventIdent, MessageEvent, MessageEventKind, PauseBy, PauseEvent, WatchLine, WatchState,
 };
-use pernix_model::{ItemId, ThreadId};
+use pernix_model::{Handle, ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 
@@ -32,6 +32,27 @@ pub struct Event<'a> {
     pub start: bool,
     /// That op is a restart request (Q7 b1): the command gets `--restart --cause`.
     pub restart: bool,
+    /// A `wait` event's agent: its watch line (wait-permission D17).
+    pub wait: Option<WaitFields>,
+    /// A `start-blocked` op: its watch line (wait-permission D15).
+    pub blocked: Option<BlockedFields>,
+}
+
+/// The printed fields of a `wait` agent. Role and kind stay text, so a value a newer pernixd
+/// adds prints by name instead of dropping the frame (CTR-1).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct WaitFields {
+    pub role: String,
+    pub kind: String,
+    pub terminal: Handle,
+}
+
+/// The printed fields of a `start-blocked` op; role stays text (CTR-1, as [`WaitFields`]).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct BlockedFields {
+    pub role: String,
+    pub reason: String,
+    pub terminal: Handle,
 }
 
 /// [`ActorView`] plus `Other(variant)`: an actor kind from a newer daemon prints by name (R2-F14).
@@ -130,6 +151,14 @@ struct Detail<'a> {
     description: bool,
     start: bool,
     restart: bool,
+    wait: Option<WaitFields>,
+    blocked: Option<BlockedFields>,
+}
+
+/// `EventDetail::Wait`: `{"wait": {"wait": AgentWait}}`, the inner `wait` is the field.
+#[derive(Deserialize)]
+struct WaitDetail {
+    wait: WaitFields,
 }
 
 /// Externally tagged `EventDetail`: the `changes-requested` file and whether an `op` is
@@ -153,7 +182,9 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
                     d.file = Some(cr.file);
                 } else if tag == "op" {
                     let op = a.next_value::<StartOp>()?;
-                    (d.start, d.restart) = (op.start, op.restart);
+                    (d.start, d.restart, d.blocked) = (op.start, op.restart, op.blocked);
+                } else if tag == "wait" {
+                    d.wait = Some(a.next_value::<WaitDetail>()?.wait);
                 } else {
                     a.next_value::<Skip>()?;
                 }
@@ -164,11 +195,13 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
     d.deserialize_any(V)
 }
 
-/// Externally tagged `Op`: whether it is `start-requested`, and its `restart` field.
+/// Externally tagged `Op`: whether it is `start-requested`, and its `restart` field; or the
+/// `start-blocked` payload.
 #[derive(Default)]
 struct StartOp {
     start: bool,
     restart: bool,
+    blocked: Option<BlockedFields>,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +227,8 @@ impl<'de> Deserialize<'de> for StartOp {
                     if tag == "start-requested" {
                         op.start = true;
                         op.restart = a.next_value::<StartFields>()?.restart;
+                    } else if tag == "start-blocked" {
+                        op.blocked = Some(a.next_value::<BlockedFields>()?);
                     } else {
                         a.next_value::<Skip>()?;
                     }
@@ -307,6 +342,8 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         description: w.detail.description,
         start: w.detail.start,
         restart: w.detail.restart,
+        wait: w.detail.wait,
+        blocked: w.detail.blocked,
     })
 }
 
@@ -405,6 +442,25 @@ pub fn pause(out: &mut Vec<u8>, e: &PauseEvent) {
     let _ = writeln!(
         out,
         ". Finish the current step, commit finished work, leave no half-written file, start nothing new, end the turn and wait for resume."
+    );
+}
+
+/// `<item> start-blocked <role> <reason> <terminal>\n`: a start failed while its agent waited
+/// (wait-permission R4.4). The reason is Orca's text, cleaned to one line.
+pub fn start_blocked(out: &mut Vec<u8>, item: ItemId, role: &str, reason: &str, terminal: &str) {
+    // Writes into a `Vec` cannot fail.
+    let _ = write!(out, "{item} start-blocked {role} ");
+    clean(out, reason, usize::MAX);
+    let _ = writeln!(out, " {terminal}");
+}
+
+/// `<item> wait <role> <kind> <terminal>: the person answers in the terminal\n`: an agent waits
+/// for the person (wait-permission R9.2).
+pub fn wait(out: &mut Vec<u8>, item: ItemId, role: &str, kind: &str, terminal: &str) {
+    // Writes into a `Vec` cannot fail.
+    let _ = writeln!(
+        out,
+        "{item} wait {role} {kind} {terminal}: the person answers in the terminal"
     );
 }
 
@@ -1073,6 +1129,22 @@ mod tests {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "ms_3f9a01c2d4 message-answer ms_3f9a01c2d4/1 by=human new-item: Only on the phone. | read: pernix message show ms_3f9a01c2d4\n"
+        );
+    }
+
+    #[test]
+    fn blocked_and_wait_lines() {
+        let mut out = Vec::new();
+        start_blocked(&mut out, it(), "qa", "agent-trust-workspace", "term_ab");
+        assert_eq!(
+            String::from_utf8(out.clone()).unwrap(),
+            "it_3f9a01c2d4 start-blocked qa agent-trust-workspace term_ab\n"
+        );
+        out.clear();
+        wait(&mut out, it(), "expert", "sign-in", "term_ab");
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "it_3f9a01c2d4 wait expert sign-in term_ab: the person answers in the terminal\n"
         );
     }
 

@@ -11,8 +11,9 @@ mod rules;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use pernix_model::text::parse_machine_name;
-use pernix_model::{Item, ItemType, Millis, SealCheck, Status};
+use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_machine_name};
+use pernix_model::wire::{WaitKind, WaitRole};
+use pernix_model::{Item, ItemType, Millis, SealCheck, StartBlockedLine, Status};
 use pernix_store::testing::{load_dir, save_dir};
 use pernix_store::{GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
 use support::testutil::Scratch;
@@ -609,4 +610,42 @@ fn item_md_machine_marker() {
     assert_eq!(repo.load(a.id).unwrap(), a);
     repo.save(&a, Millis(30)).unwrap();
     assert_eq!(fs::read_to_string(md(&repo, &a)).unwrap(), after);
+}
+
+/// wait-permission D14, R4.5: `starts.jsonl` takes one line per key, a missing file loads empty,
+/// and a sealed item writes nothing.
+#[test]
+fn start_blocked_lines_append_once_per_key() {
+    let s = Scratch::new();
+    let main = s.repo("r");
+    let (mut repo, _) = open(&s, &main);
+    let a = item(1);
+    repo.create(&a, Millis(10)).unwrap();
+    repo.commit(Millis(10)).unwrap();
+    assert_eq!(repo.start_blocked_lines(a.id).unwrap(), []);
+
+    let line = StartBlockedLine {
+        key: parse_idem_key("sb-0123456789abcdef").unwrap(),
+        at: Millis(20),
+        role: WaitRole::Worker,
+        agent: parse_agent_name("claude").unwrap(),
+        dispatch: None,
+        reason: "failed".into(),
+        kind: WaitKind::Permission,
+        terminal: parse_handle("term_0b7a11").unwrap(),
+    };
+    repo.append_start_blocked(a.id, &line, Millis(20)).unwrap();
+    repo.append_start_blocked(a.id, &line, Millis(30)).unwrap();
+    assert_eq!(repo.start_blocked_lines(a.id).unwrap(), vec![line.clone()]);
+
+    fs::write(repo.item_dir(a.id).unwrap().join("seal"), b"").unwrap();
+    let other = StartBlockedLine {
+        key: parse_idem_key("sb-fedcba9876543210").unwrap(),
+        ..line.clone()
+    };
+    assert_eq!(
+        repo.append_start_blocked(a.id, &other, Millis(40)),
+        Err(StoreError::Sealed { item: a.id })
+    );
+    assert_eq!(repo.start_blocked_lines(a.id).unwrap(), [line]);
 }

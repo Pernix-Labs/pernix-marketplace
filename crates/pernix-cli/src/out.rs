@@ -8,16 +8,16 @@ use std::io::{self, Write};
 use pernix_model::error::{PreFailure, PreconditionReport, RowId};
 use pernix_model::text::{TextError, TextField};
 use pernix_model::wire::{
-    ActorView, AgentMatrixView, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
+    ActorView, AgentMatrixView, AgentWait, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
     AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health,
     InProgressView, ItemPath, ItemView, ListenState, ListenView, LoginBound, MatrixSource,
     MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
     RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken,
-    Staged, SystemStatus, ThreadStateView, VerifyReason,
+    Staged, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
 };
 use pernix_model::{
-    AgentName, AgentRole, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op,
-    Outcome, RoleAgentChange, RuleError, Status, own_model,
+    AgentName, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
+    RoleAgentChange, RuleError, Status, own_model,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -417,16 +417,23 @@ fn role_entry(e: &pernix_model::RoleAgent) -> String {
     )
 }
 
+/// The web's name of a role (`ROLE_NAMES` of `web/src/text/roles.ts`, `WAIT_ROLE_NAMES`).
+const fn role_label(r: WaitRole) -> &'static str {
+    match r {
+        WaitRole::Coordinator => "Coordinator",
+        WaitRole::Product => "Product",
+        WaitRole::Architect => "Architect",
+        WaitRole::Teamlead => "Team lead",
+        WaitRole::Qa => "QA",
+        WaitRole::Expert => "Expert",
+        WaitRole::Worker => "Worker",
+    }
+}
+
 /// The web's words for a role-agent history op (`web/src/text/roles.ts`), on one line.
 fn role_agent_text(c: &RoleAgentChange) -> String {
     let scope = if c.once { "This start's" } else { "Item" };
-    let role = match c.role {
-        AgentRole::Coordinator => "Coordinator",
-        AgentRole::Product => "Product",
-        AgentRole::Architect => "Architect",
-        AgentRole::Teamlead => "Team lead",
-        AgentRole::Qa => "QA",
-    };
+    let role = role_label(c.role.into());
     let value = match &c.to {
         Some(e) => {
             let model = e.model.as_ref().map(|m| m.as_str());
@@ -995,6 +1002,16 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         if let Op::RoleAgent(c) = &*h.op {
             let _ = write!(s, "  {}", role_agent_text(c));
         }
+        if let Op::StartBlocked(b) = &*h.op {
+            let _ = write!(
+                s,
+                "  {} start failed while waiting for {}: {} ({})",
+                role_label(b.role),
+                b.kind.text(),
+                b.reason,
+                name(&b.terminal)
+            );
+        }
         // migrate R9.6: clients cannot reach channel `system`, so a native event never matches.
         if h.channel == Channel::System && h.id.key.starts_with("mig-") {
             s.push_str("  migrated");
@@ -1004,6 +1021,7 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
     if !v.flags.is_empty() {
         let _ = writeln!(s, "\nFlags{}", flags(&v.flags, n));
     }
+    waiting(&mut s, v.waits.as_deref().unwrap_or_default());
     if let Some(t) = v.tampered.as_deref().filter(|t| !t.is_empty()) {
         let _ = writeln!(s, "\nTampered  {}", seal_paths(t));
     }
@@ -1017,6 +1035,31 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         let _ = writeln!(s, "{}: {verdict}", name(&m.to));
     }
     w(out.write_all(s.as_bytes()))
+}
+
+/// The `Waiting` block: one line per agent that waits for the person, oldest first (D12).
+fn waiting(s: &mut String, waits: &[AgentWait]) {
+    if waits.is_empty() {
+        return;
+    }
+    s.push_str("\nWaiting\n");
+    for w in waits {
+        let who = w
+            .name
+            .as_deref()
+            .map_or_else(|| name(&w.role), str::to_owned);
+        let _ = write!(s, "{who} · {} · ", name(&w.agent));
+        if let Some(m) = &w.model {
+            let _ = write!(s, "{} · ", name(m));
+        }
+        let _ = writeln!(
+            s,
+            "{} · since {} · {}",
+            name(&w.kind),
+            utc(w.since),
+            name(&w.terminal)
+        );
+    }
 }
 
 fn needs_text(n: pernix_model::wire::Needs) -> String {
@@ -2312,5 +2355,27 @@ mod tests {
             o,
             b"merge requested; the daemon merges when ready (replay)\n"
         );
+    }
+
+    #[test]
+    fn waiting_block_lines() {
+        let waits: Vec<AgentWait> = serde_json::from_value(serde_json::json!([
+            {"role": "architect", "agent": "claude", "model": "claude-opus-5-5",
+             "kind": "permission", "since": 1_798_372_440_000_i64, "terminal": "term_3f1c"},
+            {"role": "expert", "name": "reviewer", "agent": "opencode",
+             "kind": "sign-in", "since": 1_798_372_440_000_i64, "terminal": "term_3f1c"},
+        ]))
+        .unwrap();
+        let mut s = String::new();
+        waiting(&mut s, &waits);
+        assert_eq!(
+            s,
+            "\nWaiting\n\
+             architect · claude · claude-opus-5-5 · permission · since 2026-12-27T11:54:00Z · term_3f1c\n\
+             reviewer · opencode · sign-in · since 2026-12-27T11:54:00Z · term_3f1c\n"
+        );
+        let mut none = String::new();
+        waiting(&mut none, &[]);
+        assert!(none.is_empty());
     }
 }

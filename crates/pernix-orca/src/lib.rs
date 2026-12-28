@@ -43,7 +43,7 @@ pub use route::{OrcaState, Reason};
 pub use snapshot::{
     Agent, AgentModels, BlockedSource, Catalog, CatalogMiss, CatalogModel, Inbox, InstalledAgent,
     Message, Partial, Path, Project, Repo, Run, Section, Sections, Snapshot, Status, Terminal,
-    Worker, Worktree,
+    WaitKind, Worker, Worktree, wait_kind,
 };
 
 /// Reader configuration. Tests always build it explicitly.

@@ -35,7 +35,7 @@ const card = (page: Page, title: string) =>
     .filter({ has: page.getByRole("heading", { name: title }) });
 const action = (page: Page, name: string) =>
   page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
-const banner = (page: Page) => page.locator(".px-item > .px-banner");
+const banner = (page: Page) => page.locator(".px-item__notice > .px-banner");
 const waits = (page: Page) => page.locator(".px-ihead__waits");
 const said = (page: Page) => page.locator('.px-item > [aria-live="polite"]');
 const toasts = (page: Page) => page.locator(".px-toasts");

@@ -32,6 +32,7 @@ pub mod sched;
 pub mod settings;
 pub mod status;
 pub mod verify;
+pub mod waits;
 pub mod watch;
 
 pub use pernix_model as model;

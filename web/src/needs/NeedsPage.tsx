@@ -1,7 +1,8 @@
 import "./needs.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Category, ItemType } from "../api";
+import type { AgentWait, Category, ItemType } from "../api";
 import { ago } from "../assign/model";
+import { waitText } from "../board/Card";
 import { LineIcon } from "../board/glyphs";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
@@ -16,7 +17,7 @@ import {
 } from "../text/labels";
 import { RECONNECT } from "../threads/title";
 import { age, useNow } from "../time";
-import { Assignee } from "../ui/Assignee";
+import { AgentTag, Assignee } from "../ui/Assignee";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
@@ -26,6 +27,7 @@ import { FlagChip, waitHref } from "../ui/FlagChip";
 import { Icon } from "../ui/Icon";
 import { useMobile } from "../ui/media";
 import { StatusChip } from "../ui/StatusChip";
+import { TermLink } from "../ui/TermLink";
 import { Toast, ToastHost } from "../ui/Toast";
 import { expire } from "../ui/toasts";
 import { type Sent, sendAll, UNDO_MS, type Undo, undoable } from "./bulk";
@@ -39,6 +41,16 @@ const merges = (n: number) => `${n} merge${n === 1 ? "" : "s"}`;
 
 type Note = { tone: "success" | "error"; text: string; undo?: Undo; retry?: string[] };
 type Failed = { n: number; lines: { id: string; error: string }[] };
+
+function WaitLine({ w }: { w: AgentWait }) {
+  return (
+    <span class="px-needs__wait">
+      {waitText(w)}
+      <AgentTag who={{ agent: w.agent, model: w.model }} size="sm" state="blocked" />
+      <TermLink handle={w.terminal} />
+    </span>
+  );
+}
 
 /** The item's type or category: its mark and word, as on the board cards; no mark when empty. */
 function Kind(p: { name?: ItemType | Category; text: string }) {
@@ -319,6 +331,7 @@ export function NeedsPage() {
                     <div class="px-needs__body">
                       {item(r)}
                       <span class="px-needs__meta">{meta(r)}</span>
+                      {r.wait && <WaitLine w={r.wait} />}
                     </div>
                   </li>
                 ))}
@@ -369,6 +382,7 @@ export function NeedsPage() {
                             <Link class="px-needs__item" href={r.href}>
                               <span class="px-needs__title">{r.entry.title}</span>
                             </Link>
+                            {r.wait && <WaitLine w={r.wait} />}
                           </td>
                           <td class="px-needs__rcell">
                             <span class="px-needs__repo" title={repo}>

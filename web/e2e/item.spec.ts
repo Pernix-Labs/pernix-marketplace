@@ -16,6 +16,7 @@ import {
   restoreRefusal,
   TAMPERED,
   tamperedItem,
+  WAIT_SETS,
   withEvents,
   withProjects,
 } from "./fake/fixtures";
@@ -44,6 +45,19 @@ const isChunk = (r: Request) => ITEM_CHUNK.test(new URL(r.url()).pathname);
 const reads = (fake: Fake, r: string) => fake.requests.filter((x) => x === r).length;
 const h1 = (page: Page) => page.locator("main h1");
 const skeleton = (page: Page) => page.locator('.px-item[aria-busy="true"]');
+/** The waits notice: title, one row per wait in `rows` (oldest first), then the last line. */
+async function checkWaits(page: Page, title: string, rows: string[]) {
+  const n = page.getByRole("status").filter({ hasText: title });
+  await expect(n).toBeVisible();
+  const waits = n.locator(".px-wait");
+  await expect(waits).toHaveCount(rows.length);
+  for (const [i, text] of rows.entries())
+    await expect(waits.nth(i).locator(".px-wait__what strong")).toHaveText(text);
+  await expect(n.locator(".px-wait__end")).toHaveText(
+    "Answer in its terminal. Pernix never answers for you.",
+  );
+  await expect(page.getByText("Open assignments")).toHaveCount(0);
+}
 
 async function ready(page: Page, fake: Fake, path: string) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
@@ -163,10 +177,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     }),
     async check(page) {
       await expect(page.getByText("The agent waits for your input in its terminal.")).toBeVisible();
-      await expect(page.getByRole("link", { name: "Open assignments" })).toHaveAttribute(
-        "href",
-        "/items/it_0000000001/assignments",
-      );
+      await expect(page.getByRole("link", { name: "Open assignments" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Override" })).toHaveCount(0);
     },
   },
@@ -273,6 +284,30 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       ).toBeVisible();
       await expect(page.getByRole("link", { name: "Open it_0000000002" })).toBeVisible();
       await expect(page.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
+    },
+  },
+  {
+    name: "One agent waits",
+    v: view({ status: "in-progress", ...WAIT_SETS.one }),
+    async check(page) {
+      await checkWaits(page, "An agent waits for you", ["Architect waits for your permission"]);
+    },
+  },
+  {
+    name: "Two agents wait",
+    v: view({ status: "in-progress", ...WAIT_SETS.two }),
+    async check(page) {
+      await checkWaits(page, "2 agents wait for you", [
+        "Architect waits for your permission",
+        "PostgreSQL DBA waits for you to trust the folder",
+      ]);
+    },
+  },
+  {
+    name: "Coordinator waits",
+    v: view({ status: "in-progress", ...WAIT_SETS.other }),
+    async check(page) {
+      await checkWaits(page, "An agent waits for you", ["Coordinator waits for your answer"]);
     },
   },
   {

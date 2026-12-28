@@ -54,16 +54,27 @@ pub struct Receipt {
     pub terminal: Handle,
 }
 
+/// A failed `worker-start` whose agent waited: Orca's `blockedReason`, and the terminal and
+/// dispatch of that start when Orca gives them.
+#[derive(Clone, Debug)]
+pub struct Blocked {
+    pub reason: Box<str>,
+    pub terminal: Option<Handle>,
+    pub dispatch: Option<DispatchId>,
+}
+
 #[derive(Debug)]
 pub enum StartError {
     NotFound,
     Spawn(io::Error),
     Timeout,
     /// Non-zero exit or `ok` not `true`. `error`: the CLI lines from Orca's failure fields, else
-    /// the raw output (see `failure`). Scrub before printing.
+    /// the raw output (see `failure`). Scrub before printing. `blocked`: Orca's answer that the
+    /// agent waited (wait-permission D13).
     Failed {
         code: Option<i32>,
         error: Box<str>,
+        blocked: Option<Blocked>,
     },
     /// Exit 0, `ok: true`, receipt failed the shape check: the raw stdout. Scrub before printing.
     BadReceipt(Box<str>),
@@ -166,6 +177,7 @@ fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receip
         return Err(StartError::Failed {
             code: out.status.code(),
             error: failure(out.status.code(), env.as_ref(), &out.stdout, &out.stderr),
+            blocked: env.as_ref().and_then(blocked_of),
         });
     }
     let r = env.as_ref().map(|v| &v["result"]);
@@ -179,6 +191,45 @@ fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receip
         })
     })();
     parsed.ok_or_else(|| StartError::BadReceipt(String::from_utf8_lossy(&out.stdout).into()))
+}
+
+/// Orca's `blockedReason` in a reply, where Orca puts it (`terminal_wait` and `blocked_of` read it).
+fn blocked_reason(v: &Value) -> Option<&str> {
+    [
+        "/result/wait/blockedReason",
+        "/result/blockedReason",
+        "/error/blockedReason",
+        "/blockedReason",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(Value::as_str))
+}
+
+/// The `blockedReason` of a failed `worker-start` reply, read where `terminal_wait` reads it.
+/// No `result.terminal`: the `terminal <handle>` entry of `residualResources` (`result.*`, else
+/// the top-level key, as `failure` reads it).
+fn blocked_of(v: &Value) -> Option<Blocked> {
+    let reason = blocked_reason(v)?;
+    let residual = || {
+        let rs = v
+            .pointer("/result/residualResources")
+            .or_else(|| v.get("residualResources"));
+        rs.and_then(Value::as_array)?
+            .iter()
+            .find_map(|r| r.as_str()?.strip_prefix("terminal "))
+    };
+    Some(Blocked {
+        reason: reason.into(),
+        terminal: v
+            .pointer("/result/terminal")
+            .and_then(Value::as_str)
+            .or_else(residual)
+            .and_then(|s| parse_handle(s).ok()),
+        dispatch: v
+            .pointer("/result/dispatchId")
+            .and_then(Value::as_str)
+            .and_then(|s| parse_dispatch_id(s).ok()),
+    })
 }
 
 /// Orca's failure as lines: `worker-start failed at <failedStage>: <lastError>`, Orca's
@@ -406,25 +457,15 @@ pub fn terminal_wait(
         &ms,
         "--json",
     ];
-    let blocked = |v: &Value| {
-        [
-            "/result/wait/blockedReason",
-            "/result/blockedReason",
-            "/error/blockedReason",
-            "/blockedReason",
-        ]
-        .iter()
-        .find_map(|p| v.pointer(p).and_then(Value::as_str))
-        .map(Into::into)
-    };
     match orca_json(exe, &a.map(OsStr::new), timeout) {
-        Ok(v) => Ok(blocked(&v)),
+        Ok(v) => Ok(blocked_reason(&v).map(Into::into)),
         // orca_json gives a non-zero exit as `exit <code>: <stdout>`: the answer is that stdout.
         Err(CallError::Failed(raw)) => match raw
             .split_once(": ")
             .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok())
             .as_ref()
-            .and_then(blocked)
+            .and_then(blocked_reason)
+            .map(Into::into)
         {
             Some(r) => Ok(Some(r)),
             None => Err(CallError::Failed(raw)),
@@ -775,6 +816,42 @@ mod tests {
         fs::read_to_string(f.dir.join("fake-orca.log")).unwrap()
     }
 
+    /// wait-permission D13: a reply that names a blocked wait gives its reason, terminal and
+    /// dispatch; a reply without one gives none.
+    #[test]
+    fn blocked_of_reads_reason_terminal_and_dispatch() {
+        let v = serde_json::json!({"result": {
+            "wait": {"blockedReason": "agent-trust-workspace"},
+            "terminal": TERM,
+            "dispatchId": "ctx_000000000001",
+        }});
+        let b = blocked_of(&v).unwrap();
+        assert_eq!(&*b.reason, "agent-trust-workspace");
+        assert_eq!(b.terminal.unwrap().as_str(), TERM);
+        assert_eq!(b.dispatch.unwrap().as_str(), "ctx_000000000001");
+        assert!(blocked_of(&serde_json::json!({"ok": false, "error": "x"})).is_none());
+    }
+
+    /// Review round 2 API-2 (R4.1): a failed reply without `result.terminal`, as the recorded
+    /// sample, gives the terminal of its `residualResources`, for both start paths.
+    #[test]
+    fn blocked_of_falls_back_to_the_residual_terminal() {
+        let mut v: Value = serde_json::from_slice(
+            &fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/orca/worker-start/failed.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        v["result"]["blockedReason"] = "agent-trust-workspace".into();
+        let b = blocked_of(&v).unwrap();
+        assert_eq!(
+            b.terminal.unwrap().as_str(),
+            "term_00000000-0000-4000-8000-000000000001"
+        );
+    }
+
     #[test]
     fn argv_matches_d2() {
         let spec = Path::new("/s/spec.md");
@@ -860,7 +937,7 @@ mod tests {
         for code in [1, 0] {
             let f = fake("failed.json", code, "");
             match run(&f) {
-                Err(StartError::Failed { code: c, error }) => {
+                Err(StartError::Failed { code: c, error, .. }) => {
                     assert_eq!(c, Some(i32::from(code)));
                     assert_eq!(
                         &*error,
@@ -906,6 +983,7 @@ mod tests {
             Err(StartError::Failed {
                 code: Some(2),
                 error,
+                ..
             }) => {
                 assert!(error.contains("unknown argv"), "{error}");
             }

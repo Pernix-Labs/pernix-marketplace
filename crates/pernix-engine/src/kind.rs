@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use pernix_model::wire::EventKind;
+use pernix_model::wire::{EventKind, WaitRole};
 use pernix_model::{
     Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemPart, MissingExpert,
     Op, PrVerdict, Status, Until, Verdict,
@@ -69,6 +69,20 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::ExpertChanged { .. }
         | Op::ExpertUnassigned { .. }
         | Op::DocApprovedWithout { .. } => K::ItemExperts,
+        Op::StartBlocked(_) => K::StartBlocked,
+    }
+}
+
+/// Role of a waiting agent in the History and watch lines (wait-permission D12).
+pub const fn wait_role_text(r: WaitRole) -> &'static str {
+    match r {
+        WaitRole::Coordinator => "coordinator",
+        WaitRole::Product => "product",
+        WaitRole::Architect => "architect",
+        WaitRole::Teamlead => "teamlead",
+        WaitRole::Qa => "qa",
+        WaitRole::Expert => "expert",
+        WaitRole::Worker => "worker",
     }
 }
 
@@ -188,6 +202,14 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
             part_label(*part)
         ),
         Op::ExpertUnassigned { name, .. } => write!(out, "unassigned {name}"),
+        Op::StartBlocked(b) => write!(
+            out,
+            "{} start failed while waiting for {}: {} ({})",
+            wait_role_text(b.role),
+            b.kind.text(),
+            b.reason,
+            b.terminal
+        ),
         Op::DocApprovedWithout { doc, experts } => {
             let names: Vec<&str> = experts.iter().map(|e| &*e.name).collect();
             write!(

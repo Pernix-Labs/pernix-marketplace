@@ -11,12 +11,13 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use pernix_model::text::{parse_dispatch_id, parse_idem_key, parse_project_key};
 use pernix_model::wire::{
-    BoardQuery, EventIdent, EventView, ForemanState, MessageEvent, PauseBy, PauseEvent,
-    ProjectPauseChange, WatchAck, WatchHello, WatchState,
+    ActorView, AgentWait, BoardQuery, EventDetail, EventId, EventIdent, EventKind, EventView,
+    ForemanState, MessageEvent, PauseBy, PauseEvent, ProjectPauseChange, WatchAck, WatchHello,
+    WatchState,
 };
 use pernix_model::{
-    Actor, ActorRef, Assignee, FlagReason, Handle, IdemKey, Item, ItemId, MessageId, Millis,
-    MissingExperts, Op as HOp, ProjectKey, Status,
+    Actor, ActorRef, Assignee, Channel, FlagReason, Handle, IdemKey, Item, ItemId, MessageId,
+    Millis, MissingExperts, Op as HOp, ProjectKey, Status,
 };
 use pernix_orca::bell::{Code, Mailbox, Outcome, Ring};
 use pernix_orca::{Snapshot, Worker};
@@ -197,6 +198,9 @@ pub struct Watch {
     pauses: Vec<PauseLine>,
     /// Open assignment handles of each paused project, set by Core (pause-agents C5).
     pause_audience: HashMap<ProjectKey, Vec<Handle>>,
+    /// Line frame of each current agent wait by item and `wt-` key, set by Core from its
+    /// `Waits` (wait-permission D17, D18); `None` until Orca was first read up.
+    waits: Option<HashMap<(ItemId, IdemKey), Bytes>>,
     /// Every stream id handed out this boot -> its key and whether it was a drain (acks of a
     /// replaced stream still count).
     sids: HashMap<u64, (u32, bool)>,
@@ -273,9 +277,15 @@ pub fn meta(item: &Item, ix: usize, group: u16) -> Meta {
     }
 }
 
-/// Design "Match" 1 and 2: audience, not self (handles owned at `m.at`).
-fn for_key(k: &Key, m: &Meta) -> bool {
-    m.audience == Audience::All
+/// Design "Match" 1 and 2: audience, not self (handles owned at `m.at`). A wait line reaches
+/// foreman keys only (wait-permission R9.4).
+fn for_key(k: &Key, m: &Meta, terms: &TermIndex) -> bool {
+    let audience = match m.audience {
+        Audience::All => true,
+        Audience::Foreman => foreman(k, terms),
+        Audience::Author(_) => false,
+    };
+    audience
         && match m.actor {
             ActorKey::Agent(h) => !k.owned(h, m.at),
             ActorKey::Human => !k.human,
@@ -303,8 +313,8 @@ fn board_now(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
 
 /// Design "Match" 1-4 for a live event: audience, not self, a subscription started by `m.at`,
 /// not delivered.
-pub fn matches(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
-    for_key(k, m)
+pub fn matches(k: &Key, m: &Meta, index: &Index, e: &Entry, terms: &TermIndex) -> bool {
+    for_key(k, m, terms)
         && (subscribed(k, m) || board_now(k, m, index, e))
         && !k.is_delivered(m.id.item, &m.id.key, m.id.group)
 }
@@ -312,14 +322,14 @@ pub fn matches(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
 /// `matches` for replay: the board part is the journaled hits, not the entry now (R3.5). An
 /// event in the board start's own millisecond came before the key could record it: it matches
 /// by the entry at that arm.
-fn replays(k: &Key, m: &Meta, index: &Index, e: &Entry) -> bool {
+fn replays(k: &Key, m: &Meta, index: &Index, e: &Entry, terms: &TermIndex) -> bool {
     let (item, key, g) = (m.id.item, &m.id.key, m.id.group);
     let at_start = || {
         k.board
             .as_ref()
             .is_some_and(|(q, s)| *s == m.at && board::matches(index, e, q))
     };
-    for_key(k, m)
+    for_key(k, m, terms)
         && (subscribed(k, m) || k.is_hit(item, key, g) || at_start())
         && !k.is_delivered(item, key, g)
 }
@@ -644,6 +654,55 @@ fn note_frame(boot: u64, item: ItemId, k: IdemKey, g: u16, at: Millis) -> Option
     .filter_map(|r| liveness::attention_frame(boot, item, r, &d, at))
     .find(|(m, _)| m.id.group == g)
     .map(|(m, f)| (at, m.id, f))
+}
+
+/// The foreman's watch line for a new wait (wait-permission D16, D17): identity `(item, wt-
+/// key, 0)`, foreman keys only, not history.
+pub fn wait_frame(
+    boot: u64,
+    item: ItemId,
+    key: IdemKey,
+    w: &AgentWait,
+    at: Millis,
+) -> (Meta, Bytes) {
+    let summary = format!(
+        "{} waits for {}",
+        crate::kind::wait_role_text(w.role),
+        w.kind.text()
+    );
+    let v = EventView {
+        id: EventId {
+            item,
+            key: key.as_str(),
+            group: 0,
+        },
+        pos: 0,
+        boot,
+        at,
+        actor: ActorView::System,
+        channel: Channel::System,
+        kind: EventKind::Wait,
+        summary: summary.into(),
+        detail: EventDetail::Wait { wait: w.clone() },
+        thread: None,
+    };
+    let meta = Meta {
+        id: EventIdent {
+            item,
+            key,
+            group: 0,
+        },
+        actor: ActorKey::System,
+        thread: None,
+        audience: Audience::Foreman,
+        at,
+    };
+    (meta, ev_frame(boot, &v))
+}
+
+/// A wait line's key (`wt-`, wait-permission D16).
+fn is_wait(k: &IdemKey) -> bool {
+    k.as_str().starts_with("wt-")
 }
 
 /// Frame and identity of a foreman-message event.
@@ -1460,7 +1519,9 @@ impl Watch {
                     let h = item.history.as_slice();
                     for (ix, g) in events::groups(&item).into_iter().enumerate() {
                         let m = meta(&item, ix, g);
-                        if replays(key, &m, ctx.index, e) && !held.iter().any(|x| x.1 == m.id) {
+                        if replays(key, &m, ctx.index, e, &self.terms)
+                            && !held.iter().any(|x| x.1 == m.id)
+                        {
                             let names = match h[ix].op {
                                 HOp::DocSubmitted(d) => missing
                                     .iter()
@@ -1578,9 +1639,20 @@ impl Watch {
         let fresh = |id: &EventIdent| !key.is_delivered(id.item, &id.key, id.group);
         got.sort_by_key(|g| (g.0, g.1, g.2));
         // Held frames join in event-time order (R5.1); the stable sort keeps ties in place.
+        let waits = &self.waits;
         let notes = key.notes.iter().flat_map(|(&item, v)| {
-            v.iter()
-                .filter_map(move |&(k, g, at)| note_frame(boot, item, k, g, at))
+            v.iter().filter_map(move |&(k, g, at)| {
+                if is_wait(&k) {
+                    let f = waits.as_ref()?.get(&(item, k))?.clone();
+                    let id = EventIdent {
+                        item,
+                        key: k,
+                        group: g,
+                    };
+                    return Some((at, id, f));
+                }
+                note_frame(boot, item, k, g, at)
+            })
         });
         let to_foreman = live.foreman || foreman(key, &self.terms);
         let messages = self.messages.iter().filter(|_| to_foreman).cloned();
@@ -1708,7 +1780,7 @@ impl Watch {
     /// for a `Streaming` stream; a full or closed channel drops the stream (R11.5). A matching
     /// key with no live stream owes the event (doorbell R1.1) from its time `m.at`.
     pub fn dispatch(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
-        let (state, now) = (&self.state, m.at);
+        let (state, terms, now) = (&self.state, &self.terms, m.at);
         let mut gone = Vec::new();
         self.live.retain_mut(|l| {
             // A `Replaying` stream never sends, so a gone receiver is only seen here.
@@ -1719,7 +1791,7 @@ impl Watch {
             let Some(k) = state.keys.get(&l.key) else {
                 return false;
             };
-            if l.sent.contains(&m.id) || !matches(k, m, index, e) {
+            if l.sent.contains(&m.id) || !matches(k, m, index, e, terms) {
                 return true;
             }
             match &mut l.mode {
@@ -1761,10 +1833,10 @@ impl Watch {
     fn owe_offline(&mut self, index: &Index, e: &Entry, m: &Meta, now: Millis) {
         let mut ops = std::mem::take(&mut self.hit_ops);
         ops.clear();
-        let live = &self.live;
+        let (live, terms) = (&self.live, &self.terms);
         let mut opened = false;
         for (&w, k) in &mut self.state.keys {
-            if k.human || live.iter().any(|l| l.key == w) || !matches(k, m, index, e) {
+            if k.human || live.iter().any(|l| l.key == w) || !matches(k, m, index, e, terms) {
                 continue;
             }
             opened |= owe(k, w, m.id, now, &mut ops);
@@ -1776,14 +1848,19 @@ impl Watch {
         }
     }
 
-    /// Non-history line (dead-worker `attention`, Q7 a2): `Streaming` streams whose key passes
-    /// audience, not self and a subscription (item, thread or board now) get the frame. Every
-    /// such key not yet acked journals a `note` (DB6): replayed at the next arm or drain, and
-    /// owed (doorbell) by a key with no live stream.
+    /// Non-history line (dead-worker `attention`, Q7 a2; agent wait, wait-permission D17):
+    /// `Streaming` streams whose key passes audience, not self and a subscription (item, thread
+    /// or board now) get the frame. Every such key not yet acked journals a `note` (DB6):
+    /// replayed at the next arm or drain, and owed (doorbell) by a key with no live stream.
     pub fn notice(&mut self, index: &Index, e: &Entry, m: &Meta, frame: &Bytes) {
         let now = m.at;
-        let wants = |k: &Key| for_key(k, m) && (subscribed(k, m) || board_now(k, m, index, e));
-        self.send_live(m.id, frame, now, |_, k| wants(k));
+        let terms = Arc::clone(&self.terms);
+        let wants =
+            |k: &Key| for_key(k, m, &terms) && (subscribed(k, m) || board_now(k, m, index, e));
+        let id = m.id;
+        self.send_live(id, frame, now, |_, k| {
+            wants(k) && !k.is_delivered(id.item, &id.key, id.group)
+        });
         let (id, live) = (m.id, &self.live);
         let mut ops = Vec::new();
         let mut opened = false;
@@ -1810,6 +1887,79 @@ impl Watch {
         if opened {
             self.wake();
         }
+    }
+
+    /// The current waits of `items` (wait-permission D17): each one not in the last set is a
+    /// new question, noticed to foreman keys. A wait that ended sends nothing (R9.3).
+    pub(crate) fn waits(
+        &mut self,
+        index: &Index,
+        items: impl Iterator<Item = (ItemId, Vec<(Meta, Bytes)>)>,
+    ) {
+        for (item, v) in items {
+            let cur = self.waits.get_or_insert_default();
+            let old: Vec<IdemKey> = cur.keys().filter(|x| x.0 == item).map(|x| x.1).collect();
+            cur.retain(|x, _| x.0 != item);
+            for (m, f) in &v {
+                cur.insert((item, m.id.key), f.clone());
+            }
+            let Some(ix) = index.index(item) else {
+                continue;
+            };
+            for (m, f) in &v {
+                if !old.contains(&m.id.key) {
+                    self.notice(index, index.get(ix), m, f);
+                }
+            }
+        }
+        self.waits.get_or_insert_default();
+    }
+
+    /// Whether `waits` has run once since this pernixd started.
+    pub(crate) fn waits_known(&self) -> bool {
+        self.waits.is_some()
+    }
+
+    /// Items of the current waits.
+    pub(crate) fn wait_items(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.waits.iter().flat_map(|m| m.keys().map(|k| k.0))
+    }
+
+    /// R9.5 (D18): a `wt-` note of a `held` item (in the index) whose wait is gone is marked
+    /// delivered, not sent; a cycle left with nothing owed ends. Nothing before Orca was first
+    /// read up. Core runs it before a doorbell job and a replay's last step.
+    pub(crate) fn drop_answered(&mut self, held: impl Fn(ItemId) -> bool) {
+        let Some(waits) = &self.waits else { return };
+        let held = &held;
+        let gone: Vec<(u32, ItemId, IdemKey, u16)> = self
+            .state
+            .keys
+            .iter()
+            .flat_map(|(&w, k)| {
+                k.notes.iter().flat_map(move |(&item, v)| {
+                    v.iter()
+                        .filter(move |n| {
+                            is_wait(&n.0) && !waits.contains_key(&(item, n.0)) && held(item)
+                        })
+                        .map(move |n| (w, item, n.0, n.1))
+                })
+            })
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        let mut ops = Vec::new();
+        for (w, item, k, g) in gone {
+            put(&mut self.state, &mut ops, Op::Ack { w, item, k, g });
+            let k = self.state.keys.get_mut(&w).expect("key of a note");
+            let mut owed = std::mem::take(&mut k.bell.owed);
+            owed.retain(|id| !k.is_delivered(id.item, &id.key, id.group));
+            k.bell.owed = owed;
+            if k.bell.since.is_some() && !k.bell.blind && k.bell.owed.is_empty() {
+                put(&mut self.state, &mut ops, Op::Quiet { w, at: None });
+            }
+        }
+        self.flush(&ops);
     }
 
     /// Sends `frame` to every `Streaming` stream that `wants` it; a closed or full one ends.
@@ -2039,7 +2189,7 @@ impl Watch {
         ops.clear();
         for (&w, k) in &self.state.keys {
             if board_now(k, m, index, e)
-                && for_key(k, m)
+                && for_key(k, m, &self.terms)
                 && !k.is_delivered(m.id.item, &m.id.key, m.id.group)
             {
                 ops.push(Op::Hit {

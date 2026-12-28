@@ -25,6 +25,8 @@ pub(crate) const NOTES: &str = "notes.jsonl";
 pub(crate) const CONSULTATIONS: &str = "consultations.jsonl";
 /// Expert assignment lines (it_6ecb454421 D1, D2): append-only, an older pernixd skips the file.
 pub(crate) const ITEM_EXPERTS: &str = "experts.jsonl";
+/// Start-blocked lines (wait-permission D14): append-only, keyed, a file an older pernixd skips.
+pub(crate) const ITEM_STARTS: &str = "starts.jsonl";
 pub(crate) const REVIEWS: &str = "reviews.jsonl";
 pub(crate) const QA: &str = "qa.jsonl";
 pub(crate) const SEAL: &str = "seal";

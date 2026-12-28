@@ -18,6 +18,7 @@ use crate::conn::{self, Conn, PROTOCOL};
 use crate::exit::Local;
 use crate::http::{self, Body, Chunked, Headers, Method};
 use crate::line;
+use crate::out::name;
 use crate::sig;
 use crate::spawn::{self, Prog};
 use crate::{Env, build};
@@ -47,12 +48,15 @@ Flags (checked before connecting; an error exits 2):
 Lines:
   <item> <kind> <key>/<group> by=<actor> [th=<thread> ]<summary>[ | read: <command>]
   <message> message|message-answer <message>/<group> by=human <summary> | read: pernix message show <message>
+  <item> wait <role> <kind> <terminal>: the person answers in the terminal
+  <item> start-blocked <role> <reason> <terminal>
   pernix: <state text>
   pernix: caught up         (--drain: everything missed is printed and acknowledged)
 
   <key>/<group> is the event identity: a line repeated after a kill between write and ack
   carries the same <item> <key>/<group>; drop repeats on it. <actor> is human, system or the
   agent handle (foreman: handle + *). th= on thread-open, thread-post, thread-state.
+  wait and start-blocked lines carry no <key>/<group> and no by=.
   changes-requested ends with ' | read: pernix item notes <item> <file>'.
   Summaries: CR, LF, TAB -> space, at most 200 chars.
 
@@ -302,6 +306,18 @@ struct Watch<'a> {
     outage: bool,
     /// A drain's `caught-up` frame arrived (design "Drain loop" 5).
     caught: bool,
+}
+
+/// The human line of an `ev` frame. A wait and a start-blocked op have their own lines
+/// (wait-permission D15, D17).
+fn ev_line(out: &mut Vec<u8>, e: &line::Event<'_>) {
+    match (&e.wait, &e.blocked) {
+        (Some(w), _) => line::wait(out, e.ident.item, &w.role, &w.kind, &name(&w.terminal)),
+        (None, Some(b)) => {
+            line::start_blocked(out, e.ident.item, &b.role, &b.reason, &name(&b.terminal));
+        }
+        (None, None) => line::event(out, e),
+    }
 }
 
 fn reason(e: &io::Error) -> String {
@@ -666,7 +682,7 @@ impl Watch<'_> {
                 if self.v.json {
                     line::splice(&mut self.lines, "event", data);
                 } else {
-                    line::event(&mut self.lines, &e);
+                    ev_line(&mut self.lines, &e);
                 }
                 self.ends.push(self.lines.len());
             }
@@ -960,6 +976,30 @@ mod tests {
         let e = o.validate(env).unwrap_err();
         assert!(e.starts_with(flag), "{e} should name {flag}");
         assert!(!e.contains('\n'), "one line: {e}");
+    }
+
+    /// wait-permission D15, D17: a wait and a start-blocked frame get their own lines.
+    #[test]
+    fn wait_and_start_blocked_frames_get_their_lines() {
+        let term = "term_00000000-0000-4000-8000-000000000001";
+        let wait = format!(
+            r#"{{"id":{{"item":"{IT}","key":"k_7a2f","group":0}},"actor":"system","kind":"wait","summary":"s","detail":{{"wait":{{"wait":{{"role":"expert","name":"reviewer","agent":"claude","kind":"sign-in","since":1798372440000,"terminal":"{term}"}}}}}}}}"#
+        );
+        let blocked = format!(
+            r#"{{"id":{{"item":"{IT}","key":"k_7a2e","group":0}},"actor":"system","kind":"start-blocked","summary":"s","detail":{{"op":{{"start-blocked":{{"role":"qa","agent":"claude","reason":"agent-trust-workspace","kind":"trust","terminal":"{term}"}}}}}}}}"#
+        );
+        let mut out = Vec::new();
+        for data in [wait, blocked] {
+            let e = line::decode_event(data.as_bytes()).unwrap();
+            ev_line(&mut out, &e);
+        }
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!(
+                "{IT} wait expert sign-in {term}: the person answers in the terminal\n\
+                 {IT} start-blocked qa agent-trust-workspace {term}\n"
+            )
+        );
     }
 
     #[test]
