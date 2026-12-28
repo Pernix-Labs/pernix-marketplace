@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { BoardEntry } from "../api/BoardEntry";
 import type { Status } from "../api/Status";
 import { columns, STATUSES } from "./order";
@@ -104,4 +104,19 @@ test("newest first reverses time order in every column but Draft and Planned (it
   expect(newest.get("done")).toEqual(["d2", "d1"]);
   for (const s of ["draft", "planned"] as const) expect(newest.get(s)).toEqual(oldest.get(s));
   expect(newest.get("planned")).toEqual(["p3", "p1", "p2"]);
+});
+
+test("no saved choice shows newest first; a saved oldest choice survives a reload", async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => saved.get(k) ?? null,
+    setItem: (k: string, v: string) => void saved.set(k, v),
+    removeItem: (k: string) => void saved.delete(k),
+  });
+  vi.resetModules();
+  expect((await import("./order")).newest.get()).toBe(true);
+  (await import("./order")).setNewest(false);
+  vi.resetModules();
+  expect((await import("./order")).newest.get()).toBe(false);
+  vi.unstubAllGlobals();
 });
