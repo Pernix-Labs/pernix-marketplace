@@ -27,8 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only on push to main: GitHub often has no macOS runner, and a PR waits on it (spike it_3ab7a9094d).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-24.04","macos-15","windows-2025"]') || fromJSON('["ubuntu-24.04","windows-2025"]') }}
+        # macOS runs in the macos job below.
+        os: [ubuntu-24.04, windows-2025]
     defaults:
       run:
         shell: bash
@@ -79,8 +79,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only on push to main: GitHub often has no macOS runner, and a PR waits on it (spike it_3ab7a9094d).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-24.04","macos-15","windows-2025"]') || fromJSON('["ubuntu-24.04","windows-2025"]') }}
+        # macOS runs in the macos job below.
+        os: [ubuntu-24.04, windows-2025]
     defaults:
       run:
         shell: bash
@@ -103,8 +103,7 @@ jobs:
       - run: pnpm run build
       # Linux leg may need `pnpm exec playwright install-deps chromium` (runner only) if the headless shell fails to launch; add it only if CI proves it.
       - run: pnpm run e2e:install
-      # Playwright picks half the cores: 1 worker on the 3-core macOS runner.
-      - run: pnpm run e2e ${{ matrix.os == 'macos-15' && '--workers=3' || '' }}
+      - run: pnpm run e2e
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -120,8 +119,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only on push to main: GitHub often has no macOS runner, and a PR waits on it (spike it_3ab7a9094d).
-        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-24.04","macos-15","windows-2025"]') || fromJSON('["ubuntu-24.04","windows-2025"]') }}
+        # macOS runs in the macos job below.
+        os: [ubuntu-24.04, windows-2025]
     defaults:
       run:
         shell: bash
@@ -151,5 +150,107 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: embed-test-results-${{ matrix.os }}
+          path: web/test-results
+          retention-days: 7
+  # cargo, web and embed for macOS in one job: GitHub is often short of Macs and cancels a job that
+  # gets none within 15 minutes (spike it_dc557671f0). Push to main only: a PR waits on no Mac
+  # (spike it_3ab7a9094d). Every step runs even after a failed one, so one failing part does not
+  # hide the others; each step name starts with its part.
+  macos:
+    name: macos (cargo, web, embed)
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 165
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: 'cargo: clippy'
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+          cargo clippy -p pernix-orca --all-targets --all-features --locked -- -D warnings
+          cargo clippy -p pernix-orca --lib --locked -- -D warnings
+          PERNIX_LIVE_SVC=1 cargo clippy -p pernix-svc --all-targets --locked -- -D warnings
+      - name: 'cargo: build fake-upload-pack'
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p pernix-store --features fake --bin fake-upload-pack
+      # The F8 alloc binaries run on Linux only.
+      - name: 'cargo: nextest'
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo nextest run --workspace --all-features --locked
+          -E 'not (binary_id(pernix-daemon::alloc) | binary_id(pernix-daemon::watch_alloc) | binary_id(pernix-daemon::idle_allocs) | binary_id(pernix-cli::alloc) | binary_id(pernix-store::alloc))'
+      - name: 'cargo: doc tests'
+        if: ${{ !cancelled() }}
+        run: cargo test --doc --workspace --all-features --locked
+      - name: 'cargo: nextest on default features'
+        if: ${{ !cancelled() }}
+        run: cargo nextest run -p pernix-model -p pernix-orca --locked
+      - name: 'cargo: soak'
+        if: ${{ !cancelled() }}
+        run: PERNIX_SOAK_CPU=1 cargo test -p pernix-daemon --test soak --locked -- --include-ignored --test-threads=1
+      - name: 'web: install'
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web install --frozen-lockfile
+      - name: 'web: typecheck'
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web run typecheck
+      - name: 'web: lint'
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web run lint
+      - name: 'web: test'
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web test
+      - name: 'web: build'
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web run build
+      - name: 'web: e2e install'
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web run e2e:install
+      # Playwright picks half the cores: 1 worker on the 3-core macOS runner.
+      - name: 'web: e2e'
+        id: web-e2e
+        if: ${{ !cancelled() }}
+        run: pnpm --dir web run e2e --workers=3
+      # Saved here: the embed e2e run below clears web/test-results.
+      - if: ${{ !cancelled() && steps.web-e2e.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-test-results-macos-15
+          path: web/test-results
+          retention-days: 7
+      - name: 'embed: build'
+        if: ${{ !cancelled() }}
+        run: |
+          PERNIX_WEB=require cargo build --locked -p pernix-daemon --example web_host
+          cargo build --locked -p pernix-cli --bin pernix
+          cargo build --locked -p pernix-orca --features fake --bin fake-orca
+          cargo build --locked -p pernix-store --features fake --bin fake-gh
+      - name: 'embed: e2e'
+        id: embed-e2e
+        if: ${{ !cancelled() }}
+        run: PERNIX_WEB_HOST=$PWD/target/debug/examples/web_host PERNIX_CLI=$PWD/target/debug/pernix pnpm --dir web run e2e:daemon
+      - if: ${{ !cancelled() && steps.embed-e2e.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: embed-test-results-macos-15
           path: web/test-results
           retention-days: 7

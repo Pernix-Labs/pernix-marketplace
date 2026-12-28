@@ -1,0 +1,39 @@
+name: Restart jobs that got no machine
+# GitHub cancels a job that gets no hosted machine within 15 minutes; macOS was short of machines
+# in December 2026 (spike it_dc557671f0). This restarts only those jobs, never a job that ran.
+on:
+  workflow_run:
+    workflows: [Build pipeline, Release]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  restart:
+    # Pushes only: Build pipeline on main, Release on its tag. At most 6 attempts in all.
+    if: >-
+      github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.event == 'push'
+      && (github.event.workflow_run.name == 'Release' || github.event.workflow_run.head_branch == 'main')
+      && github.event.workflow_run.run_attempt < 6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # No checkout: this job runs no code of the repo, only gh and jq on the run's job list.
+    steps:
+      - name: Restart when every job that did not succeed got no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          # true when at least one job was cancelled with 0 steps and every other job that did not
+          # succeed was cancelled with 0 steps or skipped. tests/unit/restart-workflow.test.mjs runs it.
+          DECIDE: 'map(select(.conclusion != "success")) as $bad | ($bad | map(select(.conclusion == "cancelled" and (.steps | length) == 0)) | length) > 0 and all($bad[]; (.conclusion == "cancelled" and (.steps | length) == 0) or .conclusion == "skipped")'
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]' > jobs.json
+          jq -r -s '.[] | select(.conclusion != "success") | "\(.conclusion) steps=\(.steps | length) \(.name)"' jobs.json
+          if [ "$(jq -s "$DECIDE" jobs.json)" = true ]; then
+            echo "Run $RUN attempt $ATTEMPT: only jobs without a machine; restarting them."
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"
+          else
+            echo "Run $RUN attempt $ATTEMPT: a job ran and failed, or nothing got no machine; no restart."
+          fi

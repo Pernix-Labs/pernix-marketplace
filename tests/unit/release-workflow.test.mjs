@@ -165,17 +165,17 @@ test('every cargo run is cargo xtask', () => {
   const cargo = runs().filter((r) => /\bcargo\b/.test(r))
   assert.ok(cargo.length >= 4)
   for (const r of cargo) {
-    assert.match(r, /^cargo xtask (tag-check|dist|sums|manifest) /, r)
+    assert.match(r, /^(for t in \$\{\{ matrix\.targets \}\}; do )?cargo xtask (tag-check|dist|sums|manifest) /, r)
   }
   for (const cmd of ['tag-check', 'dist', 'sums', 'manifest']) {
-    assert.ok(cargo.some((r) => r.startsWith(`cargo xtask ${cmd} `)), `missing ${cmd}`)
+    assert.ok(cargo.some((r) => r.includes(`cargo xtask ${cmd} `)), `missing ${cmd}`)
   }
   // Exception (embed-web R7.6): only the web job may run pnpm, exactly these two commands.
   assert.deepEqual(runs(jobs().get('web')), ['pnpm --dir web install --frozen-lockfile', 'pnpm --dir web run build'])
   for (const r of runs(rest)) assert.doesNotMatch(r, /\b(node|npm|npx|pnpm)\b/, r)
   // Anything else outside web is toolchain setup or the gh release step.
   for (const r of runs(rest).filter((r) => !/\bcargo\b/.test(r))) {
-    assert.match(r, /^(rustup toolchain install|rustup target add \$\{\{ matrix\.target \}\}|gh release create )/, r)
+    assert.match(r, /^(rustup toolchain install|rustup target add \$\{\{ matrix\.targets \}\}|gh release create )/, r)
   }
 })
 
@@ -244,20 +244,23 @@ test('checkout never persists credentials', () => {
   }
 })
 
-test('build matrix is exactly the six R1.3 targets', () => {
-  // DR1 runner map.
+test('build matrix is exactly the six R1.3 targets, both Apple targets in one macOS job', () => {
+  // DR1 runner map; one Apple job needs one Mac (it_5b3cd43645).
   const want = {
-    'aarch64-apple-darwin': 'macos-15',
-    'x86_64-apple-darwin': 'macos-15',
-    'x86_64-pc-windows-msvc': 'windows-2025',
-    'aarch64-pc-windows-msvc': 'windows-2025',
-    'x86_64-unknown-linux-musl': 'ubuntu-24.04',
-    'aarch64-unknown-linux-musl': 'ubuntu-24.04',
+    'apple-darwin': ['aarch64-apple-darwin x86_64-apple-darwin', 'macos-15'],
+    'x86_64-pc-windows-msvc': ['x86_64-pc-windows-msvc', 'windows-2025'],
+    'aarch64-pc-windows-msvc': ['aarch64-pc-windows-msvc', 'windows-2025'],
+    'x86_64-unknown-linux-musl': ['x86_64-unknown-linux-musl', 'ubuntu-24.04'],
+    'aarch64-unknown-linux-musl': ['aarch64-unknown-linux-musl', 'ubuntu-24.04'],
   }
-  const rows = jobs().get('build').filter((l) => /^\s*- \{ target:/.test(l))
-  const got = rows.map((l) => /^\s*- \{ target: (\S+), os: (\S+) \}$/.exec(l)).map((m) => (assert.ok(m), [m[1], m[2]]))
-  assert.equal(got.length, 6)
+  const rows = jobs().get('build').filter((l) => /^\s*- \{ /.test(l))
+  const got = rows
+    .map((l) => /^\s*- \{ name: (\S+), targets: ([a-z0-9_ -]+), os: (\S+) \}$/.exec(l))
+    .map((m) => (assert.ok(m), [m[1], [m[2], m[3]]]))
+  assert.equal(got.length, 5)
   assert.deepEqual(Object.fromEntries(got), want)
+  assert.equal(got.filter(([, [, os]]) => os.startsWith('macos')).length, 1)
+  assert.ok(jobs().get('build').includes('          name: dist-${{ matrix.name }}'))
 })
 
 test('publish needs every build via assemble', () => {
@@ -272,7 +275,7 @@ test('publish needs every build via assemble', () => {
 test('build downloads web-dist before xtask dist', () => {
   const b = jobs().get('build')
   const name = b.findIndex((l) => l.trim() === 'name: web-dist')
-  const dist = b.findIndex((l) => /^\s*- run: cargo xtask dist /.test(l))
+  const dist = b.findIndex((l) => /^\s*- run: for t in \$\{\{ matrix\.targets \}\}; do cargo xtask dist /.test(l))
   assert.ok(name > 0 && dist > name, 'web-dist download missing or after dist')
   assert.match(b[name - 2], /uses: actions\/download-artifact@/)
   assert.equal(b[name + 1].trim(), 'path: web/dist')
@@ -281,7 +284,7 @@ test('build downloads web-dist before xtask dist', () => {
 // Released binaries name their tag; `option_env!("PERNIX_BUILD")` falls back to "dev" (local builds only).
 test('xtask dist sets PERNIX_BUILD to the tag', () => {
   const b = jobs().get('build')
-  const dist = b.findIndex((l) => /^\s*- run: cargo xtask dist /.test(l))
+  const dist = b.findIndex((l) => /^\s*- run: for t in \$\{\{ matrix\.targets \}\}; do cargo xtask dist /.test(l))
   assert.ok(dist > 0)
   assert.equal(b[dist + 1].trim(), 'env:')
   assert.match(b[dist + 2].trim(), /^PERNIX_BUILD: \$\{\{ github\.ref_name \}\}( #.*)?$/)
