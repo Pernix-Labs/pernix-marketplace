@@ -256,7 +256,8 @@ export function SettingsPage() {
           <CardsPerColumn mobile={mobile} />
         </ul>
       </Group>
-      <Shortcuts />
+      {/* Phone: no keyboard to press them. Unmounting ends an open recording (Shortcuts cleanup). */}
+      {!mobile && <Shortcuts />}
       <Agents mobile={mobile} />
       <ExpertsPart mobile={mobile} />
       <ModelsPart mobile={mobile} />

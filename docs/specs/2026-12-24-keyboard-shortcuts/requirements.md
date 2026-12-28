@@ -119,6 +119,7 @@ Defaults:
 ### Requirement 5: Settings section
 
 1. Settings page SHALL have a new `Group` "Keyboard shortcuts" (id `px-set-keys`) after "Board", one row per action in table order (R1): action name, current shortcut label, Change, Reset. Shown on all layouts.
+   - Note 2026-12-28 (it_64b3da15c9): the phone layout (below 640 px) does not show this section, human, 2026-12-28: "Hide the keyboard shortcuts section from mobile (UI only)." The shortcuts, hints and saved choices work as before on the phone. Wider layouts keep the section as written above.
 2. WHEN user activates Change THEN row SHALL listen for the next key press and show "Press the new shortcut". Escape SHALL cancel and keep the old shortcut. Focus SHALL return to Change.
 3. WHEN pressed shortcut breaks R3.1 THEN row SHALL keep listening and say "Use Cmd and Shift or Option with a letter, number or Return." (macOS) or "Use Ctrl and Shift or Alt with a letter, number or Enter." (Windows/Linux).
 4. IF pressed shortcut belongs to another action THEN row SHALL refuse it, keep the old one, and say "Taken by <action>."
@@ -153,3 +154,4 @@ Defaults:
 - 2026-12-24: first draft.
 - 2026-12-24: Q1 ruled (New item `Mod+Shift+Enter`); nav defaults numbered in UI order per human, `⌥⌘<n>` on macOS, `Ctrl+Shift+<n>` on Windows/Linux; Linux added as target; refused list adds `Cmd+Option+8`.
 - 2026-12-24: shortcuts and hints now work in text fields (foreman notes #1, #2); added AltGr, leave-guard and submit guards R2.6–R2.8.
+- 2026-12-28 (it_64b3da15c9): R5.1 dated note added; the phone layout hides the Keyboard shortcuts section.
