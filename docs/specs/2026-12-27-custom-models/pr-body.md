@@ -39,20 +39,51 @@ Foreman ruling: v0.0.29 ships with protocol 13 before this item merges, and a 13
 
 - Windows: a start is refused when the name cannot be quoted. Covered by code only, no Windows run.
 - Antigravity idle-wait note has no test.
-- Gate at the spec head, failing tests (not fixed in this task):
-  - `pernix-cli` `tests/alloc.rs` `clap_parse_largest_form`: 2045 allocations, budget 2024. Failed twice.
-  - `pernix-cli` `tests/parity.rs`: `every_cli_route_has_a_form` (the three `/api/settings/models` routes have no command), `clap_leaves_match_forms` (`settings models` has no FORMS row), `stop_route_covered_by_daemon_stop_svc_row` (80 against 77). Failed twice.
-  - `pernix-daemon` `tests/agents.rs` `matrix_read_returns_all_entries`: the matrix JSON has the new `saved` and `own` fields the test does not expect. Failed twice.
-  - Web e2e `ai-help.spec.ts:48` (desktop and mobile), `experts.spec.ts:625` (desktop and mobile), `foreman.spec.ts:92` (desktop and mobile): fail twice.
-  - Web e2e `messages.spec.ts:111` (mobile): failed once, passed on rerun. Random.
+- Full gate green at f8a18b6c1. The fixes are listed under Fixed during the final gate.
+- Random: `messages.spec.ts:111` (mobile) failed once in an earlier run, passed on rerun, and did not fail in the final run.
 
 ## Z1 old release check
 
-Placeholder: the coordinator pastes the Z1 report here.
+Run on head 480b7f86 with throwaway tests in scratch copies of the branch and of tag v0.0.28 (v0.0.29 is not tagged yet). The full record is `built/z1-report.md`.
+
+1. The branch build wrote own names through its CLI into a scratch repo and data dir: 27 commands, all exit 0. The names were OpenCode `openai/gpt-6-luna` and `lmstudio/google/gemma-4-26b-a4b`, Codex `gpt-6-luna` and Antigravity `gemini-helium`. They reached items, roles, experts, AI help and settings.
+2. The v0.0.28 build opened that repo and data dir, read everything and made one title edit.
+3. The branch build opened the result again.
+
+Result on v0.0.28:
+
+- All reads exit 0. There is no Corrupt or Unreadable error, and the unreadable list is empty.
+- Names outside the old grammar (those with `/`) show as `px-` codes. Plain names show as names.
+- The title edit changed only the item title line, its revision and one history line. The `px-` lines, the expert files, the model dictionary and `settings.json` stayed byte-identical.
+- After the title edit, the branch build read every name back: 17 commands, all exit 0, and no `px-` code in any output.
+
+Not covered: DAG picks, actor model, start-requested history and consultations, since they need a start. A global settings write by v0.0.28 is also not covered, because its only write was in the repo and it has no global expert or AI help forms.
 
 ## After the release (foreman)
 
-Placeholder: the foreman fills this in after the release.
+Run these on the installed release with a real Orca. `<m>` is an OpenCode model that `opencode models --standalone` lists.
+
+1. Role start: `pernix role start <item> <role> --spec-file <brief> --use-agent opencode --use-model <m>`, where `<role>` is product, architect, teamlead or qa. Expected: exit 0 and `started <role> for <item>: opencode <m>`. The worker runs on `<m>`.
+2. Expert ask: `pernix expert ask "<expert>" --item <item> "<question>"` for an expert set to agent `opencode` with model `<m>`. Expected: exit 0 and the expert answers. The OpenCode check runs in the worktree folder (fixed in 965eeb8f7, see below).
+3. Spike start: `pernix item start <spike>` for a Spike with agent `opencode` and a model that `opencode models --standalone` does not list, for example `<m>` with one letter added. Expected: refused before any worktree or terminal is created, with `OpenCode does not list model <name>. Check the name: opencode models`.
+4. Saved name: `pernix settings models add opencode <m>`. Expected: exit 0 and `opencode  <m>`. `pernix agents` then marks `<m>` as `(saved)`, and a role start with `--use-model <m>` starts as in step 1.
+
+Replay: the foreman replays the recorded Orca calls in `built/z2-calls.md` before the verdict. The record covers an OpenCode role start and a first and follow-up expert ask, taken with a fake Orca at head 035bb3a1f. The expert ask part predates 965eeb8f7, so its first ask shows the old worktree id bug.
+
+## Fixed during the final gate
+
+- 965eeb8f7: the expert ask OpenCode check ran in the Orca worktree id (`<repoId>::<path>`), which is not a folder, so a start with an OpenCode expert model failed before any Orca call. The check now runs in the worktree root that ask already resolved. The expert_ask test lists the model from a fake opencode and asserts the check ran in the repo folder.
+- c66fe5e9f, the other gate fixes:
+  - CLI: saved-model routes in the forms table. Settings args are deferred to keep the alloc clap parse budget (`clap_parse_largest_form`).
+  - Parity: route count 80, with the three `/api/settings/models` routes.
+  - Daemon agents test: the matrix view carries own and saved names.
+  - E2e: Codex takes own names, and the Models section waits on the agent list. The ai-help, experts and foreman specs follow D15, D16 and D18.
+
+## Notes
+
+- Saved names of an agent this build does not know are dropped from settings on the next save (the engine's settings save, `own_models`).
+- `settings models rm` for an agent without a row exits 0 and changes nothing.
+- On main, `crates/pernix-rules/src/project.rs:166` orders project events by (at, random id). Two edits of one expert in the same millisecond can apply in the wrong order. This dates from #40 and is not part of this item.
 
 ## Rulings after design approval
 
