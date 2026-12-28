@@ -446,6 +446,7 @@ Environment notes:
 
 - **N2 rework spec order.** The rework spec puts `STANDARDS` before the `REWORK <n>` block (old `dag-event.sh` parity). R6.5 says standards end every spec.
 - **too-large plan refusal.** A plan over 1 MiB refuses `too-large` without naming the coord count (design "Data Models").
+  - 2026-12-28 (it_07c4c879c4): since it_088b21836c the limit is `PLAN_MAX` (`crates/pernix-api/src/dag.rs`), 10 MiB, the CLI read cap. The refusal names the plan size, the limit and what repeats in every task.
 - **DD1 / DQ2.** Watch line grammar `<id> dag <key>/<group> by=<actor> <coord> <change>`.
 - **DD2 / DQ4.** Override records a grant, then C resends the reject to mint the rework.
 - **DD3.** New Orca calls in `crates/pernix-cli/src/orca_write.rs` (task verbs) and `orca_worker.rs` (dispose verbs).
