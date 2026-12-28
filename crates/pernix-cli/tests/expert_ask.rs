@@ -1958,14 +1958,42 @@ fn new_agents_ask_and_follow_up() {
         &mut w.d,
         &w.fakes,
         &["claude", "codex", "opencode", "antigravity"],
-        &["opus-5.5", "sonnet-5.5"],
+        &["opus-5.5", "sonnet-5.5", "anthropic/opus-5.5"],
     );
+    // OpenCode lists its models first, in the asker's worktree root (a real folder), never in the
+    // Orca worktree id.
+    common::fakes(&w.fakes, &["opencode"]);
+    std::fs::write(
+        w.fakes.join("opencode.script"),
+        "models --standalone\t0\tanthropic/opus-5.5\n",
+    )
+    .expect("opencode.script");
+    // OpenCode runs last: after its model is set, a later agent edit did not apply in this test.
     for (agent, start) in [
         ("codex", "codex -c 'developer_instructions="),
-        ("opencode", "OPENCODE_CONFIG_CONTENT="),
         ("antigravity", "agy --add-dir "),
+        ("opencode", "OPENCODE_CONFIG_CONTENT="),
     ] {
-        set_agent(&w, agent);
+        // OpenCode takes `<provider>/<model>`: one edit sets its agent and model.
+        if agent == "opencode" {
+            let o = w.run(
+                &w.foreman(),
+                &[
+                    "expert",
+                    "edit",
+                    NAME,
+                    "--agent",
+                    agent,
+                    "--model",
+                    "anthropic/opus-5.5",
+                    "--project",
+                    KEY,
+                ],
+            );
+            assert_eq!(code(&o), Some(0), "{}", dump(&o));
+        } else {
+            set_agent(&w, agent);
+        }
         w.script(&turn(
             &w,
             &[
@@ -1978,6 +2006,17 @@ fn new_agents_ask_and_follow_up() {
         assert_eq!(code(&o), Some(0), "{agent}: {}", dump(&o));
         let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
         assert_eq!(advice(&o)["answer"], "Use a partial index.", "{agent}");
+        if agent == "opencode" {
+            let fake = common::calls(&w.fakes);
+            let lists: Vec<&Value> = fake.iter().filter(|c| c["prog"] == "opencode").collect();
+            let main = std::fs::canonicalize(&w.main).expect("main");
+            assert_eq!(lists.len(), 1, "{fake:#?}");
+            assert_eq!(
+                lists[0]["cwd"].as_str().map(Path::new),
+                Some(main.as_path()),
+                "{fake:#?}"
+            );
+        }
         let calls = w.calls();
         let create = calls
             .iter()

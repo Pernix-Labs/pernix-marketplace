@@ -244,7 +244,7 @@ pub(crate) fn ask(
                 .model
                 .filter(|_| start.agent.agent.as_str() == "opencode")
             {
-                crate::opencode_check::listed(m.as_str(), Path::new(wt), env).map_err(|e| {
+                crate::opencode_check::listed(m.as_str(), &top, env).map_err(|e| {
                     let _ = writeln!(err, "{e}");
                     Code::Unavailable.code()
                 })?;
