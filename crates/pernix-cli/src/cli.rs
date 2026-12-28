@@ -837,6 +837,8 @@ pub enum LimitSet {
 }
 
 #[derive(Debug, Subcommand)]
+// Builds each settings form's args only when it runs: every parse pays for the whole tree (alloc budget).
+#[command(defer = true)]
 pub enum Settings {
     /// Auto Merge default of Spec and Task items set to Use default; on or off sets it (human only).
     /// GET|PUT /api/settings/auto-merge

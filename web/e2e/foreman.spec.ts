@@ -71,7 +71,7 @@ test("the item button on a waiting start request does the same", async ({ fake, 
 async function holdLateParts(page: Page, fake: Fake) {
   let open = () => {};
   const gate = new Promise<void>((ok) => (open = ok));
-  await page.route(/\/assets\/(RoleDefaults|Experts)-[^/]+\.js$/, async (r) => {
+  await page.route(/\/assets\/(RoleDefaults|Experts|OwnModels)-[^/]+\.js$/, async (r) => {
     await gate;
     await r.continue();
   });
@@ -132,7 +132,8 @@ test("the card stays in view and focused while Settings is still loading", async
   await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
   releaseLate();
   await expect(page.getByRole("button", { name: "Change AI help agent" })).toBeVisible();
-  await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(1);
+  // The card's agent list and the Models section (custom-models D15) both wait on the agent list.
+  await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(2);
   releaseAgents();
   await settled(page);
   await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);

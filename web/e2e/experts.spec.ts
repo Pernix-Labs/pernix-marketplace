@@ -622,11 +622,16 @@ test("New expert offers the four agents experts run on", async ({ fake, page }) 
   ]);
 });
 
-test("Codex is saved without a model, and its locked fields stay side by side and fit", async ({
+test("an agent with no models is saved without one, and its locked fields stay side by side and fit", async ({
   fake,
   page,
 }, testInfo) => {
-  fake.onAgents(() => ({ status: 200, body: expertMatrix() }));
+  // Codex, OpenCode and Antigravity take own names (custom-models D16): Claude with no models keeps the locked fields.
+  const [claude, ...rest] = expertMatrix().agents;
+  fake.onAgents(() => ({
+    status: 200,
+    body: { ...expertMatrix(), agents: [{ ...claude, models: [] }, ...rest] },
+  }));
   seed(fake, []);
   await open(page, fake);
   await group(page).getByRole("button", { name: "New expert", exact: true }).click();
@@ -634,16 +639,18 @@ test("Codex is saved without a model, and its locked fields stay side by side an
   await dialog.getByLabel("Name", { exact: true }).fill("Schema Advisor");
   await dialog.getByLabel("Ask it about").fill("Ask it about schemas");
   await dialog.getByLabel("Instructions", { exact: true }).fill("You review schemas.");
-  await dialog.getByLabel("Agent", { exact: true }).click();
-  await page
-    .getByRole("menuitemradio")
-    .filter({ hasText: /^Codex/ })
-    .click();
+  // The form starts on the default expert entry: away and back clears its model and effort.
+  for (const name of [/^Codex/, /^Claude/]) {
+    await dialog.getByLabel("Agent", { exact: true }).click();
+    await page.getByRole("menuitemradio").filter({ hasText: name }).click();
+  }
   const field = (k: string) => dialog.locator(`[data-field="${k}"]`);
   // The locked texts are read-only input values, and one helper line sits below the fields.
   await expect(field("model").locator("input")).toHaveValue(NONE_OFFERED);
   await expect(field("effort").locator("input")).toHaveValue(NONE_OFFERED);
-  await expect(dialog.locator(".px-pickers__helper")).toHaveText("Orca lists no models for Codex.");
+  await expect(dialog.locator(".px-pickers__helper")).toHaveText(
+    "Orca lists no models for Claude.",
+  );
   const [agent, model, effort, helper] = await Promise.all([
     ...["agent", "model", "effort"].map((k) => field(k).boundingBox()),
     dialog.locator(".px-pickers__helper").boundingBox(),
@@ -678,7 +685,7 @@ test("Codex is saved without a model, and its locked fields stay side by side an
       name: "Schema Advisor",
       description: "Ask it about schemas",
       instructions: "You review schemas.",
-      agent: { agent: "codex", model: null, effort: null },
+      agent: { agent: "claude", model: null, effort: null },
     },
   ]);
 });
