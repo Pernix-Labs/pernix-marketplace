@@ -734,7 +734,7 @@ fn generated_types_additive() {
         ),
         (
             "EventKind.ts",
-            r#" | "dag" | "consultation" | "item-experts" | "start-blocked" | "wait";"#,
+            r#" | "dag" | "consultation" | "item-experts" | "start-blocked" | "wait" | "waits";"#,
         ),
         (
             "CmdTag.ts",

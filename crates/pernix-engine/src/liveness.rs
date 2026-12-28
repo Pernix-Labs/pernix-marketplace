@@ -117,12 +117,14 @@ fn grace_end(started: Millis) -> Millis {
     Millis(started.0.saturating_add(HEARTBEAT_GRACE))
 }
 
-/// Liveness joins only on a publish whose terminals, workers or agents rows changed (R6.8).
+/// Liveness joins only on a publish whose terminals, workers, agents or runs rows changed
+/// (R6.8); runs place a run worker's wait (wait-permission D5).
 pub fn joins(prev: &Published, next: &Published) -> bool {
     let (a, b) = (&prev.snap, &next.snap);
     !Arc::ptr_eq(&a.terminals.rows, &b.terminals.rows)
         || !Arc::ptr_eq(&a.workers.rows, &b.workers.rows)
         || !Arc::ptr_eq(&a.agents.rows, &b.agents.rows)
+        || !Arc::ptr_eq(&a.runs.rows, &b.runs.rows)
 }
 
 /// D5 dispatch strings; unknown strings are no observation.

@@ -468,11 +468,17 @@ fn joins_only_on_input_changes() {
     let mut same = p.clone();
     same.state = down();
     assert!(!joins(&p, &same));
-    for s in [Sections::TERMINALS, Sections::WORKERS, Sections::AGENTS] {
+    for s in [
+        Sections::TERMINALS,
+        Sections::WORKERS,
+        Sections::AGENTS,
+        Sections::RUNS,
+    ] {
         let mut snap = (*p.snap).clone();
         match s {
             Sections::TERMINALS => snap.terminals.rows = Arc::from(vec![]),
             Sections::WORKERS => snap.workers.rows = Arc::from(vec![]),
+            Sections::RUNS => snap.runs.rows = Arc::from(vec![]),
             _ => snap.agents.rows = Arc::from(vec![]),
         }
         let mut next = p.clone();
@@ -878,8 +884,11 @@ fn observations_write_nothing() {
             tree(&env.s.root, &mut files);
             files.retain(|f| f.0 != journal);
             let e = core.index().get(core.index().index(id).unwrap()).clone();
+            // A `waits` frame tells open pages to reread; it is no write.
             let log = match core.log().since(core.log().boot(), 0) {
-                pernix_engine::events::Since::Replay(it) => it.count(),
+                pernix_engine::events::Since::Replay(it) => it
+                    .filter(|e| ev(&e.frame).is_none_or(|v| v["kind"] != "waits"))
+                    .count(),
                 pernix_engine::events::Since::Resync => 0,
             };
             (files, e.status, e.rev, e.wrote, log)
@@ -912,8 +921,9 @@ fn observations_write_nothing() {
             "an answered wait then a failure wrote"
         );
     }
-    // The same wait on two ticks, then the dispatch fails: one start-blocked line (D13).
-    {
+    // The same wait on two ticks, then the dispatch fails: one start-blocked line (D13), its
+    // reason `failed` also when only `outcome` says so (review DATA-1).
+    for (status, outcome) in [("failed", None), ("dispatched", Some("failed"))] {
         let env = Env::new();
         let mut core = env.core();
         started(&mut core, "a", 1, H1);
@@ -927,19 +937,16 @@ fn observations_write_nothing() {
             ));
         }
         let mut w = worker(&d(1), Some(H1));
-        w.dispatch_status = Some("failed".into());
+        w.dispatch_status = Some(status.into());
+        w.outcome = outcome.map(Into::into);
         core.observe_orca(&live(waiting, vec![w], vec![]));
-        let mut files = Vec::new();
-        tree(&env.s.root, &mut files);
-        let lines: usize = files
-            .iter()
-            .filter(|f| f.0.ends_with("starts.jsonl"))
-            .map(|f| f.1.split(|&b| b == b'\n').filter(|l| !l.is_empty()).count())
-            .sum();
+        let lines = start_lines(&env);
         assert_eq!(
-            lines, 1,
+            lines.len(),
+            1,
             "a wait seen on two ticks then a failure wrote no line"
         );
+        assert_eq!(lines[0]["reason"], "failed", "{status}");
     }
     // A failed dispatch never seen waiting writes nothing (wait-permission D13).
     let env = Env::new();
@@ -982,6 +989,101 @@ fn observations_write_nothing() {
         &std::fs::read(&journal).unwrap(),
         &[key_of(&core, H1)],
     );
+}
+
+/// The lines of every `starts.jsonl` under the scratch root.
+fn start_lines(env: &Env) -> Vec<Value> {
+    let mut files = Vec::new();
+    tree(&env.s.root, &mut files);
+    files
+        .iter()
+        .filter(|f| f.0.ends_with("starts.jsonl"))
+        .flat_map(|f| f.1.split(|&b| b == b'\n').filter(|l| !l.is_empty()))
+        .map(|l| serde_json::from_slice(l).unwrap())
+        .collect()
+}
+
+/// UI `waits` frames of `id` in the event ring.
+fn ui_waits(core: &Core, id: ItemId) -> usize {
+    match core.log().since(core.log().boot(), 0) {
+        pernix_engine::events::Since::Replay(it) => it
+            .filter_map(|e| ev(&e.frame))
+            .filter(|v| v["kind"] == "waits" && v["detail"]["waits"]["item"] == id.to_string())
+            .count(),
+        pernix_engine::events::Since::Resync => 0,
+    }
+}
+
+/// Review API-1, API-2 (R1.1, R3.1, R3.2): a wait that appears or clears tells open pages; an
+/// assignment ended by a command drops its wait at once, with no Orca change.
+#[test]
+fn waits_reach_pages_and_end_with_the_assignment() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let pane = "tab1:leaf1";
+    let orca = |blocked| {
+        live(
+            vec![term(H1, pane, "pty1", Some(NOW))],
+            vec![],
+            vec![agent_row(pane, "idle", blocked)],
+        )
+    };
+    core.observe_orca(&orca(Some(true)));
+    assert_eq!(ui_waits(&core, id), 1, "a new wait");
+    core.observe_orca(&orca(None));
+    assert_eq!(ui_waits(&core, id), 2, "an answered wait");
+    core.observe_orca(&orca(Some(true)));
+    assert!(item(&mut core, id)["waits"].is_array());
+    assert!(board_entry(&core, id).get("wait").is_some());
+    let fm = Actor::Agent(agent_actor(H3, true));
+    let end = CommandKind::EndAssignment {
+        reason: EndReason::Failed,
+        cause: Some("gone".into()),
+    };
+    run(&mut core, id, "end", end, &fm);
+    assert_eq!(item(&mut core, id).get("waits"), None);
+    assert_eq!(board_entry(&core, id).get("wait"), None);
+    assert_eq!(flag(&core, id, FlagKind::WaitingHuman), None);
+    assert_eq!(ui_waits(&core, id), 4, "the ended assignment's wait");
+}
+
+/// Review DATA-4 (R4.1): a start-blocked line a store error kept out is written on a later join.
+#[test]
+fn start_line_retried_after_a_store_error() {
+    let env = Env::new();
+    let mut core = env.core();
+    let id = started(&mut core, "a", 1, H1);
+    let pane = "tab1:leaf1";
+    let waiting = vec![term(H1, pane, "pty1", Some(NOW))];
+    for _ in 0..2 {
+        core.observe_orca(&live(
+            waiting.clone(),
+            vec![worker(&d(1), Some(H1))],
+            vec![agent_row(pane, "idle", Some(true))],
+        ));
+    }
+    // A directory in the file's place makes the append fail.
+    let mut files = Vec::new();
+    tree(&env.s.root, &mut files);
+    let dir = files
+        .iter()
+        .map(|f| &f.0)
+        .find(|p| p.ends_with("history.jsonl") && p.to_string_lossy().contains(&id.to_string()))
+        .unwrap()
+        .with_file_name("starts.jsonl");
+    std::fs::create_dir(&dir).unwrap();
+    let failed = |n: i64| {
+        let mut w = worker(&d(1), Some(H1));
+        w.dispatch_status = Some("failed".into());
+        w.observed_at = Some(n);
+        live(waiting.clone(), vec![w], vec![])
+    };
+    core.observe_orca(&failed(1));
+    std::fs::remove_dir(&dir).unwrap();
+    assert!(start_lines(&env).is_empty());
+    core.observe_orca(&failed(2));
+    assert_eq!(start_lines(&env).len(), 1, "the line was not retried");
 }
 
 #[test]

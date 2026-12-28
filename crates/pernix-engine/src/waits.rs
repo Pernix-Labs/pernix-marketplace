@@ -202,6 +202,11 @@ impl Waits {
         self.by_item.get(&id).map_or(&[], Vec::as_slice)
     }
 
+    /// Items with at least one wait.
+    pub fn items(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.by_item.keys().copied()
+    }
+
     /// Since of `id`'s oldest non-expert wait (D9); experts keep `expert_waiting` (R5.4).
     pub fn agent_waiting(&self, id: ItemId) -> Option<Millis> {
         self.of(id)
@@ -209,6 +214,27 @@ impl Waits {
             .filter(|w| w.wait.role != WaitRole::Expert)
             .map(|w| w.wait.since)
             .min()
+    }
+
+    /// Drops `id`'s waits whose agent ended since the last join (R3.2): an expert wait whose
+    /// turn is no longer open, any other wait when the item has no open assignment.
+    /// Returns whether a wait was dropped.
+    pub fn prune(&mut self, id: ItemId, open: bool, consults: &Consults) -> bool {
+        let Some(v) = self.by_item.get_mut(&id) else {
+            return false;
+        };
+        let n = v.len();
+        v.retain(|w| match w.wait.role {
+            WaitRole::Expert => consults
+                .open_turns()
+                .any(|t| t.item == id && key(id, &t.id.to_string(), w.wait.since) == w.key),
+            _ => open,
+        });
+        let dropped = v.len() != n;
+        if v.is_empty() {
+            self.by_item.remove(&id);
+        }
+        dropped
     }
 
     /// Recomputes every item's waits from `p`; returns items whose list changed. Orca down or

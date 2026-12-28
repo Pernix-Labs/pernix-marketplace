@@ -1802,6 +1802,7 @@ impl Core {
         now: Millis,
     ) {
         note_open(&mut self.open, item);
+        self.prune_waits(item.id, now);
         self.note_assignees();
         self.note_pause_audience();
         let board = IndexBoard {
@@ -3908,7 +3909,23 @@ impl Core {
             if self.expert_lines_fresh(slot, id) {
                 self.log.item_experts(id, now);
             }
-            self.start_lines.remove(&id); // a merge may bring another computer's lines
+            // Start-blocked lines a merge brought in reach streams like a local one (D15). An
+            // uncached item was read by no page or watch since this pernixd started: no event.
+            let old = self.start_lines.remove(&id);
+            if let Some(lines) = self.repos[slot]
+                .repo
+                .as_mut()
+                .and_then(|r| r.start_blocks(id).ok())
+            {
+                if let Some(old) = old {
+                    let mut with = item.clone();
+                    for l in lines.iter().filter(|l| old.iter().all(|o| o.key != l.key)) {
+                        fold_start(&mut with, l);
+                        self.append(&with, with.history.len() - 1);
+                    }
+                }
+                self.start_lines.insert(id, lines);
+            }
             let known: &[u64] = self.derived.get(&id).map_or(&[], |d| &d.seen);
             unseen(&item, known, &mut fresh);
             self.watch.reopen(&item, &fresh);
@@ -4300,6 +4317,7 @@ impl Core {
 
     /// Flags of `id` recomputed after its observations changed.
     pub(crate) fn reflag(&mut self, id: ItemId, now: Millis) {
+        self.prune_waits(id, now);
         let Ok((_, item)) = self.load(id) else {
             return;
         };
@@ -4333,6 +4351,15 @@ impl Core {
         }
     }
 
+    /// Drops `id`'s waits of an assignment or expert turn that ended by a command or a merge,
+    /// before the next Orca change (R3.2); an open page hears of it.
+    fn prune_waits(&mut self, id: ItemId, now: Millis) {
+        let open = self.open.iter().any(|o| o.item == id);
+        if self.waits.prune(id, open, &self.consults) {
+            self.log.waits(id, now);
+        }
+    }
+
     /// Liveness join (R6, C5) for a publish that `liveness::joins`: one pass over open
     /// assignments, flags recomputed only for items whose observations changed. A dead worker
     /// becomes a durable `attention` note per watcher key (doorbell DB6); a gone terminal also
@@ -4349,18 +4376,37 @@ impl Core {
             &self.cfg.data.0,
             now,
         );
+        // An open page rereads the item and board (R1.1, R3.1).
+        for &id in &waited {
+            self.log.waits(id, now);
+        }
         // A new `wt-` key: one foreman line (D17). Orca down keeps the last waits (R3.3).
         if !matches!(
             p.state,
             pernix_orca::OrcaState::Unavailable { .. } | pernix_orca::OrcaState::Unsupported { .. }
         ) {
-            let (waits, boot) = (&self.waits, self.log.boot());
-            let frames = waited.iter().map(|&id| {
-                let v = waits.of(id).iter();
-                let v = v.map(|w| crate::watch::wait_frame(boot, id, w.key, &w.wait, now));
-                (id, v.collect())
-            });
-            self.watch.waits(&self.index, frames);
+            // The foreman's set (and the drop of answered notes, R9.5) waits for a complete
+            // join: workers, runs and agents read and every repo open; its first set holds
+            // every wait, not only the changed ones.
+            let ages = p.ages(p.at);
+            use pernix_orca::snapshot::Sections;
+            let read = [Sections::WORKERS, Sections::RUNS, Sections::AGENTS]
+                .iter()
+                .all(|s| ages.iter().any(|a| a.0 == *s && a.2.is_some()));
+            if read && self.all_open() {
+                let items: Vec<ItemId> = if self.watch.waits_known() {
+                    waited.clone()
+                } else {
+                    self.waits.items().collect()
+                };
+                let (waits, boot) = (&self.waits, self.log.boot());
+                let frames = items.iter().map(|&id| {
+                    let v = waits.of(id).iter();
+                    let v = v.map(|w| crate::watch::wait_frame(boot, id, w.key, &w.wait, now));
+                    (id, v.collect())
+                });
+                self.watch.waits(&self.index, frames);
+            }
             self.failed_waits(p, &waited, now);
         }
         for &id in changed
@@ -4433,10 +4479,8 @@ impl Core {
                 continue;
             };
             match liveness::dispatch_health(r) {
-                Some(pernix_model::DispatchHealth::Failed) => {
-                    let reason = r.dispatch_status.as_deref().unwrap_or("failed");
-                    failed.push((d, id, w, Box::<str>::from(reason)));
-                }
+                // `Failed` means `dispatchStatus` or `outcome` is `failed` (D5), never another word.
+                Some(pernix_model::DispatchHealth::Failed) => failed.push((d, id, w)),
                 None if r.dispatch_status.as_deref() != Some("completed")
                     && waiting.contains_key(&d) =>
                 {
@@ -4445,18 +4489,21 @@ impl Core {
                 _ => {}
             }
         }
-        for (d, id, w, reason) in failed {
+        for (d, id, w) in failed {
             let line = pernix_model::StartBlockedLine {
                 key: start_key(id, d.as_str()),
                 at: now,
                 role: w.role,
                 agent: w.agent,
                 dispatch: Some(d),
-                reason,
+                reason: "failed".into(),
                 kind: w.kind,
                 terminal: w.terminal,
             };
-            self.start_block(id, line, now);
+            // Not written: the next join tries again; the key keeps it to one line (R4.1).
+            if self.start_block(id, line, now) {
+                self.last_wait.insert(d, (id, w));
+            }
         }
     }
 
@@ -4498,30 +4545,42 @@ impl Core {
 
     /// Appends `line` to `id`'s `starts.jsonl` and sends it as one item event to UI streams and
     /// watchers (D15). A key already there, a sealed item or a refused write sends nothing (R4.5).
-    fn start_block(&mut self, id: ItemId, line: pernix_model::StartBlockedLine, now: Millis) {
-        let Ok((slot, mut item)) = load_from(&mut self.repos, &self.index, &self.src, id) else {
-            return;
+    /// Returns true when the line was not written for an error a later try may not meet.
+    fn start_block(
+        &mut self,
+        id: ItemId,
+        line: pernix_model::StartBlockedLine,
+        now: Millis,
+    ) -> bool {
+        let Some(ix) = self.index.index(id) else {
+            return false;
         };
+        // The cached lines first: a known key loads nothing (repeated joins of a failed wait).
+        let slot = self.src[usize::from(self.index.source(ix))];
         if cached_starts(&mut self.repos, &mut self.start_lines, slot, id)
             .iter()
             .any(|l| l.key == line.key)
         {
-            return;
+            return false;
         }
+        let Ok((slot, mut item)) = load_from(&mut self.repos, &self.index, &self.src, id) else {
+            return true;
+        };
         let Some(repo) = self.repos[slot].repo.as_mut() else {
-            return;
+            return true;
         };
         match repo.append_start_block(id, &line, now) {
             Ok(()) => {}
-            Err(StoreError::Sealed { .. }) => return,
+            Err(StoreError::Sealed { .. } | StoreError::NotOwnItem { .. }) => return false,
             Err(e) => {
                 eprintln!("pernixd: start-blocked line of {id} not written: {e:?}");
-                return;
+                return true;
             }
         }
         fold_start(&mut item, &line);
         self.start_lines.entry(id).or_default().push(line);
         self.append(&item, item.history.len() - 1);
+        false
     }
 
     /// Derived flags of `id` plus those due by now: no-heartbeat (R6.5), agent-unreachable and

@@ -2779,6 +2779,11 @@ fn no_resume_owed_after_heard_resume() {
 
 /// Orca: the foreman's run, and `PZ_A` waiting since `since` on its own pane (`None`: answered).
 fn wt_orca(core: &mut Core, since: Option<i64>) {
+    wt_orca_read(core, since, true);
+}
+
+/// `wt_orca`; `agents_read` false: the agents section was never read yet.
+fn wt_orca_read(core: &mut Core, since: Option<i64>, agents_read: bool) {
     let rows = [PZ_FM, PZ_A].map(|t| term(t, t, t, "wt")).to_vec();
     let runs = vec![Run {
         id: "run_f0".into(),
@@ -2831,7 +2836,14 @@ fn wt_orca(core: &mut Core, since: Option<i64>) {
             last_read: now,
         },
         paths: std::array::from_fn(|i| (order[i], pernix_orca::Path::Socket)),
-        fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(now))),
+        fresh: Arc::new(std::array::from_fn(|i| {
+            let unread = !agents_read && order[i] == Sections::AGENTS;
+            AtomicU64::new(if unread {
+                pernix_engine::orca::NEVER
+            } else {
+                now
+            })
+        })),
         terms: Arc::clone(&terms),
         at: now,
         endpoint: None,
@@ -2932,6 +2944,37 @@ fn same_wait_twice_owes_once() {
             .any(|f| f.0 == "ev" && f.1["kind"] == "wait")
     );
     assert!(wt_owed(&core).is_empty());
+}
+
+/// R9.1 (review DATA-3): after a restart, a join before Orca's agents were read is no proof
+/// that a question was answered: its line stays owed and drains once the wait is seen.
+#[test]
+fn pending_wait_kept_until_agents_read() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    pz_assigned(&mut core, "c1", "proj", PZ_A);
+    wt_orca(&mut core, None);
+    assert!(wt_drain(&mut core).is_empty());
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    assert_eq!(wt_owed(&core).len(), 1);
+    drop(core);
+    let mut core = env.core(&main, "data", "alice");
+    env.tick();
+    wt_orca_read(&mut core, None, false);
+    assert!(wt_drain(&mut core).is_empty());
+    let w = key_of_handle(&core, PZ_FM).unwrap();
+    let notes = &core.watch().state().keys[&w].notes;
+    assert_eq!(
+        notes.values().flatten().count(),
+        1,
+        "an unread join dropped the line"
+    );
+    env.tick();
+    wt_orca(&mut core, Some(5));
+    let got = wt_drain(&mut core);
+    assert_eq!(got.len(), 1, "{got:?}");
 }
 
 // --- required-consult D8 ----------------------------------------------------------------------

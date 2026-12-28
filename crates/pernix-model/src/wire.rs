@@ -2307,6 +2307,8 @@ pub enum EventKind {
     StartBlocked,
     /// An agent of the item started to wait for the person (wait-permission R9), not history.
     Wait,
+    /// The item's agent waits changed (wait-permission R1.1, R3.1): UI streams only, not history.
+    Waits,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2347,6 +2349,10 @@ pub enum EventDetail<'a> {
     /// An agent of the item started to wait for the person (wait-permission R9): a watch note, not history.
     Wait {
         wait: AgentWait,
+    },
+    /// The item's agent waits changed (wait-permission R1.1, R3.1): UI streams only, not history.
+    Waits {
+        item: ItemId,
     },
 }
 

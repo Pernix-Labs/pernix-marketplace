@@ -1917,6 +1917,11 @@ impl Watch {
         self.waits.get_or_insert_default();
     }
 
+    /// Whether `waits` has run once since this pernixd started.
+    pub(crate) fn waits_known(&self) -> bool {
+        self.waits.is_some()
+    }
+
     /// R9.5 (D18): a `wt-` note whose wait is gone is marked delivered, not sent; a cycle left
     /// with nothing owed ends. Nothing before Orca was first read up.
     fn drop_answered(&mut self) {
