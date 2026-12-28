@@ -7,10 +7,9 @@ use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{
-    AgentWait, EventIdent, MessageEvent, MessageEventKind, PauseBy, PauseEvent, WatchLine,
-    WatchState,
+    EventIdent, MessageEvent, MessageEventKind, PauseBy, PauseEvent, WatchLine, WatchState,
 };
-use pernix_model::{ItemId, StartBlockedOp, ThreadId};
+use pernix_model::{Handle, ItemId, ThreadId};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 
@@ -34,9 +33,26 @@ pub struct Event<'a> {
     /// That op is a restart request (Q7 b1): the command gets `--restart --cause`.
     pub restart: bool,
     /// A `wait` event's agent: its watch line (wait-permission D17).
-    pub wait: Option<AgentWait>,
+    pub wait: Option<WaitFields>,
     /// A `start-blocked` op: its watch line (wait-permission D15).
-    pub blocked: Option<StartBlockedOp>,
+    pub blocked: Option<BlockedFields>,
+}
+
+/// The printed fields of a `wait` agent. Role and kind stay text, so a value a newer pernixd
+/// adds prints by name instead of dropping the frame (CTR-1).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct WaitFields {
+    pub role: String,
+    pub kind: String,
+    pub terminal: Handle,
+}
+
+/// The printed fields of a `start-blocked` op; role stays text (CTR-1, as [`WaitFields`]).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+pub struct BlockedFields {
+    pub role: String,
+    pub reason: String,
+    pub terminal: Handle,
 }
 
 /// [`ActorView`] plus `Other(variant)`: an actor kind from a newer daemon prints by name (R2-F14).
@@ -135,14 +151,14 @@ struct Detail<'a> {
     description: bool,
     start: bool,
     restart: bool,
-    wait: Option<AgentWait>,
-    blocked: Option<StartBlockedOp>,
+    wait: Option<WaitFields>,
+    blocked: Option<BlockedFields>,
 }
 
 /// `EventDetail::Wait`: `{"wait": {"wait": AgentWait}}`, the inner `wait` is the field.
 #[derive(Deserialize)]
 struct WaitDetail {
-    wait: AgentWait,
+    wait: WaitFields,
 }
 
 /// Externally tagged `EventDetail`: the `changes-requested` file and whether an `op` is
@@ -185,7 +201,7 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
 struct StartOp {
     start: bool,
     restart: bool,
-    blocked: Option<StartBlockedOp>,
+    blocked: Option<BlockedFields>,
 }
 
 #[derive(Deserialize)]
@@ -212,7 +228,7 @@ impl<'de> Deserialize<'de> for StartOp {
                         op.start = true;
                         op.restart = a.next_value::<StartFields>()?.restart;
                     } else if tag == "start-blocked" {
-                        op.blocked = Some(a.next_value::<StartBlockedOp>()?);
+                        op.blocked = Some(a.next_value::<BlockedFields>()?);
                     } else {
                         a.next_value::<Skip>()?;
                     }

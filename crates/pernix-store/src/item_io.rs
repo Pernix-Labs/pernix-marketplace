@@ -982,7 +982,7 @@ pub fn append_expert_assign(
 
 /// Lines of `starts.jsonl` in file order; none when the file is missing. Read leniently, as
 /// `load_expert_assigns` (wait-permission D14): a line this version cannot decode is skipped.
-pub fn load_start_blocks(
+pub fn load_start_blocked_lines(
     dir: &Path,
     buf: &mut Vec<u8>,
 ) -> Result<Vec<StartBlockedLine>, StoreError> {
@@ -1000,7 +1000,7 @@ pub fn load_start_blocks(
 /// Appends `line` to `starts.jsonl`, as `append_expert_assign` does for its file. A sealed item
 /// writes nothing and returns `Sealed`. A line whose `key` is already in the file writes nothing
 /// and touches no path (R4.5).
-pub fn append_start_block(
+pub fn append_start_blocked(
     dir: &Path,
     item: ItemId,
     p: &mut Persisted,
@@ -1011,7 +1011,7 @@ pub fn append_start_block(
     if fs::symlink_metadata(dir.join(SEAL)).is_ok() {
         return Err(StoreError::Sealed { item });
     }
-    if load_start_blocks(dir, buf)?
+    if load_start_blocked_lines(dir, buf)?
         .iter()
         .any(|l| l.key == line.key)
     {

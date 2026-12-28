@@ -3915,7 +3915,7 @@ impl Core {
             if let Some(lines) = self.repos[slot]
                 .repo
                 .as_mut()
-                .and_then(|r| r.start_blocks(id).ok())
+                .and_then(|r| r.start_blocked_lines(id).ok())
             {
                 if let Some(old) = old {
                     let mut with = item.clone();
@@ -4381,10 +4381,7 @@ impl Core {
             self.log.waits(id, now);
         }
         // A new `wt-` key: one foreman line (D17). Orca down keeps the last waits (R3.3).
-        if !matches!(
-            p.state,
-            pernix_orca::OrcaState::Unavailable { .. } | pernix_orca::OrcaState::Unsupported { .. }
-        ) {
+        if crate::orca::up(&p.state) {
             // The foreman's set (and the drop of answered notes, R9.5) waits for a complete
             // join: workers, runs and agents read and every repo open; its first set holds
             // every wait, not only the changed ones.
@@ -4501,7 +4498,7 @@ impl Core {
                 terminal: w.terminal,
             };
             // Not written: the next join tries again; the key keeps it to one line (R4.1).
-            if self.start_block(id, line, now) {
+            if self.append_start_blocked(id, line, now) {
                 self.last_wait.insert(d, (id, w));
             }
         }
@@ -4510,7 +4507,7 @@ impl Core {
     /// `pernix item start` aborted on a start that failed while it waited (wait-permission D13):
     /// releases the lease, then writes the coordinator's start-blocked line. The agent is the
     /// one the start check picked; no pick left (lease gone) writes no line.
-    pub fn start_blocked(
+    pub fn abort_blocked_start(
         &mut self,
         id: ItemId,
         lease: &str,
@@ -4524,12 +4521,7 @@ impl Core {
         let Some(agent) = agent else {
             return;
         };
-        let kind = match pernix_orca::wait_kind(None, Some(reason), false) {
-            pernix_orca::WaitKind::Trust => wire::WaitKind::Trust,
-            pernix_orca::WaitKind::Permission => wire::WaitKind::Permission,
-            pernix_orca::WaitKind::SignIn => wire::WaitKind::SignIn,
-            pernix_orca::WaitKind::Other => wire::WaitKind::Other,
-        };
+        let kind = crate::waits::wait_kind(None, Some(reason), false);
         let line = pernix_model::StartBlockedLine {
             key: start_key(id, dispatch.as_ref().map_or(lease, |d| d.as_str())),
             at: now,
@@ -4540,13 +4532,13 @@ impl Core {
             kind,
             terminal,
         };
-        self.start_block(id, line, now);
+        self.append_start_blocked(id, line, now);
     }
 
     /// Appends `line` to `id`'s `starts.jsonl` and sends it as one item event to UI streams and
     /// watchers (D15). A key already there, a sealed item or a refused write sends nothing (R4.5).
     /// Returns true when the line was not written for an error a later try may not meet.
-    fn start_block(
+    fn append_start_blocked(
         &mut self,
         id: ItemId,
         line: pernix_model::StartBlockedLine,
@@ -4569,7 +4561,7 @@ impl Core {
         let Some(repo) = self.repos[slot].repo.as_mut() else {
             return true;
         };
-        match repo.append_start_block(id, &line, now) {
+        match repo.append_start_blocked(id, &line, now) {
             Ok(()) => {}
             Err(StoreError::Sealed { .. } | StoreError::NotOwnItem { .. }) => return false,
             Err(e) => {
@@ -5295,7 +5287,7 @@ fn cached_starts<'c>(
             let Some(lines) = repos[slot]
                 .repo
                 .as_mut()
-                .and_then(|r| r.start_blocks(id).ok())
+                .and_then(|r| r.start_blocked_lines(id).ok())
             else {
                 return &[];
             };

@@ -727,14 +727,14 @@ impl Repo {
     }
 
     /// Lines of `id`'s `starts.jsonl`, file order (wait-permission D14).
-    pub fn start_blocks(&mut self, id: ItemId) -> Result<Vec<StartBlockedLine>, StoreError> {
+    pub fn start_blocked_lines(&mut self, id: ItemId) -> Result<Vec<StartBlockedLine>, StoreError> {
         let (_, dir) = self.holder(id).ok_or(StoreError::NotFound { item: id })?;
-        item_io::load_start_blocks(&dir, &mut self.buf)
+        item_io::load_start_blocked_lines(&dir, &mut self.buf)
     }
 
     /// Appends one start-blocked line under a save intent, as `append_expert_assign` does
     /// (wait-permission D14): own login, not sealed. A repeated key writes nothing (R4.5).
-    pub fn append_start_block(
+    pub fn append_start_blocked(
         &mut self,
         id: ItemId,
         line: &StartBlockedLine,
@@ -763,7 +763,7 @@ impl Repo {
         let rel = item_dir(&login, id);
         let crash = self.crash;
         self.journal(&[&rel], now, Some(id), |buf, touched| {
-            let t = item_io::append_start_block(&dir, id, &mut p, line, buf, crash)?;
+            let t = item_io::append_start_blocked(&dir, id, &mut p, line, buf, crash)?;
             touched.extend(t.paths);
             Ok(())
         })?;

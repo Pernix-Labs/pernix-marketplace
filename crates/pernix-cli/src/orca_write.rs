@@ -193,16 +193,21 @@ fn start_argv(exe: &Path, argv: &[OsString], timeout: Duration) -> Result<Receip
     parsed.ok_or_else(|| StartError::BadReceipt(String::from_utf8_lossy(&out.stdout).into()))
 }
 
-/// The `blockedReason` of a failed `worker-start` reply, read where `terminal_wait` reads it.
-fn blocked_of(v: &Value) -> Option<Blocked> {
-    let reason = [
+/// Orca's `blockedReason` in a reply, where Orca puts it (`terminal_wait` and `blocked_of` read it).
+fn blocked_reason(v: &Value) -> Option<&str> {
+    [
         "/result/wait/blockedReason",
         "/result/blockedReason",
         "/error/blockedReason",
         "/blockedReason",
     ]
     .iter()
-    .find_map(|p| v.pointer(p).and_then(Value::as_str))?;
+    .find_map(|p| v.pointer(p).and_then(Value::as_str))
+}
+
+/// The `blockedReason` of a failed `worker-start` reply, read where `terminal_wait` reads it.
+fn blocked_of(v: &Value) -> Option<Blocked> {
+    let reason = blocked_reason(v)?;
     Some(Blocked {
         reason: reason.into(),
         terminal: v
@@ -441,25 +446,15 @@ pub fn terminal_wait(
         &ms,
         "--json",
     ];
-    let blocked = |v: &Value| {
-        [
-            "/result/wait/blockedReason",
-            "/result/blockedReason",
-            "/error/blockedReason",
-            "/blockedReason",
-        ]
-        .iter()
-        .find_map(|p| v.pointer(p).and_then(Value::as_str))
-        .map(Into::into)
-    };
     match orca_json(exe, &a.map(OsStr::new), timeout) {
-        Ok(v) => Ok(blocked(&v)),
+        Ok(v) => Ok(blocked_reason(&v).map(Into::into)),
         // orca_json gives a non-zero exit as `exit <code>: <stdout>`: the answer is that stdout.
         Err(CallError::Failed(raw)) => match raw
             .split_once(": ")
             .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok())
             .as_ref()
-            .and_then(blocked)
+            .and_then(blocked_reason)
+            .map(Into::into)
         {
             Some(r) => Ok(Some(r)),
             None => Err(CallError::Failed(raw)),

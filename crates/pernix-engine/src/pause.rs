@@ -264,7 +264,7 @@ pub(crate) fn workers_of<'p>(p: &'p Published, o: &Open) -> Vec<&'p Worker> {
 }
 
 /// The Orca agent row on terminal `r` (liveness join).
-fn agent_row<'p>(p: &'p Published, r: &Terminal) -> Option<&'p Agent> {
+pub(crate) fn agent_row<'p>(p: &'p Published, r: &Terminal) -> Option<&'p Agent> {
     p.snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key)
 }
 

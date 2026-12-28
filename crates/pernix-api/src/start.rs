@@ -30,6 +30,15 @@ use crate::routes::{json, to_json, with_core};
 
 /// Record phase wait for the receipt's worker or terminal row (D10).
 const RECORD_WAIT: Duration = Duration::from_secs(3);
+/// Longest Orca reason code kept, as the Orca reader caps it (`ID`).
+const REASON_MAX: usize = 256;
+
+/// Orca's blocked reason as stored: one short code with no space or control char, else
+/// `unknown`, so the `<role> <reason> <terminal>` line splits (CTR-2).
+fn reason_code(r: &str) -> &str {
+    let code = !r.is_empty() && r.len() <= REASON_MAX && r.bytes().all(|b| b.is_ascii_graphic());
+    if code { r } else { "unknown" }
+}
 
 /// The core's matrix as JSON (C14).
 pub async fn agents(_g: Gate, State(c): State<Conn>, _who: Who) -> Result<Response, ApiError> {
@@ -101,7 +110,9 @@ pub async fn start(
             with_core(app, move |core, _| {
                 // An older CLI sends no terminal: no start-blocked line (wait-permission D13).
                 match (blocked, terminal) {
-                    (Some(r), Some(t)) => core.start_blocked(id, &lease, &r, t, dispatch),
+                    (Some(r), Some(t)) => {
+                        core.abort_blocked_start(id, &lease, reason_code(&r), t, dispatch);
+                    }
                     _ => core.lease_release(id, LeaseRef::Token(&lease)),
                 }
                 Ok(())

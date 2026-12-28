@@ -15,7 +15,7 @@ use pernix_model::{
     AgentName, Channel, DispatchHealth, DispatchId, EndReason, Flag, FlagKind, FlagReason, Handle,
     ItemId, Liveness, Millis, ModelName, Observations,
 };
-use pernix_orca::{OrcaState, Path, Sections, Terminal, Worker};
+use pernix_orca::{Path, Sections, Terminal, Worker};
 use pernix_rules::HEARTBEAT_GRACE;
 
 use crate::events::{ActorKey, Audience, Meta};
@@ -159,10 +159,7 @@ impl LiveTracker {
     /// Orca down or unsupported: nothing changes (R6.3).
     pub fn update(&mut self, p: &Published, open: &[Open], now: Millis) -> Vec<ItemId> {
         let mut changed = Vec::new();
-        if matches!(
-            p.state,
-            OrcaState::Unavailable { .. } | OrcaState::Unsupported { .. }
-        ) {
+        if !crate::orca::up(&p.state) {
             return changed;
         }
         let ages = p.ages(p.at);
@@ -199,8 +196,7 @@ impl LiveTracker {
                 .get(&o.dispatch)
                 .map(|t| t.key(o.started, Millis(self.at)));
             let term = resolve(p, worker, self.rows.get(&o.dispatch), o.handle.as_str());
-            let agent =
-                term.and_then(|r| snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key));
+            let agent = term.and_then(|r| crate::pause::agent_row(p, r));
             let t = self.rows.entry(o.dispatch).or_insert_with(|| Track {
                 pane: None,
                 pty: None,

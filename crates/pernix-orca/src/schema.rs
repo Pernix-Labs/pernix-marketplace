@@ -806,6 +806,8 @@ struct Walk<'a, 's> {
     nested_seen: u32,
     nested_kept: u32,
     nested_bad: Option<Bad>,
+    /// Inside an `agentWait` object: an over-long string there reads as absent (CTR-3).
+    in_wait: bool,
     /// `Some` = check pass, `None` = build pass.
     hashes: Option<&'s mut Scratch>,
     out: Out,
@@ -832,6 +834,7 @@ fn run(
         nested_seen: 0,
         nested_kept: 0,
         nested_bad: None,
+        in_wait: false,
         hashes,
         out: Out::default(),
     };
@@ -966,7 +969,10 @@ impl Walk<'_, '_> {
         let got = match (f.ty, tok) {
             (Ty::Wait(sub), Token::ObjStart) => {
                 set(vals, f.slot, V::Present);
-                return self.obj(sub, vals);
+                let outer = std::mem::replace(&mut self.in_wait, true);
+                let r = self.obj(sub, vals);
+                self.in_wait = outer;
+                return r;
             }
             (Ty::Obj(sub), Token::ObjStart) => return self.obj(sub, vals),
             (Ty::Rows(t), Token::ArrStart) => return self.rows(t, f.slot, vals),
@@ -983,6 +989,11 @@ impl Walk<'_, '_> {
             }
             (Ty::Str(cap) | Ty::StrN(cap) | Ty::AnyStr(cap), Token::Str(s)) => {
                 if span_len(s) > cap {
+                    // design D1: an over-long wait string is no reason, the agent still waits.
+                    if self.in_wait {
+                        set(vals, f.slot, V::Null);
+                        return Ok(None);
+                    }
                     return Ok(Some(self.bad(JsonType::Str, JsonType::TooLong)));
                 }
                 set(vals, f.slot, V::Str(s));
@@ -1906,8 +1917,10 @@ mod tests {
         let j = r#"{"worktrees":[{"worktreeId":"w","repoId":"r","path":"/p","agents":[
             {"paneKey":"a","state":"waiting","agentWait":{"source":"prompt-text","reason":"agent-trust-workspace","since":42}},
             {"paneKey":"b","state":"working","agentWait":null},
-            {"paneKey":"c","state":"waiting","agentWait":"odd"}]}]}"#;
-        let Built::Ps { agents, .. } = built(Method::WorktreePs, j) else {
+            {"paneKey":"c","state":"waiting","agentWait":"odd"},
+            {"paneKey":"d","state":"waiting","agentWait":{"reason":"LONG","since":7}}]}]}"#
+            .replace("LONG", &"x".repeat(257));
+        let Built::Ps { agents, .. } = built(Method::WorktreePs, &j) else {
             panic!()
         };
         let got: Vec<_> = agents
@@ -1932,6 +1945,7 @@ mod tests {
                 ),
                 (Some(false), None, None, None),
                 (Some(true), None, None, None),
+                (Some(true), None, None, Some(7)),
             ]
         );
     }

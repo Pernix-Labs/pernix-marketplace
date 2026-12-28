@@ -27,6 +27,7 @@ use crate::pr::PrState;
 use crate::project::RulingSource;
 use crate::qa::{CaseResult, CaseReview, QaPhase};
 use crate::review::Verdict;
+use crate::role_agent::AgentRole;
 use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
 use crate::text::{
     AgentName, ContentHash, DispatchId, GitSha, Handle, IdemKey, ModelName, ProjectKey, RepoKey,
@@ -963,6 +964,19 @@ pub enum WaitRole {
     Qa,
     Expert,
     Worker,
+}
+
+/// A built-in role's wait name. Exhaustive: a new `AgentRole` fails to compile until it is named here.
+impl From<AgentRole> for WaitRole {
+    fn from(r: AgentRole) -> Self {
+        match r {
+            AgentRole::Coordinator => Self::Coordinator,
+            AgentRole::Product => Self::Product,
+            AgentRole::Architect => Self::Architect,
+            AgentRole::Teamlead => Self::Teamlead,
+            AgentRole::Qa => Self::Qa,
+        }
+    }
 }
 
 /// What an agent waits for (wait-permission D4).

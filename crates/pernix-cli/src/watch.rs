@@ -309,20 +309,10 @@ struct Watch<'a> {
 /// (wait-permission D15, D17).
 fn ev_line(out: &mut Vec<u8>, e: &line::Event<'_>) {
     match (&e.wait, &e.blocked) {
-        (Some(w), _) => line::wait(
-            out,
-            e.ident.item,
-            &name(&w.role),
-            &name(&w.kind),
-            &name(&w.terminal),
-        ),
-        (None, Some(b)) => line::start_blocked(
-            out,
-            e.ident.item,
-            &name(&b.role),
-            &b.reason,
-            &name(&b.terminal),
-        ),
+        (Some(w), _) => line::wait(out, e.ident.item, &w.role, &w.kind, &name(&w.terminal)),
+        (None, Some(b)) => {
+            line::start_blocked(out, e.ident.item, &b.role, &b.reason, &name(&b.terminal));
+        }
         (None, None) => line::event(out, e),
     }
 }

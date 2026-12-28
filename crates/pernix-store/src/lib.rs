@@ -101,8 +101,8 @@ pub fn lost_dag_tasks(
 #[doc(hidden)]
 pub mod testing {
     pub use crate::item_io::{
-        Persisted, append_consult, append_expert_assign, append_start_block, load_consults,
-        load_dir, load_expert_assigns, load_start_blocks, save_dir,
+        Persisted, append_consult, append_expert_assign, append_start_blocked, load_consults,
+        load_dir, load_expert_assigns, load_start_blocked_lines, save_dir,
     };
 
     /// Git children spawned by this process so far (work counts in perf tests).

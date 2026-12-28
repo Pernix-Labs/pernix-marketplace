@@ -615,14 +615,14 @@ fn item_md_machine_marker() {
 /// wait-permission D14, R4.5: `starts.jsonl` takes one line per key, a missing file loads empty,
 /// and a sealed item writes nothing.
 #[test]
-fn start_blocks_append_once_per_key() {
+fn start_blocked_lines_append_once_per_key() {
     let s = Scratch::new();
     let main = s.repo("r");
     let (mut repo, _) = open(&s, &main);
     let a = item(1);
     repo.create(&a, Millis(10)).unwrap();
     repo.commit(Millis(10)).unwrap();
-    assert_eq!(repo.start_blocks(a.id).unwrap(), []);
+    assert_eq!(repo.start_blocked_lines(a.id).unwrap(), []);
 
     let line = StartBlockedLine {
         key: parse_idem_key("sb-0123456789abcdef").unwrap(),
@@ -634,9 +634,9 @@ fn start_blocks_append_once_per_key() {
         kind: WaitKind::Permission,
         terminal: parse_handle("term_0b7a11").unwrap(),
     };
-    repo.append_start_block(a.id, &line, Millis(20)).unwrap();
-    repo.append_start_block(a.id, &line, Millis(30)).unwrap();
-    assert_eq!(repo.start_blocks(a.id).unwrap(), vec![line.clone()]);
+    repo.append_start_blocked(a.id, &line, Millis(20)).unwrap();
+    repo.append_start_blocked(a.id, &line, Millis(30)).unwrap();
+    assert_eq!(repo.start_blocked_lines(a.id).unwrap(), vec![line.clone()]);
 
     fs::write(repo.item_dir(a.id).unwrap().join("seal"), b"").unwrap();
     let other = StartBlockedLine {
@@ -644,8 +644,8 @@ fn start_blocks_append_once_per_key() {
         ..line.clone()
     };
     assert_eq!(
-        repo.append_start_block(a.id, &other, Millis(40)),
+        repo.append_start_blocked(a.id, &other, Millis(40)),
         Err(StoreError::Sealed { item: a.id })
     );
-    assert_eq!(repo.start_blocks(a.id).unwrap(), [line]);
+    assert_eq!(repo.start_blocked_lines(a.id).unwrap(), [line]);
 }

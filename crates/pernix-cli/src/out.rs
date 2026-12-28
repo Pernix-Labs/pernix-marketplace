@@ -969,6 +969,16 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         if let Op::RoleAgent(c) = &*h.op {
             let _ = write!(s, "  {}", role_agent_text(c));
         }
+        if let Op::StartBlocked(b) = &*h.op {
+            let _ = write!(
+                s,
+                "  {} start failed while waiting for {}: {} ({})",
+                name(&b.role),
+                name(&b.kind),
+                b.reason,
+                name(&b.terminal)
+            );
+        }
         // migrate R9.6: clients cannot reach channel `system`, so a native event never matches.
         if h.channel == Channel::System && h.id.key.starts_with("mig-") {
             s.push_str("  migrated");
@@ -1013,7 +1023,7 @@ fn waiting(s: &mut String, waits: &[AgentWait]) {
             s,
             "{} · since {} · {}",
             name(&w.kind),
-            &utc(w.since)[11..16],
+            utc(w.since),
             name(&w.terminal)
         );
     }
@@ -2297,8 +2307,8 @@ mod tests {
         assert_eq!(
             s,
             "\nWaiting\n\
-             architect · claude · claude-opus-5-5 · permission · since 11:54 · term_3f1c\n\
-             reviewer · opencode · sign-in · since 11:54 · term_3f1c\n"
+             architect · claude · claude-opus-5-5 · permission · since 2026-12-27T11:54:00Z · term_3f1c\n\
+             reviewer · opencode · sign-in · since 2026-12-27T11:54:00Z · term_3f1c\n"
         );
         let mut none = String::new();
         waiting(&mut none, &[]);

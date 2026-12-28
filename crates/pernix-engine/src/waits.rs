@@ -6,13 +6,14 @@ use std::path::Path;
 
 use pernix_model::text::{parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key};
 use pernix_model::wire::{AgentWait, WaitKind, WaitRole};
-use pernix_model::{IdemKey, ItemId, Millis};
-use pernix_orca::{Agent, OrcaState, Terminal, Worker};
+use pernix_model::{AgentRole, IdemKey, ItemId, Millis};
+use pernix_orca::{Agent, Terminal, Worker};
 use pernix_rules::Fnv;
 
 use crate::consult::{Consults, OpenTurn};
 use crate::liveness::{LiveTracker, Open};
 use crate::orca::Published;
+use crate::pause::agent_row;
 
 /// One waiting agent of an item.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,25 +34,26 @@ fn key(item: ItemId, id: &str, since: Millis) -> IdemKey {
     parse_idem_key(&format!("wt-{:016x}", h.finish())).unwrap_or_else(|_| unreachable!())
 }
 
-/// The agent row on terminal `t`.
-fn row<'p>(p: &'p Published, t: &Terminal) -> Option<&'p Agent> {
-    p.snap.agents.rows.iter().find(|a| a.pane_key == t.pane_key)
+/// Kind (D4) of a wait from Orca's `agentWait` source and reason and whether the row is a
+/// `permission` program. The one mapping of Orca's kind to ours (also for a failed start).
+pub fn wait_kind(source: Option<&str>, reason: Option<&str>, permission: bool) -> WaitKind {
+    match pernix_orca::wait_kind(source, reason, permission) {
+        pernix_orca::WaitKind::Trust => WaitKind::Trust,
+        pernix_orca::WaitKind::Permission => WaitKind::Permission,
+        pernix_orca::WaitKind::SignIn => WaitKind::SignIn,
+        pernix_orca::WaitKind::Other => WaitKind::Other,
+    }
 }
 
 /// Kind (D4) and Orca's since (D3: `agentWait.since`, else `stateStartedAt` of a `permission`
 /// row) of a waiting row.
 fn kind_since(a: &Agent) -> (WaitKind, Option<Millis>) {
     let permission = a.program_kind.as_deref() == Some("permission");
-    let kind = match pernix_orca::wait_kind(
+    let kind = wait_kind(
         a.wait_source.as_deref(),
         a.wait_reason.as_deref(),
         permission,
-    ) {
-        pernix_orca::WaitKind::Trust => WaitKind::Trust,
-        pernix_orca::WaitKind::Permission => WaitKind::Permission,
-        pernix_orca::WaitKind::SignIn => WaitKind::SignIn,
-        pernix_orca::WaitKind::Other => WaitKind::Other,
-    };
+    );
     let since = a
         .wait_since
         .or_else(|| a.state_started_at.filter(|_| permission))
@@ -72,14 +74,9 @@ pub fn role_file(data: &Path, item: ItemId, terminal: &str) -> WaitRole {
     };
     let mut w = s.split_whitespace();
     match (w.next(), w.next(), w.next()) {
-        (Some(i), Some(r), None) if i == item.to_string() => match r {
-            "coordinator" => WaitRole::Coordinator,
-            "product" => WaitRole::Product,
-            "architect" => WaitRole::Architect,
-            "teamlead" => WaitRole::Teamlead,
-            "qa" => WaitRole::Qa,
-            _ => WaitRole::Worker,
-        },
+        (Some(i), Some(r), None) if i == item.to_string() => {
+            AgentRole::parse(r).map_or(WaitRole::Worker, Into::into)
+        }
         _ => WaitRole::Worker,
     }
 }
@@ -101,7 +98,7 @@ pub fn waits_of(
     let mut out = Vec::new();
     // A waiting row on `t`: kind, since, handle.
     let mut waiting = |t: &Terminal, id: &str, fallback: Option<Millis>| {
-        let a = row(p, t).filter(|a| a.blocked == Some(true))?;
+        let a = agent_row(p, t).filter(|a| a.blocked == Some(true))?;
         let (kind, since) = kind_since(a);
         let since = since.or(fallback).unwrap_or_else(|| first_seen(id));
         Some((a, kind, since, parse_handle(&t.handle).ok()?))
@@ -249,10 +246,7 @@ impl Waits {
         data: &Path,
         now: Millis,
     ) -> Vec<ItemId> {
-        if matches!(
-            p.state,
-            OrcaState::Unavailable { .. } | OrcaState::Unsupported { .. }
-        ) {
+        if !crate::orca::up(&p.state) {
             return Vec::new();
         }
         let cut = p.snap.workers.partial.is_some_and(|x| x.cut());

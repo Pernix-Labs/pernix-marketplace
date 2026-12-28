@@ -31,7 +31,7 @@ import {
   typeLabel,
 } from "./labels";
 import { assertNever } from "./never";
-import { roleAgentText } from "./roles";
+import { roleAgentText, WAIT_ROLE_NAMES } from "./roles";
 
 export function actorText(a: ActorView): string {
   return typeof a === "object" ? `${actorName(a)} · ${a.agent.handle}` : actorName(a);
@@ -292,7 +292,7 @@ export function opText(op: Op, item: ItemView): string {
   }
   if ("start-blocked" in op) {
     const { role, kind, reason, terminal } = op["start-blocked"];
-    return `${role} start failed while waiting for ${waitKindText(kind)}: ${reason} (${terminal})`;
+    return `${WAIT_ROLE_NAMES[role]} start failed while waiting for ${waitKindText(kind)}: ${reason} (${terminal})`;
   }
   if ("qa-declared" in op) return `QA declared: ${op["qa-declared"].to ? "Needs QA" : "No QA"}`;
   if ("spike-report" in op) return "Spike report attached";

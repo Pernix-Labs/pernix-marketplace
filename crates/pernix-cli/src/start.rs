@@ -1075,7 +1075,7 @@ fn role_start(
             | StartError::BadReceipt(_)
             | StartError::Failed { code: None, .. }),
         ) => {
-            let (reason, code, line, blocked) = with_blocked(e, exe);
+            let (reason, code, line, blocked) = blocked_in(with_blocked(e, exe), h);
             Err((
                 reason,
                 code,
@@ -1087,7 +1087,7 @@ fn role_start(
             ))
         }
         Err(e) => {
-            let (reason, code, line, blocked) = with_blocked(e, exe);
+            let (reason, code, line, blocked) = blocked_in(with_blocked(e, exe), h);
             if let Place::Own { data, .. } = r.place {
                 let _ = fs::remove_file(crate::worker::role_record(data, h));
             }
@@ -1181,6 +1181,19 @@ fn prompt_file(text: &str) -> io::Result<PathBuf> {
         return Err(e);
     }
     Ok(p)
+}
+
+/// A blocked start with no terminal in Orca's reply: the agent waits in `h`, the start's own
+/// terminal (API-3), so the start-blocked line names it.
+fn blocked_in(f: Failure, h: &str) -> Failure {
+    let (reason, code, line, blocked) = f;
+    let blocked = blocked.map(|b| Blocked {
+        terminal: b
+            .terminal
+            .or_else(|| pernix_model::text::parse_handle(h).ok()),
+        ..b
+    });
+    (reason, code, line, blocked)
 }
 
 /// [`failure`] with the blocked answer of the failed `worker-start`, if Orca gave one.

@@ -1,4 +1,5 @@
 import type {
+  AgentWait,
   DocKind,
   FlagKind,
   FlagReason,
@@ -7,9 +8,21 @@ import type {
   Stage,
   Status,
   Until,
+  WaitKind,
 } from "../api";
 import { docLabel, idSeg, type Seg, segsText, stageLabel } from "./labels";
 import { assertNever } from "./never";
+import { WAIT_ROLE_NAMES } from "./roles";
+
+const WAITS_FOR: Record<WaitKind, string> = {
+  trust: "you to trust the folder",
+  permission: "your permission",
+  "sign-in": "you to sign in",
+  other: "your answer",
+};
+/** D19, D22: "Architect waits for your permission"; an expert by its name. */
+export const waitText = (w: AgentWait) =>
+  `${(w.role === "expert" && w.name) || WAIT_ROLE_NAMES[w.role]} waits for ${WAITS_FOR[w.kind]}`;
 
 /** The stages where the daemon accepts a restart (`check_target` in pernix-rules restart.rs). */
 export const canRestart = (s?: Status) => s === "specifying" || s === "in-progress";
