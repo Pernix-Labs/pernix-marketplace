@@ -190,12 +190,29 @@ describe("sections", () => {
   test("Up since matches assign/model dayTimeText (F15: Sept, not Sep)", () => {
     const sept = new Date(2026, 8, 14, 9, 5).getTime();
     const d = { ...systemHealthy.daemon, uptimeMs: 3_600_000 };
-    const s = sections({ ...systemHealthy, daemon: d }, sept + d.uptimeMs);
+    const s = sections({ ...systemHealthy, daemon: d }, sept + d.uptimeMs, sept + d.uptimeMs);
     expect(s[0].rows.find((r) => r.k === "Up since")?.v).toBe(`${dayTimeText(sept)} · 1 h 0 min`);
     expect(dayTimeText(sept)).toBe("14 Sept 09:05");
   });
+  test("Up since stays at the read's start and the duration grows with the clock", () => {
+    const d = { ...systemHealthy.daemon, uptimeMs: 3_600_000 };
+    const upSince = (now: number) =>
+      sections({ ...systemHealthy, daemon: d }, now, NOW)[0].rows.find((r) => r.k === "Up since")
+        ?.v;
+    expect(upSince(NOW)).toBe(`${dayTimeText(NOW - 3_600_000)} · 1 h 0 min`);
+    expect(upSince(NOW + 7_200_000)).toBe(`${dayTimeText(NOW - 3_600_000)} · 3 h 0 min`);
+  });
+  test("Version shows the build only when it says more than v plus the version", () => {
+    const version = (build: string) =>
+      sections({ ...systemHealthy, daemon: { ...systemHealthy.daemon, build } }, NOW, NOW)[0]
+        .rows[0].v;
+    expect(version("v0.1.0")).toBe("0.1.0");
+    expect(version("0.1.0")).toBe("0.1.0");
+    expect(version("dev")).toBe("0.1.0 · dev");
+    expect(version("3f9a01c")).toBe("0.1.0 · 3f9a01c");
+  });
   test("12 Healthy cards", () => {
-    const [d, o, s] = sections(systemHealthy, NOW);
+    const [d, o, s] = sections(systemHealthy, NOW, NOW);
     expect(d.word).toBe("Healthy");
     expect(d.rows.map((r) => [r.k, r.v])).toEqual([
       ["Version", "0.1.0 · 3f9a01c"],
@@ -221,7 +238,7 @@ describe("sections", () => {
   });
   test("failing repos count on the Sync card; Orca down reads from the last read", () => {
     const all = { ...systemAll, orca: { ...systemAll.orca, state: ORCA_STATES.unavailable } };
-    const [, o, s] = sections(all, NOW);
+    const [, o, s] = sections(all, NOW, NOW);
     expect(s.word).toBe("5 repos failing");
     expect(s.rows[3].v).toBe("7 commits");
     expect(o.rows.find((r) => r.k === "Projects")?.v).toBe("3 · from the last read");
@@ -229,24 +246,27 @@ describe("sections", () => {
   test("Sync never says Up to date when nothing was synced; plain words, no state names", () => {
     const repos = systemHealthy.repos.map((r) => ({ ...r, state: "needs-login" as const }));
     const none = { ...systemHealthy.sync, reposScanned: 0, lastPush: null, lastFetch: null };
-    const login = sections({ ...systemHealthy, sync: none, repos }, NOW)[2];
+    const login = sections({ ...systemHealthy, sync: none, repos }, NOW, NOW)[2];
     expect(login).toMatchObject({ word: "Needs a GitHub login", tone: "warn" });
-    const empty = sections({ ...systemHealthy, sync: none, repos: [] }, NOW)[2];
+    const empty = sections({ ...systemHealthy, sync: none, repos: [] }, NOW, NOW)[2];
     expect(empty).toMatchObject({ word: "Nothing to sync", tone: "muted" });
     // Some repos synced, others need a login: the headline names the gap.
     const mixed = systemHealthy.repos.map((r, i) =>
       i === 0 ? { ...r, state: "needs-login" as const } : r,
     );
     const some = { ...systemHealthy.sync, reposScanned: 2 };
-    expect(sections({ ...systemHealthy, sync: some, repos: mixed }, NOW)[2]).toMatchObject({
+    expect(sections({ ...systemHealthy, sync: some, repos: mixed }, NOW, NOW)[2]).toMatchObject({
       word: "2 repos up to date, 1 needs a GitHub login",
       tone: "warn",
     });
   });
   test("starts at login per service manager (CL32)", () => {
     const at = (startsAtLogin: SystemStatus["daemon"]["startsAtLogin"]) =>
-      sections({ ...systemHealthy, daemon: { ...systemHealthy.daemon, startsAtLogin } }, NOW)[0]
-        .rows[4].v;
+      sections(
+        { ...systemHealthy, daemon: { ...systemHealthy.daemon, startsAtLogin } },
+        NOW,
+        NOW,
+      )[0].rows[4].v;
     expect(at(null)).toBe("No");
     expect(at({ manager: "systemd", crashRestart: true })).toBe("Yes · systemd");
     expect(at({ manager: "task-scheduler", crashRestart: true })).toBe("Yes · Task Scheduler");
@@ -257,9 +277,10 @@ describe("sections", () => {
       sections(
         { ...systemHealthy, agents: { source, readAt: NOW, reason: "orca agents: exit 2" } },
         NOW,
+        NOW,
       )[1].rows;
     expect(rows("orca").some((r) => r.k === "Agent list")).toBe(false);
-    expect(sections({ ...systemHealthy, agents: undefined }, NOW)[1].rows).toHaveLength(4);
+    expect(sections({ ...systemHealthy, agents: undefined }, NOW, NOW)[1].rows).toHaveLength(4);
     for (const m of ["agents-only", "stale", "unavailable"] as const) {
       const row = rows(m).find((r) => r.k === "Agent list");
       expect(row?.sub).toMatch(/Details: orca agents: exit 2$/);
@@ -325,6 +346,7 @@ test("limitValue: 1..=99 whole numbers only (R7.2, CL17)", () => {
 describe("reportText", () => {
   const t = reportText(
     { ...systemAll, agents: { source: "stale", readAt: NOW, reason: "orca agents: exit 2" } },
+    NOW,
     NOW,
   );
   test("holds the shown values", () => {

@@ -83,6 +83,7 @@ export function SystemPage() {
   const s = got?.s;
   useNow(); // re-renders every minute, so ages count while the poll is paused (F5)
   const now = Date.now();
+  const readAt = got?.at ?? now;
   const size = mobile ? "touch" : "sm";
 
   // R13.2: a failed write keeps its key for the next press.
@@ -99,7 +100,7 @@ export function SystemPage() {
   };
   const copy = () => {
     if (!s) return;
-    copyText(reportText(s, now) + footprintReport(s.footprint)).then((ok) =>
+    copyText(reportText(s, now, readAt) + footprintReport(s.footprint)).then((ok) =>
       ok ? toast("success", "Report copied.") : toast("error", "Couldn't copy the report."),
     );
   };
@@ -201,7 +202,7 @@ export function SystemPage() {
             </div>
           ))}
           <div class="px-sys__cards">
-            {sections(s, now).map((c) => (
+            {sections(s, now, readAt).map((c) => (
               <Card key={c.title} c={c} />
             ))}
           </div>

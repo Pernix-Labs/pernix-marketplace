@@ -1167,11 +1167,16 @@ fn system(out: &mut dyn Write, s: &SystemStatus<'_>, now: i64) -> Result<(), Loc
     use pernix_model::wire::OrcaStateView as O;
     let d = &s.daemon;
     let mut t = String::new();
+    // A release build label is the tag (`v` + version): show the version once.
+    let version = if d.build == d.version || d.build.strip_prefix('v') == Some(d.version) {
+        d.version.to_owned()
+    } else {
+        format!("{} ({})", d.version, d.build)
+    };
     let _ = writeln!(
         t,
-        "daemon  {} ({})  up {}  ui {} {}{}  cli {}  Starts at login: {}  orca install {}",
-        d.version,
-        d.build,
+        "daemon  {}  up {}  ui {} {}{}  cli {}  Starts at login: {}  orca install {}",
+        version,
         age(i64::try_from(d.uptime_ms).unwrap_or(i64::MAX)),
         d.ui_addr,
         name(&d.ui),
@@ -2175,6 +2180,7 @@ mod tests {
         assert!(t.contains("  run: git -C /x fetch\n"), "{t}");
         assert!(t.contains("orca  unavailable  no-socket"), "{t}");
         assert!(t.contains("  Starts at login: No  "), "{t}");
+        assert!(t.contains("daemon  0.0.1 (b)  up "), "{t}");
         let mut s = s;
         s.daemon.starts_at_login = Some(pernix_model::wire::StartsAtLogin {
             manager: pernix_model::wire::ServiceManager::Launchd,
@@ -2201,7 +2207,7 @@ mod tests {
         let mut s = SystemStatus {
             daemon: DaemonInfo {
                 version: "0.0.1",
-                build: "b",
+                build: "v0.0.1",
                 uptime_ms: 1,
                 ui_addr: "127.0.0.1:1",
                 ui: UiState::Ok,
@@ -2255,6 +2261,7 @@ mod tests {
         };
         let run = |s: &SystemStatus<'_>| run_at(s, 0);
         let t = run(&s);
+        assert!(t.contains("daemon  0.0.1  up "), "{t}");
         assert!(t.contains("ui 127.0.0.1:1 ok  web embedded  cli "), "{t}");
         s.daemon.web = None;
         let t = run(&s);
