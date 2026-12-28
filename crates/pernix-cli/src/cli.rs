@@ -892,8 +892,7 @@ pub struct ModelChange {
     #[arg(value_parser = de::<AgentName>)]
     pub agent: AgentName,
     /// The name as the agent takes it. Saved names are never checked against Orca's list.
-    #[arg(value_parser = de::<ModelName>)]
-    pub name: ModelName,
+    pub name: String,
     /// The human's words, verbatim: needed by the foreman.
     #[arg(long)]
     pub quote: Option<String>,
