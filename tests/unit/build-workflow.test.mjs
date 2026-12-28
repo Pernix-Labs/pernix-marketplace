@@ -33,7 +33,7 @@ function jobKeyLines(file) {
 }
 
 // GitHub rejects the whole workflow when job-level fields use the `runner` context.
-for (const file of ['.github/workflows/build.yml', '.github/workflows/release.yml', '.github/workflows/perf.yml']) {
+for (const file of ['.github/workflows/build.yml', '.github/workflows/release.yml', '.github/workflows/perf.yml', '.github/workflows/restart-no-machine.yml']) {
   test(`${file}: job-level ${KEYS.join(', ')} do not use the runner context`, () => {
     const js = jobKeyLines(file)
     assert.ok(js.size > 0)
@@ -101,5 +101,21 @@ test('PERNIX_PERF_REPORT is set in perf.yml only', () => {
   for (const f of [...others, 'web/package.json', 'xtask/src/main.rs', 'xtask/src/perf.rs', 'xtask/src/release.rs']) {
     const src = readFileSync(join(REPO, f), 'utf8')
     assert.doesNotMatch(src, /PERNIX_PERF_REPORT\s*[:=]|\.env\("PERNIX_PERF_REPORT"/, f)
+  }
+})
+
+// One macOS job on push to main, not three: GitHub is often short of Macs (it_5b3cd43645).
+test('build.yml asks for one Mac, on push only, and every part runs after a failed one', () => {
+  const lines = readFileSync(join(REPO, '.github/workflows/build.yml'), 'utf8').split('\n')
+  assert.deepEqual(lines.filter((l) => /runs-on: .*macos|"macos/.test(l)), ['    runs-on: macos-15'])
+  const at = lines.indexOf('  macos:')
+  assert.ok(at > 0)
+  assert.ok(lines.slice(at, at + 4).includes("    if: github.event_name == 'push'"))
+  const steps = lines.slice(at).flatMap((l, i) => (/^ {6}- name: '(cargo|web|embed): /.test(l) ? [at + i] : []))
+  const parts = new Set(steps.map((i) => /'(\w+):/.exec(lines[i])[1]))
+  assert.deepEqual([...parts], ['cargo', 'web', 'embed'])
+  for (const i of steps) {
+    const cond = lines.slice(i + 1, i + 3).map((l) => l.trim())
+    assert.ok(cond.includes('if: ${{ !cancelled() }}'), lines[i].trim())
   }
 })
