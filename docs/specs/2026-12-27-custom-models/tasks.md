@@ -154,7 +154,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Rust gate, `pernix-api` (lib tests, whole crate tests).
   - Acceptance: `pernix-api` tests green; `PROTOCOL` still 13.
 
-- [ ] 6.1 CLI: settings models command, agents listing, expert check
+- [x] 6.1 CLI: settings models command, agents listing, expert check
   - Deps: 4, 5
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/expert.rs
   - Agent: claude:claude-haiku-5-5:high
