@@ -77,7 +77,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Protocol
 
-`PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)) and with agent waits and start-blocked lines ([wait-permission](../specs/2026-12-26-wait-permission/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 
@@ -93,7 +93,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 12 -> 13 by docs/specs/2026-12-26-global-experts: `ExpertStartView.expert` becomes an `ExpertRef` (a global expert is named by its `rev`), which an older CLI does not decode.
 
-13 -> 14 by docs/specs/2026-12-26-wait-permission: item and board reads carry `waits` and `wait`, history the `start-blocked` op and the watch stream the `start-blocked` and `wait` events, which an older CLI does not decode.
+13 -> 14 by docs/specs/2026-12-26-wait-permission (agent waits and start-blocked lines) and docs/specs/2026-12-27-custom-models (own model names, it_55cd94a589, PR #295): item and board reads carry `waits` and `wait`, history the `start-blocked` op and the watch stream the `start-blocked` and `wait` events, which an older CLI does not decode.
 
 ## Limits
 
