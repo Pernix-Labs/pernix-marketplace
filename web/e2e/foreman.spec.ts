@@ -126,7 +126,9 @@ test("the card stays in view and focused while Settings is still loading", async
   await expect(card(page)).toBeFocused();
   // The card is still on its own skeleton, which is shorter than the loaded card.
   await expect(card(page).locator("[aria-busy=true]")).toHaveCount(1);
-  const top = (await card(page).boundingBox())?.y;
+  // The resting place is the card's scroll-margin-top: follow() scrolls the card there, under the top bar.
+  const rest = await card(page).evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginTop));
+  await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(rest);
   // Every part lands after this point, the lazy ones and the card's agent list last: none of them may move it, on desktop or phone.
   releaseListen();
   await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
@@ -136,7 +138,7 @@ test("the card stays in view and focused while Settings is still loading", async
   await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(2);
   releaseAgents();
   await settled(page);
-  await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(top);
+  await expect.poll(async () => (await card(page).boundingBox())?.y).toBe(rest);
   await expect(card(page)).toBeFocused();
   await expect(card(page)).toBeInViewport();
 });
@@ -219,10 +221,13 @@ test("the OpenCode choice shows the app's OpenCode mark and the picker sits 12 p
   await card(page).getByRole("button", { name: "Agent", exact: true }).click();
   await page.getByRole("menuitemradio", { name: "OpenCode" }).click();
   await expect(card(page).locator(".px-select__avatar .px-avatar--opencode")).toBeVisible();
-  const picker = await card(page).locator(".px-field__box").boundingBox();
-  const cmd = await card(page).locator(".px-foreman__cmd").boundingBox();
-  expect(picker && cmd).toBeTruthy();
-  expect(Math.round((cmd?.y ?? 0) - ((picker?.y ?? 0) + (picker?.height ?? 0)))).toBe(12);
+  await expect
+    .poll(async () => {
+      const picker = await card(page).locator(".px-field__box").boundingBox();
+      const cmd = await card(page).locator(".px-foreman__cmd").boundingBox();
+      return picker && cmd ? Math.round(cmd.y - (picker.y + picker.height)) : null;
+    })
+    .toBe(12);
 });
 
 test("the plugin link opens the install section in a new tab", async ({ fake, page }) => {
