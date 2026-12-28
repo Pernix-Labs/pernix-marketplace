@@ -1779,6 +1779,27 @@ fn coordinator_starts_with_its_role() {
         assert_eq!(status(&d, &fakes, &id), ("planned".into(), 0));
     }
 
+    // API-3: Orca's failed start names no terminal, so the start-blocked line names the start's own.
+    put(
+        "blocked.json",
+        r#"{"ok":false,"result":{"state":"failed","failedStage":"worker-start","lastError":"agent waits","blockedReason":"agent-trust-workspace"}}"#,
+    );
+    rules(&id, "idle-blocked.json", &dir.join("blocked.json"));
+    let (code, _, err) = start(&id);
+    assert_eq!(code, 20, "{err}");
+    let (_, out, _) = run(&d, &fakes, &env, &["--json", "item", "show", &id]);
+    let v: Value = serde_json::from_str(&out).expect("json");
+    let lines: Vec<&Value> = v["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["op"]["start-blocked"])
+        .filter(|op| op.is_object())
+        .collect();
+    assert_eq!(lines.len(), 1, "{v}");
+    assert_eq!(lines[0]["terminal"], h);
+    assert_eq!(lines[0]["reason"], "agent-trust-workspace");
+
     // An agent without a role launch keeps the single call (foreman ruling).
     let codex = planned_as(&d, &fakes, "task", "Codex", "codex", "opus-5.5", "high");
     rules(&codex, "idle-blocked.json", &receipt_fixture("ready.json"));

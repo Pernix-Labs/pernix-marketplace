@@ -296,7 +296,7 @@ async fn coordinator_wait_shows_and_clears() {
     let (code, out, err) = pernix(&d, CO, WT, &["item", "show", &id]).await;
     assert_eq!(code, 0, "{err}");
     let line = format!(
-        "\nWaiting\ncoordinator · claude · opus-5.5 · permission · since 13:34 · {}\n",
+        "\nWaiting\ncoordinator · claude · opus-5.5 · permission · since 2026-12-25T13:34:00Z · {}\n",
         handle(CO)
     );
     assert!(out.contains(&line), "{out}");

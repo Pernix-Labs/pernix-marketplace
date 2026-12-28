@@ -891,40 +891,6 @@ fn failed_start_leaves_no_one_start_line() {
     assert_eq!(once_lines(&show(&r.d, &r.bin, &r.id)).len(), 1);
 }
 
-/// API-3: Orca's failed reply names no terminal, so the start-blocked line takes the start's own
-/// terminal, where the agent waits.
-#[test]
-fn blocked_start_without_orca_terminal_names_its_terminal() {
-    let r = rig("role-start-blocked");
-    let blocked = r.dir.join("blocked.json");
-    let reply = json!({"ok": false, "result": {"state": "failed", "failedStage": "worker-start",
-        "lastError": "agent waits", "blockedReason": "agent-trust-workspace"}});
-    std::fs::write(&blocked, reply.to_string()).unwrap();
-    rules(
-        &r.dir,
-        &r.wt,
-        &handle(WORKER),
-        CLAUDE_QA_SONNET,
-        true,
-        &blocked,
-        1,
-    );
-    let one = ["--use-agent", "claude", "--use-model", "sonnet"];
-    let (code, _, err) = start(&r, &r.coordinator, "qa", &one);
-    assert_eq!(code, 20, "{err}");
-    let v = show(&r.d, &r.bin, &r.id);
-    let lines: Vec<&Value> = v["history"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| &e["op"]["start-blocked"])
-        .filter(|op| op.is_object())
-        .collect();
-    assert_eq!(lines.len(), 1, "{v}");
-    assert_eq!(lines[0]["terminal"], handle(ROLE));
-    assert_eq!(lines[0]["reason"], "agent-trust-workspace");
-}
-
 /// The role started, but its one-start line is refused: exit 21, nothing else changes.
 #[test]
 fn started_role_with_refused_history_line_exits_21() {
