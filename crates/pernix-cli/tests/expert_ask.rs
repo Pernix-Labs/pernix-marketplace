@@ -580,6 +580,8 @@ fn asker_in_another_repo_gets_the_items_folder() {
     let o = w.run_at(&out, &env, &ask, b"");
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
     assert!(created(&w), "{:#?}", w.calls());
+    // D16 5 across worktrees: the first chat's idle terminal closes before the new one.
+    assert_eq!(w.calls()[0], close_key(), "{:#?}", w.calls());
     assert_eq!(advice(&o)["folder"], path(&w.main), "{}", dump(&o));
     assert_eq!(
         text(&o.stderr),
@@ -749,6 +751,41 @@ fn follow_up_after_the_terminal_is_gone() {
     );
     // The new terminal's rev is pernixd's (review CTR-3): engine test
     // `follow_up_into_the_live_terminal_keeps_the_rev`.
+}
+
+/// it_03a183860d: a chat's live terminal that Orca lists in another worktree (opened by
+/// v0.0.28 to v0.0.30) is treated as gone: closed, and a new one carries the earlier messages.
+#[cfg(unix)]
+#[test]
+fn follow_up_terminal_in_another_worktree_is_replaced() {
+    let w = world("ask-follow-other-wt");
+    w.script(&turn(
+        &w,
+        &[ps("done", SENT + 100, "First.")],
+        &[list(true)],
+    ));
+    let o = w.ask(&[], "Which index?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
+    let mut elsewhere = ps("done", SENT - 500, "First.");
+    elsewhere["result"]["worktrees"][0]["worktreeId"] = json!("r2::/wt/other");
+    w.script(&turn(
+        &w,
+        &[elsewhere, ps("done", SENT + 100, "Second.")],
+        &[list(true)],
+    ));
+    let o = w.ask(&["--session", &cs], "And the order?");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let calls = w.calls();
+    assert_eq!(calls[0], "worktree ps --json", "{calls:#?}");
+    assert_eq!(calls[1], close_key(), "{calls:#?}");
+    assert!(calls[2].starts_with(CREATE), "{calls:#?}");
+    assert!(
+        calls
+            .iter()
+            .any(|c| c.contains("--text Earlier messages of this consultation:")),
+        "{calls:#?}"
+    );
 }
 
 /// (d) A follow-up while a turn is open, and an unknown `--session`: refused, nothing recorded.
@@ -1085,7 +1122,7 @@ fn start_checks_refuse_before_any_terminal() {
         o,
         2,
         &format!(
-            "--allow-changes is refused in {main}, the main checkout of {REPO}, so that an expert never changes your own files there: ask from a worktree of {REPO}, or leave out --allow-changes."
+            "--allow-changes is refused in {main}, the main checkout of {REPO}. Ask from a worktree of {REPO}, or leave out --allow-changes."
         ),
     );
     // An expert asking: refused before any request (an unknown item, a cwd outside).
@@ -1366,12 +1403,30 @@ fn at_send(w: &W, f: impl FnOnce()) {
 #[cfg(unix)]
 #[test]
 fn files_changed_while_the_expert_worked() {
-    let w = world("ask-files");
+    let mut w = world("ask-files");
+    // it_03a183860d F-A: --allow-changes needs a worktree, the main checkout refuses it. Orca
+    // lists it under the main checkout's id, so the scripted create matches.
+    let wt = w.d.scratch.root.join("wt-two");
+    let git = Command::new("git")
+        .arg("-C")
+        .arg(&w.main)
+        .args(["worktree", "add", "--detach"])
+        .arg(&wt)
+        .output()
+        .expect("git");
+    assert!(git.status.success(), "{}", text(&git.stderr));
+    orca_worktree(&w.d, &wt);
+    restart(&mut w.d, &w.fakes);
     let file = w.main.join("notes.txt");
-    let changed_ask = |extra: &[&str], body: &str| -> Output {
+    let changed_ask = |at: &Path, extra: &[&str], body: &str| -> Output {
         std::fs::write(w.dir().join("fake-orca.hold"), "").expect("hold");
         std::thread::scope(|s| {
-            let h = s.spawn(|| w.ask(extra, "Which index?"));
+            let h = s.spawn(|| {
+                let mut a = vec!["expert", "ask", NAME, "--item", &w.item];
+                a.extend(extra);
+                a.push("Which index?");
+                w.run_at(at, &w.asker(), &a, b"")
+            });
             at_send(&w, || std::fs::write(&file, body).expect("change"));
             h.join().expect("ask")
         })
@@ -1381,7 +1436,7 @@ fn files_changed_while_the_expert_worked() {
         &[ps("done", SENT + 100, "Index.")],
         &[list(true)],
     ));
-    let o = changed_ask(&[], "one");
+    let o = changed_ask(&w.main, &[], "one");
     assert_eq!(code(&o), Some(52), "{}", dump(&o));
     assert_eq!(advice(&o)["changed_while_working"], json!(["notes.txt"]));
     assert_eq!(
@@ -1395,7 +1450,7 @@ fn files_changed_while_the_expert_worked() {
         &[ps("done", SENT + 100, "Index.")],
         &[list(true)],
     ));
-    let o = changed_ask(&["--allow-changes"], "two");
+    let o = changed_ask(&wt, &["--allow-changes"], "two");
     assert_eq!(code(&o), Some(0), "{}", dump(&o));
     let send = w
         .calls()
@@ -1415,7 +1470,7 @@ fn files_changed_while_the_expert_worked() {
         ],
         &[list(true)],
     ));
-    let o = changed_ask(&["--wait", "0"], "three");
+    let o = changed_ask(&w.main, &["--wait", "0"], "three");
     assert_eq!(code(&o), Some(50), "{}", dump(&o));
     let cs = advice(&o)["consultation"].as_str().expect("cs").to_owned();
     let o = w.run(&w.asker(), &["expert", "wait", &cs, "--turn", "1"]);

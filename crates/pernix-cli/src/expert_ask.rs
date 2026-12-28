@@ -218,7 +218,7 @@ pub(crate) fn ask(
             ),
         )
     })?;
-    if let Some(why) = place.refusal(repo, a.allow_changes, None) {
+    if let Some(why) = place.refusal(repo, a.allow_changes, main, None) {
         return Err(project::usage(err, &why));
     }
     // The expert's start; refused in a paused project as every agent start.
@@ -227,7 +227,7 @@ pub(crate) fn ask(
     let start: ExpertStartView =
         serde_json::from_slice(&d.answer(Method::Post, &path, body.as_bytes(), None, err)?)
             .map_err(|_| project::internal(err))?;
-    if let Some(why) = place.refusal(repo, a.allow_changes, Some(start.worktree.as_deref())) {
+    if let Some(why) = place.refusal(repo, a.allow_changes, main, Some(start.worktree.as_deref())) {
         let _ = writeln!(err, "{why}");
         return Err(Code::Unavailable.code());
     }
@@ -274,13 +274,17 @@ pub(crate) fn ask(
     if chat_gone && let Some(h) = live.take() {
         close_expert_terminal(&exe, h);
     }
+    // A terminal in another worktree (opened by v0.0.28 to v0.0.30) is gone too.
+    if let Some(h) = live
+        && !idle_row(&exe, h, wt, deadline, &again, &caller, out, err)?
+    {
+        close_expert_terminal(&exe, h);
+        live = None;
+    }
     // pernixd keeps the definition a live terminal started with (D16), so the ask sends only
     // the expert id.
     let (handle, opened) = match live {
-        Some(h) => {
-            idle_row(&exe, h, deadline, &again, &caller, out, err)?;
-            (h.to_owned(), false)
-        }
+        Some(h) => (h.to_owned(), false),
         None => {
             // OpenCode with a model: its own list first, nothing created on a refusal (D9).
             if let Some(m) = start
@@ -714,18 +718,22 @@ fn report(
 }
 
 /// D6a 2: a question goes only to an idle agent: waits while its row is `working` or `waiting`,
-/// until `deadline` (D6a 6), then the `running` or `waiting` report.
+/// until `deadline` (D6a 6), then the `running` or `waiting` report. False: Orca lists `h` in
+/// another worktree than `wt`.
+#[allow(clippy::too_many_arguments)]
 fn idle_row(
     exe: &Path,
     h: &str,
+    wt: &str,
     deadline: Instant,
     r: &Report,
     caller: &Caller,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> Result<(), u8> {
+) -> Result<bool, u8> {
     loop {
         let waiting = match ps_row(exe, h) {
+            Some(row) if row.worktree.as_deref().is_some_and(|w| w != wt) => return Ok(false),
             Some(row) if row.state != "done" => match live(&row.rule()) {
                 Live::Waiting(kind, msg) => Some((
                     kind.unwrap_or("permission").to_owned(),
@@ -733,7 +741,7 @@ fn idle_row(
                 )),
                 Live::Answering => None,
             },
-            _ => return Ok(()),
+            _ => return Ok(true),
         };
         if Instant::now() >= deadline {
             let w = waiting.as_ref().map(|(k, m)| (k.as_str(), m.as_str()));
@@ -1395,18 +1403,22 @@ fn choose(
 }
 
 impl Place {
-    /// Why the ask can't start here: `--allow-changes` in the main checkout; with `worktree`
-    /// (pernixd's answer, after the start route), a folder Orca does not know.
+    /// Why the ask can't start here: `--allow-changes` in the main checkout `main`, however it
+    /// was chosen; with `worktree` (pernixd's answer, after the start route), a folder Orca does
+    /// not know.
     fn refusal(
         &self,
         repo: &str,
         allow_changes: bool,
+        main: Option<&Path>,
         worktree: Option<Option<&str>>,
     ) -> Option<String> {
         let dir = self.dir.display();
-        if allow_changes && self.case == Case::Main {
+        // Real paths: the repo path Pernix knows may go through a link, the git top does not.
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
+        if allow_changes && main.is_some_and(|m| real(m) == real(&self.dir)) {
             return Some(format!(
-                "--allow-changes is refused in {dir}, the main checkout of {repo}, so that an expert never changes your own files there: ask from a worktree of {repo}, or leave out --allow-changes."
+                "--allow-changes is refused in {dir}, the main checkout of {repo}. Ask from a worktree of {repo}, or leave out --allow-changes."
             ));
         }
         matches!(worktree, Some(None)).then(|| {
@@ -1780,6 +1792,27 @@ fn line(out: &mut dyn Write, s: &str) {
 mod tests {
     use super::*;
 
+    /// it_03a183860d F-A: a link to the main checkout does not get around the refusal.
+    #[cfg(unix)]
+    #[test]
+    fn main_checkout_through_a_link() {
+        let root =
+            std::env::temp_dir().join(format!("pernix-main-link-{}", crate::spawn::own_pid()));
+        let real = root.join("main");
+        let link = root.join("link");
+        std::fs::create_dir_all(&real).expect("dir");
+        std::os::unix::fs::symlink(&real, &link).expect("link");
+        let p = Place {
+            dir: real,
+            case: Case::Here,
+        };
+        let why = p.refusal("r1", true, Some(&link), None);
+        let other = p.refusal("r1", true, Some(&root), None);
+        std::fs::remove_dir_all(&root).expect("clean");
+        assert!(why.is_some_and(|w| w.starts_with("--allow-changes is refused in")));
+        assert_eq!(other, None);
+    }
+
     /// it_03a183860d: the folder choice and its two refusals, one row per case.
     #[test]
     fn folder_choice() {
@@ -1925,6 +1958,17 @@ mod tests {
                 Some((h, Case::Here)),
                 false,
             ),
+            // The asker stands in the main checkout: --allow-changes refused there too.
+            row(
+                None,
+                Some(m),
+                Some(a),
+                &["/a", "/m"],
+                true,
+                known,
+                Some((m, Case::Here)),
+                true,
+            ),
             // No checkout at all.
             row(None, None, None, &[], false, known, None, false),
         ];
@@ -1939,7 +1983,7 @@ mod tests {
             assert_eq!(got, want, "row {i}");
             let Some(p) = got else { continue };
             assert_eq!(
-                p.refusal("r1", r.allow, r.orca).is_some(),
+                p.refusal("r1", r.allow, Some(m), r.orca).is_some(),
                 r.refused,
                 "row {i}"
             );

@@ -303,8 +303,9 @@ pub enum Expert {
     /// Ask an expert a question
     ///
     /// The expert works in the worktree of the current directory when it belongs to the item's
-    /// repo, else in the worktree of the item's open assignment, else in the repo's main checkout,
-    /// where --allow-changes is refused. A follow-up stays in the folder its chat started in.
+    /// repo, else in the worktree of the item's open assignment, else in the repo's main checkout.
+    /// --allow-changes is refused whenever that folder is the main checkout. A follow-up stays in
+    /// the folder its chat started in.
     Ask(ExpertAsk),
     /// Get the answer to a question still running
     Wait(ExpertWait),

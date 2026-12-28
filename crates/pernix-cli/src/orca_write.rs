@@ -555,6 +555,8 @@ pub(crate) struct Row {
     prompt: Option<String>,
     kind: Option<String>,
     message: Option<String>,
+    /// Orca's id of the worktree the agent's row is listed under.
+    pub(crate) worktree: Option<String>,
 }
 
 impl Row {
@@ -579,11 +581,10 @@ pub(crate) fn ps_row(exe: &Path, h: &str) -> Option<Row> {
     )
     .ok()?;
     let rows = v.pointer("/result/worktrees")?.as_array()?;
-    let a = rows
-        .iter()
-        .filter_map(|w| w["agents"].as_array())
-        .flatten()
-        .find(|a| a["address"] == h)?;
+    let (w, a) = rows.iter().find_map(|w| {
+        let a = w["agents"].as_array()?.iter().find(|a| a["address"] == h)?;
+        Some((w, a))
+    })?;
     let s = |k: &str| a[k].as_str().map(str::to_owned);
     Some(Row {
         state: s("state")?,
@@ -599,6 +600,7 @@ pub(crate) fn ps_row(exe: &Path, h: &str) -> Option<Row> {
             .pointer("/programStatus/message")
             .and_then(Value::as_str)
             .map(Into::into),
+        worktree: w["worktreeId"].as_str().map(str::to_owned),
     })
 }
 

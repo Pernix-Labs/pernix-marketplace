@@ -54,9 +54,11 @@ The item, not the asking terminal, decides the folder (it_03a183860d). `ask` tak
 
 1. The worktree the current directory belongs to (its top folder), when it is a worktree of the item's repo. For an item's agents this is their own worktree.
 2. The worktree of the item's open assignment.
-3. The main checkout of the item's repo that pernixd knows. `--allow-changes` is refused here before anything starts.
+3. The main checkout of the item's repo that pernixd knows.
 
-So `ask` works from any folder, still from a terminal in Orca. A follow-up with `--session` stays in the folder its chat started in (the `root` of its last `sent` snapshot); when that folder is gone, it is a chat whose terminal is gone, and the folder is chosen again. pernixd maps the folder to Orca's worktree id from its Orca read (`worktree.ps`); a folder Orca does not know is refused before anything starts, and nothing is recorded. The git snapshots for the changed files list and `wait` use the same folder. When it is not the asker's own worktree, `ask` prints `The expert works in <folder>, ...` on stderr and adds `folder` to its JSON (`advice`, `running`, `waiting`); `wait` adds `folder` when it runs outside that folder.
+Whenever the chosen folder is the main checkout, also when the asker stands in it, `--allow-changes` is refused before anything starts (compared as real paths).
+
+So `ask` works from any folder, still from a terminal in Orca. A follow-up with `--session` stays in the folder its chat started in (the `root` of its last `sent` snapshot); when that folder is gone, it is a chat whose terminal is gone, and the folder is chosen again. A live chat terminal that Orca lists under another worktree (opened by v0.0.28 to v0.0.30) is closed and replaced the same way. pernixd maps the folder to Orca's worktree id from its Orca read (`worktree.ps`); a folder Orca does not know is refused before anything starts, and nothing is recorded. The git snapshots for the changed files list and `wait` use the same folder. When it is not the asker's own worktree, `ask` prints `The expert works in <folder>, ...` on stderr and adds `folder` to its JSON (`advice`, `running`, `waiting`); `wait` adds `folder` when it runs outside that folder.
 
 ## Expert agents
 
