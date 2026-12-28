@@ -13,9 +13,10 @@ use pernix_model::wire::ProjectCommand;
 use pernix_model::{
     Action, Actor, AgentRole, Channel, ContextTarget, EXPERT_AGENTS, ExpertDef, ExpertName,
     IdemKey, ItemId, Millis, NOTES_MAX, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, Role,
-    RoleAgent, RuleError, RulingSource,
+    RoleAgent, RuleError, RulingSource, own_model,
 };
 
+use crate::matrix::wide_without_row;
 use crate::roles::{creation_roles, primary};
 
 /// A ruling and the earliest retire naming it.
@@ -315,6 +316,7 @@ pub const DESCRIPTION_LINE: &str = "Keep it on one line.";
 pub const PERSONA_BIG: &str = "The instructions are over 100 KB. Shorten them.";
 /// expert-agents D2, the CLI's role text.
 pub const EFFORT_WITHOUT_MODEL: &str = "opencode takes an effort only with a model";
+pub const MODEL_SHAPE: &str = "Use up to 32 characters: a-z, 0-9, . and -.";
 
 /// Refusals of a note's fields, each naming the field and its limit (`check_note_*`).
 const NOTE_TITLE_LIMIT: Refusal = Refusal::BadValue {
@@ -530,6 +532,7 @@ pub fn check(
                 agent.unwrap_or_else(RoleAgent::builtin),
                 reason.as_deref(),
             )?;
+            own_model_set(def.agent, None)?;
             name_free(fold, &def.name, None)?;
             Ok(ProjectOp::Expert {
                 expert: None,
@@ -553,6 +556,7 @@ pub fn check(
                 agent.unwrap_or(cur.agent),
                 reason.as_deref(),
             )?;
+            own_model_set(def.agent, Some(cur.agent))?;
             name_free(fold, &def.name, Some(*expert))?;
             Ok(ProjectOp::Expert {
                 expert: Some(*expert),
@@ -581,6 +585,25 @@ fn live_expert<'a>(fold: &Fold<'a>, id: ProjectEventId) -> Result<&'a ExpertDef,
         .find(|x| x.id() == id && x.live())
         .and_then(ExpertState::def)
         .ok_or(Refusal::NoEntry("expert"))
+}
+
+/// Own-model check of an expert's agent when it is set or changed (custom-models D14). A stored
+/// entry left as it is passes (K1).
+fn own_model_set(agent: RoleAgent, stored: Option<RoleAgent>) -> Result<(), Refusal> {
+    if stored == Some(agent) {
+        return Ok(());
+    }
+    if wide_without_row(
+        agent.agent.as_str(),
+        agent.model.as_ref().map(|m| m.as_str()),
+    ) {
+        return Err(Refusal::BadValue {
+            field: "model",
+            reason: MODEL_SHAPE,
+        });
+    }
+    own_model::check(agent.agent.as_str(), agent.model.as_ref(), agent.effort)
+        .map_err(|r| Refusal::Rule(RuleError::OwnModel(r)))
 }
 
 /// Field checks of an expert definition (experts D6, D12, R1.3).

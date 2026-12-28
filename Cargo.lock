@@ -473,6 +473,7 @@ version = "0.0.29"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "ts-rs",
 ]
 

@@ -464,7 +464,6 @@ pub struct Core {
     /// Stored settings (`settings.json`): in-progress limit and Auto Merge default. Every
     /// derive and view reads it when it builds, never a captured copy (D10).
     pub(crate) settings: Settings,
-    agents_json: bytes::Bytes,
     matrix_in: Option<(Arc<pernix_orca::Catalog>, bool)>,
     /// Last `Index::scan` duration, monotonic ms (R1.6).
     scan_ms: Option<u64>,
@@ -827,7 +826,6 @@ impl Core {
             dag_leases: Leases::default(),
             projects: Vec::new(),
             orca_projects: Arc::new(pernix_orca::Snapshot::empty()),
-            agents_json: catalog::json(&matrix).into(),
             matrix: Arc::new(matrix),
             matrix_in: None,
             settings,
@@ -2762,7 +2760,8 @@ impl Core {
     }
 
     /// Writes `next` to `settings.json`, then swaps it in; a failed write changes nothing.
-    pub(crate) fn save_settings(&mut self, next: Settings) -> Result<(), CoreError> {
+    pub(crate) fn save_settings(&mut self, mut next: Settings) -> Result<(), CoreError> {
+        settings::remember_names(&mut next);
         settings::save(&self.cfg.data, &next).map_err(|e| {
             CoreError::Store(StoreError::Io {
                 path: self.cfg.data.0.join("settings.json"),
@@ -3163,6 +3162,60 @@ impl Core {
         Ok(self.role_agents_global())
     }
 
+    /// `GET /api/settings/models`: the saved names of every own-model agent, in table order.
+    pub fn own_models_view(&self) -> wire::OwnModelsView {
+        let agents = pernix_model::own_model::OWN_MODELS
+            .iter()
+            .map(|row| wire::OwnModelNames {
+                agent: row.agent.into(),
+                names: self
+                    .settings
+                    .own_models
+                    .get(row.agent)
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+            .collect();
+        wire::OwnModelsView { agents }
+    }
+
+    /// Saves a name for an own-model agent (custom-models R2.2, R2.3): the human, or the foreman
+    /// with the human's quote.
+    pub fn set_own_model(
+        &mut self,
+        req: &wire::OwnModelChange,
+        actor: &Actor,
+    ) -> Result<wire::OwnModelsView, CoreError> {
+        Self::check_global_set(
+            actor,
+            req.quote.as_deref(),
+            pernix_model::Action::SetRoleAgent,
+        )?;
+        let mut next = self.settings.clone();
+        settings::add_own_model(&mut next, &req.agent, &req.name).map_err(CoreError::Rule)?;
+        self.save_settings(next)?;
+        Ok(self.own_models_view())
+    }
+
+    /// Forgets a saved name (custom-models R2.4): the human, or the foreman with the human's
+    /// quote. A name not saved changes nothing.
+    pub fn remove_own_model(
+        &mut self,
+        req: &wire::OwnModelChange,
+        actor: &Actor,
+    ) -> Result<wire::OwnModelsView, CoreError> {
+        Self::check_global_set(
+            actor,
+            req.quote.as_deref(),
+            pernix_model::Action::SetRoleAgent,
+        )?;
+        let mut next = self.settings.clone();
+        if settings::remove_own_model(&mut next, &req.agent, &req.name) {
+            self.save_settings(next)?;
+        }
+        Ok(self.own_models_view())
+    }
+
     /// `GET /api/settings/ai-help` (assist-agent D5).
     pub fn ai_help_view(&self) -> wire::AiHelpView {
         wire::AiHelpView {
@@ -3222,7 +3275,9 @@ impl Core {
     }
 
     /// The agent, model and effort checks of an AI help entry (assist-agent D6, R2.2, R2.3). Models
-    /// and efforts come from the agent matrix; when none is known, nothing is refused.
+    /// and efforts come from the agent matrix; when none is known, nothing is refused. An own-model
+    /// agent takes its own names: checked by its pattern, never refused for missing from Orca's
+    /// list (custom-models D14).
     fn check_ai_help_entry(&self, e: &RoleAgent) -> Result<(), CoreError> {
         let refuse = |code: AiHelpRefusal| {
             CoreError::Rule(RuleError::AiHelp {
@@ -3234,6 +3289,10 @@ impl Core {
             return Err(refuse(AiHelpRefusal::Agent {
                 agent: agent.into(),
             }));
+        }
+        if pernix_model::own_model::of(agent).is_some() {
+            return pernix_model::own_model::check(agent, e.model.as_ref(), e.effort)
+                .map_err(|r| CoreError::Rule(RuleError::OwnModel(r)));
         }
         let models = self.matrix.agent(agent).map_or(&[][..], |a| &a.models[..]);
         if models.is_empty() {
@@ -4387,8 +4446,9 @@ impl Core {
         &self.matrix
     }
 
+    /// `GET /api/agents`: the matrix with the saved names merged in, read now (custom-models D15).
     pub fn agents_json(&self) -> bytes::Bytes {
-        self.agents_json.clone()
+        catalog::json_saved(&self.matrix, &self.settings).into()
     }
 
     /// Rebuilds the matrix on a catalog or Orca up/down change (C14, R12.4); else no allocation.
@@ -4426,7 +4486,6 @@ impl Core {
                 MatrixSource::Stale | MatrixSource::Unavailable => return,
             },
         };
-        self.agents_json = catalog::json(&next).into();
         // Open boards read `startAgent` against the agent list: re-read them when it changes.
         let unavailable = |m: &Matrix| m.source == MatrixSource::Unavailable;
         let names_differ = self

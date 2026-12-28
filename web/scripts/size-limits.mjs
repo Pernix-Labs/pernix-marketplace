@@ -45,7 +45,7 @@ export const SIZES = {
   "src/item/approvals.tsx": 3390,
 
   // Includes the ItemPage chunk, loaded before edit.tsx (it imports Message and ROWS from it); the edit part itself is 1781 B gzip.
-  "src/item/edit.tsx": 42472,
+  "src/item/edit.tsx": 43739,
 
   "src/item/confirm.tsx": 5099,
 
@@ -91,7 +91,9 @@ export const SIZES = {
 
   "src/system/Experts.tsx": 31463,
 
-  "src/system/ExpertForm.tsx": 38975,
+  "src/system/ExpertForm.tsx": 40055,
+
+  "src/system/OwnModels.tsx": 25315,
 
   "src/pause/PauseDialog.tsx": 4049,
 };
@@ -235,7 +237,6 @@ export const ENTRY_PRELOADS = [
   "TermLink.js",
   "TextField.js",
   "Textarea.js",
-  "assign.js",
   "controls.css",
   "dialogs.js",
   "guard.js",
@@ -353,6 +354,7 @@ export const LAZY_IMPORTS = [
 
   "src/system/SettingsPage.tsx > src/system/Experts.tsx",
   "src/system/SettingsPage.tsx > src/system/RoleDefaults.tsx",
+  "src/system/SettingsPage.tsx > src/system/OwnModels.tsx",
 
   "src/threads/Composer.tsx > src/attach/upload.tsx",
 

@@ -6,9 +6,11 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use pernix_model::text::{parse_agent_name, parse_model_name};
-use pernix_model::{Coord, DagRefusal, Effort, IssueLevel, Pick, TaskIssue, parse_coord};
+use pernix_model::{
+    Coord, DagRefusal, Effort, IssueLevel, Pick, TaskIssue, own_model, parse_coord,
+};
 
-use crate::matrix::{Matrix, MatrixSource};
+use crate::matrix::{Matrix, MatrixSource, own_check, wide_without_row};
 
 pub use pernix_model::TaskIssue as Issue;
 
@@ -521,18 +523,29 @@ pub fn hint(v: &str) -> Result<Hint<'_>, String> {
     if v == "any" {
         return Ok(Hint::Any);
     }
-    let mut it = v.split(':');
-    let agent = it.next().unwrap_or("");
-    let model = it.next();
-    let effort = it.next();
-    if it.next().is_some() || parse_agent_name(agent).is_err() {
+    let (agent, rest) = v.split_once(':').map_or((v, None), |(a, r)| (a, Some(r)));
+    if parse_agent_name(agent).is_err() {
         return Err(GRAMMAR.into());
     }
-    if model.is_some_and(|m| parse_model_name(m).is_err()) {
+    // An agent without a row keeps the old name shape (R1.4), with or without a matrix.
+    let model_ok = |m: &str| parse_model_name(m).is_ok() && !wide_without_row(agent, Some(m));
+    // Own names may hold `:` (`openrouter/qwen/qwen3-coder:free`): the part after the last `:`
+    // is the effort only when it is a known effort of the agent, else the whole rest is the model.
+    let known = |e: &str| match (own_model::of(agent), Effort::parse(e)) {
+        (_, Some(Effort::Low | Effort::Medium | Effort::High)) => true,
+        (Some(row), Some(_)) => row.efforts.contains(&e),
+        (None, Some(_)) => true,
+        (_, None) => false,
+    };
+    let split = rest.and_then(|r| r.rsplit_once(':'));
+    let (model, effort) = match split {
+        Some((m, e)) if known(e) => (Some(m), Some(e)),
+        _ if rest.is_none_or(model_ok) => (rest, None),
+        Some((_, e)) => return Err(format!("unknown effort '{e}'")),
+        None => return Err(GRAMMAR.into()),
+    };
+    if model.is_some_and(|m| !model_ok(m)) {
         return Err(GRAMMAR.into());
-    }
-    if let Some(e) = effort.filter(|e| Effort::parse(e).is_none()) {
-        return Err(format!("unknown effort '{e}'"));
     }
     Ok(Hint::Agent {
         agent,
@@ -570,6 +583,9 @@ fn hint_check(h: Hint<'_>, m: &Matrix) -> Result<Option<String>, String> {
             listed(m.agents().iter().map(|a| a.name.as_str()))
         ));
     };
+    if let Some(r) = own_check(agent, model, effort.and_then(Effort::parse)) {
+        return r.map(|()| None).map_err(|e| e.cli());
+    }
     if m.source != MatrixSource::Orca {
         return Ok((model.is_some() || effort.is_some()).then(|| {
             format!(

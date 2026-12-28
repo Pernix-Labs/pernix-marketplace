@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 pub use pernix_model::AgentRole as Role;
+use pernix_model::shell::{ShellRefused, shell_word};
 use pernix_model::toml::toml_string;
 use pernix_orca::{Config, Permission, agent_permission};
 use serde_json::{Value, json};
@@ -119,6 +120,12 @@ impl fmt::Display for RoleError {
                 "this role launch needs shell quoting, which is not supported on Windows"
             ),
         }
+    }
+}
+
+impl From<ShellRefused> for RoleError {
+    fn from(_: ShellRefused) -> Self {
+        RoleError::Shell
     }
 }
 
@@ -259,7 +266,7 @@ fn flags(
     for (flag, value) in [(" --model ", model), (" --effort ", effort)] {
         if let Some(v) = value {
             cmd.push_str(flag);
-            cmd.push_str(&word(v, windows)?);
+            cmd.push_str(&shell_word(v, windows)?);
         }
     }
     // The flags Orca 1.4.313 itself gives each choice. No readable choice: `auto` for claude.
@@ -299,6 +306,40 @@ fn opencode_model(model: Option<&str>, effort: Option<&str>) -> Result<Option<St
     }
 }
 
+/// The OpenCode launch line: the role's agent as `default_agent`, or with no role opencode's own
+/// `build` agent (D8), set to the model.
+fn opencode_line(
+    role: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    windows: bool,
+) -> Result<String, RoleError> {
+    let mut config = json!({});
+    if let Some(role) = role {
+        config["default_agent"] = json!(role);
+    }
+    // On the top-level `model` opencode drops the effort without a message.
+    if let Some(model) = opencode_model(model, effort)? {
+        config["agents"] = json!({ role.unwrap_or("build"): { "model": model } });
+    }
+    // Without `--standalone` the shared server answers and ignores the variable. Orca has no
+    // permission flag for opencode.
+    let config = shell_word(&config.to_string(), windows)?;
+    Ok(format!(
+        "OPENCODE_CONFIG_CONTENT={config} opencode --standalone"
+    ))
+}
+
+/// The start of an OpenCode agent with no role (D8): opencode's `build` agent runs `model`.
+pub fn opencode_spike(
+    model: &str,
+    effort: Option<&str>,
+    windows: bool,
+) -> Result<String, RoleError> {
+    check_values(Some(model), effort)?;
+    opencode_line(None, Some(model), effort, windows)
+}
+
 fn build(
     l: &RoleLaunch<'_>,
     permission: Option<Permission>,
@@ -309,20 +350,10 @@ fn build(
     if h == Harness::Codex {
         return Err(RoleError::Agent(l.agent.into()));
     }
-    let role = &*name(l.role);
     if h == Harness::OpenCode {
-        let mut config = json!({ "default_agent": role });
-        // On the top-level `model` opencode drops the effort without a message.
-        if let Some(model) = opencode_model(l.model, l.effort)? {
-            config["agents"] = json!({ role: { "model": model } });
-        }
-        // Without `--standalone` the shared server answers and ignores the variable. Orca has no
-        // permission flag for opencode.
-        let config = word(&config.to_string(), windows)?;
-        return Ok(format!(
-            "OPENCODE_CONFIG_CONTENT={config} opencode --standalone"
-        ));
+        return opencode_line(Some(&name(l.role)), l.model, l.effort, windows);
     }
+    let role = &*name(l.role);
     let mut cmd = if h == Harness::Claude {
         format!("claude --agent pernix:{role}")
     } else {
@@ -461,7 +492,7 @@ pub fn expert_command(
     let mut s = (a.start)(l, permission)?;
     s.command = format!(
         "PERNIX_EXPERT_RUN={} {}; exit",
-        word(l.consult, false)?,
+        shell_word(l.consult, false)?,
         s.command
     );
     Ok(s)
@@ -471,7 +502,7 @@ fn claude_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<
     let agents = json!({ "pernix-expert": { "description": l.name, "prompt": expert_prompt(l) } });
     let mut command = format!(
         "claude --agents {} --agent pernix-expert",
-        word(&agents.to_string(), false)?
+        shell_word(&agents.to_string(), false)?
     );
     command.push_str(&flags(
         Harness::Claude,
@@ -496,19 +527,19 @@ fn claude_signed_in(cwd: &Path, env: &Env) -> bool {
         .is_some_and(|v| v["loggedIn"] == true)
 }
 
-/// codex takes the instructions as a config value (expert-agents D2): a TOML string, through `word`. `-m` and
+/// codex takes the instructions as a config value (expert-agents D2): a TOML string, through `shell_word`. `-m` and
 /// the reasoning effort only when set.
 fn codex_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
     check_values(l.model, l.effort)?;
     let instructions = format!("developer_instructions={}", toml_string(&expert_prompt(l)));
-    let mut command = format!("codex -c {}", word(&instructions, false)?);
+    let mut command = format!("codex -c {}", shell_word(&instructions, false)?);
     if let Some(m) = l.model {
         command.push_str(" -m ");
-        command.push_str(&word(m, false)?);
+        command.push_str(&shell_word(m, false)?);
     }
     if let Some(e) = l.effort {
         command.push_str(" -c ");
-        command.push_str(&word(&format!("model_reasoning_effort={e}"), false)?);
+        command.push_str(&shell_word(&format!("model_reasoning_effort={e}"), false)?);
     }
     command.push_str(&flags(Harness::Codex, None, None, permission, false)?);
     Ok(Start {
@@ -529,7 +560,7 @@ fn opencode_start(l: &ExpertLaunch<'_>, _: Option<Permission>) -> Result<Start, 
     Ok(Start {
         command: format!(
             "OPENCODE_CONFIG_CONTENT={} opencode --standalone",
-            word(&config.to_string(), false)?
+            shell_word(&config.to_string(), false)?
         ),
         file: None,
     })
@@ -540,7 +571,7 @@ fn opencode_start(l: &ExpertLaunch<'_>, _: Option<Permission>) -> Result<Start, 
 fn agy_start(l: &ExpertLaunch<'_>, permission: Option<Permission>) -> Result<Start, RoleError> {
     let mut command = format!(
         "agy --add-dir {} --agent pernix-expert",
-        word(l.dir, false)?
+        shell_word(l.dir, false)?
     );
     command.push_str(&flags(Harness::Agy, l.model, l.effort, permission, false)?);
     let file = format!(
@@ -561,29 +592,6 @@ fn agy_tools() -> &'static str {
         .lines()
         .find(|l| l.starts_with("tools:"))
         .unwrap_or_default()
-}
-
-/// `s` as one shell word. Single quotes, with `'` and `\` escaped outside them: fish reads a
-/// backslash inside single quotes, the POSIX shells do not.
-fn word(s: &str, windows: bool) -> Result<String, RoleError> {
-    if s.chars()
-        .all(|c| c.is_ascii_alphanumeric() || "._:/-".contains(c))
-    {
-        return Ok(s.to_owned());
-    }
-    if windows {
-        return Err(RoleError::Shell);
-    }
-    let mut q = String::from("'");
-    for c in s.chars() {
-        match c {
-            '\'' => q.push_str(r"'\''"),
-            '\\' => q.push_str(r"'\\'"),
-            _ => q.push(c),
-        }
-    }
-    q.push('\'');
-    Ok(q)
 }
 
 #[cfg(test)]
@@ -840,7 +848,7 @@ mod tests {
             .and_then(|(_, r)| r.split_once(" --agent pernix-expert"))
             .unwrap()
             .0;
-        // Undo `word`: the outer quotes, then its escapes of `\` and `'`.
+        // Undo `shell_word`: the outer quotes, then its escapes of `\` and `'`.
         let json = quoted[1..quoted.len() - 1]
             .replace(r"'\\'", r"\")
             .replace(r"'\''", "'");
@@ -917,7 +925,7 @@ mod tests {
                 json!({ "agents": { "pernix-expert": agent }, "default_agent": "pernix-expert" });
             let want = format!(
                 "PERNIX_EXPERT_RUN=cs_3f9a12bc04 OPENCODE_CONFIG_CONTENT={} opencode --standalone; exit",
-                word(&config.to_string(), false).unwrap()
+                shell_word(&config.to_string(), false).unwrap()
             );
             for p in [
                 None,

@@ -837,6 +837,8 @@ pub enum LimitSet {
 }
 
 #[derive(Debug, Subcommand)]
+// Builds each settings form's args only when it runs: every parse pays for the whole tree (alloc budget).
+#[command(defer = true)]
 pub enum Settings {
     /// Auto Merge default of Spec and Task items set to Use default; on or off sets it (human only).
     /// GET|PUT /api/settings/auto-merge
@@ -868,6 +870,34 @@ pub enum Settings {
     RoleAgent(RoleAgentArgs),
     /// Agent for Pernix's own AI help, such as filling in a new expert.
     AiHelp(AiHelpArgs),
+    /// Your own model names for opencode, codex and antigravity. GET /api/settings/models
+    Models(ModelsArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ModelsArgs {
+    #[command(subcommand)]
+    pub op: Option<ModelsOp>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ModelsOp {
+    /// Save a model name for an agent (human, or foreman with --quote). POST /api/settings/models
+    Add(ModelChange),
+    /// Forget a saved model name (human, or foreman with --quote). DELETE /api/settings/models
+    Rm(ModelChange),
+}
+
+#[derive(Debug, Args)]
+pub struct ModelChange {
+    /// `opencode`, `codex` or `antigravity`.
+    #[arg(value_parser = de::<AgentName>)]
+    pub agent: AgentName,
+    /// The name as the agent takes it. Saved names are never checked against Orca's list.
+    pub name: String,
+    /// The human's words, verbatim: needed by the foreman.
+    #[arg(long)]
+    pub quote: Option<String>,
 }
 
 /// AI help's entry: agent, model and effort as one unit, or `--unset`.

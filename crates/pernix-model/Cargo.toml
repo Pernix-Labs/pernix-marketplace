@@ -15,6 +15,7 @@ ts = ["dep:ts-rs"] # TS generation from wire DTOs, enabled only by the ts test (
 
 [dependencies]
 serde = { workspace = true }                    # wire DTOs (P1 D1, P5)
+sha2 = { workspace = true }                     # token of an own-model name (custom-models D4)
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]

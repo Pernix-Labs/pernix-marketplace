@@ -207,6 +207,18 @@ const PINS: Record<string, Pin> = {
     k,
   ],
   "settings.aiHelpState": [() => settings.aiHelpState(), "GET", "/api/settings/ai-help/state"],
+  "settings.addOwnModel": [
+    () => settings.addOwnModel({ agent: "codex", name: "gpt-6-luna" }, k),
+    "POST",
+    "/api/settings/models",
+    k,
+  ],
+  "settings.removeOwnModel": [
+    () => settings.removeOwnModel({ agent: "codex", name: "gpt-6-luna" }, k),
+    "DELETE",
+    "/api/settings/models",
+    k,
+  ],
   "settings.projectRoleAgents": [
     () => settings.projectRoleAgents("a b"),
     "GET",

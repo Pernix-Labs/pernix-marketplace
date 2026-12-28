@@ -1,3 +1,5 @@
+import type { ComponentChildren } from "preact";
+import { createContext } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { Avatar, logoFor } from "./Avatar";
 import { BottomSheet } from "./BottomSheet";
@@ -18,9 +20,14 @@ export type SelectOption = {
   helper?: string;
 };
 
+/** Closes the open menu; read by a `head` line that saves and then picks. */
+export const MenuClose = createContext<() => void>(() => {});
+
 type Common = FieldText & {
   options: SelectOption[];
   empty?: string;
+  /** A line in the open menu, outside its list (`Menu` head). */
+  head?: ComponentChildren;
   placeholder?: string;
   size?: "md" | "touch";
   disabled?: boolean;
@@ -70,7 +77,14 @@ export function Select(props: SelectProps) {
     </span>
   );
   const menu = open && (
-    <Menu label={label} groups={groups} empty={props.empty} onClose={close} opener={button} />
+    <Menu
+      label={label}
+      groups={groups}
+      empty={props.empty}
+      head={props.head}
+      onClose={close}
+      opener={button}
+    />
   );
 
   return (
@@ -129,14 +143,16 @@ export function Select(props: SelectProps) {
           <Icon name="chevron-down" />
         </button>
       )}
-      {menu &&
-        (mobile ? (
-          <BottomSheet title={label} onClose={close} closeOnOutside>
-            {menu}
-          </BottomSheet>
-        ) : (
-          menu
-        ))}
+      <MenuClose.Provider value={close}>
+        {menu &&
+          (mobile ? (
+            <BottomSheet title={label} onClose={close} closeOnOutside>
+              {menu}
+            </BottomSheet>
+          ) : (
+            menu
+          ))}
+      </MenuClose.Provider>
     </FieldShell>
   );
 }

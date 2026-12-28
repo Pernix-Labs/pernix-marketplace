@@ -401,3 +401,49 @@
     padding: 0;
   }
 }
+
+.px-set__models {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--space-2) 40px;
+  padding: var(--space-3) 0;
+}
+.px-set__models + .px-set__models {
+  border-top: 1px solid var(--hairline);
+}
+.px-set__models .px-set__main {
+  min-height: 0;
+  padding: var(--space-1) 0;
+}
+.px-set__model-agent {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+/* Desktop: a name is one 32 px line, so the agent name and its first name share one centre line.
+   After the base rule: its `font` shorthand resets line-height. */
+@media (min-width: 640px) {
+  .px-set__models .px-set__main {
+    padding: 0;
+  }
+  .px-set__model-agent,
+  .px-set__models > div > .px-set__help {
+    line-height: 32px;
+  }
+}
+.px-set__model-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+  margin-top: var(--space-3);
+}
+/* The label line (18 px) and the field's gap (6 px) sit above the box, so Add starts at the box top. */
+.px-set__model-add > button {
+  margin-top: 24px;
+}
+@media (max-width: 639.98px) {
+  .px-set__models {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

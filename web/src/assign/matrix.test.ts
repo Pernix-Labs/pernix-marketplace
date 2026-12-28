@@ -23,6 +23,7 @@ const m: AgentMatrixView = {
       label: "Codex",
       isDefault: false,
       expert: false,
+      own: null,
       models: [
         {
           id: "gpt-5",
@@ -30,16 +31,25 @@ const m: AgentMatrixView = {
           isDefault: true,
           efforts: ["high", "low"],
           recommended: false,
+          saved: false,
         },
-        { id: "mini", label: "Mini", isDefault: false, efforts: [], recommended: true },
+        {
+          id: "mini",
+          label: "Mini",
+          isDefault: false,
+          efforts: [],
+          recommended: true,
+          saved: false,
+        },
       ],
     },
-    { name: "agy", label: "Antigravity", isDefault: true, expert: false, models: [] },
+    { name: "agy", label: "Antigravity", isDefault: true, expert: false, own: null, models: [] },
     {
       name: "claude",
       label: "Claude",
       isDefault: false,
       expert: true,
+      own: null,
       models: [
         {
           id: "sonnet",
@@ -47,8 +57,16 @@ const m: AgentMatrixView = {
           isDefault: false,
           efforts: ["medium"],
           recommended: false,
+          saved: false,
         },
-        { id: "opus", label: "Opus", isDefault: true, efforts: ["max", "low"], recommended: true },
+        {
+          id: "opus",
+          label: "Opus",
+          isDefault: true,
+          efforts: ["max", "low"],
+          recommended: true,
+          saved: false,
+        },
       ],
     },
   ],
@@ -76,6 +94,67 @@ describe("lists", () => {
 
   test("a model without efforts offers none", () => {
     expect(lists(m, "codex", "mini", none).efforts).toEqual([]);
+  });
+
+  test("an own-model agent lists Saved then Orca names, its own efforts, and is never agent-only", () => {
+    const ownM: AgentMatrixView = {
+      ...m,
+      agents: [
+        {
+          name: "antigravity",
+          label: "Antigravity",
+          isDefault: false,
+          expert: false,
+          own: {
+            placeholder: "model",
+            hint: "a-z, 0-9, . and -",
+            pattern: "[a-z0-9][a-z0-9.-]*",
+            efforts: ["low", "medium", "high", "xhigh"],
+          },
+          models: [
+            {
+              id: "gemini-helium",
+              label: "gemini-helium",
+              isDefault: false,
+              efforts: ["low", "medium", "high", "xhigh"],
+              recommended: false,
+              saved: true,
+            },
+            {
+              id: "gemini-4-hydrogen",
+              label: "gemini-4-hydrogen",
+              isDefault: false,
+              efforts: ["low", "medium", "high", "xhigh"],
+              recommended: false,
+              saved: true,
+            },
+            {
+              id: "gemini-carbon",
+              label: "Gemini Carbon",
+              isDefault: false,
+              efforts: ["low", "medium"],
+              recommended: false,
+              saved: false,
+            },
+          ],
+        },
+      ],
+    };
+    expect(lists(ownM, "antigravity", "", none).models).toEqual([
+      { value: "gemini-helium", label: "gemini-helium", group: "Saved" },
+      { value: "gemini-4-hydrogen", label: "gemini-4-hydrogen", group: "Saved" },
+      { value: "gemini-carbon", label: "gemini-carbon", group: "Orca" },
+    ]);
+    expect(values(lists(ownM, "antigravity", "gemini-helium", none).efforts)).toEqual([
+      "",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(lists(ownM, "antigravity", "", none).agentOnly).toBe(false);
+    const unnamed = { ...ownM, agents: [{ ...ownM.agents[0], models: [] }] };
+    expect(lists(unnamed, "antigravity", "", none).agentOnly).toBe(false);
   });
 
   test("recommended adds the helper only: order, default and selection unchanged", () => {

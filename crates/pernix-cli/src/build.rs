@@ -14,10 +14,10 @@ use pernix_model::text::{
     check_worktree_path, parse_idem_key,
 };
 use pernix_model::wire::{
-    AddListenAddr, AskMessage, FinishMessage, LoginRequest, LoginsRequest, MarkRead, PairRequest,
-    PushPolicyRequest, RenderRequest, RepoRequest, SetAiHelp, SetAutoApproveDefault,
-    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, StartFlowRequest, StartPhase,
-    StartReceipt,
+    AddListenAddr, AskMessage, FinishMessage, LoginRequest, LoginsRequest, MarkRead,
+    OwnModelChange, PairRequest, PushPolicyRequest, RenderRequest, RepoRequest, SetAiHelp,
+    SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent,
+    StartFlowRequest, StartPhase, StartReceipt,
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
@@ -363,6 +363,27 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 ),
             });
             p.shape = Shape::AutoApproveDefault;
+        }
+        Cmd::Settings(cli::Settings::Models(m)) => {
+            p.shape = Shape::OwnModels(match &m.op {
+                None => None,
+                Some(cli::ModelsOp::Add(a) | cli::ModelsOp::Rm(a)) => Some(a.agent),
+            });
+            p.steps.push(match &m.op {
+                None => Step::Read(Route::new(forms::OWN_MODELS, None)),
+                Some(op) => {
+                    let (route, a) = match op {
+                        cli::ModelsOp::Add(a) => (forms::OWN_MODELS_SET, a),
+                        cli::ModelsOp::Rm(a) => (forms::OWN_MODELS_REMOVE, a),
+                    };
+                    let body = OwnModelChange {
+                        agent: a.agent.as_str().into(),
+                        name: a.name.as_str().into(),
+                        quote: opt("--quote", check_quote, a.quote.as_ref())?,
+                    };
+                    mutate(route, None, &body, vec![])
+                }
+            });
         }
         Cmd::Settings(cli::Settings::Listen(l)) => {
             // No client-side address check: the daemon validates (listen-addresses R1.11).

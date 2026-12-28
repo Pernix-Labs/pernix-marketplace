@@ -3,7 +3,8 @@
 
 use std::fmt::Write as _;
 
-use pernix_model::{AssignedExpert, ExpertRowState, Item, ItemId, ItemPart, ItemType};
+use pernix_model::shell::shell_word;
+use pernix_model::{AssignedExpert, ExpertRowState, Item, ItemId, ItemPart, ItemType, models};
 
 /// One start line per `here` expert of the whole item and of `part` (R5.1, R5.2, D10, design
 /// "Texts"). `assigned` is the item view's rows; a removed expert gets no line.
@@ -45,7 +46,15 @@ pub fn expert_lines(
 /// given (R7.3).
 pub fn start_prompt(item: &Item, standards: Option<&str>, experts: &[Box<str>]) -> String {
     let agent = item.agent.as_ref().map_or("unknown", |a| a.as_str());
-    let model = item.model.as_ref().map_or("unknown", |m| m.as_str());
+    // One shell word (custom-models R9). A name Windows cannot quote goes in its token form, which
+    // always is one.
+    let model = item.model.as_ref().map_or_else(
+        || "unknown".to_owned(),
+        |m| {
+            shell_word(m.as_str(), cfg!(windows))
+                .unwrap_or_else(|_| models::stored(|| m.as_str().to_owned()))
+        },
+    );
     let id = item.id;
     let title = &item.title;
     // R3.9: QA declared yes needs approved test cases before T7.

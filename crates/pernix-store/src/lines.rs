@@ -13,6 +13,7 @@ use std::path::Path;
 
 use pernix_model::dag::parse_coord;
 use pernix_model::id::Kind;
+use pernix_model::models;
 use pernix_model::text::{
     check_body, check_branch, check_file_name, check_quote_stored, check_reason, check_title,
     check_worktree_path, parse_agent_name, parse_dispatch_id, parse_idem_key, parse_machine_name,
@@ -1086,7 +1087,9 @@ pub(crate) fn read_event(
     let h: HistLine<'_> = parse(l)?;
     // `flatten` swallows unknown keys, so the line must equal its canonical re-render (R3.6).
     let mut same = Same(l);
-    if serde_json::to_writer(&mut same, &h).is_err() || !same.0.is_empty() {
+    // Stored form: the line was written so, and a token must re-render as itself (custom-models D5).
+    let rendered = models::stored(|| serde_json::to_writer(&mut same, &h));
+    if rendered.is_err() || !same.0.is_empty() {
         return Err(Corruption::Json);
     }
     let mut fp = [0u8; 8];

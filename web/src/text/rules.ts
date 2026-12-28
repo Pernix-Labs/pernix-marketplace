@@ -554,9 +554,12 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return assertNever(c, fallback);
     }
   }
+  if ("model-not-known" in e)
+    return `Model name not known on this computer yet: ${e["model-not-known"].token}`;
   // A listen, consult or AI help refusal's daemon message is its text (listen-addresses DD7,
   // experts, assist-agent D6).
-  if ("dag" in e || "listen" in e || "consult" in e || "ai-help" in e) return fallback;
+  if ("dag" in e || "listen" in e || "consult" in e || "ai-help" in e || "own-model" in e)
+    return fallback;
   if ("project-paused" in e || "project-already-paused" in e || "project-not-paused" in e)
     return fallback;
   return assertNever(e, fallback);
@@ -595,6 +598,7 @@ export function preFailureText(f: PreFailure, ctx: RuleCtx = {}): string {
         ? `DAG tasks not approved: ${c.join(", ")} (${open} of ${total}).`
         : `${open} of ${total} DAG tasks are not approved yet.`;
     }
+    if ("own-model" in f) return "Not allowed";
     return assertNever(f, "Not allowed");
   }
   switch (f) {

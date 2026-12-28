@@ -4,6 +4,8 @@ import type {
   AutoApproveDefault,
   AutoMergeDefault,
   CardsPerColumn,
+  OwnModelChange,
+  OwnModelsView,
   ProjectCommand,
   ProjectView,
   ProjectWriteResult,
@@ -21,6 +23,7 @@ const APPROVE = "/api/settings/auto-approve";
 const ROLES = "/api/settings/role-agents";
 const CARDS = "/api/settings/cards-per-column";
 const AI_HELP = "/api/settings/ai-help";
+const MODELS = "/api/settings/models";
 
 export const autoMergeDefault = () => call<AutoMergeDefault>("GET", PATH);
 export const setAutoMergeDefault = (on: boolean, key: string) =>
@@ -50,6 +53,10 @@ export const aiHelp = () => call<AiHelpView>("GET", AI_HELP);
 export const setAiHelp = (b: SetAiHelp, key: string) =>
   call<AiHelpView>("PUT", AI_HELP, { json: b, key, mutate: true });
 export const aiHelpState = () => call<AiHelpState>("GET", `${AI_HELP}/state`);
+export const addOwnModel = (b: OwnModelChange, key: string) =>
+  call<OwnModelsView>("POST", MODELS, { json: b, key, mutate: true });
+export const removeOwnModel = (b: OwnModelChange, key: string) =>
+  call<OwnModelsView>("DELETE", MODELS, { json: b, key, mutate: true });
 // Same calls as project/api.ts: importing it would split the project page and add a preload to the entry.
 export const projectRoleAgents = (project: string) =>
   call<ProjectView>("GET", "/api/project", { query: { project } });

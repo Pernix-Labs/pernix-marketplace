@@ -49,7 +49,8 @@ test("change to codex, then back to the default", async ({ fake, page }) => {
   await open(page, fake);
   await change(page).click();
   await pick(page, "agent", "codex");
-  await expect(dialog(page)).toContainText("Orca lists no models for Codex.");
+  // Codex takes own model names (custom-models D16): no locked fields, its own default is held.
+  await expect(dialog(page).locator('[data-field="model"]')).toContainText("Agent's own default");
   await save(page);
   await expect(dialog(page)).toHaveCount(0);
   await expect(aiRow(page)).toContainText("Codex");

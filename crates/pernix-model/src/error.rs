@@ -9,9 +9,10 @@ use crate::dag::DagRefusal;
 use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
 use crate::item::Until;
+use crate::own_model::{self, OWN_MODELS};
 use crate::role_agent::AI_HELP_AGENTS;
 use crate::status::{ItemType, Stage, Status};
-use crate::text::{DispatchId, GitSha, TextError};
+use crate::text::{AgentName, DispatchId, GitSha, ModelName, TextError};
 use crate::wire::ListenRefusal;
 
 /// Every rule failure. Data only; `Display` renders one English line.
@@ -222,6 +223,13 @@ pub enum RuleError {
     AiHelp {
         code: Box<AiHelpRefusal>,
     },
+    /// An own-model name or effort the agent does not take (custom-models D2).
+    OwnModel(OwnModelRefusal),
+    /// A model token this computer has no name for yet: its dictionary line has not synced
+    /// (custom-models D6, R8). `token` as stored.
+    ModelNotKnown {
+        token: Box<str>,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -402,6 +410,10 @@ impl fmt::Display for RuleError {
             }
             Self::ProjectNotPaused { project } => write!(f, "project {project} is not paused"),
             Self::AiHelp { code } => write!(f, "{code}"),
+            Self::OwnModel(code) => write!(f, "{code}"),
+            Self::ModelNotKnown { token } => {
+                write!(f, "model name not known on this computer yet: {token}")
+            }
         }
     }
 }
@@ -491,6 +503,101 @@ impl fmt::Display for AiHelpRefusal {
             }
             Self::Effort { model, effort } => {
                 write!(f, "{model} doesn't offer the effort \"{effort}\".")
+            }
+        }
+    }
+}
+
+/// Why an own-model name or effort was refused (custom-models D2). `Copy`, no heap. `Display`
+/// is the web text; `cli` the CLI text.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum OwnModelRefusal {
+    /// The name does not match the agent's pattern, or is a stored token.
+    Pattern { agent: AgentName },
+    /// The effort is not one the agent takes (none for OpenCode).
+    Effort { agent: AgentName },
+    /// The name ends in an effort suffix and an effort is given too.
+    Suffix { model: ModelName },
+}
+
+impl OwnModelRefusal {
+    pub fn kind(&self) -> OwnModelKind {
+        match self {
+            Self::Pattern { .. } => OwnModelKind::Pattern,
+            Self::Effort { .. } => OwnModelKind::Effort,
+            Self::Suffix { .. } => OwnModelKind::Suffix,
+        }
+    }
+
+    /// The CLI form of the refusal: the pattern in code marks, other refusals as the web.
+    pub fn cli(&self) -> String {
+        match self {
+            Self::Pattern { agent } => match own_model::of(agent.as_str()) {
+                Some(row) => format!("{} takes `{}`", row.agent, row.pattern),
+                None => self.to_string(),
+            },
+            _ => self.to_string(),
+        }
+    }
+}
+
+/// The kind of an own-model refusal, one byte: what `PreFailure` carries (custom-models Q5 O1).
+/// Inline in `PreFailure`, no file of its own.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OwnModelKind {
+    Pattern,
+    Effort,
+    Suffix,
+}
+
+impl OwnModelKind {
+    /// The full refusal of this kind for `agent`. `model` names a `Suffix` refusal; without one
+    /// the kind is `Effort`.
+    pub fn refusal(self, agent: AgentName, model: Option<ModelName>) -> OwnModelRefusal {
+        match (self, model) {
+            (Self::Pattern, _) => OwnModelRefusal::Pattern { agent },
+            (Self::Suffix, Some(model)) => OwnModelRefusal::Suffix { model },
+            (Self::Effort | Self::Suffix, _) => OwnModelRefusal::Effort { agent },
+        }
+    }
+}
+
+/// `a, b or c`.
+fn or_list(items: &[&str]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, init)) => format!("{} or {last}", init.join(", ")),
+    }
+}
+
+impl fmt::Display for OwnModelRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pattern { agent } => match own_model::of(agent.as_str()) {
+                Some(row) => write!(f, "{} takes {}", row.label, row.hint),
+                None => f.write_str("model name refused"),
+            },
+            Self::Effort { agent } => match own_model::of(agent.as_str()) {
+                Some(row) if row.efforts.is_empty() => write!(f, "{} takes no effort", row.agent),
+                Some(row) => write!(f, "{} takes effort {}", row.agent, or_list(row.efforts)),
+                None => f.write_str("effort refused"),
+            },
+            Self::Suffix { model } => {
+                let name = model.as_str();
+                let base = OWN_MODELS
+                    .iter()
+                    .flat_map(|row| row.suffixes.iter().copied())
+                    .find_map(|s| name.strip_suffix(s))
+                    .unwrap_or(name);
+                write!(
+                    f,
+                    "{name} names an effort already: choose no effort, or {base}"
+                )
             }
         }
     }
@@ -878,6 +985,12 @@ pub enum PreFailure {
     FollowUpMissing,
     ReviewNotOnHead,
     PrLinked,
+    /// An own-model name or effort refused before the start (custom-models D14). One byte: the
+    /// full refusal is `RuleError::OwnModel`, built with `OwnModelKind::refusal`.
+    OwnModel {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: OwnModelKind,
+    },
 }
 
 /// Every precondition of `row` with pass/fail (R5.7): passed = `checked` minus `failed`.

@@ -35,10 +35,10 @@ async fn matrix_read_returns_all_entries() {
     d.start();
     let lmh = json!(["low", "medium", "high"]);
     let want = json!([{
-        "name": "claude", "label": "claude", "isDefault": true, "expert": true,
+        "name": "claude", "label": "claude", "isDefault": true, "expert": true, "own": null,
         "models": [
-            {"id": "opus-5.5", "label": "opus-5.5", "isDefault": true, "efforts": lmh, "recommended": true},
-            {"id": "sonnet-5.5", "label": "sonnet-5.5", "isDefault": false, "efforts": lmh, "recommended": false},
+            {"id": "opus-5.5", "label": "opus-5.5", "isDefault": true, "efforts": lmh, "recommended": true, "saved": false},
+            {"id": "sonnet-5.5", "label": "sonnet-5.5", "isDefault": false, "efforts": lmh, "recommended": false, "saved": false},
         ],
     }]);
     for c in [human(&d, &session), agent(&d, "a1")] {
