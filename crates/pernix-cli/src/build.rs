@@ -32,11 +32,6 @@ use crate::cli::{self, Cmd, Global};
 use crate::forms;
 use crate::out::Shape;
 
-/// `/api/settings/models` (custom-models D20): own-model names, not in the `forms` table.
-const OWN_MODELS: (&str, &str) = ("GET", "/api/settings/models");
-const OWN_MODELS_SET: (&str, &str) = ("POST", "/api/settings/models");
-const OWN_MODELS_REMOVE: (&str, &str) = ("DELETE", "/api/settings/models");
-
 /// One request target: a `ROUTES` row plus what fills its template.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Route {
@@ -375,11 +370,11 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 Some(cli::ModelsOp::Add(a) | cli::ModelsOp::Rm(a)) => Some(a.agent),
             });
             p.steps.push(match &m.op {
-                None => Step::Read(Route::new(OWN_MODELS, None)),
+                None => Step::Read(Route::new(forms::OWN_MODELS, None)),
                 Some(op) => {
                     let (route, a) = match op {
-                        cli::ModelsOp::Add(a) => (OWN_MODELS_SET, a),
-                        cli::ModelsOp::Rm(a) => (OWN_MODELS_REMOVE, a),
+                        cli::ModelsOp::Add(a) => (forms::OWN_MODELS_SET, a),
+                        cli::ModelsOp::Rm(a) => (forms::OWN_MODELS_REMOVE, a),
                     };
                     let body = OwnModelChange {
                         agent: a.agent.as_str().into(),

@@ -39,6 +39,9 @@ pub const ROLE_AGENTS_SET: (&str, &str) = ("PUT", "/api/settings/role-agents");
 pub const AI_HELP: (&str, &str) = ("GET", "/api/settings/ai-help");
 pub const AI_HELP_SET: (&str, &str) = ("PUT", "/api/settings/ai-help");
 pub const AI_HELP_STATE: (&str, &str) = ("GET", "/api/settings/ai-help/state");
+pub const OWN_MODELS: (&str, &str) = ("GET", "/api/settings/models");
+pub const OWN_MODELS_SET: (&str, &str) = ("POST", "/api/settings/models");
+pub const OWN_MODELS_REMOVE: (&str, &str) = ("DELETE", "/api/settings/models");
 pub const LISTEN: (&str, &str) = ("GET", "/api/settings/listen");
 pub const LISTEN_ADD: (&str, &str) = ("POST", "/api/settings/listen");
 pub const LISTEN_REMOVE: (&str, &str) = ("DELETE", "/api/settings/listen");
@@ -271,6 +274,9 @@ pub const FORMS: &[Form] = &[
         group: Some("set"),
         svc: false,
     },
+    f(&["settings", "models"], OWN_MODELS),
+    f(&["settings", "models", "add"], OWN_MODELS_SET),
+    f(&["settings", "models", "rm"], OWN_MODELS_REMOVE),
     f(&["settings", "listen"], LISTEN),
     f(&["settings", "listen", "add"], LISTEN_ADD),
     f(&["settings", "listen", "remove"], LISTEN_REMOVE),
