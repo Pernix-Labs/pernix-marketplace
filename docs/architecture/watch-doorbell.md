@@ -77,7 +77,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Protocol
 
-`PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 

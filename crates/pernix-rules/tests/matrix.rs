@@ -101,7 +101,7 @@ fn create_and_edit_refuse_pair_outside_matrix() {
             c.agent = agent("nobody");
             assert_eq!(create(c, key("c1"), &H, &ctx(&b)), Err(refused(row, true)));
             let mut c = create_args(ty, status);
-            c.agent = agent("codex");
+            c.model = model("gpt-6-luna");
             assert_eq!(create(c, key("c1"), &H, &ctx(&b)), Err(refused(row, false)));
             let mut c = create_args(ty, status);
             c.model = model("gpt-6");
@@ -332,20 +332,20 @@ fn create_edit_start(
 fn no_model_choice_passes_start() {
     let high = Some(Effort::High);
     for ty in [ItemType::Task, ItemType::Spec] {
-        for md in [None, Some("anything-1")] {
-            let got = create_edit_start(&support::matrix(), ty, "opencode", md, high);
+        for md in [None, Some("openai/gpt-6")] {
+            let got = create_edit_start(&support::matrix(), ty, "opencode", md, None);
             assert!(got.iter().all(Result::is_ok), "{ty:?} {md:?}: {got:?}");
         }
         for m in [
             Matrix::unavailable(),
             support::matrix_from(MatrixSource::Unavailable),
         ] {
-            for (a, md) in [
-                ("nobody", None),
-                ("nobody", Some("gone-1")),
-                ("opencode", None),
+            for (a, md, e) in [
+                ("nobody", None, high),
+                ("nobody", Some("gone-1"), high),
+                ("opencode", None, None),
             ] {
-                let got = create_edit_start(&m, ty, a, md, high);
+                let got = create_edit_start(&m, ty, a, md, e);
                 assert!(got.iter().all(Result::is_ok), "{ty:?} {a} {md:?}: {got:?}");
             }
         }
@@ -452,6 +452,41 @@ fn effort_never_blocks_when_not_fresh() {
                     m.source
                 );
             }
+        }
+    }
+}
+
+/// R5.1: a Codex name outside Orca's list passes at create, edit and start.
+#[test]
+fn own_model_name_outside_orca_list_passes() {
+    for ty in [ItemType::Task, ItemType::Spec] {
+        let got = create_edit_start(
+            &support::matrix(),
+            ty,
+            "codex",
+            Some("gpt-6-other"),
+            Some(Effort::High),
+        );
+        assert!(got.iter().all(Result::is_ok), "{ty:?}: {got:?}");
+    }
+}
+
+/// R1.4: a wide name is refused for Claude, at start too when the list is not fresh.
+#[test]
+fn wide_name_refused_for_claude() {
+    for m in [
+        support::matrix(),
+        support::matrix_from(MatrixSource::AgentsOnly),
+        Matrix::unavailable(),
+    ] {
+        for at_start in [false, true] {
+            let r = m.check(Some("claude"), Some("openai/gpt-6-luna"), None, at_start);
+            assert_eq!(
+                r,
+                Err(PreFailure::ModelMissing),
+                "{:?} {at_start}",
+                m.source
+            );
         }
     }
 }

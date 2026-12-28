@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 
 use pernix_model::error::{PreFailure, PreconditionReport, RowId};
+use pernix_model::text::{TextError, TextField};
 use pernix_model::wire::{
     ActorView, AgentMatrixView, AgentWait, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
     AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health,
@@ -15,8 +16,8 @@ use pernix_model::wire::{
     Staged, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
 };
 use pernix_model::{
-    Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
-    RoleAgentChange, RuleError, Status,
+    AgentName, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
+    RoleAgentChange, RuleError, Status, own_model,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,6 +30,8 @@ use crate::line::CUT;
 pub enum Shape {
     Board,
     Item,
+    /// `settings models`: the saved names of each own-model agent; the agent of `add` and `rm`.
+    OwnModels(Option<AgentName>),
     Applied,
     /// `doc submit`: the applied events, then one line per required expert without an answer.
     Submit,
@@ -191,6 +194,7 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             w(writeln!(out, "{} read up to {}", r.thread, r.up_to))
         }
         Shape::Agents => agents(out, &decode(&v)?, o.now),
+        Shape::OwnModels(_) => own_models(out, &decode(&v)?),
         Shape::Limit => {
             let l: InProgressView = decode(&v)?;
             w(writeln!(out, "in-progress: {}/{}", l.count, l.limit))
@@ -482,6 +486,19 @@ fn default_line(
     w(writeln!(out, "{s}"))
 }
 
+/// One line per own-model agent: its saved names, or none yet (custom-models D20).
+fn own_models(out: &mut dyn Write, r: &pernix_model::wire::OwnModelsView) -> Result<(), Local> {
+    let mut s = String::new();
+    for a in &r.agents {
+        if a.names.is_empty() {
+            let _ = writeln!(s, "{}  none yet", a.agent);
+        } else {
+            let _ = writeln!(s, "{}  {}", a.agent, a.names.join("  "));
+        }
+    }
+    w(out.write_all(s.as_bytes()))
+}
+
 /// Source header when not `orca`, then one line per agent (C11, R12.6, D22).
 fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>, now: i64) -> Result<(), Local> {
     let mut s = String::new();
@@ -502,15 +519,24 @@ fn agents(out: &mut dyn Write, m: &AgentMatrixView<'_>, now: i64) -> Result<(), 
             let _ = writeln!(s, "{}  agent only, no model/effort choice", a.name);
             continue;
         }
-        let models: Vec<String> = a
-            .models
+        // Saved names come after Orca's (custom-models D21); the sort is stable.
+        let mut listed: Vec<_> = a.models.iter().collect();
+        listed.sort_by_key(|x| x.saved);
+        // An own-model agent with no efforts takes none, Orca's listed models included (K1).
+        let no_effort = a.own.as_ref().is_some_and(|o| o.efforts.is_empty());
+        let models: Vec<String> = listed
             .iter()
             .map(|x| {
-                let e: Vec<&str> = x.efforts.iter().map(Effort::as_str).collect();
-                if e.is_empty() {
-                    format!("{} (no effort)", x.id)
+                let e: Vec<&str> = if no_effort {
+                    Vec::new()
                 } else {
-                    format!("{} ({})", x.id, e.join(" "))
+                    x.efforts.iter().map(Effort::as_str).collect()
+                };
+                let saved = if x.saved { " (saved)" } else { "" };
+                if e.is_empty() {
+                    format!("{} (no effort){saved}", x.id)
+                } else {
+                    format!("{} ({}){saved}", x.id, e.join(" "))
                 }
             })
             .collect();
@@ -1388,6 +1414,30 @@ fn variant<T: Serialize>(v: &T) -> String {
 
 /// [`error`], except `item restore`'s human-only refusal prints restore text (Q-D1).
 pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Local> {
+    // `settings models add|rm` (custom-models D2, D20): the CLI text, not the web text.
+    if let Shape::OwnModels(Some(agent)) = shape {
+        let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
+        let e: Error<'_> = decode(&v)?;
+        if let ErrorDetail::Rule(r) = &e.detail {
+            let text = match &**r {
+                RuleError::HumanOnly { .. } => Some(
+                    "only the human, or the foreman with --quote, may change saved models"
+                        .to_owned(),
+                ),
+                RuleError::Text(TextError::Shape {
+                    field: TextField::ModelName,
+                }) => Some(match own_model::of(agent.as_str()) {
+                    Some(row) => format!("{} takes `{}`", row.agent, row.pattern),
+                    None => format!("{} takes no saved model names", agent.as_str()),
+                }),
+                _ => None,
+            };
+            if let Some(text) = text {
+                w(writeln!(err, "{text}"))?;
+                return Ok(crate::exit::code(e.kind));
+            }
+        }
+    }
     if let Shape::Start(id) = shape {
         let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
         if let Some((count, limit)) = limit_full(&decode(&v)?) {
@@ -1628,6 +1678,13 @@ fn t19_step(p: &PreconditionReport) -> Option<&'static str> {
 pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Local::Internal)?;
     let e: Error<'_> = decode(&v)?;
+    // An own-model refusal prints the CLI text (custom-models D2, K4), not the web text.
+    if let ErrorDetail::Rule(r) = &e.detail
+        && let RuleError::OwnModel(o) = &**r
+    {
+        w(writeln!(err, "{}", o.cli()))?;
+        return Ok(crate::exit::code(e.kind));
+    }
     w(writeln!(err, "{}: {}", name(&e.kind), e.message))?;
     match &e.detail {
         ErrorDetail::Rule(r) => {

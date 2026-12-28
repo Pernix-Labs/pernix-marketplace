@@ -14,6 +14,7 @@ pub mod line;
 pub mod login;
 pub mod media;
 pub mod migrate;
+pub mod opencode_check;
 pub mod orca_worker;
 pub mod orca_write;
 pub mod out;

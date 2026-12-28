@@ -92,9 +92,24 @@ const LISTED: AgentEntryView[] = [
     label: "Claude",
     isDefault: true,
     expert: true,
+    own: null,
     models: [
-      { id: "opus", label: "Opus", isDefault: true, efforts: EFFORTS, recommended: true },
-      { id: "sonnet", label: "Sonnet", isDefault: false, efforts: EFFORTS, recommended: false },
+      {
+        id: "opus",
+        label: "Opus",
+        isDefault: true,
+        efforts: EFFORTS,
+        recommended: true,
+        saved: false,
+      },
+      {
+        id: "sonnet",
+        label: "Sonnet",
+        isDefault: false,
+        efforts: EFFORTS,
+        recommended: false,
+        saved: false,
+      },
     ],
   },
   {
@@ -102,6 +117,7 @@ const LISTED: AgentEntryView[] = [
     label: "Codex",
     isDefault: false,
     expert: true,
+    own: null,
     models: [
       {
         id: "gpt-5",
@@ -109,17 +125,26 @@ const LISTED: AgentEntryView[] = [
         isDefault: true,
         efforts: ["minimal", ...EFFORTS],
         recommended: false,
+        saved: false,
       },
-      { id: "gpt-5-mini", label: "GPT-5 mini", isDefault: false, efforts: [], recommended: false },
+      {
+        id: "gpt-5-mini",
+        label: "GPT-5 mini",
+        isDefault: false,
+        efforts: [],
+        recommended: false,
+        saved: false,
+      },
     ],
   },
-  { name: "opencode", label: "OpenCode", isDefault: false, expert: true, models: [] },
+  { name: "opencode", label: "OpenCode", isDefault: false, expert: true, own: null, models: [] },
 ];
 const NO_MODELS = (name: string, label: string): AgentEntryView => ({
   name,
   label,
   isDefault: false,
   expert: true,
+  own: null,
   models: [],
 });
 /** The four agents experts run on (it_4dffe2cdb3). Orca lists no models for the last three. */

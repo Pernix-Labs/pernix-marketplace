@@ -28,7 +28,7 @@ Pernix is a local daemon (`pernixd`), a CLI (`pernix`), a web app, and a plugin 
 - **One contact.** You talk to the foreman, by chat or by a message from the web app. It creates items, starts them, answers the coordinators and brings you only what needs you.
 - **Gates that hold.** Spec docs wait for your approval unless you put them in the item's Auto Approve set. Code Review and QA are done by an agent other than the one that wrote the code. The daemon merges a PR only when the review verdict is approved on the current head, CI is green and the merge is permitted.
 - **Nothing gets lost.** Agents wait for events instead of polling. When an event arrives for an agent that is not watching, the daemon wakes it with one Orca message, and `pernix watch --drain` replays what it missed.
-- **Your choice of agent.** Each role's agent, model and effort is set per item, per project or globally, from the agents Orca reports.
+- **Your choice of agent.** Each role's agent, model and effort is set per item, per project or globally, from the agents Orca reports. For OpenCode, Codex and Antigravity you can also save your own model names (`pernix settings models add`, or Settings in the web app).
 - **History in git.** Items, docs, threads and project rulings are files on a `pernix` branch of each repo, committed by the daemon and pushed to the repo's remote while push is on (`pernix repo push <repo> on|off`).
 - **Desktop and phone.** The web app runs on loopback. Add a Tailscale or Wi-Fi address and pair your phone to approve docs, reply and permit merges from it.
 

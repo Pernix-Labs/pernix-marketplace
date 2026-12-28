@@ -26,6 +26,15 @@ import { Shortcuts } from "./Shortcuts";
 
 const defaults = loader(() => import("./RoleDefaults"));
 const expertsPart = loader(() => import("./Experts"));
+const modelsPart = loader(() => import("./OwnModels"));
+
+function ModelsPart({ mobile }: { mobile: boolean }) {
+  const [mod, setMod] = useState<typeof import("./OwnModels") | null>(null);
+  useEffect(() => {
+    modelsPart.load().then(setMod, () => {});
+  }, []);
+  return mod ? <mod.OwnModels mobile={mobile} /> : null;
+}
 
 function ExpertsPart({ mobile }: { mobile: boolean }) {
   const [m, setM] = useState<{ mod: typeof import("./Experts") } | "failed" | null>(null);
@@ -250,6 +259,7 @@ export function SettingsPage() {
       <Shortcuts />
       <Agents mobile={mobile} />
       <ExpertsPart mobile={mobile} />
+      <ModelsPart mobile={mobile} />
       <Network mobile={mobile} tick={got} />
       <ForemanCard cardRef={cardRef} host={got?.s.daemon.host || null} />
     </div>

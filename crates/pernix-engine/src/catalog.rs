@@ -6,13 +6,14 @@ use std::fs;
 use std::io;
 
 use pernix_model::text::{parse_agent_name, parse_model_name};
-use pernix_model::wire::{self, AgentEntryView, AgentMatrixView, ModelEntryView};
-use pernix_model::{EXPERT_AGENTS, Effort, Millis};
+use pernix_model::wire::{self, AgentEntryView, AgentMatrixView, ModelEntryView, OwnModelView};
+use pernix_model::{EXPERT_AGENTS, Effort, Millis, own_model};
 use pernix_orca::{Catalog, CatalogMiss};
 use pernix_rules::matrix::{AgentEntry, Matrix, MatrixSource, ModelEntry, recommended};
 
 use crate::core::DataDir;
 use crate::roots::write_atomic;
+use crate::settings::Settings;
 
 pub const FILE: &str = "agents.json";
 
@@ -114,7 +115,19 @@ pub fn source(s: MatrixSource) -> wire::MatrixSource {
     }
 }
 
+/// The matrix as the agents file and the Orca list show it: no saved names.
 pub fn view(m: &Matrix) -> AgentMatrixView<'_> {
+    entries(m, None)
+}
+
+/// `view` with the names saved in `s` merged in at read time (custom-models R3.1, D15): per
+/// own-model agent the saved names come first, each id once, and an Orca id that is saved shows
+/// as the saved one.
+pub fn view_saved<'a>(m: &'a Matrix, s: &'a Settings) -> AgentMatrixView<'a> {
+    entries(m, Some(s))
+}
+
+fn entries<'a>(m: &'a Matrix, s: Option<&'a Settings>) -> AgentMatrixView<'a> {
     AgentMatrixView {
         source: source(m.source),
         read_at: m.read_at,
@@ -122,22 +135,50 @@ pub fn view(m: &Matrix) -> AgentMatrixView<'_> {
         agents: m
             .agents
             .iter()
-            .map(|a| AgentEntryView {
-                name: a.name.as_str(),
-                label: Cow::Borrowed(&a.label),
-                is_default: a.is_default,
-                expert: EXPERT_AGENTS.contains(&a.name.as_str()),
-                models: a
+            .map(|a| {
+                let row = own_model::of(a.name.as_str());
+                let saved: &[String] = match (s, row) {
+                    (Some(s), Some(_)) => {
+                        s.own_models.get(a.name.as_str()).map_or(&[], Vec::as_slice)
+                    }
+                    _ => &[],
+                };
+                let efforts: Vec<Effort> = row
+                    .map(|r| r.efforts.iter().filter_map(|e| Effort::parse(e)).collect())
+                    .unwrap_or_default();
+                let saved_models = saved.iter().map(|n| ModelEntryView {
+                    id: n.as_str(),
+                    label: Cow::Borrowed(n.as_str()),
+                    is_default: false,
+                    efforts: efforts.clone(),
+                    recommended: false,
+                    saved: true,
+                });
+                let listed = a
                     .models
                     .iter()
+                    .filter(|x| !saved.iter().any(|n| n == x.id.as_str()))
                     .map(|x| ModelEntryView {
                         id: x.id.as_str(),
                         label: Cow::Borrowed(&x.label),
                         is_default: x.is_default,
                         efforts: x.efforts.to_vec(),
                         recommended: x.recommended,
-                    })
-                    .collect(),
+                        saved: false,
+                    });
+                AgentEntryView {
+                    name: a.name.as_str(),
+                    label: Cow::Borrowed(&a.label),
+                    is_default: a.is_default,
+                    expert: EXPERT_AGENTS.contains(&a.name.as_str()),
+                    own: row.map(|r| OwnModelView {
+                        placeholder: r.placeholder.into(),
+                        hint: r.hint.into(),
+                        pattern: r.pattern.into(),
+                        efforts: efforts.clone(),
+                    }),
+                    models: saved_models.chain(listed).collect(),
+                }
             })
             .collect(),
     }
@@ -146,6 +187,12 @@ pub fn view(m: &Matrix) -> AgentMatrixView<'_> {
 pub fn json(m: &Matrix) -> Vec<u8> {
     // shortcut: the view has no fallible serialize path; an error serves an empty body.
     serde_json::to_vec(&view(m)).unwrap_or_default()
+}
+
+/// The body `GET` serves: `json` with the saved names of `s` merged in.
+pub fn json_saved(m: &Matrix, s: &Settings) -> Vec<u8> {
+    // shortcut: the view has no fallible serialize path; an error serves an empty body.
+    serde_json::to_vec(&view_saved(m, s)).unwrap_or_default()
 }
 
 pub fn save(data: &DataDir, m: &Matrix) -> io::Result<()> {

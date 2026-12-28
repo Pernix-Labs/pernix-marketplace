@@ -833,6 +833,7 @@ impl Out<'_> {
         let path = self.dir.join(rel);
         let tmp = Self::tmp(&path);
         fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
+        crate::repo::land_dictionary(bytes)?;
         self.commit(&tmp, path)
     }
 
@@ -857,6 +858,7 @@ impl Out<'_> {
         .map_err(io_err(&tmp))?;
         f.write_all(bytes).map_err(io_err(&tmp))?;
         drop(f);
+        crate::repo::land_dictionary(bytes)?;
         self.commit(&tmp, path)?;
         *h = fnv1a_from(if *h == 0 { fnv1a(&[]) } else { *h }, bytes);
         Ok(())

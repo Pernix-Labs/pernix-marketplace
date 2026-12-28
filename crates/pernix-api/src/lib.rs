@@ -17,6 +17,7 @@ mod messages;
 pub mod meter_os;
 mod migrate;
 pub mod netif;
+mod own_models;
 pub mod peer;
 mod project;
 pub mod qr;

@@ -1370,18 +1370,28 @@ fn edit_keeps_an_agent_that_is_no_longer_installed() {
         .enable_all()
         .build()
         .expect("runtime");
-    let edit = |key: &str, agent: &str| {
+    let edit = |key: &str, agent: &str, model: Value, effort: Value| {
         let body = json!({"kind": "edit-expert", "expert": x["id"], "description": "Indexes",
-            "agent": {"agent": agent, "model": x["model"], "effort": x["effort"]}});
+            "agent": {"agent": agent, "model": model, "effort": effort}});
         rt.block_on(
             d.cli()
                 .header("idempotency-key", key)
                 .post_json(&format!("/api/project/commands?project={KEY}"), &body),
         )
     };
-    let r = edit("tc3-keep", "claude");
+    let r = edit(
+        "tc3-keep",
+        "claude",
+        x["model"].clone(),
+        x["effort"].clone(),
+    );
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-    let r = edit("tc3-change", "opencode");
+    let r = edit(
+        "tc3-change",
+        "opencode",
+        json!("openai/gpt-6-luna"),
+        Value::Null,
+    );
     assert_eq!(r.status, 400, "{}", String::from_utf8_lossy(&r.body));
 }
 

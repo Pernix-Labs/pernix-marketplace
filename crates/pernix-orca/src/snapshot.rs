@@ -282,7 +282,7 @@ pub struct InstalledAgent {
 /// One model of an agent's catalog (R12.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogModel {
-    /// `[a-z0-9.-]{1,32}` (`ModelName`): the `worker-start --model` value.
+    /// `[a-z0-9.-]{1,32}` (old `ModelName` shape): the `worker-start --model` value.
     pub id: Box<str>,
     pub label: Option<Box<str>>,
     pub is_default: bool,

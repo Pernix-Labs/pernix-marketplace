@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..],"aiHelp":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..],"aiHelp":[..],"ownModels":{..},"modelNames":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -8,11 +8,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 
+use pernix_model::text::parse_model_name;
 use pernix_model::wire::{
     AutoApproveDefault, AutoMergeDefault, CardsPerColumnSet, ListenAddr, ProjectPauseChange,
 };
-use pernix_model::{AiHelpSet, Millis, RoleAgent, RoleAgentSet};
-use pernix_model::{ProjectEvent, ProjectKey};
+use pernix_model::{AiHelpSet, Millis, RoleAgent, RoleAgentSet, RuleError};
+use pernix_model::{ProjectEvent, ProjectKey, TextError, TextField, models, own_model};
 use serde_json::{Map, Value};
 
 use crate::core::DataDir;
@@ -71,6 +72,11 @@ pub struct Settings {
     pub ai_help_last_bad: bool,
     /// `aiHelp` present but not an array: default, writes refused, value stays (D5).
     pub ai_help_bad: bool,
+    /// `ownModels`: names as typed per agent, order of adding (custom-models D7). A name that
+    /// fails its agent's check is left out. Never a stored token.
+    pub own_models: BTreeMap<String, Vec<String>>,
+    /// `modelNames`: every wide name a global entry or `ownModels` used. Never shrinks (D7).
+    pub model_names: Vec<String>,
     /// `settings.json` exists but the read at start failed: `save` refuses, so the file and the
     /// global experts it alone holds stay until a restart reads it.
     pub unread: bool,
@@ -207,12 +213,16 @@ fn parse(b: &[u8]) -> Option<Settings> {
     });
     let (experts, experts_bad) = experts(&m);
     let (ai_help, ai_help_last_bad, ai_help_bad) = ai_help(&m);
+    let own_models = own_models(&m);
+    let model_names = model_names(&m);
     Some(Settings {
         experts,
         experts_bad,
         ai_help,
         ai_help_last_bad,
         ai_help_bad,
+        own_models,
+        model_names,
         unread: false,
         role_agents: list(&m, "roleAgents", "built-in", serde_json::from_value),
         pauses: list(&m, "projectPauses", "none", serde_json::from_value),
@@ -312,10 +322,92 @@ fn ai_help(m: &Map<String, Value>) -> (Vec<AiHelpSet>, bool, bool) {
     }
 }
 
+/// `ownModels` as read, per agent: each name that passes its agent's check once, in order. A wide
+/// name is interned here, so the tokens of the stored lists resolve to it.
+fn own_models(m: &Map<String, Value>) -> BTreeMap<String, Vec<String>> {
+    let Some(v) = m.get("ownModels") else {
+        return BTreeMap::new();
+    };
+    let Value::Object(agents) = v else {
+        eprintln!("pernixd: settings.json ownModels unreadable, no own models");
+        return BTreeMap::new();
+    };
+    agents
+        .iter()
+        .map(|(agent, names)| {
+            let mut kept: Vec<String> = Vec::new();
+            for n in names
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let ok = parse_model_name(n)
+                    .is_ok_and(|model| own_model::check(agent, Some(&model), None).is_ok());
+                if !ok {
+                    eprintln!("pernixd: settings.json ownModels {agent} entry dropped");
+                } else if !kept.iter().any(|k| k == n) {
+                    kept.push(n.to_owned());
+                }
+            }
+            (agent.clone(), kept)
+        })
+        .collect()
+}
+
+/// `modelNames` as read, each wide name once; interned as `own_models` is.
+fn model_names(m: &Map<String, Value>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for n in m
+        .get("modelNames")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if parse_model_name(n).is_ok() && !kept.iter().any(|k| k == n) {
+            kept.push(n.to_owned());
+        }
+    }
+    kept
+}
+
+/// Saves `name` for the own-model `agent` (custom-models R2.2, R2.3). Refused as `own_model::check`
+/// refuses it, and for an agent without a pattern row. A name already saved stays once.
+pub fn add_own_model(s: &mut Settings, agent: &str, name: &str) -> Result<(), RuleError> {
+    if own_model::of(agent).is_none() {
+        return Err(RuleError::Text(TextError::Shape {
+            field: TextField::ModelName,
+        }));
+    }
+    let model = parse_model_name(name)?;
+    own_model::check(agent, Some(&model), None).map_err(RuleError::OwnModel)?;
+    let names = s.own_models.entry(agent.to_owned()).or_default();
+    if !names.iter().any(|n| n == name) {
+        names.push(name.to_owned());
+    }
+    Ok(())
+}
+
+/// Forgets `name` for `agent` (custom-models R2.4). Only `ownModels` changes: entries that use the
+/// name keep it, and `modelNames` never shrinks. `false`: the name was not saved.
+pub fn remove_own_model(s: &mut Settings, agent: &str, name: &str) -> bool {
+    let Some(names) = s.own_models.get_mut(agent) else {
+        return false;
+    };
+    let before = names.len();
+    names.retain(|n| n != name);
+    let removed = names.len() < before;
+    if names.is_empty() {
+        s.own_models.remove(agent);
+    }
+    removed
+}
+
 /// Appends `set` to the raw `aiHelp` array of `s.file` and to `s.ai_help` (D5). `None`: `aiHelp`
 /// is no array; `s` is unchanged.
 pub fn push_ai_help(s: &mut Settings, set: AiHelpSet) -> Option<()> {
-    let v = serde_json::to_value(&set).ok()?;
+    let v = models::stored(|| serde_json::to_value(&set)).ok()?;
     let list = s
         .file
         .entry("aiHelp")
@@ -335,7 +427,7 @@ pub fn push_expert(s: &mut Settings, ev: ProjectEvent) -> Option<()> {
     if s.experts_bad {
         return None;
     }
-    let v = pernix_store::expert_to_json(&ev).ok()?;
+    let v = models::stored(|| pernix_store::expert_to_json(&ev)).ok()?;
     let list = s
         .file
         .entry("experts")
@@ -348,13 +440,40 @@ pub fn push_expert(s: &mut Settings, ev: ProjectEvent) -> Option<()> {
     Some(())
 }
 
-/// Atomic write of the file as read, stored keys overwritten.
+/// Atomic write of the file as read, stored keys overwritten. Written in stored form, so a wide
+/// model name of a global entry is its token. `modelNames` holds `kept_names`; `remember_names`
+/// puts the same list in memory.
 pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
     if s.unread {
         return Err(io::Error::other(
             "settings.json could not be read at start, not overwritten",
         ));
     }
+    models::stored(|| write(data, s))
+}
+
+/// Sets `s.model_names` to the names a write of `s` would keep (D7). Core calls it before each
+/// save, so the list in memory never loses a name.
+pub fn remember_names(s: &mut Settings) {
+    if let Ok(m) = models::stored(|| held(s)) {
+        s.model_names = kept_names(s, &m);
+    }
+}
+
+fn write(data: &DataDir, s: &Settings) -> io::Result<()> {
+    let mut m = held(s)?;
+    let names = kept_names(s, &m);
+    if !names.is_empty() {
+        m.insert(
+            "modelNames".into(),
+            serde_json::to_value(&names).map_err(io::Error::other)?,
+        );
+    }
+    write_atomic(data, FILE, &Value::Object(m).to_string())
+}
+
+/// `s.file` with the keys this daemon owns overwritten, as `save` writes it.
+fn held(s: &Settings) -> io::Result<Map<String, Value>> {
     let mut m = s.file.clone();
     if let Some(n) = s.in_progress {
         m.insert("inProgressLimit".into(), n.into());
@@ -398,5 +517,32 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
             serde_json::to_value(&s.pauses).map_err(io::Error::other)?,
         );
     }
-    write_atomic(data, FILE, &Value::Object(m).to_string())
+    // Names as typed, never tokens: an older daemon skips the key.
+    if s.own_models.is_empty() {
+        if m.get("ownModels").is_some_and(Value::is_object) {
+            m.remove("ownModels");
+        }
+    } else {
+        m.insert(
+            "ownModels".into(),
+            serde_json::to_value(&s.own_models).map_err(io::Error::other)?,
+        );
+    }
+    Ok(m)
+}
+
+/// The names `modelNames` keeps: `s.model_names`, the wide names the stored lists of `m` hold, and
+/// the names of `ownModels`.
+fn kept_names(s: &Settings, m: &Map<String, Value>) -> Vec<String> {
+    let mut names = s.model_names.clone();
+    let text = Value::Object(m.clone()).to_string();
+    for n in models::tokens_in(text.as_bytes())
+        .into_iter()
+        .chain(s.own_models.values().flatten().map(String::as_str))
+    {
+        if !names.iter().any(|k| k == n) {
+            names.push(n.to_owned());
+        }
+    }
+    names
 }

@@ -1842,7 +1842,42 @@ fn coordinator_starts_with_its_role() {
 
     // No Orca model list: the role launch still passes the item's model and effort (rules).
     let bare = task("Bare");
-    let lost = planned_as(&d, &fakes, "task", "Lost", "opencode", "opus-5.5", "high");
+    // OpenCode takes no effort (K1): the item carries its model alone.
+    let lost = {
+        let desc = d.scratch.root.join("desc.md");
+        std::fs::write(&desc, "Do the work.\n").unwrap();
+        let out = expect(
+            &d,
+            &fakes,
+            &[],
+            &[
+                "--json",
+                "item",
+                "create",
+                "--type",
+                "task",
+                "--title",
+                "Lost",
+                "--project",
+                "proj",
+                "--repo",
+                "r1",
+                "--status",
+                "planned",
+                "--agent",
+                "opencode",
+                "--model",
+                "openai/gpt-6-luna",
+                "--description-file",
+                desc.to_str().unwrap(),
+                "--qa",
+                "yes",
+            ],
+            0,
+        );
+        let v: Value = serde_json::from_str(&out).unwrap();
+        v["item"].as_str().unwrap().to_owned()
+    };
     d.stop();
     refuse_catalog(&d);
     d.start();
@@ -1862,7 +1897,9 @@ fn coordinator_starts_with_its_role() {
     ]);
     std::fs::write(
         fakes.join("opencode.script"),
-        format!("debug agents --standalone\t0\t{rows}\n"),
+        format!(
+            "debug agents --standalone\t0\t{rows}\nmodels --standalone\t0\topenai/gpt-6-luna\n"
+        ),
     )
     .unwrap();
     put(
@@ -1877,7 +1914,7 @@ fn coordinator_starts_with_its_role() {
         &lost,
         "idle-blocked.json",
         &dir.join("concise.json"),
-        r#"OPENCODE_CONFIG_CONTENT='{"agents":{"pernix-coordinator":{"model":"opus-5.5#high"}},"default_agent":"pernix-coordinator"}' opencode --standalone"#,
+        r#"OPENCODE_CONFIG_CONTENT='{"agents":{"pernix-coordinator":{"model":"openai/gpt-6-luna"}},"default_agent":"pernix-coordinator"}' opencode --standalone"#,
     );
     put(
         "ps-boot.json",
@@ -1888,9 +1925,11 @@ fn coordinator_starts_with_its_role() {
         .to_string(),
     );
     let cfg = dir.join("fake-orca.cfg");
-    // Windows has no shell quoting for the role launch, so opencode takes the single call there:
-    // the same receipt and the same first-turn check.
-    let single = worker_argv(&lost, "Lost", &main, 1).replace("--agent claude", "--agent opencode");
+    // Windows has no shell quoting for the role launch, so the start refuses the opencode model
+    // there before any call (checked below).
+    let single = worker_argv(&lost, "Lost", &main, 1)
+        .replace("--agent claude", "--agent opencode")
+        .replace("--model opus-5.5", "--model openai/gpt-6-luna");
     let more = format!(
         "terminal wait --terminal {h} --for tui-idle --timeout-ms 60000 --json\tok.json\t0\n\
          worktree ps --json\tps-boot.json\t0\n\
@@ -1910,6 +1949,16 @@ fn coordinator_starts_with_its_role() {
         "test",
     ];
     let (code, out, err) = run(&d, &fakes, &env_lost, &args);
+    if cfg!(windows) {
+        assert_ne!(code, 0, "{out}{err}");
+        assert!(
+            err.contains("opencode with model openai/gpt-6-luna cannot start here"),
+            "{err}"
+        );
+        let log = orca_log(&orca);
+        assert!(!log.contains("worker-start"), "{log}");
+        return;
+    }
     assert_eq!(code, 0, "{out}{err}");
     assert!(
         err.contains("task not sent: the agent sits idle and no turn began"),

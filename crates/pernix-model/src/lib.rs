@@ -51,12 +51,15 @@ pub mod history;
 pub mod id;
 pub mod item;
 pub mod message;
+pub mod models;
 pub mod note;
+pub mod own_model;
 pub mod pr;
 pub mod project;
 pub mod qa;
 pub mod review;
 pub mod role_agent;
+pub mod shell;
 pub mod status;
 pub mod text;
 pub mod thread;
@@ -82,7 +85,7 @@ pub use dag::{
 pub use docs::{Approval, Approver, DocGate, DocKind, DocSet, DocState, Via};
 pub use error::{
     Action, AiHelpRefusal, ConsultRefusal, Field, ImageReject, IndependenceRole, MessageRefusal,
-    Pre, PreFailure, PreSet, PreconditionReport, RowId, RuleError,
+    OwnModelRefusal, Pre, PreFailure, PreSet, PreconditionReport, RowId, RuleError,
 };
 pub use expert::{EXPERT_AGENTS, ExpertDef, ExpertName, PERSONA_MAX, same_name};
 pub use expert_assign::{

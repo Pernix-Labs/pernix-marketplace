@@ -26,6 +26,7 @@ use crate::cli::{self, Global};
 use crate::conn::{self, Conn};
 use crate::exit::{self, Local};
 use crate::http::{self, Body, Head, Headers, Method};
+use crate::opencode_check;
 use crate::orca_worker;
 use crate::orca_write::{self, Blocked, CallError, ORCA_CALL_KILL, StartError, WorkerStart};
 use crate::out::{self, Shape};
@@ -383,22 +384,23 @@ pub fn run(
     let effort = plan.effort.map(|e| out::name(&e));
     // A role start launches the agent itself, so it takes the item's model and effort as set.
     let model = (!plan.model.is_empty()).then_some(&*plan.model);
-    let launch = match plan
-        .role
-        .as_deref()
-        .map(|_| launch_of(Role::Coordinator, &plan.agent, model, effort.as_deref()))
-    {
-        None => None,
-        Some(Ok(l)) => Some(l),
+    // OpenCode's single call drops the model, so its start with a model fails instead (D8).
+    let own = model.filter(|_| plan.agent.as_ref() == "opencode");
+    let launch = match launch_for(&plan, model, effort.as_deref()) {
+        Ok(l) => l,
         // The ruling: an agent without a role launch keeps the single call.
-        Some(Err(e @ (RoleError::Agent(_) | RoleError::Shell))) => {
+        Err(e @ (RoleError::Agent(_) | RoleError::Shell)) if own.is_none() => {
             let _ = writeln!(err, "{} starts without its role: {e}", plan.agent);
             None
         }
-        Some(Err(e)) => {
+        Err(e) => {
+            let line = match own {
+                Some(m) => format!("{} with model {m} cannot start here: {e}", plan.agent),
+                None => e.to_string(),
+            };
             abort(StartAbort::Failed, None);
             let _ = fs::remove_file(&spec);
-            let _ = writeln!(err, "{e}");
+            let _ = writeln!(err, "{line}");
             return exit::Start::StartFailed.code();
         }
     };
@@ -440,12 +442,19 @@ pub fn run(
             let sent_at = sent_at(env);
             orca_write::worker_start(&exe, &w, kill_after(env))
                 .map(|r| (first_turn(&exe, r, w.agent, sent_at, until, err), None))
+                .map_err(|e| {
+                    let (reason, code, line, blocked) = with_blocked(e, &exe);
+                    (
+                        reason,
+                        code,
+                        format!("{line}{}", agent_note(w.agent, model)),
+                        blocked,
+                    )
+                })
         }
-        .map_err(|e| with_blocked(e, &exe)),
-        Some((l, cmd)) => {
+        Some(l) => {
             let r = RoleStart {
                 launch: l,
-                cmd,
                 place: Place::New(&w),
                 dir: Path::new(&*plan.repo_path),
                 from,
@@ -679,7 +688,7 @@ pub fn run_role(
     let agent = plan.entry.agent.as_str();
     let model = plan.entry.model.as_ref().map(|m| m.as_str());
     let effort = plan.entry.effort.map(|e| out::name(&e));
-    let (launch, cmd) = match launch_of(s.role, agent, model, effort.as_deref()) {
+    let launch = match launch_of(s.role, agent, model, effort.as_deref()) {
         Ok(l) => l,
         Err(e) => {
             let _ = writeln!(err, "{e}");
@@ -695,7 +704,6 @@ pub fn run_role(
     };
     let r = RoleStart {
         launch: &launch,
-        cmd: &cmd,
         place: Place::Own {
             wt: &plan.worktree,
             data: &data,
@@ -852,13 +860,22 @@ const START_WAIT: Duration = Duration::from_secs(120);
 /// Kill bound of each cleanup call after a failed step; steps leave two of them before `until`.
 const UNDO_KILL: Duration = Duration::from_secs(10);
 
+/// What a start types into its terminal: `cmd`, run as `agent` with `model`. `role` is set for a
+/// role's launch; none for OpenCode's own agent with a model, a Spike with no role (D8).
+struct Launch<'a> {
+    role: Option<Role>,
+    agent: &'a str,
+    model: Option<&'a str>,
+    cmd: String,
+}
+
 /// The role's launch: agent, model and effort, checked by the launch rules.
 fn launch_of<'a>(
     role: Role,
     agent: &'a str,
     model: Option<&'a str>,
     effort: Option<&'a str>,
-) -> Result<(RoleLaunch<'a>, String), RoleError> {
+) -> Result<Launch<'a>, RoleError> {
     let l = RoleLaunch {
         role,
         agent,
@@ -868,7 +885,44 @@ fn launch_of<'a>(
     // Tests never read the live Orca's settings.
     let orca = (!cfg!(feature = "fake")).then(pernix_orca::Config::from_env);
     let cmd = role::launch_command(&l, orca.as_ref())?;
-    Ok((l, cmd))
+    Ok(Launch {
+        role: Some(role),
+        agent,
+        model,
+        cmd,
+    })
+}
+
+/// The launch of a start with a terminal: a role's, or for OpenCode with a model its own agent
+/// (D8). `None` keeps the single `worker-start` call.
+fn launch_for<'a>(
+    plan: &'a StartPlan,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+) -> Result<Option<Launch<'a>>, RoleError> {
+    let agent = &*plan.agent;
+    if plan.role.is_some() {
+        return launch_of(Role::Coordinator, agent, model, effort).map(Some);
+    }
+    let Some(m) = model.filter(|_| agent == "opencode") else {
+        return Ok(None);
+    };
+    let cmd = role::opencode_spike(m, effort, cfg!(windows))?;
+    Ok(Some(Launch {
+        role: None,
+        agent,
+        model: Some(m),
+        cmd,
+    }))
+}
+
+/// The agent and model of a failed Antigravity start (R6.5): its own refusal of a model shows in
+/// its line only, so the line names both.
+fn agent_note(agent: &str, model: Option<&str>) -> String {
+    match model {
+        Some(m) if agent == "antigravity" => format!(" (agent antigravity, model {m})"),
+        _ => String::new(),
+    }
 }
 
 /// Abort reason, exit code, the line, and the blocked answer of a failed `worker-start`.
@@ -889,8 +943,7 @@ enum Place<'a> {
 }
 
 struct RoleStart<'a> {
-    launch: &'a RoleLaunch<'a>,
-    cmd: &'a str,
+    launch: &'a Launch<'a>,
     place: Place<'a>,
     /// Where the role must be installed.
     dir: &'a Path,
@@ -934,7 +987,15 @@ fn role_start(
         CallError::Failed(m) | CallError::BadReceipt(m) => clip(&scrub(&m)).into_owned(),
     };
 
-    role::check_role(r.launch.role, r.launch.agent, r.dir, env).map_err(|e| fail(e.to_string()))?;
+    // OpenCode with a model: its own list first, nothing created on a refusal (D9).
+    if r.launch.agent == "opencode"
+        && let Some(m) = r.launch.model
+    {
+        opencode_check::listed(m, r.dir, env).map_err(fail)?;
+    }
+    if let Some(role) = r.launch.role {
+        role::check_role(role, r.launch.agent, r.dir, env).map_err(|e| fail(e.to_string()))?;
+    }
     let wt: Box<str> = match r.place {
         Place::Own { wt, .. } => wt.into(),
         Place::New(w) => {
@@ -990,7 +1051,7 @@ fn role_start(
     };
 
     let t = step("terminal create", ORCA_CALL_KILL, None, None)?;
-    let h = orca_write::terminal_create(exe, &wt, r.cmd, None, true, t).map_err(|e| {
+    let h = orca_write::terminal_create(exe, &wt, &r.launch.cmd, None, true, t).map_err(|e| {
         // A new worktree takes its terminals with it; in the caller's own one it stays.
         let maybe = if orca_write::unknown_outcome(&e) && matches!(r.place, Place::Own { .. }) {
             " (it may exist: orca terminal list)"
@@ -1028,7 +1089,8 @@ fn role_start(
                 .map(|s| format!("\nscreen:\n{}", clip(&scrub(&s))))
                 .unwrap_or_default();
             return Err(fail(format!(
-                "agent not idle in terminal {h}: {}{screen}{}",
+                "agent not idle in terminal {h}{}: {}{screen}{}",
+                agent_note(r.launch.agent, r.launch.model),
                 text(e),
                 undo(Some(h), None)
             )));

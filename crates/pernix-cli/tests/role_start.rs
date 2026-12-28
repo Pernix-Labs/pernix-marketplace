@@ -13,7 +13,7 @@ use common::support::world::{REPO, fixture, handle};
 #[cfg(unix)]
 use common::support::{Chain, Hop, chain};
 use common::{
-    WORKER, claim_env, env_ref, expect, fakes, fm_env, pernix, planned_as, planned_in,
+    FM, WORKER, claim_env, env_ref, expect, fakes, fm_env, pernix, planned_as, planned_in,
     prompt_files, receipt_fixture, role_text, show, start_world_procs, start_world_with, until,
 };
 #[cfg(unix)]
@@ -49,6 +49,8 @@ struct Rig {
     /// The foreman's claim env.
     fm: Env,
     brief: PathBuf,
+    /// The item repo `r1`.
+    repo: PathBuf,
 }
 
 /// The Orca project the expert tests serve. Other rigs plan their item in `proj`.
@@ -62,7 +64,7 @@ fn rig(tag: &str) -> Rig {
 /// added to it.
 fn rig_in(tag: &str, project: &str) -> Rig {
     let mut own = PathBuf::new();
-    let (d, bin, orca, _) = start_world_with(tag, |d, _| {
+    let (d, bin, orca, repo) = start_world_with(tag, |d, _| {
         own = d.scratch.root.join("own");
         std::fs::create_dir_all(&own).unwrap();
         worktree_of_c(d, &own);
@@ -144,6 +146,7 @@ fn rig_in(tag: &str, project: &str) -> Rig {
         coordinator,
         fm,
         brief,
+        repo,
     }
 }
 
@@ -1030,4 +1033,108 @@ fn role_prompt_holds_the_line_of_its_part() {
     );
     assert_eq!(prompt, format!("Write the spec.\n{line}"));
     assert!(!prompt.contains("Mongo DBA"), "{prompt}");
+}
+
+/// An OpenCode Spike with a model (no role) takes the terminal path: its own agent runs the model,
+/// once `opencode models` lists the name. A name not listed fails before any worktree is created.
+#[test]
+fn opencode_spike_runs_its_model_after_the_list_check() {
+    let r = rig("spike-opencode");
+    let fm = r.fm.clone();
+    expect(&r.d, &r.bin, &[], &["limit", "set", "5"], 0);
+    let spike = |title: &str, model: &str| {
+        let (code, out, err) = run(
+            &r.d,
+            &r.bin,
+            &Vec::new(),
+            &[
+                "--json",
+                "item",
+                "create",
+                "--type",
+                "spike",
+                "--size",
+                "small",
+                "--category",
+                "chore",
+                "--title",
+                title,
+                "--project",
+                "proj",
+                "--repo",
+                "r1",
+                "--status",
+                "planned",
+                "--agent",
+                "opencode",
+                "--model",
+                model,
+                "--description-file",
+                r.brief.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, 0, "{out}{err}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        v["item"].as_str().unwrap().to_owned()
+    };
+    // The worktree the fake orca creates for each start; its terminal and task answers.
+    let start_with = |id: &str, model: &str| {
+        std::fs::write(
+            r.dir.join("wt.json"),
+            json!({"ok": true, "result": {"worktree": {"id": "wt-spike"}}}).to_string(),
+        )
+        .unwrap();
+        let cmd = format!(
+            "OPENCODE_CONFIG_CONTENT='{{\"agents\":{{\"build\":{{\"model\":\"{model}\"}}}}}}' opencode --standalone"
+        );
+        let ready = receipt_for(&r.dir, DISPATCH);
+        rules(&r.dir, "wt-spike", &handle(FM), &cmd, true, &ready, 0);
+        let cfg = r.dir.join("fake-orca.cfg");
+        let wt_create = format!(
+            "worktree create --repo path:{} --name {id}-1 --no-parent --json\twt.json\t0\n",
+            r.repo.display()
+        );
+        std::fs::write(&cfg, std::fs::read_to_string(&cfg).unwrap() + &wt_create).unwrap();
+        run(&r.d, &r.bin, &fm, &["item", "start", id])
+    };
+
+    std::fs::write(
+        r.bin.join("opencode.script"),
+        "models --standalone\t0\topenai/gpt-6-luna\n",
+    )
+    .unwrap();
+    let listed = spike("Listed", "openai/gpt-6-luna");
+    let (code, _, err) = start_with(&listed, "openai/gpt-6-luna");
+    // Windows has no shell quoting for the launch line: the start is refused before any call (R9).
+    if cfg!(windows) {
+        assert_eq!(code, 20, "{err}");
+        assert!(
+            err.contains("opencode with model openai/gpt-6-luna cannot start here: this role launch needs shell quoting, which is not supported on Windows"),
+            "{err}"
+        );
+        assert!(
+            !steps(&r.dir).iter().any(|s| s == "worktree create"),
+            "{:?}",
+            steps(&r.dir)
+        );
+        return;
+    }
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        command_of(&r.dir),
+        "OPENCODE_CONFIG_CONTENT='{\"agents\":{\"build\":{\"model\":\"openai/gpt-6-luna\"}}}' opencode --standalone"
+    );
+
+    let unlisted = spike("Unlisted", "openai/gpt-6-lunaa");
+    let (code, _, err) = start_with(&unlisted, "openai/gpt-6-lunaa");
+    assert_ne!(code, 0, "{err}");
+    assert!(
+        err.contains("OpenCode does not list model openai/gpt-6-lunaa"),
+        "{err}"
+    );
+    assert!(
+        !steps(&r.dir).iter().any(|s| s == "worktree create"),
+        "{:?}",
+        steps(&r.dir)
+    );
 }
