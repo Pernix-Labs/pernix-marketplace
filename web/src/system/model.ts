@@ -234,8 +234,11 @@ export function notice(
 
 const failing = (r: RepoRow) => typeof r.state === "object";
 
-export function sections(s: SystemStatus, now: number): Section[] {
+/** `readAt` is the time of the read that gave `uptimeMs`: the start is fixed by it, the duration grows with `now`. */
+export function sections(s: SystemStatus, now: number, readAt: number): Section[] {
   const d = s.daemon;
+  const started = readAt - d.uptimeMs;
+  const sameBuild = d.build === d.version || d.build === `v${d.version}`;
   const o = orcaText(s.orca, now);
   const agents = s.agents && notice(s.agents.source, s.agents.reason);
   const unavailable = "unavailable" in s.orca.state;
@@ -262,8 +265,8 @@ export function sections(s: SystemStatus, now: number): Section[] {
       word: "Healthy",
       tone: "ok",
       rows: [
-        { k: "Version", v: `${d.version} · ${d.build}`, mono: true },
-        { k: "Up since", v: `${dayTimeText(now - d.uptimeMs)} · ${duration(d.uptimeMs)}` },
+        { k: "Version", v: sameBuild ? d.version : `${d.version} · ${d.build}`, mono: true },
+        { k: "Up since", v: `${dayTimeText(started)} · ${duration(now - started)}` },
         { k: "Web UI", v: d.uiAddr, mono: true },
         { k: "CLI socket", v: d.cliSocket, mono: true },
         { k: "Starts at login", v: starts(d.startsAtLogin) },
@@ -354,9 +357,9 @@ export const limitValue = (s: string): number | null =>
   /^\d{1,2}$/.test(s) && Number(s) >= 1 ? Number(s) : null;
 
 /** Copy report: the shown values only (R11.6); never install dir, journal damage, web state or repo paths (so no credentials command). */
-export function reportText(s: SystemStatus, now: number): string {
+export function reportText(s: SystemStatus, now: number, readAt: number): string {
   const out = [`pernixd system status, checked ${dayTimeText(now)}`];
-  for (const c of sections(s, now)) {
+  for (const c of sections(s, now, readAt)) {
     out.push("", `${c.title}: ${c.word}`);
     if (c.caption) out.push(c.caption);
     for (const r of c.rows) out.push(`${r.k}: ${r.v}${r.sub ? `. ${r.sub}` : ""}`);
