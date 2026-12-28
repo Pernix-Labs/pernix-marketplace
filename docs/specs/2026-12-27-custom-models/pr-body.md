@@ -59,6 +59,18 @@ Result on v0.0.28:
 
 Not covered: DAG picks, actor model, start-requested history and consultations, since they need a start. A global settings write by v0.0.28 is also not covered, because its only write was in the repo and it has no global expert or AI help forms.
 
+## Z2 real starts (foreman)
+
+Passed with the real Orca and OpenCode, model `opencode/deepseek-v4.1-flash-free`, in a throwaway worktree of the sandbox repo. The recorded Orca calls ran as recorded; only handles, worktree and task id were replaced. The record is `built/z2-result.md` (not committed). The Z2 replay gate on the verdict is lifted.
+
+1. Start 1, role: OpenCode opened as "Pernix-Qa · DeepSeek V4.1 Flash", the task began, and worker_done named the model.
+2. Start 2, expert: two questions in one chat, one answer, given as the PostgreSQL expert. The quoting of `--command` held in a real shell.
+3. Start 3, names: `opencode models --standalone` lists the exact name, and the name plus one letter is not listed.
+
+Not tried: a follow-up after a finished answer (the second question came in while the first turn still ran), and exit or closing of the terminal.
+
+The expert_ask test uses the real `<repoId>::<path>` form of `ORCA_WORKTREE_ID` (`id:r1::/wt/one`, `crates/pernix-cli/tests/expert_ask.rs`), so the fix 965eeb8f7 is guarded. Expected to fail on the code before 965eeb8f7; that run was not repeated for this closeout.
+
 ## After the release (foreman)
 
 Run these on the installed release with a real Orca. `<m>` is an OpenCode model that `opencode models --standalone` lists.

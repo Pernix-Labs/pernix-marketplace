@@ -248,7 +248,7 @@ pub(crate) fn agent_id(b: &[u8]) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
-/// `ModelName` rule of `pernix-model` (`[a-z0-9.-]{1,32}`).
+/// Old `ModelName` shape of `pernix-model` (`[a-z0-9.-]{1,32}`), for Orca's own model ids.
 fn model_id(b: &[u8]) -> bool {
     (1..=32).contains(&b.len())
         && b.iter()
