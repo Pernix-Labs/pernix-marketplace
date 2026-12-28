@@ -222,7 +222,7 @@ design.md stays the approved bytes (`97c6c3a58`, committed approved as `58f1c083
   - Gate: Web gate, e2e `own-models.spec.ts settings.spec.ts`.
   - Acceptance: spec green; Settings chunk lazy; size rule as 7.1.
 
-- [ ] 8 Final gate and PR body
+- [x] 8 Final gate and PR body
   - Deps: 2, 6.1, 6.2, 7.2
   - Files: docs/specs/2026-12-27-custom-models/pr-body.md
   - Agent: claude:claude-haiku-5-5:high
