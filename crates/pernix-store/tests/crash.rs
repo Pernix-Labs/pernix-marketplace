@@ -15,6 +15,8 @@ use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use pernix_model::models;
+use pernix_model::text::ModelName;
 use pernix_model::{Item, ItemId, ItemType, Millis, SealCheck, Status};
 use pernix_store::{CrashPoint, GitEnv, PushPolicy, RemoteInfo, Repo, RepoOpts, StoreError};
 use support::testutil::Scratch;
@@ -23,6 +25,10 @@ const ENV_POINT: &str = "PERNIX_TEST_CRASH_POINT";
 const ENV_ROOT: &str = "PERNIX_TEST_CRASH_ROOT";
 const ENV_OP: &str = "PERNIX_TEST_CRASH_OP";
 const CRASHED: &str = "written by the crashed save";
+/// A wide model name only the other machine of `fetched_name_is_known_without_a_restart` writes.
+const FETCHED: &str = "openai/gpt-6-fetched";
+/// A wide model name only `killed_save_keeps_the_name_of_every_token_it_wrote` writes.
+const WIDE: &str = "openrouter/crash/kept:free";
 
 struct Push;
 impl PushPolicy for Push {
@@ -100,9 +106,24 @@ fn crash_child() {
         root: PathBuf::from(root),
     });
     let p = point(&name);
+    if std::env::var(ENV_OP).as_deref() == Ok("remote-model") {
+        // Another machine: names a wide model only this process knows, pushes, then ends.
+        let mut b = open(&s, &s.root.join("b"), None, 100);
+        let mut it = item(5);
+        it.model = ModelName::new(FETCHED);
+        b.create(&it, Millis(101)).unwrap();
+        b.sync(Millis(102)).unwrap();
+        std::process::abort();
+    }
     let mut repo = open(&s, &s.root.join("a"), Some(p), 100);
     if std::env::var(ENV_OP).as_deref() == Ok("restore") {
         let r = repo.restore_sealed(rules::id(9), Millis(100));
+        panic!("{p:?} was never reached: {r:?}");
+    }
+    if std::env::var(ENV_OP).as_deref() == Ok("model") {
+        let mut it = repo.load(rules::id(1)).unwrap();
+        it.model = ModelName::new(WIDE);
+        let r = repo.save(&it, Millis(100));
         panic!("{p:?} was never reached: {r:?}");
     }
     match p {
@@ -520,4 +541,62 @@ fn restore_after_rename() {
 #[test]
 fn restore_after_update_index() {
     crash_restore(CrashPoint::AfterUpdateIndex);
+}
+
+/// custom-models D6 (F2): a save killed right after its first file lands leaves no token on disk
+/// whose name the dictionary lacks, and the reopen stages the dictionary with the write.
+#[test]
+fn killed_save_keeps_the_name_of_every_token_it_wrote() {
+    let s = Scratch::new();
+    let main = s.repo("a");
+    let mut a = open(&s, &main, None, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.commit(Millis(2)).unwrap();
+    drop(a);
+
+    kill_op(&s, CrashPoint::AfterRename, "model");
+
+    let mut a = open(&s, &main, None, 200);
+    let data = a.data_dir().to_path_buf();
+    let token = models::intern(WIDE);
+    let dir = data.join(format!("alice/items/{}", rules::id(1)));
+    let holds = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| fs::read(e.unwrap().path()).ok())
+        .any(|b| b.windows(token.len()).any(|w| w == token.as_bytes()));
+    assert!(holds, "the killed save landed no file with the token");
+    let dict = fs::read_to_string(data.join("alice/project/models.jsonl")).unwrap_or_default();
+    assert!(
+        dict.contains(WIDE),
+        "token on disk without its name: {dict:?}"
+    );
+    a.commit(Millis(210)).unwrap();
+    assert_eq!(
+        s.ok(&data, &["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+}
+
+/// custom-models D6 (F1): a wide name that arrives with a fetch is known at once, without a
+/// reopen. The name is written in another process, so this one learns it only from the merge.
+#[test]
+fn fetched_name_is_known_without_a_restart() {
+    let s = Scratch::new();
+    let bare = s.bare("remote.git");
+    let a_main = s.repo("a");
+    s.ok(
+        &a_main,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    s.ok(&a_main, &["push", "-q", "origin", "main"]);
+    let mut a = open(&s, &a_main, None, 0);
+    a.create(&item(1), Millis(1)).unwrap();
+    a.sync(Millis(2)).unwrap();
+    s.clone(&bare, "b");
+
+    kill_op(&s, CrashPoint::PushSpawned, "remote-model");
+
+    a.sync(Millis(200)).unwrap();
+    let model = a.load(rules::id(5)).unwrap().model.unwrap();
+    assert_eq!(model.as_str(), FETCHED);
 }

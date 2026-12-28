@@ -97,6 +97,7 @@ Replay: the foreman replays the recorded Orca calls in `built/z2-calls.md` befor
 - Saved names of an agent this build does not know are dropped from settings on the next save (the engine's settings save, `own_models`).
 - `settings models rm` for an agent without a row exits 0 and changes nothing.
 - On main, `crates/pernix-rules/src/project.rs:166` orders project events by (at, random id). Two edits of one expert in the same millisecond can apply in the wrong order. This dates from #40 and is not part of this item.
+- Beyond design D6, the dictionaries are also interned after every fetch merge (`merge_in`), so a name that arrives from another machine is known without a restart (review round 1, F1).
 
 ## Rulings after design approval
 

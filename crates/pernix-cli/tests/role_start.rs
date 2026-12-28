@@ -1101,6 +1101,20 @@ fn opencode_spike_runs_its_model_after_the_list_check() {
     .unwrap();
     let listed = spike("Listed", "openai/gpt-6-luna");
     let (code, _, err) = start_with(&listed, "openai/gpt-6-luna");
+    // Windows has no shell quoting for the launch line: the start is refused before any call (R9).
+    if cfg!(windows) {
+        assert_eq!(code, 20, "{err}");
+        assert!(
+            err.contains("opencode with model openai/gpt-6-luna cannot start here: this role launch needs shell quoting, which is not supported on Windows"),
+            "{err}"
+        );
+        assert!(
+            !steps(&r.dir).iter().any(|s| s == "worktree create"),
+            "{:?}",
+            steps(&r.dir)
+        );
+        return;
+    }
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         command_of(&r.dir),

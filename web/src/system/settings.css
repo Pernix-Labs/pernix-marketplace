@@ -415,7 +415,13 @@
   min-height: 0;
   padding: var(--space-1) 0;
 }
-/* Desktop: a name is one 32 px line, so the agent name and its first name share one centre line. */
+.px-set__model-agent {
+  margin: 0;
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+/* Desktop: a name is one 32 px line, so the agent name and its first name share one centre line.
+   After the base rule: its `font` shorthand resets line-height. */
 @media (min-width: 640px) {
   .px-set__models .px-set__main {
     padding: 0;
@@ -424,11 +430,6 @@
   .px-set__models > div > .px-set__help {
     line-height: 32px;
   }
-}
-.px-set__model-agent {
-  margin: 0;
-  color: var(--ink);
-  font: var(--type-label-13-strong);
 }
 .px-set__model-add {
   display: grid;

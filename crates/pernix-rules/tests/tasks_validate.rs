@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use pernix_model::{IssueLevel, Pick, text};
 use pernix_rules::matrix::{Matrix, MatrixSource};
-use pernix_rules::tasks::{Check, parse, pick, validate};
+use pernix_rules::tasks::{Check, Hint, hint, parse, pick, validate};
 use support::*;
 
 fn check(src: &str, m: Option<&Matrix>) -> Check {
@@ -194,6 +194,28 @@ fn agent_hints_against_matrix() {
             ["task 1: Agent 'Claude' — expected any | <agent>[:<model-id>[:<effort>]]"]
         );
         assert_eq!(errors(&agent("claude:a:b:c", m)).len(), 1);
+        // An own name with `:` is the model; an effort after it still parses (F3).
+        let free = "openrouter/qwen/qwen3-coder:free";
+        let v = format!("opencode:{free}");
+        let h = hint(&v).unwrap();
+        assert_eq!(
+            h,
+            Hint::Agent {
+                agent: "opencode",
+                model: Some(free),
+                effort: None
+            }
+        );
+        let v = format!("opencode:{free}:high");
+        let h = hint(&v).unwrap();
+        assert_eq!(
+            h,
+            Hint::Agent {
+                agent: "opencode",
+                model: Some(free),
+                effort: Some("high")
+            }
+        );
         assert_eq!(
             errors(&agent("claude:opus-5.5:LOW", m)),
             ["task 1: Agent 'claude:opus-5.5:LOW' — unknown effort 'LOW'"]

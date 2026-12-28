@@ -1,7 +1,8 @@
 //! `Repo`: open, store lock, intents, recovery, foreign scan, save, commit, due times,
 //! fetch/merge/push folding (R6-R13, D2, D3, D11, D15, D16).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::hash::{BuildHasher, RandomState};
 use std::io;
@@ -1058,6 +1059,8 @@ impl Repo {
                 .run(GitOp::Merge, &self.paths.data, &["rev-parse", BRANCH])?,
         );
         if self.head != ours {
+            // Names of tokens the merge brought, before any item is read again (D6).
+            intern_dictionaries(&self.paths.data);
             // Files under the cache changed on disk; the next save reloads (D6).
             self.persisted.clear();
             if self.head != theirs {
@@ -1281,18 +1284,7 @@ impl Repo {
     /// Full path of `rel`, a `<login>/project/` file; a symlink on the way is `UnsafePath`, so
     /// reads and writes never leave the data worktree.
     fn project_path(&self, rel: &str) -> Result<PathBuf, StoreError> {
-        let mut p = self.paths.data.clone();
-        for c in rel.split('/') {
-            p.push(c);
-            if fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(StoreError::Corrupt {
-                    path: p,
-                    line: 0,
-                    reason: Corruption::UnsafePath,
-                });
-            }
-        }
-        Ok(p)
+        safe_path(&self.paths.data, rel)
     }
 
     /// Writes `pernix.push` to local git config (DC2) and applies the policy verdict for it.
@@ -1397,8 +1389,20 @@ impl Repo {
         fs::write(&intent, &body).map_err(io_err(&intent))?;
         let mut buf = std::mem::take(&mut self.buf);
         let mut touched = Vec::new();
+        DICT.set(Some(Dict {
+            intent: intent.clone(),
+            body,
+            data: self.paths.data.clone(),
+            rel: layout::project_models(&self.login),
+            have: None,
+            path: None,
+        }));
         // Stored form: a wide model name goes to the files as its token (custom-models D5).
         let r = models::stored(|| write(&mut buf, &mut touched));
+        // An appended dictionary is staged with the write, also when the write failed after it.
+        if let Some(path) = DICT.take().and_then(|d| d.path) {
+            touched.push(path);
+        }
         self.buf = buf;
         let out = match r {
             Ok(out) => out,
@@ -1409,16 +1413,6 @@ impl Repo {
                 return Err(e);
             }
         };
-        let dict = self.dictionary_lines(&touched)?;
-        if !dict.is_empty() {
-            // The intent names the dictionary too, so recovery stages the dictionary file.
-            let rel = layout::project_models(&self.login);
-            fs::write(&intent, [&body[..], rel.as_bytes(), b"\0"].concat())
-                .map_err(io_err(&intent))?;
-            let path = self.project_path(&rel)?;
-            append_file(&path, &dict)?;
-            touched.push(path);
-        }
         if !touched.is_empty() {
             let mut input = Vec::new();
             for p in &touched {
@@ -1439,33 +1433,6 @@ impl Repo {
             self.due.commit = Some(Millis(now.0.saturating_add(COMMIT_DELAY)));
         }
         fs::remove_file(&intent).map_err(io_err(&intent))?;
-        Ok(out)
-    }
-
-    /// D6: the dictionary lines, one per wide name in `touched` that this login's dictionary lacks.
-    fn dictionary_lines(&self, touched: &[PathBuf]) -> Result<Vec<u8>, StoreError> {
-        let mut names = BTreeSet::new();
-        for p in touched {
-            // A path a restore removed is no file to read.
-            if fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) {
-                names.extend(models::tokens_in(&fs::read(p).map_err(io_err(p))?));
-            }
-        }
-        if names.is_empty() {
-            return Ok(Vec::new());
-        }
-        let path = self.project_path(&layout::project_models(&self.login))?;
-        let have: HashSet<String> = match fs::read(&path) {
-            Ok(b) => dictionary_names(&b).collect(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => HashSet::new(),
-            Err(e) => return Err(io_err(&path)(e)),
-        };
-        let mut out = Vec::new();
-        for name in names.into_iter().filter(|n| !have.contains(*n)) {
-            out.extend_from_slice(
-                format!("{{\"name\":{}}}\n", serde_json::Value::from(name)).as_bytes(),
-            );
-        }
         Ok(out)
     }
 
@@ -1940,8 +1907,84 @@ fn intern_dictionaries(data: &Path) {
     }
 }
 
+/// One `journal` write's dictionary state (custom-models D6).
+struct Dict {
+    intent: PathBuf,
+    body: Vec<u8>,
+    data: PathBuf,
+    rel: String,
+    /// Names in this login's dictionary, read at the first new token.
+    have: Option<HashSet<String>>,
+    /// Set once a line was appended: the intent names the dictionary from then on.
+    path: Option<PathBuf>,
+}
+
+thread_local! {
+    static DICT: RefCell<Option<Dict>> = const { RefCell::new(None) };
+}
+
+/// D6, called with the bytes of a file before it lands: every known token in them that this
+/// login's dictionary lacks gets its line first, under an intent that names the dictionary. So a
+/// crash never leaves a token without its name, and no written file is read again.
+pub(crate) fn land_dictionary(bytes: &[u8]) -> Result<(), StoreError> {
+    let names = models::tokens_in(bytes);
+    if names.is_empty() {
+        return Ok(());
+    }
+    DICT.with_borrow_mut(|d| {
+        let Some(d) = d else { return Ok(()) };
+        let path = safe_path(&d.data, &d.rel)?;
+        let have = match &mut d.have {
+            Some(h) => h,
+            None => d.have.insert(match fs::read(&path) {
+                Ok(b) => dictionary_names(&b).collect(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => HashSet::new(),
+                Err(e) => return Err(io_err(&path)(e)),
+            }),
+        };
+        let mut lines = Vec::new();
+        for name in names {
+            if have.insert(name.to_owned()) {
+                let line = format!("{{\"name\":{}}}\n", serde_json::Value::from(name));
+                lines.extend_from_slice(line.as_bytes());
+            }
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
+        if d.path.is_none() {
+            let body = [&d.body[..], d.rel.as_bytes(), b"\0"].concat();
+            fs::write(&d.intent, body).map_err(io_err(&d.intent))?;
+        }
+        append_raw(&path, &lines)?;
+        d.path = Some(path);
+        Ok(())
+    })
+}
+
+/// A `<login>/project/` path under `data`; a symlink on the way is `UnsafePath`.
+fn safe_path(data: &Path, rel: &str) -> Result<PathBuf, StoreError> {
+    let mut p = data.to_path_buf();
+    for c in rel.split('/') {
+        p.push(c);
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(StoreError::Corrupt {
+                path: p,
+                line: 0,
+                reason: Corruption::UnsafePath,
+            });
+        }
+    }
+    Ok(p)
+}
+
 /// JSONL append: copy to a `.~px` temp file, append, rename, so the file is replaced atomically.
 fn append_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    land_dictionary(bytes)?;
+    append_raw(path, bytes)
+}
+
+fn append_raw(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     let mut name = std::ffi::OsString::from(TMP_PREFIX);
     name.push(path.file_name().unwrap_or_default());
     let tmp = path.with_file_name(name);
