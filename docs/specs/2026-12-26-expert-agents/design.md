@@ -69,7 +69,7 @@ Choice not readable: no flag, agent's own default. Claude keeps `auto` as today.
 
 ## Decisions
 
-- **D1. Table, not branches (foreman 4).** `EXPERT_AGENTS` in `crates/pernix-model/src/expert.rs` = `claude, codex, opencode, antigravity`: the one list of names. CLI, rules, API, Fill in read it. `crates/pernix-cli/src/role.rs` gets `EXPERT_LAUNCH`, one entry per name: `name`, `start: fn(&ExpertLaunch, Option<Permission>) -> Result<Start, RoleError>`, claude's own sign-in check and model fallback as optional fields. `Start` = command, plus text of agy's file or none. A unit test fails when a name has no entry. Remove an agent (R5.4) = delete its name. Its stored experts stay, show and refuse with today's text.
+- **D1. Table, not branches (foreman 4).** `EXPERT_AGENTS` in `crates/pernix-model/src/expert.rs` = `claude, codex, opencode, antigravity`: the one list of names. CLI, rules, API, Fill in read it. `crates/pernix-cli/src/role.rs` gets `EXPERT_LAUNCH`, a table of `ExpertAgent` entries, one per name: `name`, `label`, `start: fn(&ExpertLaunch, Option<Permission>) -> Result<Start, RoleError>`, `sign_in`, `model_fallback`, `settle`. `ExpertLaunch` is the input of one start, not the table. `Start` = command, plus text of agy's file or none. A unit test fails when a name has no entry. Remove an agent (R5.4) = delete its name. Its stored experts stay, show and refuse with today's text.
 - **D2. Commands.** All: `PERNIX_EXPERT_RUN=<cs> ... ; exit`, words quoted by `word()`, frame D15 of experts design before instructions, as for claude.
 
   ```sh
@@ -83,7 +83,7 @@ Choice not readable: no flag, agent's own default. Claude keeps `auto` as today.
 - **D3. Agy's file (foreman 3).** Only agy needs one. `<data>/expert-run/<cs>.<ask pid>/.agents/agents/pernix-expert.md`, folder 0700, file 0600.
   - `ask` makes it before the terminal opens and deletes that folder once agent is idle, before the first question. Agy keeps its instructions after that, follow-up included (real run). `ask` also deletes it on each way out where the terminal closes.
   - Prompt open when `--wait` ends: file stays, agent may still need it. Next `ask` of that asker closes that terminal and deletes the file (`close_unrecorded`), then starts anew.
-  - Crash or never asked again: pernixd looks at start and on each good terminal list. It deletes a folder when its pid no longer runs and no live terminal is noted for that `<cs>` in `<data>/expert-chats`. Covers a crash before the terminal was noted too. No clock.
+  - Crash or never asked again: pernixd looks on each complete terminal list, the first one after start included. It deletes a folder when its pid no longer runs and no live terminal is noted for that `<cs>` in `<data>/expert-chats`. Covers a crash before the terminal was noted too. No clock.
   - Header: `name: pernix-expert`, `description: Pernix expert`, `tools`. Expert's name goes only into the body, so no quoting in the header.
   - `tools`: without it agy gives no shell (real run), and human wants normal tools (NG1). One list for roles and experts: `AGY_DEFAULT_TOOLS` in `scripts/lib/agy.mjs`. It's already in the generated `pernix/agy/agents/pernix-qa.md`. CLI takes that file in with `include_str!`, as it does for opencode roles, and copies its `tools:` line. No list in Rust. `build.mjs --check` in the repo keeps file and list equal, a unit test fails when the line is missing or lacks `run_command`.
   - Who notices when agy changes a tool: no automatic check, agy only complains at run time. Renamed or removed tool: roles and experts on agy break together, seen as no answer or a hanging turn. New tool: experts don't have it until the list gets it. Foreman's real run (below) is the check, again when agy is updated. Person's MCP tools aren't in the list, same as for agy roles.
@@ -98,7 +98,7 @@ Choice not readable: no flag, agent's own default. Claude keeps `auto` as today.
   - New `FailReason::NoAnswer`. Text names the agent and points to its terminal. Nothing of the screen is copied: opencode's error holds a workspace id. This is how Q3 "say what the terminal shows" is met (foreman msg_d975473df5d4).
   - Terminal stays open. A follow-up goes to it. Chat dialog keeps its Open terminal button while the last turn has no answer and that terminal is open. Today the footer goes away when a turn ends.
 - **D9. Prompts (R4).** Nothing new: idle wait returns `blockedReason`, `ask` reports `waiting`, same ask sends it later (it_e0d768eef8). Codex has no Orca row at its trust prompt, so this wait is what holds the first question back. As today, the repeated `ask` opens a new terminal in place of the old one: the agent has saved the trust by then. No pre-trust, no setting of the person changed.
-- **D9a. First question can get lost (foreman msg_b3f80e46ede3).** opencode 2.6.7: idle wait satisfied, send returns ok, input box stays empty, row stays at its boot `done`. Sent 36 to 92 ms after the boot row: 2 of 4 lost. 2 s after idle: 4 of 4 arrive. Two parts:
+- **D9a. First question can get lost (foreman msg_b3f80e46ede3).** opencode 2.6.7: idle wait satisfied, send returns ok, input box stays empty, row stays at its boot `done`. Sent 36 to 92 ms after the boot row: 2 of 4 lost. 2 s after idle: 4 of 4 arrive. Both parts are in `crates/pernix-cli/src/orca_write.rs`, section "D9a: the first question, shared with role start": `pause` keeps the settle pause, `lost` is the lost-question check, `first_turn` uses both for role start. `expert_ask.rs` calls `pause` and `lost`. Two parts:
   - **Avoid it: pause, opencode only.** Entry field `settle`, 2 s for opencode, zero for others. `open_terminal` waits it after idle, before it returns, so it covers first question and a follow-up in a new terminal. Follow-up in a live terminal: no pause. In `caller.sleep()` steps, asker gone = exit 50, nothing sent. No signal found for "input box ready": idle and boot row both come too early, send receipt says only that input was accepted. Reason goes in a comment at the field. `fake` builds skip the pause (no fixed waits in tests).
   - **Never hang: one rule, all agents, every turn.** In `follow`, so `ask` and `wait` both have it. Turn counts as lost when all hold, in this order:
     1. More than 10 s since `sent_at`, compared in ms. Seen start: `working` 270 to 850 ms after send.
@@ -174,7 +174,8 @@ Real web components on the e2e fake server, headless. Desktop light, dark, phone
 
 ## Integration tests
 
-- `crates/pernix-cli/tests/expert.rs` with fake Orca: ask and follow-up per new agent, right permission id read, trust prompt then the same ask, failed turn, signed-out codex refused without a terminal, agy's file mode and removal, also after a killed `ask`.
+- `crates/pernix-cli/tests/expert_ask.rs` with fake Orca: ask and follow-up per new agent, right permission id read, trust prompt then the same ask, failed turn, signed-out codex refused without a terminal, agy's file mode and removal, also after a killed `ask`.
+- `crates/pernix-cli/tests/expert.rs` keeps `agy_is_stored_as_antigravity` (`--agent agy` stored as `antigravity`) and `edit_keeps_an_agent_that_is_no_longer_installed`.
 - `crates/pernix-cli/tests/expert_ask.rs`, `first_question_lost` (D9a), **task 2**: first send ignored. Fake send returns ok, every row stays at boot `done` before `SENT`, idle wait satisfied. Expect exit 53 with the not-sent text, exactly one `terminal send`, turn recorded `not-sent`, terminal closed after that. Runs with claude, rule is the same for all. No wait: fake `SENT` lies in 1970, so 10 s are over at once. Tests with an old `done` row right after the send now see one idle wait more.
 - `web/e2e/experts.spec.ts`, `expert-chats.spec.ts`: agent list, codex saved without model, locked fields not cut on phone and desktop, logo and failed text. axe as today.
 - No real agent, no wall clock.
@@ -190,13 +191,10 @@ Per new agent, build of the branch, cheapest model: `pernix expert add`, `ask` w
 3. After it_0554371ed7: `toml_string` move and codex entry, sign-in per agent, Fill in, `ExpertForm.tsx`.
 4. Names go into `EXPERT_AGENTS` last, so no step offers an agent that can't start yet.
 
-## Open questions
-
-None.
-
 ## Changelog
 
 - 2026-12-26: first draft, foreman's real runs folded in.
 - 2026-12-26: review round 1: no-answer text names each agent, locked Model and Effort fields stacked so text fits (D11a, P2 rendered again).
 - 2026-12-26: foreman's opencode 2.6.7 runs: lost first question (D9a, test in task 2), version in table, TC6 no longer waits for the human.
 - 2026-12-26: task 3: D2 `toml_string` target corrected to `pernix-model` with a hand-written escape.
+- 2026-12-28: matched to the code: `EXPERT_LAUNCH` of `ExpertAgent` (D1), sweep on each complete terminal list (D3), D9a helpers in `orca_write.rs`, test file names; empty "Open questions" section removed (it_07c4c879c4).

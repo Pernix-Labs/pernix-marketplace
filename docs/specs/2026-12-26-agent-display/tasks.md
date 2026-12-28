@@ -1,8 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-26T22:40:00Z
-updatedAt: 2026-12-26T22:40:00Z
+updatedAt: 2026-12-28T13:18:41Z
 approvedAt: 2026-12-26T21:36:58Z
+completedAt: 2026-12-27T21:51:00Z
 ---
 
 # Tasks: Agents look the same everywhere in Pernix

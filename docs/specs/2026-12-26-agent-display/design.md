@@ -288,10 +288,6 @@ Few, per the ruling "do not add more tests than necessary":
 - One check that E3's copy icon is visible without hover (desktop) and that a dispatch id's icon is not.
 - `axe.spec.ts` stays green on every changed page.
 
-## Open questions
-
-None.
-
 ## Changelog
 
 - 2026-12-26: first draft.
@@ -303,3 +299,6 @@ None.
   - E2 side by side for every agent, with "None offered" and one helper line; stacking rule removed; role dialog `md` (D14, D15).
   - H2 on two lines (D19).
   - Read state moved to `8770cfa0a`. 10 new `r2-` pictures replace the round 1 list. Thread text replaced by round 2 changes.
+- 2026-12-26: corrections told to the human before approval (th_7be6771deb): effort bars keep the card size 28 x 16 px, centred on the text line (C1, D6); date and time never break apart, the line may break before the date (C2, D19); role agent dialog 12 px gap above the helper line as the Expert form (C3, D15). Pictures: `images/r2-*.png` at `5cda6e99a` (it_e72ec900de).
+- 2026-12-27: foreman ruling after review 1 (msg_0eea900c90cd): the help "What the icons mean" follows D7, Blocked amber dot, Gone red dot (`web/src/board/IconSheet.tsx`) (it_e72ec900de).
+- 2026-12-28: reopened to add the two lines above and remove the empty "Open questions" section (it_07c4c879c4).

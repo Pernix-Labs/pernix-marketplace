@@ -1,8 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-26T01:07:00Z
-updatedAt: 2026-12-26T01:07:00Z
+updatedAt: 2026-12-28T13:18:41Z
 approvedAt: 2026-12-26T01:08:12Z
+completedAt: 2026-12-26T05:37:23Z
 ---
 
 # Tasks: Create and edit experts in Settings, with an AI prompt box

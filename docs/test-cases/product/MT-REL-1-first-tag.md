@@ -1,7 +1,7 @@
 # MT-REL-1 First tagged release
 
 - **ID:** MT-REL-1
-- **Kind:** manual product case, **human only, never run by an agent**. Workers neither run nor waive it.
+- **Kind:** manual product case. Steps 1-7 are the foreman's: releases and the self-update after a release are the foreman's (project ruling). Step 8 is the human's. Workers neither run nor waive it.
 - **Spec:** docs/specs/2026-11-26-release-bootstrap (requirements R1, R3.4, R10.1, R10.2; design.md "Closeout (R10)"; amendments.md AM1).
 - **Automated coverage:** static and local only: `tests/unit/release-workflow.test.mjs`, `xtask/src/release.rs` unit tests, `tests/integration/bootstrap.test.mjs`, evidence E1-E7 in `docs/specs/2026-11-26-release-bootstrap/ci-evidence.md`. Nothing ran on GitHub.
 
