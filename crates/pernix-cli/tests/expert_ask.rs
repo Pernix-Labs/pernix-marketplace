@@ -202,10 +202,11 @@ fn world(tag: &str) -> W {
 
 /// [`world`] with the test process table `procs`.
 fn world_on(tag: &str, procs: Arc<dyn ProcInfo + Send + Sync>) -> W {
-    let (mut d, fakes, orca, main) = start_world_procs(tag, procs, |d, _| {
+    let (mut d, fakes, orca, main) = start_world_procs(tag, procs, |d, main| {
         let mut p = fixture("project.list.json");
         p["projects"][0]["sourceRepoIds"] = json!([REPO]);
         std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+        orca_worktree(d, main);
     });
     catalog(&mut d, &fakes, &["claude"], &["opus-5.5", "sonnet-5.5"]);
     link_git(&fakes);
@@ -262,6 +263,23 @@ fn world_on(tag: &str, procs: Arc<dyn ProcInfo + Send + Sync>) -> W {
     };
     w.daemon_lists_expert(true);
     w
+}
+
+/// pernixd's Orca lists `dir` as worktree `r1::/wt/one`, the asker's: the expert's terminal
+/// opens there (it_03a183860d).
+fn orca_worktree(d: &Daemon, dir: &Path) {
+    orca_worktree_as(d, dir, &format!("{REPO}::{WORKTREE}"));
+}
+
+/// pernixd's Orca lists `dir` as worktree `id`.
+fn orca_worktree_as(d: &Daemon, dir: &Path, id: &str) {
+    let p = d.fixtures.join("worktree.ps.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&p).expect("ps")).expect("json");
+    let rows = v["worktrees"].as_array_mut().expect("rows");
+    rows.push(json!({"worktreeId": id, "repoId": REPO, "path": path(dir), "agents": []}));
+    let n = rows.len();
+    v["totalCount"] = json!(n);
+    std::fs::write(&p, v.to_string()).expect("ps");
 }
 
 /// Orca's installed agents and model catalog; the daemon restarts to read them.
@@ -518,6 +536,87 @@ fn ask_happy_path() {
         "{}",
         dump(&o)
     );
+}
+
+/// it_03a183860d: the asker's terminal belongs to a worktree of another repo. From a checkout of
+/// the item's repo the expert opens in that checkout's Orca worktree; from a folder outside the
+/// repo in its main checkout, named on stderr and in the JSON.
+#[cfg(unix)]
+#[test]
+fn asker_in_another_repo_gets_the_items_folder() {
+    let mut w = world("ask-other-repo");
+    let other = "r2::/wt/other";
+    let p = w.d.fixtures.join("terminal.list.json");
+    let mut t: Value = serde_json::from_slice(&std::fs::read(&p).expect("list")).expect("json");
+    for r in t["terminals"].as_array_mut().expect("rows") {
+        if r["handle"] == handle(WORKER).as_str() {
+            r["worktreeId"] = json!(other);
+        }
+    }
+    std::fs::write(&p, t.to_string()).expect("list");
+    restart(&mut w.d, &w.fakes);
+    let mut env = w.asker();
+    env[2].1 = other.to_owned();
+    let answer = |w: &W| {
+        turn(
+            w,
+            &[ps("done", SENT + 900, "Use a partial index.")],
+            &[list(true)],
+        )
+    };
+    let ask = ["expert", "ask", NAME, "--item", &w.item, "Which index?"];
+    let created = |w: &W| w.calls().iter().any(|c| c.starts_with(CREATE));
+
+    w.script(&answer(&w));
+    let o = w.run(&env, &ask);
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert!(created(&w), "{:#?}", w.calls());
+    assert!(advice(&o).get("folder").is_none(), "{}", dump(&o));
+    assert_eq!(text(&o.stderr), "");
+
+    let out = w.d.scratch.root.join("elsewhere");
+    std::fs::create_dir_all(&out).expect("dir");
+    w.script(&answer(&w));
+    let o = w.run_at(&out, &env, &ask, b"");
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    assert!(created(&w), "{:#?}", w.calls());
+    assert_eq!(advice(&o)["folder"], path(&w.main), "{}", dump(&o));
+    assert_eq!(
+        text(&o.stderr),
+        format!(
+            "The expert works in {}, the main checkout of {REPO}.\n",
+            w.main.display()
+        )
+    );
+    // The files changed while it worked come from the same folder.
+    assert_eq!(advice(&o)["changed_while_working"], json!([]));
+}
+
+/// it_03a183860d: Orca does not know the chosen folder: refused before any terminal, nothing
+/// recorded, never opened somewhere else.
+#[cfg(unix)]
+#[test]
+fn unknown_worktree_is_refused() {
+    let mut w = world("ask-unknown-wt");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/orca/1.4.259/worktree.ps.json"),
+        w.d.fixtures.join("worktree.ps.json"),
+    )
+    .expect("ps");
+    restart(&mut w.d, &w.fakes);
+    w.script(&turn(&w, &[], &[]));
+    let o = w.ask(&[], "q");
+    assert_eq!(code(&o), Some(53), "{}", dump(&o));
+    assert_eq!(
+        text(&o.stderr),
+        format!(
+            "Orca does not know the worktree {}, so the expert can't start there: open it in Orca, then ask again.\n",
+            std::fs::canonicalize(&w.main).expect("real path").display()
+        )
+    );
+    assert!(w.calls().is_empty(), "{:#?}", w.calls());
+    assert_eq!(w.sessions(), json!([]));
 }
 
 /// (b) A follow-up into the live terminal: the old `done` row first, then a cut answer.
@@ -962,20 +1061,32 @@ fn start_checks_refuse_before_any_terminal() {
         2,
         "Experts need Orca. Run this from a terminal in Orca.",
     );
-    // cwd outside the item's repo.
+    // it_03a183860d: cwd outside the item's repo and no open assignment: the main checkout,
+    // where --allow-changes is refused.
     let out = w.d.scratch.root.join("elsewhere");
     std::fs::create_dir_all(&out).expect("dir");
     let o = w.run_at(
         &out,
         &w.asker(),
-        &["expert", "ask", NAME, "--item", &w.item, "q"],
+        &[
+            "expert",
+            "ask",
+            NAME,
+            "--item",
+            &w.item,
+            "--allow-changes",
+            "q",
+        ],
         b"",
     );
+    let main = w.main.display();
     refused(
         &w,
         o,
         2,
-        &format!("Run ask from a worktree of {REPO}, the repo of {}.", w.item),
+        &format!(
+            "--allow-changes is refused in {main}, the main checkout of {REPO}, so that an expert never changes your own files there: ask from a worktree of {REPO}, or leave out --allow-changes."
+        ),
     );
     // An expert asking: refused before any request (an unknown item, a cwd outside).
     let mut nested = w.asker();
@@ -1328,6 +1439,7 @@ fn files_changed_when_pernixd_records_the_end_first() {
         "agentType": "claude", "address": exp(), "stateStartedAt": SENT + 300,
         "lastAssistantMessage": "Index."}]);
     std::fs::write(w.d.fixtures.join("worktree.ps.json"), fx.to_string()).expect("ps");
+    orca_worktree(&w.d, &w.main);
     let stored = |w: &W, cs: &str| -> Value {
         let s = w.sessions();
         let mut all = s.as_array().expect("sessions").iter();

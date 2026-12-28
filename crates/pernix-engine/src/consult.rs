@@ -930,6 +930,7 @@ impl crate::core::Core {
             name: d.name.as_str().into(),
             agent: d.agent,
             instructions: d.persona.clone(),
+            worktree: None,
         })
     }
 

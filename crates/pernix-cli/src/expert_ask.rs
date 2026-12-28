@@ -59,6 +59,8 @@ struct Turn<'a> {
     /// This process sent the question (D3 `whole_wait`).
     sent_here: bool,
     allow_changes: bool,
+    /// The expert's folder when it is not the caller's own worktree (it_03a183860d).
+    folder: Option<String>,
 }
 
 // ---- ask ----
@@ -78,9 +80,8 @@ pub(crate) fn ask(
     let caller = Caller::start();
     // D18 1: Orca.
     let orca = orca_write::orca_source(cfg!(feature = "fake"), env);
-    let (Some(me), Some(wt), Some(exe)) = (
+    let (Some(me), Some(exe)) = (
         env.orca_terminal_handle.as_deref().and_then(OsStr::to_str),
-        env.orca_worktree_id.as_deref().and_then(OsStr::to_str),
         orca,
     ) else {
         return Err(project::usage(
@@ -97,7 +98,7 @@ pub(crate) fn ask(
         let _ = writeln!(err, "An expert can't ask another expert.");
         return Err(Local::ExpertRun.code());
     }
-    // D18 3: cwd in a worktree of the item's repo.
+    // D18 3 (it_03a183860d): the item, not the terminal, decides where the expert works.
     let item = get(d, &format!("/api/items/{}", a.item), err)?;
     let item = item.get("item").unwrap_or(&item);
     let (Some(repo), Some(status)) = (item["repo"].as_str(), item["status"].as_str()) else {
@@ -109,14 +110,13 @@ pub(crate) fn ask(
         .and_then(|rs| rs.iter().find(|r| r["repo"] == repo))
         .and_then(|r| r["path"].as_str());
     let cwd = std::env::current_dir().map_err(|_| Local::Local.code())?;
-    let top = repo_path
-        .and_then(|p| same_repo(&cwd, Path::new(p), env))
-        .ok_or_else(|| {
-            project::usage(
-                err,
-                &format!("Run ask from a worktree of {repo}, the repo of {}.", a.item),
-            )
-        })?;
+    let main = repo_path.map(Path::new);
+    let here = main.and_then(|p| same_repo(&cwd, p, env));
+    let assigned = item["assignments"]
+        .as_array()
+        .and_then(|v| v.iter().rev().find(|x| x["end"].is_null()))
+        .and_then(|x| x["worktree"].as_str())
+        .map(Path::new);
     // D18 5: the expert, live and not ambiguous: project, else global here (global-experts R3).
     let lv = crate::expert::lookup_value(d, &format!("item={}", a.item), err)?;
     let experts = crate::expert::rows_of(&lv, err)?;
@@ -192,12 +192,52 @@ pub(crate) fn ask(
         let _ = writeln!(err, "{} is sealed. Nothing can be added.", a.item);
         return Err(exit::code(pernix_model::wire::ErrorKind::Rule));
     }
+    // A follow-up stays in the folder its chat started in; gone, it is a chat whose terminal
+    // is gone.
+    let chat = prior.and_then(|s| {
+        s.turns
+            .iter()
+            .rev()
+            .find_map(|t| t.sent_git.as_deref())
+            .map(|g| PathBuf::from(&*g.root))
+    });
+    let chat_gone = chat.as_deref().is_some_and(|c| !c.is_dir());
+    let place = choose(
+        chat.as_deref(),
+        here.as_deref(),
+        assigned,
+        main,
+        Path::is_dir,
+    )
+    .ok_or_else(|| {
+        project::usage(
+            err,
+            &format!(
+                "{repo}, the repo of {}, has no checkout on this computer that Pernix knows.",
+                a.item
+            ),
+        )
+    })?;
+    if let Some(why) = place.refusal(repo, a.allow_changes, None) {
+        return Err(project::usage(err, &why));
+    }
     // The expert's start; refused in a paused project as every agent start.
-    let body = json!({ "name": e.name, "session": a.session }).to_string();
+    let body = json!({ "name": e.name, "session": a.session, "folder": place.dir }).to_string();
     let path = format!("/api/items/{}/expert-start", a.item);
     let start: ExpertStartView =
         serde_json::from_slice(&d.answer(Method::Post, &path, body.as_bytes(), None, err)?)
             .map_err(|_| project::internal(err))?;
+    if let Some(why) = place.refusal(repo, a.allow_changes, Some(start.worktree.as_deref())) {
+        let _ = writeln!(err, "{why}");
+        return Err(Code::Unavailable.code());
+    }
+    let wt = start.worktree.as_deref().unwrap_or_default();
+    let top = place.dir.as_path();
+    // D3 output: the folder, when it is not the asker's own.
+    let elsewhere = (here.as_deref() != Some(top)).then(|| top.to_string_lossy().into_owned());
+    if let Some(text) = place.text(repo) {
+        let _ = writeln!(err, "{text}");
+    }
 
     let (cs, turn) = match prior {
         Some(s) => (s.id, s.turns.last().map_or(1, |t| t.turn + 1)),
@@ -228,8 +268,12 @@ pub(crate) fn ask(
         turn,
         next: ask_again(e.name, a.item, a.session),
         same_ask: true,
+        folder: elsewhere.clone(),
     };
-    let live = prior.and_then(|s| s.terminal);
+    let mut live = prior.and_then(|s| s.terminal);
+    if chat_gone && let Some(h) = live.take() {
+        close_expert_terminal(&exe, h);
+    }
     // pernixd keeps the definition a live terminal started with (D16), so the ask sends only
     // the expert id.
     let (handle, opened) = match live {
@@ -244,7 +288,7 @@ pub(crate) fn ask(
                 .model
                 .filter(|_| start.agent.agent.as_str() == "opencode")
             {
-                crate::opencode_check::listed(m.as_str(), &top, env).map_err(|e| {
+                crate::opencode_check::listed(m.as_str(), top, env).map_err(|e| {
                     let _ = writeln!(err, "{e}");
                     Code::Unavailable.code()
                 })?;
@@ -290,7 +334,7 @@ pub(crate) fn ask(
         }
         return Err(c);
     }
-    let git = snapshot(&top, env);
+    let git = snapshot(top, env);
     let sent = send(&exe, &handle, &text, err).and_then(|sent_at| {
         let p = ConsultPost::Sent {
             id: cs,
@@ -319,8 +363,9 @@ pub(crate) fn ask(
         git,
         sent_here: true,
         allow_changes: a.allow_changes,
+        folder: elsewhere,
     };
-    follow(d, &exe, &t, &top, deadline, &caller, env, out, err)
+    follow(d, &exe, &t, top, deadline, &caller, env, out, err)
 }
 
 /// Ends a turn whose send failed. A terminal this ask opened is closed, so pernixd records
@@ -609,6 +654,7 @@ struct Report {
     turn: u32,
     next: String,
     same_ask: bool,
+    folder: Option<String>,
 }
 
 /// Prints the `running` or `waiting` JSON and its stderr line (Appendix B), returns exit 50
@@ -627,6 +673,7 @@ fn report(
                 consultation: r.cs,
                 turn: r.turn,
                 next,
+                folder: r.folder.as_deref(),
             };
             line(out, &to_json(&v));
             let _ = if r.same_ask {
@@ -647,6 +694,7 @@ fn report(
                 consultation: r.cs,
                 turn: r.turn,
                 next,
+                folder: r.folder.as_deref(),
             };
             line(out, &to_json(&v));
             let _ = if r.same_ask {
@@ -839,11 +887,23 @@ pub(crate) fn wait(
         git: t.sent_git.as_deref().cloned(),
         sent_here: false,
         allow_changes: false,
+        folder: None,
     };
-    let top = std::env::current_dir()
+    let own = std::env::current_dir()
         .ok()
         .and_then(|c| toplevel(&c, env))
         .unwrap_or_default();
+    // it_03a183860d: the folder the question was sent in, wherever `wait` runs.
+    let top = turn
+        .git
+        .as_ref()
+        .map(|g| PathBuf::from(&*g.root))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| own.clone());
+    let turn = Turn {
+        folder: (top != own).then(|| top.to_string_lossy().into_owned()),
+        ..turn
+    };
     let exe = exe.unwrap_or_default();
     let until = Instant::now() + Duration::from_secs(w.wait.unwrap_or(WAIT_DEFAULT));
     follow(d, &exe, &turn, &top, until, &caller, env, out, err)
@@ -896,7 +956,7 @@ pub(crate) fn stop(
         .iter()
         .find(|x| x.id == s.session)
         .map_or(String::new(), |x| x.expert_agent.to_string());
-    print_end(d, item, &name, &agent, &end, false, false, out, err)
+    print_end(d, item, &name, &agent, &end, false, false, None, out, err)
 }
 
 /// The route's `no open turn` refusal.
@@ -954,6 +1014,7 @@ fn follow(
                 &end,
                 t.sent_here,
                 t.allow_changes,
+                t.folder.as_deref(),
                 out,
                 err,
             );
@@ -1001,6 +1062,7 @@ fn follow(
                 turn: t.turn,
                 next: format!("pernix expert wait {} --turn {}", t.cs, t.turn),
                 same_ask: false,
+                folder: t.folder.clone(),
             };
             let w = waiting.as_ref().map(|(k, m)| (k.as_str(), m.as_str()));
             return Err(report(out, err, &r, w));
@@ -1017,6 +1079,8 @@ struct Running<'a> {
     consultation: ConsultId,
     turn: u32,
     next: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -1027,6 +1091,8 @@ struct Waiting<'a> {
     consultation: ConsultId,
     turn: u32,
     next: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -1039,6 +1105,9 @@ struct Advice<'a> {
     cut: bool,
     /// `null`: nobody compared the snapshots.
     changed_while_working: Option<&'a [Box<str>]>,
+    /// The expert's folder when it is not the caller's own worktree (it_03a183860d).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<&'a str>,
 }
 
 /// The paths changed since the send. Review DATA-5: only the worktree the send's snapshot came
@@ -1113,6 +1182,7 @@ fn end_turn(
         &rec,
         t.sent_here,
         t.allow_changes,
+        t.folder.as_deref(),
         out,
         err,
     )
@@ -1164,6 +1234,7 @@ fn print_end(
     end: &ConsultLine,
     sent_here: bool,
     allow_changes: bool,
+    folder: Option<&str>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
@@ -1188,6 +1259,7 @@ fn print_end(
                 answer: a,
                 cut: *cut,
                 changed_while_working: changed_while_working.as_deref(),
+                folder,
             };
             line(out, &to_json(&v));
             if *cut {
@@ -1272,6 +1344,93 @@ fn listed(exe: &Path, h: &str) -> Option<bool> {
 }
 
 // ---- local checks ----
+
+/// Which of the candidates of D18 3 (it_03a183860d) the expert's folder is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Case {
+    /// The worktree of the current directory.
+    Here,
+    /// The folder the follow-up's chat started in, another than the two others.
+    Chat,
+    /// The worktree of the item's open assignment.
+    Assigned,
+    /// The main checkout of the item's repo that Pernix knows.
+    Main,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Place {
+    dir: PathBuf,
+    case: Case,
+}
+
+/// D18 3 (it_03a183860d): the chat's folder for a follow-up, else the first of the current
+/// worktree, the open assignment's worktree and the main checkout that `exists`.
+fn choose(
+    chat: Option<&Path>,
+    here: Option<&Path>,
+    assigned: Option<&Path>,
+    main: Option<&Path>,
+    exists: impl Fn(&Path) -> bool,
+) -> Option<Place> {
+    let place = |dir: &Path, case| Place {
+        dir: dir.to_owned(),
+        case,
+    };
+    if let Some(c) = chat.filter(|c| exists(c)) {
+        let case = match () {
+            () if here == Some(c) => Case::Here,
+            () if main == Some(c) => Case::Main,
+            () => Case::Chat,
+        };
+        return Some(place(c, case));
+    }
+    [
+        (here, Case::Here),
+        (assigned, Case::Assigned),
+        (main, Case::Main),
+    ]
+    .into_iter()
+    .find_map(|(p, case)| p.filter(|p| exists(p)).map(|p| place(p, case)))
+}
+
+impl Place {
+    /// Why the ask can't start here: `--allow-changes` in the main checkout; with `worktree`
+    /// (pernixd's answer, after the start route), a folder Orca does not know.
+    fn refusal(
+        &self,
+        repo: &str,
+        allow_changes: bool,
+        worktree: Option<Option<&str>>,
+    ) -> Option<String> {
+        let dir = self.dir.display();
+        if allow_changes && self.case == Case::Main {
+            return Some(format!(
+                "--allow-changes is refused in {dir}, the main checkout of {repo}, so that an expert never changes your own files there: ask from a worktree of {repo}, or leave out --allow-changes."
+            ));
+        }
+        matches!(worktree, Some(None)).then(|| {
+            format!("Orca does not know the worktree {dir}, so the expert can't start there: open it in Orca, then ask again.")
+        })
+    }
+
+    /// The line `ask` prints when the expert works outside the current worktree.
+    fn text(&self, repo: &str) -> Option<String> {
+        let dir = self.dir.display();
+        match self.case {
+            Case::Here => None,
+            Case::Chat => Some(format!(
+                "The expert works in {dir}, where this chat started."
+            )),
+            Case::Assigned => Some(format!(
+                "The expert works in {dir}, the worktree of the item's open assignment."
+            )),
+            Case::Main => Some(format!(
+                "The expert works in {dir}, the main checkout of {repo}."
+            )),
+        }
+    }
+}
 
 /// D18 3: the worktree root of `cwd` when it shares its git dir with `repo`.
 fn same_repo(cwd: &Path, repo: &Path, env: &Env) -> Option<PathBuf> {
@@ -1620,6 +1779,173 @@ fn line(out: &mut dyn Write, s: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// it_03a183860d: the folder choice and its two refusals, one row per case.
+    #[test]
+    fn folder_choice() {
+        struct Row<'a> {
+            chat: Option<&'a Path>,
+            here: Option<&'a Path>,
+            assigned: Option<&'a Path>,
+            exists: &'a [&'a str],
+            allow: bool,
+            /// pernixd's answer: `None` before the start route, `Some(None)` Orca does not know it.
+            orca: Option<Option<&'a str>>,
+            want: Option<(&'a Path, Case)>,
+            refused: bool,
+        }
+        let (h, a, m) = (Path::new("/h"), Path::new("/a"), Path::new("/m"));
+        let known = Some(Some("r::/x"));
+        let row = |chat, here, assigned, exists, allow, orca, want, refused| Row {
+            chat,
+            here,
+            assigned,
+            exists,
+            allow,
+            orca,
+            want,
+            refused,
+        };
+        let rows = [
+            // 1: the current worktree, also with an assignment elsewhere.
+            row(
+                None,
+                Some(h),
+                Some(a),
+                &["/h", "/a", "/m"][..],
+                true,
+                known,
+                Some((h, Case::Here)),
+                false,
+            ),
+            // 2: the open assignment's worktree.
+            row(
+                None,
+                None,
+                Some(a),
+                &["/a", "/m"],
+                true,
+                known,
+                Some((a, Case::Assigned)),
+                false,
+            ),
+            // 3: the main checkout; without --allow-changes it goes on.
+            row(
+                None,
+                None,
+                None,
+                &["/m"],
+                false,
+                known,
+                Some((m, Case::Main)),
+                false,
+            ),
+            // 2 gone: 3.
+            row(
+                None,
+                None,
+                Some(a),
+                &["/m"],
+                false,
+                known,
+                Some((m, Case::Main)),
+                false,
+            ),
+            // --allow-changes in 3: refused before the start route and after it.
+            row(
+                None,
+                None,
+                None,
+                &["/m"],
+                true,
+                None,
+                Some((m, Case::Main)),
+                true,
+            ),
+            row(
+                None,
+                None,
+                Some(a),
+                &["/m"],
+                true,
+                known,
+                Some((m, Case::Main)),
+                true,
+            ),
+            // Orca does not know the chosen worktree: refused, nothing else is tried.
+            row(
+                None,
+                Some(h),
+                Some(a),
+                &["/h", "/a", "/m"],
+                false,
+                Some(None),
+                Some((h, Case::Here)),
+                true,
+            ),
+            // A follow-up stays in its chat's folder, even when the asker is elsewhere.
+            row(
+                Some(a),
+                Some(h),
+                None,
+                &["/h", "/a", "/m"],
+                false,
+                known,
+                Some((a, Case::Chat)),
+                false,
+            ),
+            row(
+                Some(m),
+                Some(h),
+                None,
+                &["/h", "/m"],
+                true,
+                known,
+                Some((m, Case::Main)),
+                true,
+            ),
+            row(
+                Some(h),
+                Some(h),
+                None,
+                &["/h", "/m"],
+                true,
+                known,
+                Some((h, Case::Here)),
+                false,
+            ),
+            // Its folder gone: chosen anew.
+            row(
+                Some(a),
+                Some(h),
+                None,
+                &["/h", "/m"],
+                false,
+                known,
+                Some((h, Case::Here)),
+                false,
+            ),
+            // No checkout at all.
+            row(None, None, None, &[], false, known, None, false),
+        ];
+        for (i, r) in rows.into_iter().enumerate() {
+            let got = choose(r.chat, r.here, r.assigned, Some(m), |p| {
+                r.exists.iter().any(|e| Path::new(e) == p)
+            });
+            let want = r.want.map(|(dir, case)| Place {
+                dir: dir.to_owned(),
+                case,
+            });
+            assert_eq!(got, want, "row {i}");
+            let Some(p) = got else { continue };
+            assert_eq!(
+                p.refusal("r1", r.allow, r.orca).is_some(),
+                r.refused,
+                "row {i}"
+            );
+            assert_eq!(p.text("r1").is_none(), p.case == Case::Here, "row {i}");
+        }
+    }
 
     #[test]
     fn slip_guard_names() {
