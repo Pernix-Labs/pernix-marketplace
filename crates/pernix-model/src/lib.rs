@@ -71,8 +71,8 @@ pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};
 pub use assignment::{AssignmentEnd, AssignmentRecord, EndReason, Pause, WorktreeFate};
 pub use attachment::{Attachment, AttachmentKind, FILE_MAX, IMAGE_MAX, MediaType, Origin};
 pub use command::{
-    AssignmentStart, Command, CommandKind, CreateItem, MoveArgs, NewAttachment, NewDependency,
-    NewPost, RestartArgs, StartArgs, StartAssignee,
+    AssignmentStart, Command, CommandKind, CreateItem, EffortEdit, MoveArgs, NewAttachment,
+    NewDependency, NewPost, RestartArgs, StartArgs, StartAssignee,
 };
 pub use consult::{
     ConsultFile, ConsultLine, ConsultPost, ExpertRef, FailReason, GitFile, GitSnapshot,

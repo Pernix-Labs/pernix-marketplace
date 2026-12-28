@@ -21,7 +21,7 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     AgentActor, AssignmentStart, AttachmentId, CaseOutcome, CaseResult, CommandKind, ContentHash,
-    CreateItem, DagCommand, DocKind, IdemKey, ItemId, MediaType, MessageId, MoveArgs,
+    CreateItem, DagCommand, DocKind, EffortEdit, IdemKey, ItemId, MediaType, MessageId, MoveArgs,
     NewAttachment, NewPost, RestartArgs, Skips, StartArgs, StartAssignee, Status, TextField,
     ThreadId, Via, Waiver,
 };
@@ -1068,12 +1068,18 @@ fn edit(p: &mut Plan, e: &cli::Edit) -> Result<(), Usage> {
         let holes = vec![fill("/description", Hole::Text(f.clone()))];
         p.steps.push(command(e.id, &kind, holes));
     }
+    // With an agent or model, the effort is part of that one change, checked against the new model.
+    let with_model = e.agent.is_some() || e.model.is_some();
     match (e.agent, e.model) {
         (None, None) => {}
         (agent, model) => {
+            let effort = e
+                .effort
+                .map(|eff| eff.0.map_or(EffortEdit::Clear, EffortEdit::Set));
             let kind = CommandKind::EditAgentModel {
                 agent: agent.and_then(|a| a.0),
                 model: model.and_then(|m| m.0),
+                effort,
             };
             let holes = match (agent, model) {
                 (Some(_), None) => vec![fill("/model", Hole::Model)],
@@ -1083,7 +1089,7 @@ fn edit(p: &mut Plan, e: &cli::Edit) -> Result<(), Usage> {
             p.steps.push(command(e.id, &kind, holes));
         }
     }
-    if let Some(eff) = e.effort {
+    if let Some(eff) = e.effort.filter(|_| !with_model) {
         let kind = CommandKind::EditEffort { effort: eff.0 };
         p.steps.push(command(e.id, &kind, vec![]));
     }
@@ -2210,10 +2216,8 @@ mod tests {
             .iter()
             .map(|(_, b)| kind(b).unwrap())
             .collect();
-        assert_eq!(
-            kinds,
-            ["edit-title", "edit-agent-model", "edit-effort", "edit-type"]
-        );
+        // The effort rides in the agent and model command: one change, not two.
+        assert_eq!(kinds, ["edit-title", "edit-agent-model", "edit-type"]);
         assert_eq!(mutations(&p)[1].1.holes, vec![fill("/model", Hole::Model)]);
 
         // --type with --size: one command, the size inside it.

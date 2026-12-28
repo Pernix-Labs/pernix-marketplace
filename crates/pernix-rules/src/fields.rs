@@ -6,8 +6,8 @@
 use pernix_model::role_agent::{ROLE_AGENT_WRITES, human_set, item_entry};
 use pernix_model::{
     Action, AgentModelChange, AgentName, AgentRole, CommandKind, DocGate, DocKind, DocSet, Effort,
-    Field, Item, ItemType, ModelName, Op, PreFailure, Role, RoleAgentChange, RoleSet, RuleError,
-    Size, Skips, Stage, Status,
+    EffortEdit, Field, Item, ItemType, ModelName, Op, PreFailure, Role, RoleAgentChange, RoleSet,
+    RuleError, Size, Skips, Stage, Status,
     text::{check_body, check_quote, check_reason, check_title},
 };
 
@@ -44,7 +44,11 @@ pub fn check<B: Board>(
             allow(by, H_FM_AS, Action::EditDescription)?;
             check_body(description).map_err(body_error)?;
         }
-        C::EditAgentModel { agent, model } => {
+        C::EditAgentModel {
+            agent,
+            model,
+            effort,
+        } => {
             let field = if *agent == item.agent {
                 Field::Model
             } else {
@@ -53,7 +57,9 @@ pub fn check<B: Board>(
             planning_only(item, field)?;
             allow(by, H_FM, Action::EditAgentModel)?;
             not_human_set(item, human)?;
-            in_matrix(item, agent.as_ref(), model.as_ref(), item.effort, ctx)?;
+            // The new effort, when this change sets one, is the one the new model must list.
+            let effort = EffortEdit::resolve(*effort, item.effort);
+            in_matrix(item, agent.as_ref(), model.as_ref(), effort, ctx)?;
         }
         C::EditEffort { effort } => {
             planning_only(item, Field::Effort)?;
@@ -233,15 +239,35 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 to: description,
             }
         }
-        C::EditAgentModel { agent, model } => {
+        C::EditAgentModel {
+            agent,
+            model,
+            effort,
+        } => {
+            let to_effort = EffortEdit::resolve(effort, item.effort);
             let from = (
                 core::mem::replace(&mut item.agent, agent),
                 core::mem::replace(&mut item.model, model),
             );
-            Op::AgentModel(Box::new(AgentModelChange {
-                from,
-                to: (agent, model),
-            }))
+            st.push(
+                item,
+                Op::AgentModel(Box::new(AgentModelChange {
+                    from,
+                    to: (agent, model),
+                })),
+            );
+            // One history entry per field, in the order the edit names them.
+            if effort.is_some() {
+                let from = core::mem::replace(&mut item.effort, to_effort);
+                st.push(
+                    item,
+                    Op::Effort {
+                        from,
+                        to: to_effort,
+                    },
+                );
+            }
+            return;
         }
         C::EditEffort { effort } => Op::Effort {
             from: core::mem::replace(&mut item.effort, effort),

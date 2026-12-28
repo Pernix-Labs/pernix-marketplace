@@ -8,6 +8,7 @@ import type { Ci } from "./Ci";
 import type { DagCommand } from "./DagCommand";
 import type { DocKind } from "./DocKind";
 import type { Effort } from "./Effort";
+import type { EffortEdit } from "./EffortEdit";
 import type { EndReason } from "./EndReason";
 import type { ItemType } from "./ItemType";
 import type { LineRange } from "./LineRange";
@@ -30,7 +31,7 @@ import type { WorktreeFate } from "./WorktreeFate";
 /**
  * One variant per command in design "Command actors", plus moves.
  */
-export type CommandKind = { "kind": "move" } & MoveArgs | { "kind": "start" } & StartArgs | { "kind": "override", reason: string, } | { "kind": "edit-title", title: string, } | { "kind": "edit-description", description: string, } | { "kind": "edit-agent-model", agent: string | null, model: string | null, } | { "kind": "edit-effort", effort: Effort | null, } | { "kind": "edit-type", type: ItemType, size?: Size, } | { "kind": "add-dependency", target: string, until: Until, } | { "kind": "remove-dependency", target: string, } | { "kind": "set-skips", skips: Array<Stage>, reason: string, } | { "kind": "set-auto-approve", set: Array<DocKind> | null, } | { "kind": "set-auto-merge", on: boolean | null, } | { "kind": "grant-merge" } | { "kind": "revoke-merge" } | { "kind": "add-attachment" } & NewAttachment | { "kind": "upload-doc", doc: DocKind, file: NewAttachment, 
+export type CommandKind = { "kind": "move" } & MoveArgs | { "kind": "start" } & StartArgs | { "kind": "override", reason: string, } | { "kind": "edit-title", title: string, } | { "kind": "edit-description", description: string, } | { "kind": "edit-agent-model", agent: string | null, model: string | null, effort?: EffortEdit, } | { "kind": "edit-effort", effort: Effort | null, } | { "kind": "edit-type", type: ItemType, size?: Size, } | { "kind": "add-dependency", target: string, until: Until, } | { "kind": "remove-dependency", target: string, } | { "kind": "set-skips", skips: Array<Stage>, reason: string, } | { "kind": "set-auto-approve", set: Array<DocKind> | null, } | { "kind": "set-auto-merge", on: boolean | null, } | { "kind": "grant-merge" } | { "kind": "revoke-merge" } | { "kind": "add-attachment" } & NewAttachment | { "kind": "upload-doc", doc: DocKind, file: NewAttachment, 
 /**
  * Test-cases ids parsed from `file` by the engine; a client value is overwritten.
  */

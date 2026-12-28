@@ -57,6 +57,7 @@ fn agent_model() -> CommandKind {
     CommandKind::EditAgentModel {
         agent: None,
         model: None,
+        effort: None,
     }
 }
 fn effort() -> CommandKind {
@@ -124,6 +125,7 @@ fn lock_names_model_when_agent_unchanged() {
     let kind = CommandKind::EditAgentModel {
         agent: i.agent,
         model: Some(text::parse_model_name("sonnet-5.5").unwrap()),
+        effort: None,
     };
     assert_eq!(
         try_apply(&mut i, kind, &H),
@@ -655,6 +657,7 @@ fn edit_of(item: &Item, field: Field) -> Option<CommandKind> {
         Field::Model => CommandKind::EditAgentModel {
             agent: claude,
             model: Some(text::parse_model_name("sonnet-5.5").unwrap()),
+            effort: None,
         },
         Field::Effort => effort(),
         Field::Type => edit_type(),

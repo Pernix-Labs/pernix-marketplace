@@ -76,6 +76,7 @@ export type * from "./DocGate";
 export type * from "./DocKind";
 export type * from "./DocState";
 export type * from "./Effort";
+export type * from "./EffortEdit";
 export type * from "./EndReason";
 export type * from "./EndedBreach";
 export type * from "./Error";
