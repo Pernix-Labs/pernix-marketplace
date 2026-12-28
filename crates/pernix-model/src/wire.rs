@@ -3309,6 +3309,10 @@ pub struct ExpertStartView {
     pub name: Box<str>,
     pub agent: crate::role_agent::RoleAgent,
     pub instructions: Box<str>,
+    /// Orca's id of the worktree at the request's `folder`; none when Orca does not know it
+    /// (it_03a183860d).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Box<str>>,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

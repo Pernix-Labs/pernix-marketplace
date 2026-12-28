@@ -301,6 +301,11 @@ pub enum Expert {
     /// Check that Consulted quotes match the saved answers
     Verify(ExpertVerify),
     /// Ask an expert a question
+    ///
+    /// The expert works in the worktree of the current directory when it belongs to the item's
+    /// repo, else in the worktree of the item's open assignment, else in the repo's main checkout.
+    /// --allow-changes is refused whenever that folder is the main checkout. A follow-up stays in
+    /// the folder its chat started in.
     Ask(ExpertAsk),
     /// Get the answer to a question still running
     Wait(ExpertWait),
@@ -374,7 +379,7 @@ pub struct ExpertAsk {
     /// A file the expert should read first
     #[arg(long, value_name = "path")]
     pub file: Vec<PathBuf>,
-    /// Let the expert change files
+    /// Let the expert change files (not in the main checkout)
     #[arg(long)]
     pub allow_changes: bool,
     /// Seconds to wait for the answer (default 100)

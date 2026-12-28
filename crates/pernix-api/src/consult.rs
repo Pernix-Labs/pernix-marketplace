@@ -101,14 +101,36 @@ pub async fn expert_start(
         /// The chat this ask goes on with (global-experts D7).
         #[serde(default)]
         session: Option<ConsultId>,
+        /// The folder the CLI chose for the expert (it_03a183860d).
+        #[serde(default)]
+        folder: Option<String>,
     }
     let req: Req = serde_json::from_slice(&json_body(body, JSON_MAX)?)
         .map_err(|e| ApiError::Body(e.to_string().into()))?;
-    let x = with_core(&c.app, move |core, _| {
+    let folder = req.folder.clone();
+    let mut x = with_core(&c.app, move |core, _| {
         Ok(core.expert_start(id, &req.name, req.session, &who.actor)?)
     })
     .await?;
+    if let Some(f) = folder {
+        x.worktree = match worktree_at(&c.app.published().snap, &f) {
+            Some(w) => Some(w),
+            // A worktree made since the last read: read Orca once more.
+            None => worktree_at(&read_newer(&c.app).await.0.snap, &f),
+        };
+    }
     Ok(to_json(&x))
+}
+
+/// Orca's id of the worktree at `folder`, also when one of the two paths goes through a link.
+fn worktree_at(snap: &Snapshot, folder: &str) -> Option<Box<str>> {
+    let real = |p: &str| std::fs::canonicalize(p).ok();
+    let want = real(folder);
+    snap.worktrees
+        .rows
+        .iter()
+        .find(|w| *w.path == *folder || (want.is_some() && real(&w.path) == want))
+        .map(|w| w.id.clone())
 }
 
 pub async fn stop(

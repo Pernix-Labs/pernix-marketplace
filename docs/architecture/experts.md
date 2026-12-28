@@ -1,6 +1,6 @@
 # Experts
 
-Expert agents other agents consult about an item. A project expert is a stored definition (name, "Ask it about" description, instructions, one agent unit). An asking agent runs `pernix expert ask`, the CLI starts the expert in its own Orca terminal in the asker's worktree and types the question, and pernixd records each turn on the item. A doc quotes an answer in a `Consulted` block that `pernix expert verify` checks against the record. The human and the foreman manage experts in Settings or the CLI, and a prompt box fills in a new expert with a headless `claude -p` or `codex exec` run.
+Expert agents other agents consult about an item. A project expert is a stored definition (name, "Ask it about" description, instructions, one agent unit). An asking agent runs `pernix expert ask`, the CLI starts the expert in its own Orca terminal in a worktree of the item's repo (see [Where the expert works](#where-the-expert-works)) and types the question, and pernixd records each turn on the item. A doc quotes an answer in a `Consulted` block that `pernix expert verify` checks against the record. The human and the foreman manage experts in Settings or the CLI, and a prompt box fills in a new expert with a headless `claude -p` or `codex exec` run.
 
 Spec: [2026-12-24-experts](../specs/2026-12-24-experts/requirements.md), design in its [design.md](../specs/2026-12-24-experts/design.md). Settings and prompt box: [2026-12-26-expert-settings](../specs/2026-12-26-expert-settings/requirements.md), [design.md](../specs/2026-12-26-expert-settings/design.md). Assignment to an item: [2026-12-26-expert-assign](../specs/2026-12-26-expert-assign/requirements.md), [design.md](../specs/2026-12-26-expert-assign/design.md). Expert agents beyond claude: [2026-12-26-expert-agents](../specs/2026-12-26-expert-agents/design.md). AI help agent: [2026-12-26-assist-agent](../specs/2026-12-26-assist-agent/design.md). Required consultation: [2026-12-26-required-consult](../specs/2026-12-26-required-consult/design.md). Project data it extends: [project store](project-store.md). Item store: [store](store.md).
 
@@ -13,7 +13,7 @@ Spec: [2026-12-24-experts](../specs/2026-12-24-experts/requirements.md), design 
 | Store | `crates/pernix-store/src/project.rs`, `item_io.rs`, `layout.rs` | `<login>/project/experts.jsonl` holds `expert` project events. `items/<id>/consultations.jsonl` holds `ConsultLine`s, appended by `append_consult` on the journal path, `Sealed` on a sealed item. Lines stay out of `Item`; `load_consults` reads them leniently on purpose: a line it cannot decode (a line kind or value from a newer pernixd) is skipped and unknown keys are ignored, so a newer line never hides an item's other chats. Both merge by line union. `assist.rs`: the prompt-box run (`find`, `Run`, `signed_in`, `clear_leftover`), see [Prompt box](#prompt-box). |
 | Engine | `crates/pernix-engine/src/consult.rs`, `project.rs`, `expert_run.rs` | Records every line through `consult::check`, builds session views, and watches this machine's expert terminals: saves a turn end no CLI saw, raises the `ExpertWaiting` flag (`waiting: human`) while a turn waits in its terminal, closes terminals (after a stop, when the asker's terminal is gone, and every terminal of a sealed item, also one a merge sealed; never after a failed `terminal send` into a live terminal, recorded `failed: not-sent`, whose terminal waits for the next question). `ask` or `wait`, not pernixd, closes the terminal of a lost question (D9a below). `expert_run.rs` deletes the agy files a gone `ask` left (Agy's file below). Expert instructions leave pernixd only in the expert-start reply and in views for the human and the foreman (D7a). |
 | Events | `crates/pernix-engine/src/events.rs` | `EventLog::consultation`: item `ev` frame kind `consultation` to UI streams. No history line and no `Meta`, so `pernix watch` and the doorbell never see it. |
-| API | `crates/pernix-api/src/consult.rs`, `project.rs` | `GET /api/items/{id}/consultations` (both listeners; `?session=<cs>` returns that chat only). `POST /api/items/{id}/consultations` (CLI, one line per `Idempotency-Key`). `POST /api/items/{id}/consultations/{cs}/stop` (both listeners; the asker or the human). `POST /api/items/{id}/expert-start` (CLI): the expert with its instructions for one start. `GET /api/project` gains `experts`; `POST /api/project/commands` gains `add-expert`, `edit-expert` (also renames), `rm-expert`. `assist.rs`: `POST /api/experts/draft` and `GET /api/experts/availability` (both listeners, human or foreman), error kinds `draft-busy` (409), `ai-help-agent` (409) and `agent-missing` (503). `GET|PUT /api/settings/ai-help` and `GET /api/settings/ai-help/state` (both listeners). |
+| API | `crates/pernix-api/src/consult.rs`, `project.rs` | `GET /api/items/{id}/consultations` (both listeners; `?session=<cs>` returns that chat only). `POST /api/items/{id}/consultations` (CLI, one line per `Idempotency-Key`). `POST /api/items/{id}/consultations/{cs}/stop` (both listeners; the asker or the human). `POST /api/items/{id}/expert-start` (CLI): the expert with its instructions for one start, and `worktree`, Orca's id of the request's `folder` (none when Orca does not know it, after one fresh Orca read). `GET /api/project` gains `experts`; `POST /api/project/commands` gains `add-expert`, `edit-expert` (also renames), `rm-expert`. `assist.rs`: `POST /api/experts/draft` and `GET /api/experts/availability` (both listeners, human or foreman), error kinds `draft-busy` (409), `ai-help-agent` (409) and `agent-missing` (503). `GET|PUT /api/settings/ai-help` and `GET /api/settings/ai-help/state` (both listeners). |
 | Orca | `crates/pernix-orca/src/schema.rs`, `focus.rs` | Agent rows gain `address`, `stateStartedAt`, `lastAssistantMessage` and `programStatus.message`. `Focus::close` sends socket `terminal.close` for a handle a `started` line of this machine records. |
 | CLI | `crates/pernix-cli/src/expert.rs`, `expert_ask.rs`, `expert_assign.rs`, `role.rs`, `http.rs`, `exit.rs` | `pernix expert add`, `edit` (`--name` renames), `draft`, `rm`, `show`, `list`, `log`, `verify`, `copy` (`expert.rs`). `--global` on `add`, `edit`, `rm`, `list` and `show` takes the global experts. `list` and `show` read `GET /api/experts/availability`: text `(can't run: <reason>)`, `--json` `availability: {state, reason}`; `ask`, `wait`, `stop` (`expert_ask.rs`). `role::expert_command` builds the start command from `EXPERT_LAUNCH`, one entry per agent (see [Expert agents](#expert-agents)): `expert_frame` before the instructions, model, effort, the human's Orca permission flags, `; exit`. Windows refused. `http::request` refuses every write except render, read-now and watch acks while `PERNIX_EXPERT_RUN` is set (exit 10). `settings ai-help` (`--agent`, `--model`, `--effort`, `--unset`) sets the prompt-box agent. |
 | Web | `web/src/item/Experts.tsx`, `item/ExpertAssign.tsx`, `item/ExpertChats.tsx`, `item/Notice.tsx`, `project/History.tsx`, `text/flags.ts`, `system/Experts.tsx`, `system/ExpertForm.tsx`, `system/expertFields.ts`, `system/AiHelp.tsx` | Item Expert chats list and session dialog (Open terminal, Stop), the waiting notice (joins the agent waits list while the item has `waits`), Project History lines for `expert-added`, `expert-edited`, `expert-removed`. Settings AI help row (`AiHelp.tsx`): the prompt-box agent and its sign-in state. Settings Experts group: rows with "Added by" and the can't-run mark, New and Edit form (loaded lazily, prompt box in New only), Remove confirm, the "All projects on this computer" choice for global experts and their Copy to project window. `ExpertChats.tsx` labels a global expert's chat from another computer "Expert from <computer>". `expertFields.ts`: Fill in writes only fields the person has not changed. |
@@ -26,9 +26,9 @@ sequenceDiagram
   participant C as pernix CLI (asker's terminal)
   participant D as pernixd
   participant O as Orca
-  C->>D: POST expert-start (expert, instructions)
+  C->>D: POST expert-start (folder) -> expert, instructions, worktree id
   alt no live terminal for the session
-    C->>O: terminal create --worktree <asker's> --command "<start>; exit"
+    C->>O: terminal create --worktree id:<worktree id> --command "<start>; exit"
     C->>O: terminal wait --for tui-idle
   end
   C->>D: POST started
@@ -40,12 +40,25 @@ sequenceDiagram
   D->>D: Orca row done after sent -> ended (answer = lastAssistantMessage)
 ```
 
+- **Where the expert works**: see below.
 - **Answer**: the expert's last assistant message, cut at Orca's 8000 characters (`cut`). Thinking and tool calls are never stored.
 - **Wait**: `--wait` default 100 s, below Claude Code's 120 s shell limit. Past it `ask` exits 50 `running` with the `pernix expert wait cs_<id> --turn <n>` command in `next`. A turn that waits for a person in its terminal exits 51. The turn lives in the terminal, so a killed `ask` loses nothing.
 - **Changed files**: a git snapshot at send and at end. Files changed while the expert worked exit 52 unless `--allow-changes`. pernixd has no end snapshot: when it records the end first, `ask` or `wait` compares and adds the list to the stored turn. `null` in the output: nobody compared.
 - **Follow-up**: `--session cs_<id>` types into the same live terminal. When that terminal is gone, a new one starts with the earlier messages. A chat whose name now finds another expert is refused (`other-expert`) before a terminal opens.
 - **Stop**: `pernix expert stop` or the dialog's Stop; pernixd closes the recorded terminal (`terminal.close`). Exit 53 when the agent, terminal or turn is gone.
 - **Verify**: every blockquote whose first line is `**Consulted** <name>, \`cs_<10 hex>#<turn>\``; the quote, whitespace collapsed and split on `…`, must occur in order in the recorded answer. Exit 13 unless all are verified.
+
+## Where the expert works
+
+The item, not the asking terminal, decides the folder (it_03a183860d). `ask` takes the first of these that exists on this computer:
+
+1. The worktree the current directory belongs to (its top folder), when it is a worktree of the item's repo. For an item's agents this is their own worktree.
+2. The worktree of the item's open assignment.
+3. The main checkout of the item's repo that pernixd knows.
+
+Whenever the chosen folder is the main checkout, also when the asker stands in it, `--allow-changes` is refused before anything starts (compared as real paths).
+
+So `ask` works from any folder, still from a terminal in Orca. A follow-up with `--session` stays in the folder its chat started in (the `root` of its last `sent` snapshot); when that folder is gone, it is a chat whose terminal is gone, and the folder is chosen again. A live chat terminal that Orca lists under another worktree (opened by v0.0.28 to v0.0.30) is closed and replaced the same way once its answer is done; while it works or waits, `ask` waits as for every other terminal. pernixd maps the folder to Orca's worktree id from its Orca read (`worktree.ps`); a folder Orca does not know is refused before anything starts, and nothing is recorded. The git snapshots for the changed files list and `wait` use the same folder. When it is not the asker's own worktree, `ask` prints `The expert works in <folder>, ...` on stderr and adds `folder` to its JSON (`advice`, `running`, `waiting`); `wait` adds `folder` when it runs outside that folder.
 
 ## Expert agents
 
@@ -72,7 +85,7 @@ A global expert is one expert for all projects on this computer. It is an `exper
 - **rev**: a global `started` line carries `rev`, the id of the expert's last add or edit event. `ConsultPost::Started` requires it for a global expert and answers 400 without it. The global history keeps every event, so `rev` finds the expert after a rename, edit or removal.
 - **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
 - **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
-- **Protocol**: `PROTOCOL` 14 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
+- **Protocol**: `PROTOCOL` 15 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
 
 ## Assigned experts
 
