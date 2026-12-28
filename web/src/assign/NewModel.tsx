@@ -58,7 +58,7 @@ export function NewModel({
           void use();
         }}
       />
-      <Button size="sm" disabled={busy} onClick={() => void use()}>
+      <Button size="md" disabled={busy} onClick={() => void use()}>
         Use
       </Button>
     </div>

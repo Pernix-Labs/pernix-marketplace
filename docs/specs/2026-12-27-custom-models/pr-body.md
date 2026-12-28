@@ -28,6 +28,7 @@ The approval reads: "I approve the designs with O1 for both."
 - `web/src/item/edit.tsx`: recorded 42472 to 43739. Reason: the NewModel line (D17) and the Select head slot.
 - `assign.js` dropped from `ENTRY_PRELOADS`. Its code now sits in the Pickers chunk.
 - `web/src/system/OwnModels.tsx`: new, recorded 25315, with its `LAZY_IMPORTS` line.
+- `src/system/ExpertForm.tsx`: recorded 38975 to 40055 (gzip, lazy group only, entry unchanged). Reason: the CSS of the visual fixes in `web/src/assign/pickers.css` (phone height of the New model Use button) and `web/src/system/settings.css` (desktop name line, Add edge). Approved by the foreman (O1).
 
 ## PROTOCOL 13 -> 14
 

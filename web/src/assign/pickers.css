@@ -31,6 +31,14 @@
   grid-column: 2;
   grid-row: 2;
 }
+/* On the phone the field is 44 high, so Use takes the touch size too. */
+@media (max-width: 639.98px) {
+  .px-newmodel > .px-btn {
+    height: 44px;
+    padding: 0 var(--space-4);
+    font: var(--type-touch-15-strong);
+  }
+}
 .px-newmodel .px-field__helper {
   grid-column: 1 / -1;
   grid-row: 3;
