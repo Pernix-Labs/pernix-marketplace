@@ -47,6 +47,8 @@ export const ICONS = {
     filled: false,
   },
   "arrow-right": { d: "M3 8 L13 8 M9 4 L13 8 L9 12", filled: false },
+  "arrow-down": { d: "M8 3 L8 13 M4 9 L8 13 L12 9", filled: false },
+  "arrow-up": { d: "M8 13 L8 3 M4 7 L8 3 L12 7", filled: false },
   thread: { d: "M2.5 3.5 L13.5 3.5 L13.5 10.5 L7 10.5 L4 13 L4 10.5 L2.5 10.5 Z", filled: false },
   edit: { d: "M10.5 2.5 L13.5 5.5 L6 13 L3 13 L3 10 Z M9 4 L12 7", filled: false },
   trash: {

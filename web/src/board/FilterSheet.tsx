@@ -86,15 +86,19 @@ export function FilterSheet(p: FilterBarProps) {
 /** Time order of every column but Draft and Planned, which keep priority and size order. */
 export function OrderButton() {
   const on = useStore(newest);
+  const value = on ? "Newest first" : "Oldest first";
+  const action = `${on ? "Show oldest first" : "Show newest first"}. Draft and Planned stay sorted by priority and size.`;
   return (
+    // the name keeps the visible value, as axe label-content-name-mismatch requires
     <button
       type="button"
       class="px-fb-chip"
-      title={on ? "Show oldest first" : "Show newest first"}
+      title={action}
+      aria-label={`${value}. ${action}`}
       onClick={() => setNewest(!on)}
     >
-      <span class="px-fb-chip__label">All but Draft and Planned:</span>
-      {on ? "Newest first" : "Oldest first"}
+      {value}
+      <Icon name={on ? "arrow-down" : "arrow-up"} />
     </button>
   );
 }

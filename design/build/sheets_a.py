@@ -94,6 +94,8 @@ ICONS = {
     "history": ("M2.5 8 A5.5 5.5 0 1 0 4.1 4.1 M2.5 2.5 L2.5 5 L5 5 M8 5 L8 8 L10 9.5", False),
     "seal": ("M8 1.8 L13 4 L13 8 C13 11 10.8 13.2 8 14.2 C5.2 13.2 3 11 3 8 L3 4 Z M5.8 8 L7.4 9.6 L10.4 6.4", False),
     "arrow-right": ("M3 8 L13 8 M9 4 L13 8 L9 12", False),
+    "arrow-down": ("M8 3 L8 13 M4 9 L8 13 L12 9", False),
+    "arrow-up": ("M8 13 L8 3 M4 7 L8 3 L12 7", False),
     "play": ("M5 3.5 L12 8 L5 12.5 Z", False),
     "pause": ("M5.5 3.5 L5.5 12.5 M10.5 3.5 L10.5 12.5", False),
     "heading": ("M3 3.5 L3 12.5 M9 3.5 L9 12.5 M3 8 L9 8 M11.5 8.5 L13 7.5 L13 12.5", False),

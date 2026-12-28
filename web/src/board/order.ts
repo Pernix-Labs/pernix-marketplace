@@ -35,18 +35,18 @@ const byKey = (dir: number) => (a: BoardEntry, b: BoardEntry) =>
 export const TIMED: readonly Status[] = STATUSES.filter((s) => s !== "draft" && s !== "planned");
 
 const NEWEST = "pernix.board.newest";
+// Newest first is the default (it_1a97a48159): only a saved "0" means oldest first.
 const savedNewest = () => {
   try {
-    return localStorage.getItem(NEWEST) === "1";
+    return localStorage.getItem(NEWEST) !== "0";
   } catch {
-    return false;
+    return true;
   }
 };
 export const newest = store(savedNewest());
 export function setNewest(on: boolean): void {
   try {
-    if (on) localStorage.setItem(NEWEST, "1");
-    else localStorage.removeItem(NEWEST);
+    localStorage.setItem(NEWEST, on ? "1" : "0");
   } catch {}
   newest.set(on);
 }
