@@ -2,11 +2,11 @@ import "./needs.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgentWait, Category, ItemType } from "../api";
 import { ago } from "../assign/model";
+import { waitText } from "../board/Card";
 import { LineIcon } from "../board/glyphs";
 import { useLive } from "../live";
 import { loader, takeSkeletonFocus } from "../pages/lazy";
 import { Link } from "../router";
-import { waitText } from "../text/flags";
 import {
   categoryLabel,
   flagLabel,

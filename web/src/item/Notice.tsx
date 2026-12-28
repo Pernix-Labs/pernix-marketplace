@@ -12,21 +12,14 @@ import type {
   Stage,
 } from "../api";
 import { isGone, itemAssigned, offReason, openAssignment, sendApplied } from "../assign/model";
+import { waitText } from "../board/Card";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
 import { useBoard, useConsultations, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import {
-  closing,
-  deciders,
-  flagReasonSegs,
-  flagReasonText,
-  limitsOf,
-  OVER,
-  waitText,
-} from "../text/flags";
+import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
 import { agentLabel, agentModel, quietLabel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";

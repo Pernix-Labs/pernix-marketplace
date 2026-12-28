@@ -1,5 +1,6 @@
 import { Component } from "preact";
 import type {
+  AgentWait,
   BoardEntry,
   DocGate,
   DocKind,
@@ -7,9 +8,10 @@ import type {
   FlagKind,
   LivenessState,
   StartAgent,
+  WaitKind,
+  WaitRole,
 } from "../api";
 import { Link } from "../router";
-import { waitText } from "../text/flags";
 import {
   agentLabel,
   categoryLabel,
@@ -24,6 +26,7 @@ import {
   statusText,
   typeLabel,
 } from "../text/labels";
+import { ROLE_NAMES } from "../text/roles";
 import { age } from "../time";
 import { type AgentState, AgentTag, type Who as AgentWho } from "../ui/Assignee";
 import { Copyable } from "../ui/Copyable";
@@ -89,6 +92,22 @@ type Who = {
   tip: string | null;
   dot: LivenessState | null;
 };
+
+const WAITS_FOR: Record<WaitKind, string> = {
+  trust: "you to trust the folder",
+  permission: "your permission",
+  "sign-in": "you to sign in",
+  other: "your answer",
+};
+/** Role names of waits and start lines: the same words, plus the roles that have no settings row. */
+export const WAIT_ROLE_NAMES: Record<WaitRole, string> = {
+  ...ROLE_NAMES,
+  expert: "Expert",
+  worker: "Worker",
+};
+/** D19, D22: "Architect waits for your permission"; an expert by its name. */
+export const waitText = (w: AgentWait) =>
+  `${(w.role === "expert" && w.name) || WAIT_ROLE_NAMES[w.role]} waits for ${WAITS_FOR[w.kind]}`;
 
 const open = (e: BoardEntry) => e.status !== "done" && e.status !== "abandoned";
 const gateWord = (g: DocGate) => (g === "pending-review" ? "Waiting for approval" : gateLabel(g));

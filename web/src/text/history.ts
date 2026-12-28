@@ -13,6 +13,7 @@ import type {
   Verdict,
   WaitKind,
 } from "../api";
+import { WAIT_ROLE_NAMES } from "../board/Card";
 import { lwwLine } from "../item/lww";
 import {
   agentLabel,
@@ -31,7 +32,7 @@ import {
   typeLabel,
 } from "./labels";
 import { assertNever } from "./never";
-import { roleAgentText, WAIT_ROLE_NAMES } from "./roles";
+import { roleAgentText } from "./roles";
 
 export function actorText(a: ActorView): string {
   return typeof a === "object" ? `${actorName(a)} · ${a.agent.handle}` : actorName(a);
