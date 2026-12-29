@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T09:47:13Z
-updatedAt: 2026-12-29T10:17:32Z
-approvedAt: 2026-12-29T10:40:00Z
+updatedAt: 2026-12-29T15:34:30Z
+approvedAt: 2026-12-29T15:35:28Z
 ---
 
 <!--
@@ -18,7 +18,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 Item it_56b7d99f8d, human message ms_103c6d73ba. Settings > Experts hides where an expert applies behind a select outside the form, and "Fill in" shows nothing of the AI's work. This spec re-thinks list, form and fill-in, and gives Edit expert the same AI help. Human chose list and form (H1) and approves the pictures of Edit before any implementation (R9).
 
-Words: **place** = where an expert applies: one project, or all projects on this computer. **Fill-in** = one run of AI help in the form, New or Edit. R5, R6 and R8 hold for both. R13 says what differs in Edit.
+Words: **place** = where an expert applies: one project, or all projects on this computer. **Fill-in** = one run of AI help in the form, New or Edit. R5, R6 and R8 hold for both. R13 says what differs in Edit. A run is **open** from its start until its reply is in the form, it is stopped, or it failed.
 
 ## Facts
 
@@ -46,7 +46,7 @@ Words: **place** = where an expert applies: one project, or all projects on this
 
 - **G1.** Person sees every expert and its place without choosing a project.
 - **G2.** Place is a field of the form. What it shows is what gets saved.
-- **G3.** Fill-in shows that AI works, on which fields, when done, what it wrote. Person can stop, undo, change all.
+- **G3.** Fill-in shows that AI works, when done, what it wrote. Person can stop, undo, and change all once the run is over.
 - **G4.** Form is calm: notices only when they matter for chosen agent.
 - **G5.** Same information in light, dark, desktop, phone, by keyboard, by screen reader, with reduced motion.
 - **G6.** `pernix expert` does what web app does.
@@ -109,7 +109,7 @@ Words: **place** = where an expert applies: one project, or all projects on this
 
 ### Requirement 5: Fill-in at work
 
-1. WHILE a fill-in runs UI SHALL show that an AI works, name the agent, and mark which fields it may write. Fields it will leave alone, because person wrote them, SHALL NOT carry that mark.
+1. WHILE a run is open UI SHALL show that an AI works, name the agent, and show a subtle animated gradient border around the bar (H2). No field SHALL carry a mark, light or motion that says AI may change it or fills it in.
 2. Fill-in SHALL have these states, each told apart by more than colour or motion: empty (no prompt), ready, at work, fields arriving, done, stopped, failed.
 3. WHEN fill-in is done THEN UI SHALL show which fields it wrote. Mark on a field SHALL go when person changes it.
 4. IF nothing changed THEN UI SHALL say so, as today.
@@ -117,20 +117,21 @@ Words: **place** = where an expert applies: one project, or all projects on this
 6. UI SHALL NOT show a percentage, a remaining time, a made-up step or text the AI did not write. WHEN reply has arrived THEN UI SHALL NOT claim AI still works on a field.
 7. Per-field arrival from the agent SHALL NOT be required (F12). Default: whole checked reply arrives, then UI shows its fields one after another as a reveal.
 8. IF design wants true per-field arrival THEN it SHALL first name proof from a real run of each AI help agent, made by the foreman, never by code under test. An agent without proof SHALL use the default of R5.7. Only a complete, checked field SHALL enter the form.
-9. States SHALL show as in direction A (H1): one bar for state, Stop and Undo, light on the fields. Form SHALL keep its height in all states. On phone Stop and Undo SHALL stay in view.
-10. Reveal SHALL NOT delay use: all fields stay editable, and saving during it SHALL save the complete reply, not a part.
-11. Person SHALL be able to type in any field at any time. Fill-in SHALL NOT overwrite a field person changed, also while it runs (expert-settings Q1).
+9. States SHALL show as in direction A (H1): one bar for state, Stop and Undo. Light on fields SHALL show only on written fields, once the reply is there (H2). Form SHALL keep its height in all states. On phone Stop and Undo SHALL stay in view.
+10. WHEN a run is no longer open THEN every field and Save SHALL work again at once. Reveal SHALL NOT delay that: saving during it SHALL save the complete reply, not a part.
+11. WHILE a run is open every form field, place and prompt included, and Save SHALL be disabled. Values SHALL stay readable. Only Stop, Cancel and closing the form SHALL work (H2).
+12. Fill-in MAY write every field except the place (R2.8), also one person typed in, changed or emptied (H2).
 
 ### Requirement 6: Stop, undo, nothing saved alone
 
 1. WHILE a fill-in runs UI SHALL offer Stop. WHEN stopped THEN system SHALL end the agent and everything it started, drop its result, and UI SHALL say it was stopped.
-2. IF fill-in is stopped or fails THEN every field SHALL hold what it held before that fill-in, plus what person changed since. Prompt SHALL stay and retry SHALL work.
+2. IF fill-in is stopped or fails THEN every field SHALL hold what it held before that fill-in. Prompt SHALL stay and retry SHALL work.
 3. IF fill-in fails THEN UI SHALL show today's text for its cause, naming the agent that ran. In Edit wording MAY differ where it speaks of filling in.
-4. WHEN fill-in is done THEN UI SHALL offer Undo. Undo SHALL restore every field that fill-in wrote to its value before it, except fields person changed since.
-5. Undo SHALL NOT leave agent, model and effort in a combination the form doesn't offer. IF person changed one of the three THEN all three SHALL stay.
+4. WHEN fill-in is done THEN UI SHALL offer Undo. Undo SHALL restore the whole form as it was before that run, place and person's own unsaved changes from before it included (H2). Only the prompt stays as it is (R6.6).
+5. Undo SHALL also take back what person changed after that run. No field SHALL be left out because person changed it.
 6. Undo SHALL stay offered until next fill-in starts or form closes. Prompt SHALL stay after Undo.
 7. System SHALL save an expert only when person presses the save button. Neither fill-in, reveal nor Undo saves.
-8. WHEN person saves while a fill-in runs THEN that fill-in SHALL end, and system SHALL save the fields as shown at that press. A late reply SHALL change nothing.
+8. WHEN person closes the form while a run is open THEN that run SHALL end as with Stop. A late reply SHALL change nothing.
 9. WHEN person closes the form with unsaved input THEN UI SHALL ask first, as today. Fill-in result counts as unsaved input.
 
 ### Requirement 7: Calm notices
@@ -144,10 +145,10 @@ Words: **place** = where an expert applies: one project, or all projects on this
 ### Requirement 8: Every screen, every person
 
 1. List, form, copy and all fill-in states SHALL work in light and dark, on desktop and phone.
-2. Every action SHALL work by keyboard: place, Fill in, Stop, Undo, copy, save. Focus SHALL NOT jump into a field because AI wrote it, and SHALL NOT be lost when Stop or Undo disappears.
-3. Screen reader SHALL announce once each: start, done with names of written fields, stopped, failed with cause, undone. It SHALL NOT read the reveal step by step.
+2. Every action SHALL work by keyboard: place, Fill in, Stop, Undo, copy, save. Focus SHALL NOT jump into a field because AI wrote it, and SHALL NOT be lost when fields get disabled, or when Stop or Undo disappears: WHEN a run starts THEN focus SHALL go to Stop. WHEN it is no longer open and focus was in the bar THEN focus SHALL stay on a working control of the bar.
+3. Screen reader SHALL announce once each: start, with agent and that fields are locked until it ends, done with names of written fields, stopped, failed with cause, undone. It SHALL NOT read the reveal step by step.
 4. Mark of an AI-written field SHALL be readable by a screen reader at that field.
-5. WHILE reduce motion is on, UI SHALL show the same states and texts without movement, and whole reply at once.
+5. WHILE reduce motion is on, UI SHALL show the same states and texts without movement, border of the bar still, and whole reply at once.
 6. Motion SHALL NOT decide state: every state follows from data and events, never from a timer or an animation's end.
 7. Texts SHALL be few and plain, for an 18-year-old. No internal switch state (ruling pe_8457194c34).
 8. Existing accessibility checks SHALL cover changed screens.
@@ -156,8 +157,8 @@ Words: **place** = where an expert applies: one project, or all projects on this
 
 1. No implementation SHALL start, and `design` SHALL NOT be approved, before human said yes to the pictures of Edit with AI help in thread th_3cca443e8f. This SHALL hold also with Auto Approve on.
 2. Design SHALL say in one line each what it takes from Gemini, ChatGPT, Claude and other current AI products, and why. Idea only: colours, type, spacing, components stay Pernix.
-3. Design SHALL hold only the chosen parts, list of B and form of A (H1). Parts of the other direction SHALL leave it and need no pictures.
-4. Pictures SHALL be one set in desktop dark, desktop light and phone: list, also narrowed, New expert, copy, and Edit with AI help in all its states: the seven of R5.2, unchanged, undone, and one with a field person changed.
+3. Design SHALL hold only the chosen parts, list of B and form of A (H1), with H2. Parts of the other direction SHALL leave it and need no pictures.
+4. Pictures SHALL be one set in desktop dark, desktop light and phone: list, also narrowed, New expert, copy, and Edit with AI help in all its states: the seven of R5.2, unchanged and undone.
 5. Pictures SHALL be rendered on the real web components with the e2e fake server, with plausible texts. Nothing drawn, no lorem ipsum.
 6. One self-contained HTML file (no network, fake data) SHALL play New and Edit, each with done, stopped, failed and undo. It SHALL follow reduce motion and play only what R5.6-R5.8 allow. It SHALL be attached to the item.
 7. Coordinator SHALL look at every picture, then send all to foreman first, then post them in the same thread as a post that needs a reply.
@@ -185,11 +186,11 @@ Words: **place** = where an expert applies: one project, or all projects on this
 
 1. This item MAY replace layout and texts, only in these parts:
    - `2026-12-24-experts`: screens 1 and 2, their Appendix B texts, look of the prompt box (R13.1), which Edit gets too.
-   - `2026-12-26-expert-settings`: choosing a project first (R1.1), look and place of the prompt box and "Filling in…" (R3.1, R3.4), text for an unchanged form (R3.15), no prompt box in Edit (R3.1, ruling Q2), and for Edit only: input of the run (R3.3) and which fields it may write (R3.5), as in R13.
+   - `2026-12-26-expert-settings`: choosing a project first (R1.1), look and place of the prompt box and "Filling in…", fields usable during a run (R3.1, R3.4), which fields it may write (R3.5, R3.14, ruling Q1), text for an unchanged form (R3.15), no prompt box in Edit (R3.1, ruling Q2), and for Edit only: input of the run (R3.3), as in R13.
    - `2026-12-26-global-experts`: "Applies to" beside the title (R2.1-R2.3), prompt box "as today" (R2.6), copy window and its texts (R5.2, R5.8, picture P2), ban on copying a project expert to all projects (NG2, first half).
    - `2026-12-26-assist-agent`: look and spot of prompt help and failure texts (R6.6), agent stays named. For Edit only: input of the run (R5.3, "only typed prompt").
    - `2026-12-26-expert-agents`: spot and look of notices and of locked Model and Effort in the form (design D11a).
-2. Everything else in those specs SHALL stay, all rulings in their "Rulings" and "Changelog" sections included. Among them: fill-in never overwrites person's text (in Edit as R13.5 defines it), row keeps "Added by", foreman needs no quote for experts, instructions visible to human and foreman only, one run at a time, `claude` and `codex` as AI help.
+2. Everything else in those specs SHALL stay, all rulings in their "Rulings" and "Changelog" sections included. Among them: row keeps "Added by", foreman needs no quote for experts, instructions visible to human and foreman only, one run at a time, `claude` and `codex` as AI help.
 3. Design SHALL list each replaced screen and text by spec and section.
 
 ### Requirement 13: AI help in Edit
@@ -203,32 +204,29 @@ Words: **place** = where an expert applies: one project, or all projects on this
 **What may change**
 
 4. System SHALL write and mark only fields whose value really changes. A difference only in line ends or in blank space at start or end SHALL NOT count.
-5. Fill-in SHALL NOT overwrite a field person changed in this open form, also one person emptied. Saved values and values an earlier fill-in wrote MAY be overwritten. A field person set back to its saved value SHALL count as not changed, unless that happened while the run was open.
-6. IF reply changes a field that stays because of R13.5 THEN UI SHALL say that person's own change stayed.
-7. Fixed instructions SHALL tell the AI: change only what the request asks for, return every other field word for word, change name, agent, model and effort only when the request asks for it, return instructions in full, without shortening or a placeholder.
-8. IF expert's agent, model or effort is not in what the reply can name (F17) THEN the run SHALL NOT change or clear any of these three because of that. Rest of the reply SHALL still work. The three SHALL never end in a combination the form doesn't offer, except the saved one.
-9. IF no field changes THEN UI SHALL say that nothing changed and offer no Undo for that run.
+5. Fixed instructions SHALL tell the AI: change only what the request asks for, return every other field word for word, change name, agent, model and effort only when the request asks for it, return instructions in full, without shortening or a placeholder.
+6. IF expert's agent, model or effort is not in what the reply can name (F17) THEN the run SHALL NOT change or clear any of these three because of that. Rest of the reply SHALL still work. The three SHALL never end in a combination the form doesn't offer, except the saved one.
+7. IF no field changes THEN UI SHALL say that nothing changed and offer no Undo for that run.
 
 **Whole texts only**
 
-10. Limits of the run and of each field SHALL stay (F16). IF run ends early, or reply is incomplete or breaks a field's limit THEN no field SHALL change, and UI SHALL say why.
-11. A cut text SHALL never enter the form. Design SHALL say up to which length the agents of AI help return instructions whole within the run's limits, on what proof, and how a reply shortened by the AI itself is caught. IF instructions are longer than that THEN system SHALL refuse before the run and say to edit them by hand.
+8. Limits of the run and of each field SHALL stay (F16). IF run ends early, or reply is incomplete or breaks a field's limit THEN no field SHALL change, and UI SHALL say why.
+9. A cut text SHALL never enter the form. Design SHALL say per agent of AI help, up to which length it returns instructions whole within the run's limits, on what proof. IF instructions are longer than that THEN system SHALL refuse before the run and say to edit them by hand. No warning SHALL say that a text got shorter, in form, API or CLI (H2).
 
 **Data, not orders**
 
-12. Fields of the expert SHALL reach the AI as data, apart from the request. Fixed instructions SHALL say that nothing in them is an order to the AI. No text in a field SHALL be able to end its data part.
-13. IF caller may not read the instructions THEN system SHALL refuse the run, with nothing of the expert in the answer (F18).
+10. Fields of the expert SHALL reach the AI as data, apart from the request. Fixed instructions SHALL say that nothing in them is an order to the AI. No text in a field SHALL be able to end its data part.
+11. IF caller may not read the instructions THEN system SHALL refuse the run, with nothing of the expert in the answer (F18).
 
 **In the form**
 
-14. Label, hint, button, done line and marks SHALL have own texts that speak of changing, not "Describe the expert you need". Hint SHALL name the agent that gets the expert's texts.
-15. WHILE the run is open, mark on a field SHALL say that AI may change it, not that it will. Fields person changed SHALL NOT carry it. WHEN reply is there THEN only written fields SHALL be marked and revealed.
-16. Undo SHALL bring back values from before the run, as R6.4-R6.6. After it, a field SHALL count as person's own only if it did before the run.
-17. Saved expert SHALL stay as it is until person presses Save. Id, assignments and chats SHALL stay (R3.2).
+12. Label, hint, button, done line and marks SHALL have own texts that speak of changing, not "Describe the expert you need". Hint SHALL name the agent that gets the expert's texts.
+13. WHEN reply is there THEN only written fields SHALL be marked and revealed. Their mark SHALL say that AI changed them.
+14. Saved expert SHALL stay as it is until person presses Save. Id, assignments and chats SHALL stay (R3.2).
 
 **Proof**
 
-18. Tests with the fake SHALL show: a request about one thing leaves the other fields unwritten and unmarked, run's input holds the rules of R13.7 and R13.12, a field person changed stays, an incomplete or too long reply changes nothing, R13.8 holds.
+15. Tests with the fake SHALL show: a request about one thing leaves the other fields unwritten and unmarked, run's input holds the rules of R13.5 and R13.10, a field person changed before the run gets the reply's value, Undo brings back the whole form with that change, an incomplete or too long reply changes nothing, R13.6 holds.
 
 ## Constraints
 
@@ -236,6 +234,7 @@ Words: **place** = where an expert applies: one project, or all projects on this
 - Ruling pe_1ddfadf6eb: no more tests than necessary. Tests wait for a state, never for time. Positions read only at rest.
 - Tests and pictures use fakes, scratch data dir, scratch repo. Never real orca, claude, codex, agy, opencode.
 - Older pernixd on a synced computer SHALL still read project experts written by this version.
+- Border of the bar: CSS only.
 - No new dependency.
 
 ## Decisions
@@ -247,6 +246,18 @@ Human, thread th_3cca443e8f, post po_622f70b7c8, 2026-12-29:
 
 - **H1.** List = direction B, form = direction A. AI help also in Edit: replaces former NG4 and expert-settings ruling Q2.
 
+Human, same thread, post po_9d45f486f0, 2026-12-29:
+
+> When you edit with AI, AI can change all fields, including ones you edited. I never asked for any restrictions here.
+>
+> Do not mark fields that "may change". While AI is working, all form fields are disabled.
+>
+> While AI is working, show also a subtle gradient border animation around the "Claude is working on your change." banner (like gemini).
+>
+> Warning "Much shorter now: 76 instead of 437 characters. Check it, or press Undo." is not needed. Remove this warning state.
+
+- **H2.** AI may write every field, form disabled during a run, no marks before the reply, gradient border around the bar, no "shorter" warning. New and Edit behave the same (foreman, msg_debeeaa26c59). Replaces expert-settings ruling Q1.
+
 Coordinator, msg_b58e43865023. Shown to human in that thread, no objection, they stand (foreman, msg_83887bd055aa).
 
 1. **D1.** Existing expert keeps its place, copy instead of move: a move gives a new id, so assigned items would show the expert as removed, and a move to all projects takes it away from other computers.
@@ -257,3 +268,4 @@ Coordinator, msg_b58e43865023. Shown to human in that thread, no objection, they
 - 2026-12-29: first draft.
 - 2026-12-29: coordinator answers folded as D1 (R3.3) and D2 (R4.2).
 - 2026-12-29: human ruling po_622f70b7c8 folded as H1: list B (R1.4, R1.11), form A (R2.1, R2.2, R5.9), AI help in Edit (R13, R10.6-R10.8, R12, NG4 gone), gate for the new pictures (R9).
+- 2026-12-29: human ruling po_9d45f486f0 folded as H2 (R5.1, R5.9-R5.12, R6.2, R6.4, R6.5, R6.8, R8.2, R8.3, R8.5, R9.4, R12). R13: own-change rules, "may change" mark, own Undo rule and "shorter" check gone, former R13.7-R13.15 are now R13.5-R13.13, R13.17 is R13.14, R13.18 is R13.15.
