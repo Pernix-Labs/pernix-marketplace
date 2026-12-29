@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-29T20:45:34Z
+updatedAt: 2026-12-29T21:35:37Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -205,7 +205,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `tests/project.rs`: a write denied at each step (`deny`, as `partial_fan_out_held_count_then_repair`), reopen, old or new state per project, same key finishes without a second line. Covers a stop between local save and `off` line. "1 of 2 repos" in `held`/`repos`.
   - Gate: Rust gate, `pernix-engine` (`--test project`).
 
-- [ ] 11 Rows, asks and chats seen from another computer
+- [x] 11 Rows, asks and chats seen from another computer
   - Deps: 6, 8
   - Files: crates/pernix-rules/src/expert.rs, crates/pernix-rules/tests/expert.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-daemon/tests/item_experts.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/expert_ask.rs, web/src/api/ExpertElsewhere.ts
   - Agent: claude:claude-haiku-5-5:high
