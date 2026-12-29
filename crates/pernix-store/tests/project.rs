@@ -499,3 +499,105 @@ fn two_clones_experts_union() {
         lines(&b).lines().collect::<BTreeSet<_>>()
     );
 }
+
+const EXPERT_PLACES: &str = include_str!("fixtures/expert-places.jsonl");
+
+/// Keys of the v0.0.31 line DTO (`git show v0.0.31:crates/pernix-store/src/project.rs`, `struct Line`).
+const V0031_KEYS: &[&str] = &[
+    "id",
+    "k",
+    "at",
+    "by",
+    "project",
+    "op",
+    "v",
+    "base",
+    "resolves",
+    "text",
+    "quote",
+    "given",
+    "source",
+    "item",
+    "ruling",
+    "path",
+    "link",
+    "why",
+    "context",
+    "machine",
+    "replaces",
+    "role",
+    "agent",
+    "model",
+    "effort",
+    "expert",
+    "name",
+    "description",
+    "persona",
+    "reason",
+    "origin",
+];
+
+/// One expert line: `expert` names the add it edits, `def` false is a removal.
+fn place(n: u8, expert: Option<u8>, def: bool, origin: Option<&str>) -> ProjectEvent {
+    let mut e = ev(
+        n,
+        "pernix-marketplace",
+        ProjectOp::Expert {
+            expert: expert.map(pe),
+            def: def.then(|| ExpertDef {
+                name: ExpertName::parse("PostgreSQL DBA").unwrap(),
+                description: "Schema design".into(),
+                persona: "You are a DBA.".into(),
+                agent: RoleAgent::builtin(),
+                reason: None,
+            }),
+            reason: (!def).then(|| "the project left PostgreSQL".into()),
+        },
+    );
+    e.origin = origin.map(Into::into);
+    e
+}
+
+/// experts D1: one line per row of the table, written by the writer, and one ruling in
+/// `events.jsonl`. Each line has only keys v0.0.31 reads, and all of them are read back.
+#[test]
+fn expert_place_lines_v0031_shape() {
+    let s = Scratch::new();
+    let mut r = open(&s, &s.repo("r"), 0);
+    let on_added =
+        r#"{"place":"on","rev":"pe_000000a002","at":"2025-11-28T18:00:02.000Z","by":"human"}"#;
+    let on_edit =
+        r#"{"place":"on","rev":"pe_000000a004","at":"2025-11-28T18:00:04.000Z","by":"human"}"#;
+    let off = r#"{"place":"off","machine":"m-7f3a"}"#;
+    let experts = [
+        place(2, None, true, None),
+        place(3, None, true, Some(on_added)),
+        place(4, Some(2), true, Some(on_edit)),
+        place(5, Some(2), false, Some(off)),
+        place(6, Some(2), false, None),
+        place(7, Some(2), true, None),
+    ];
+    r.append_project(&experts, Millis(1)).unwrap();
+    r.append_project(&[ruling(8, "keep the places")], Millis(2))
+        .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(r.data_dir().join(EXPERTS)).unwrap(),
+        EXPERT_PLACES
+    );
+    let mut count = 0;
+    for path in [EXPERTS, REL] {
+        for l in fs::read_to_string(r.data_dir().join(path)).unwrap().lines() {
+            let v: serde_json::Value = serde_json::from_str(l).unwrap();
+            for k in v.as_object().unwrap().keys() {
+                assert!(V0031_KEYS.contains(&k.as_str()), "{path}: {k}");
+            }
+            count += 1;
+        }
+    }
+    assert_eq!(count, 7);
+    assert_eq!(
+        ids(&r),
+        BTreeSet::from([pe(2), pe(3), pe(4), pe(5), pe(6), pe(7), pe(8)])
+    );
+}
