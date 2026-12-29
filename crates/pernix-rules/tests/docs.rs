@@ -1031,3 +1031,35 @@ fn matters_after_qa_run_does_not_pass_tasks() {
         Err(RuleError::DocOrder { doc: T, needs: TC })
     );
 }
+
+/// R7.6: the human's word is never held: a verbal approval and a move with the quote pass the
+/// open decision; the same move without the quote is held.
+#[test]
+fn quoted_move_and_verbal_approval_are_not_held() {
+    let mut i = asking();
+    assert_eq!(
+        run(&mut i, mv_unquoted(Status::InProgress), &as_()),
+        Err(held(D, R))
+    );
+    assert_eq!(
+        approve_via(&mut i, TC, 4, Via::Verbal, Some("ship it"), &fm()),
+        Err(RuleError::DocGateInvalid {
+            doc: TC,
+            gate: DocGate::Missing,
+        })
+    );
+    // Past the hold, the move stops at its preconditions: requirements are a new draft.
+    let r = run(&mut i, mv(Status::InProgress), &as_());
+    assert!(
+        !matches!(r, Err(RuleError::DocDecisionOpen { .. })),
+        "{r:?}"
+    );
+}
+
+/// R7.13: a new version of the doc itself ends its open decision; it needs a new approval anyway.
+#[test]
+fn new_version_of_the_doc_ends_its_decision() {
+    let mut i = asking();
+    upload(&mut i, D, 7, &as_()).unwrap();
+    assert_eq!((st(&i, D).gate, st(&i, D).outdated), (DocGate::Draft, None));
+}

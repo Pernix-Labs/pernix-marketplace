@@ -16,7 +16,7 @@ const C: &str = "c3"; // Spike assignee
 const D: &str = "d4"; // QA runner
 
 /// Every `CommandKind` tag (`CmdTag` minus `Create`).
-const TAGS: [&str; 57] = [
+const TAGS: [&str; 58] = [
     "move",
     "start",
     "request-start",
@@ -74,6 +74,7 @@ const TAGS: [&str; 57] = [
     "edit-size",
     "edit-category",
     "record-closed",
+    "decide-doc",
 ];
 
 /// `System`-only kinds (P2 "Command actors"): no client acts as `System` (NG9, R4.11), so over
@@ -90,7 +91,9 @@ const SYSTEM_ONLY: [&str; 5] = [
 /// escalated coord; its happy path is in `pernix-engine/tests/dag.rs`, here it has rejections only.
 /// `grant-merge` needs CI green, which only `System` records (R2-12); its HTTP happy path is
 /// `ci_recorder.rs::grant_merge_and_approve_after_recorded_green` (CI green through `fake-gh`).
-const NO_HAPPY_PATH: [&str; 2] = ["dag", "grant-merge"];
+/// `decide-doc` needs an open doc decision, which this walk never makes; its happy path is in
+/// `pernix-cli/tests/commands.rs` (`doc_decide_exit_codes`), here it has rejections only.
+const NO_HAPPY_PATH: [&str; 3] = ["dag", "grant-merge", "decide-doc"];
 
 fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(20)
@@ -395,6 +398,7 @@ async fn every_command_kind_happy_path_and_rejection() {
     let e = err(&cmd(&h, &x, "dag-round", &round).await, 400);
     assert_eq!(e["detail"]["bad-request"]["field"], "dag", "{e}");
     let dag_override = json!({"kind": "dag", "override": {"coord": "1", "reason": "one more"}});
+    let decide = json!({"kind": "decide-doc", "doc": "design", "fits": true, "reason": "why"});
     w.ok(
         &h,
         &x,
@@ -426,7 +430,7 @@ async fn every_command_kind_happy_path_and_rejection() {
         .bodies
         .iter()
         .chain(&sys)
-        .chain([&dag_override, &json!({"kind": "grant-merge"})])
+        .chain([&dag_override, &json!({"kind": "grant-merge"}), &decide])
         .enumerate()
     {
         let c = if body["kind"] == "restart" {

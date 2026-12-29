@@ -523,8 +523,11 @@ fn every_form_happy_path_and_rejection() {
         // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
         // `pr grant-merge` needs CI green, which only `System` records (R2-12): its happy path
         // is system.rs::grant_merge_and_approve_after_recorded_green (CI green through fake-gh).
+        // `doc decide` needs an open decision, which this walk never makes: its happy path is
+        // doc_decide_exit_codes (its rejection is below).
         if f.tag == Some(pernix_model::wire::CmdTag::Dag)
             || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
+            || f.tag == Some(pernix_model::wire::CmdTag::DecideDoc)
         {
             continue;
         }
@@ -582,6 +585,24 @@ fn every_form_happy_path_and_rejection() {
         "override",
         "--coord",
         "1",
+        "--reason",
+        "r",
+    ];
+    let o = pernix(&d, &fakes, &a, &[]);
+    assert_eq!(
+        o.status.code(),
+        Some(10),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(o.stdout.is_empty());
+    // The skipped `doc decide` form's rejection: an Abandoned item has no open decision.
+    let a = [
+        "doc",
+        "decide",
+        z.as_str(),
+        "design",
+        "--fits",
         "--reason",
         "r",
     ];

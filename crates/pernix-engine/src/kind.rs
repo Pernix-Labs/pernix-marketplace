@@ -519,5 +519,13 @@ mod tests {
         let mut short = String::from("ok");
         clean(&mut short);
         assert_eq!(short, "ok");
+        // C5: an asking `DocOutdated` line with a 120 char title and a line break keeps its step.
+        let mut line = String::from(": requirements changed after design was approved");
+        titled(&format!("{}\nend", "t".repeat(120)), &mut line);
+        assert!(
+            line.ends_with("requirements changed after design was approved"),
+            "{line}"
+        );
+        assert!(!line.contains(['\r', '\n']) && line.chars().count() <= SUMMARY_MAX);
     }
 }
