@@ -103,7 +103,7 @@ pub fn check_page(
     let mut c = Check {
         dropped,
         first_drop,
-        partial: partial(method, &top),
+        partial: partial(method, &top, dropped),
         ..Check::default()
     };
     match method {
@@ -168,7 +168,12 @@ pub fn compare(
         // `b` holds run ids in row order for the caller: not sorted here.
         Method::RunList => cmp(Sections::RUNS, &snap.runs.hashes, a, false),
         Method::RepoList => cmp(Sections::REPOS, &snap.repos.hashes, a, false),
-        Method::ProjectList => cmp(Sections::PROJECTS, &snap.projects.hashes, a, false),
+        Method::ProjectList => cmp(
+            Sections::PROJECTS,
+            &snap.projects.hashes,
+            a,
+            partial != snap.projects.partial,
+        ),
         Method::AgentsInstalled => cmp(Sections::CATALOG, &snap.catalog.hashes, a, false),
         // Compared per agent by the reader over `a` in row order.
         Method::TerminalShow | Method::CliStatus | Method::ModelCatalog | Method::AgentLaunch => {}
@@ -577,7 +582,10 @@ const PROJECT: Table = Table {
     ],
 };
 
-const PROJECT_LIST: &[F] = &[req("projects", Ty::Rows(&PROJECT), 0)];
+const PROJECT_LIST: &[F] = &[
+    req("projects", Ty::Rows(&PROJECT), 0),
+    opt("truncated", Ty::Bool, 1),
+];
 
 /// Socket `preflight.installedAgents`: bare ids plus settings (probe F5).
 const INSTALLED_SOCKET: &[F] = &[
@@ -1059,7 +1067,19 @@ impl Walk<'_, '_> {
                 Token::Str(_) => {
                     bad = bad.or_else(|| Some(self.bad(JsonType::Str, JsonType::TooLong)));
                 }
-                t => self.skip_rest(t)?, // non-string element dropped
+                // Non-string element dropped; counted in a row (project repo ids).
+                t => {
+                    self.skip_rest(t)?;
+                    if self.nest > 0 {
+                        self.dropped += 1;
+                        let b = self.bad(JsonType::Str, kind_of(t));
+                        self.first_drop.get_or_insert_with(|| RowDrop {
+                            key: b.at.key(),
+                            expected: b.expected,
+                            got: b.got,
+                        });
+                    }
+                }
             }
             n += 1;
         }
@@ -1438,9 +1458,13 @@ fn flag(v: V) -> Option<bool> {
     }
 }
 
-/// `truncated` / `hostScope.omittedHostIds` -> `Partial` (R4.5).
-fn partial(method: Method, top: &[V; N]) -> Option<Partial> {
-    if !matches!(method, Method::TerminalList | Method::WorktreePs) {
+/// `truncated` / `hostScope.omittedHostIds` -> `Partial` (R4.5). A project list is also cut short
+/// when a repo id or a row of it was dropped (expert-projects D4).
+fn partial(method: Method, top: &[V; N], dropped: u32) -> Option<Partial> {
+    if !matches!(
+        method,
+        Method::TerminalList | Method::WorktreePs | Method::ProjectList
+    ) {
         return None;
     }
     let shown = match top[0] {
@@ -1451,7 +1475,7 @@ fn partial(method: Method, top: &[V; N]) -> Option<Partial> {
         V::Count(n) => n,
         _ => 0,
     };
-    let truncated = top[1] == V::Bool(true);
+    let truncated = top[1] == V::Bool(true) || (method == Method::ProjectList && dropped > 0);
     (truncated || omitted_hosts > 0).then(|| Partial {
         shown,
         total: num(top[2]).and_then(|n| u32::try_from(n).ok()),
