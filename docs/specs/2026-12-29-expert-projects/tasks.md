@@ -53,7 +53,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 Fold: place and text of an expert, with its table test
+- [x] 1 Fold: place and text of an expert, with its table test
   - Files: crates/pernix-model/src/expert_mark.rs, crates/pernix-model/src/lib.rs, crates/pernix-rules/src/project.rs, crates/pernix-rules/tests/project.rs, crates/pernix-rules/tests/consult.rs, crates/pernix-rules/tests/expert.rs, crates/pernix-store/tests/project.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/tests/project.rs, crates/pernix-model/Cargo.toml
   - Agent: claude:opus:medium
   - Verify: standard
