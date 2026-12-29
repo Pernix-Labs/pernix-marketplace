@@ -4192,11 +4192,21 @@ impl Core {
         };
         let (repos, src, cache) = (&mut self.repos, &self.src, &mut self.expert_lines);
         let starts = &mut self.start_lines;
-        let (projects, global) = (&self.projects, &self.settings.experts);
+        let (projects, local, global) = (
+            &self.projects,
+            &self.settings.local_experts,
+            &self.settings.experts,
+        );
         let mut load = |id| {
             let (slot, mut item) = load_from(repos, ctx.index, src, id)?;
-            let missing =
-                crate::item_experts::missing_in(cache, &mut repos[slot], projects, global, &item);
+            let missing = crate::item_experts::missing_in(
+                cache,
+                &mut repos[slot],
+                projects,
+                local,
+                global,
+                &item,
+            );
             // Start-blocked lines replay as item events (wait-permission D15); this copy is never saved.
             for l in cached_starts(repos, starts, slot, id) {
                 fold_start(&mut item, l);

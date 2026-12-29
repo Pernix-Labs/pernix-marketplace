@@ -3,6 +3,7 @@
 #[path = "../../pernix-store/src/testutil.rs"]
 mod testutil;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -17,8 +18,8 @@ use pernix_model::text::{
 };
 use pernix_model::wire::{BoardQuery, HISTORY_PAGE_BYTES, ProjectCommand, ProjectWriteResult};
 use pernix_model::{
-    Actor, AgentActor, Channel, CreateItem, ItemId, ItemType, Millis, ProjectEventId, ProjectKey,
-    RuleError, Status,
+    Actor, AgentActor, Channel, CreateItem, ItemId, ItemType, Millis, ProjectEvent, ProjectEventId,
+    ProjectKey, ProjectOp, RuleError, Status,
 };
 use pernix_orca::{Project, Snapshot};
 use pernix_store::{GitEnv, StoreError};
@@ -247,6 +248,24 @@ fn file(core: &Core, ix: usize, login: &str) -> PathBuf {
 
 fn lines(core: &Core, ix: usize) -> Vec<String> {
     std::fs::read_to_string(file(core, ix, "alice"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `alice/project/experts.jsonl` in slot `ix`'s data worktree.
+fn expert_file(core: &Core, ix: usize) -> PathBuf {
+    core.slots()[ix]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .join("alice/project/experts.jsonl")
+}
+
+fn expert_lines(core: &Core, ix: usize) -> Vec<String> {
+    std::fs::read_to_string(expert_file(core, ix))
         .unwrap_or_default()
         .lines()
         .map(str::to_owned)
@@ -1719,4 +1738,74 @@ fn global_experts_add_edit_remove_survive_reopen() {
         &gone.last.op,
         pernix_model::ProjectOp::Expert { def: None, reason: Some(r), .. } if &**r == "moved off GCP"
     ));
+}
+
+/// expert-projects D4, R2.5: an expert off in a project keeps its text out of every repo. The
+/// second repo gets the `off` line and never the text; a ruling still goes to both.
+#[test]
+fn off_expert_text_stays_out_of_second_repo() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let dba = h(
+        &mut core,
+        "x1",
+        ProjectCommand::AddExpert {
+            name: "PostgreSQL DBA".into(),
+            description: "Schema design".into(),
+            instructions: "You are a DBA.".into(),
+            agent: None,
+            reason: None,
+        },
+    );
+    // Git off here, written after the text: the `off` line of this computer, no text.
+    env.tick();
+    let off = ProjectEvent {
+        id: ProjectEventId::from_raw([9; 5]),
+        k: parse_idem_key("off-1").unwrap(),
+        at: env.clock.now(),
+        by: Actor::Human,
+        project: pk("proj"),
+        op: ProjectOp::Expert {
+            expert: Some(dba.id),
+            def: None,
+            reason: None,
+        },
+        origin: Some(r#"{"place":"off","machine":"m-7f3a"}"#.into()),
+    };
+    let line = serde_json::to_string(&pernix_store::expert_to_json(&off).unwrap()).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(expert_file(&core, 0))
+        .unwrap();
+    writeln!(f, "{line}").unwrap();
+    drop(f);
+    // The store resets uncommitted files on open, so the line is committed as a sync would.
+    let data = core.slots()[0]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    env.s.ok(&data, &["add", "-A"]);
+    env.s.ok(&data, &["commit", "-q", "-m", "off line"]);
+    drop(core);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let text = |core: &Core, ix| {
+        expert_lines(core, ix)
+            .iter()
+            .filter(|l| l.contains("You are a DBA."))
+            .count()
+    };
+    assert_eq!(text(&core, 0), 1, "ra keeps its text");
+    assert_eq!(text(&core, 1), 0, "rb gets no text");
+    let rb = expert_lines(&core, 1);
+    assert_eq!(rb.len(), 1, "rb gets the off line only: {rb:?}");
+    assert!(rb[0].contains(&format!(r#""id":"{}""#, off.id)), "{rb:?}");
+    let r = h(&mut core, "r1", ruling("both"));
+    assert_eq!(r.held, 2);
+    assert_eq!(count_id(&core, 0, r.id), 1);
+    assert_eq!(count_id(&core, 1, r.id), 1);
 }

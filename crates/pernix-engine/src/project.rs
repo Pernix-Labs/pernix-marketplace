@@ -30,11 +30,19 @@ use crate::settings;
 /// `IdCollision` retries with fresh entropy, as for items.
 const TRIES: usize = 4;
 
+/// Identity of a stored line in one repo: a line with the same id is another line when its key,
+/// idempotency key or time differs (expert-projects D12, L2).
+type LineKey = (ProjectKey, ProjectEventId, IdemKey, Millis);
+
+fn line_key(e: &ProjectEvent) -> LineKey {
+    (e.project, e.id, e.k, e.at)
+}
+
 /// Project lines of one repo slot, loaded at open and after each fetch merge (R5.6).
 #[derive(Debug, Default)]
 pub struct SlotProject {
     pub events: Vec<ProjectEvent>,
-    pub ids: HashSet<ProjectEventId>,
+    pub ids: HashSet<LineKey>,
     /// Store error text of a parse failure: the slot is out of the read set and members (D16).
     pub unreadable: Option<Box<str>>,
 }
@@ -54,7 +62,7 @@ fn load(s: &Slot) -> SlotProject {
     };
     match Repo::project_events(repo) {
         Ok(events) => SlotProject {
-            ids: events.iter().map(|e| e.id).collect(),
+            ids: events.iter().map(line_key).collect(),
             events,
             unreadable: None,
         },
@@ -168,17 +176,20 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     })
 }
 
-/// An expert as event `e` defines it; `added` is its add event (expert-settings D10). `reveal` = the
-/// reader gets the instructions (expert-settings D7a).
-pub fn expert_view<'a>(
+/// An expert as event `e` defines it, of expert `id`; `added` is its add event (expert-settings
+/// D10). `rev` is the version of the text `e` carries. `reveal` = the reader gets the instructions
+/// (expert-settings D7a).
+pub fn expert_view_of<'a>(
+    id: ProjectEventId,
     added: &'a ProjectEvent,
     e: &'a ProjectEvent,
+    rev: ProjectEventId,
     reveal: bool,
 ) -> Option<ExpertView<'a>> {
     let d = rules::expert_def(e)?;
     Some(ExpertView {
-        id: added.id,
-        rev: e.id,
+        id,
+        rev,
         name: d.name.as_str(),
         description: Cow::Borrowed(&d.description),
         instructions: reveal.then_some(Cow::Borrowed(&*d.persona)),
@@ -197,6 +208,15 @@ pub fn expert_view<'a>(
                 .map(Cow::Borrowed),
         },
     })
+}
+
+/// [`expert_view_of`] for a line that is its own text: the expert is `added`'s.
+pub fn expert_view<'a>(
+    added: &'a ProjectEvent,
+    e: &'a ProjectEvent,
+    reveal: bool,
+) -> Option<ExpertView<'a>> {
+    expert_view_of(added.id, added, e, e.id, reveal)
 }
 
 /// Plain-words fan-out result (D5 step 6).
@@ -419,8 +439,8 @@ fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
     projects.iter().flat_map(|p| &p.events)
 }
 
-/// Event id -> key of the read set, to find the keys a reload changed.
-fn read_keys(projects: &[SlotProject]) -> HashMap<ProjectEventId, ProjectKey> {
+/// Event id and key of the read set, to find the keys a reload changed.
+fn read_keys(projects: &[SlotProject]) -> HashSet<(ProjectEventId, ProjectKey)> {
     all(projects).map(|e| (e.id, e.project)).collect()
 }
 
@@ -451,12 +471,10 @@ impl Core {
     }
 
     /// `event: project` for each key whose read set changed (D13), then repair every key.
-    fn projects_changed(&mut self, before: &HashMap<ProjectEventId, ProjectKey>) {
+    fn projects_changed(&mut self, before: &HashSet<(ProjectEventId, ProjectKey)>) {
         let after = read_keys(&self.projects);
         let mut keys: Vec<ProjectKey> = after
-            .iter()
-            .filter(|(id, _)| !before.contains_key(id))
-            .chain(before.iter().filter(|(id, _)| !after.contains_key(id)))
+            .symmetric_difference(before)
             .map(|(_, k)| *k)
             .collect();
         keys.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -551,15 +569,32 @@ impl Core {
         })
     }
 
-    /// Appends each event of `key`'s read set a member lacks, unchanged, in one append per
-    /// member (presence by id, D5).
+    /// Appends each repo event of `key` a member lacks, unchanged, in one append per member
+    /// (presence by line key, D5). An expert whose place here is local or off keeps its text out
+    /// of the repos (expert-projects D4, R2.5); its lines without text still go to each member.
     fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
         let now = self.cfg.clock.now();
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
+        let kept_here: HashSet<ProjectEventId> = fold
+            .experts
+            .iter()
+            .filter(|x| matches!(x.place, rules::Place::Local | rules::Place::Off { .. }))
+            .map(|x| x.id())
+            .collect();
+        let hidden = |e: &ProjectEvent| match &e.op {
+            ProjectOp::Expert {
+                expert,
+                def: Some(_),
+                ..
+            } => kept_here.contains(&expert.unwrap_or(e.id)),
+            _ => false,
+        };
         for &m in members {
             let mut seen = HashSet::new();
             let missing: Vec<ProjectEvent> = all(&self.projects)
-                .filter(|e| e.project == *key && !self.projects[m].ids.contains(&e.id))
-                .filter(|e| seen.insert(e.id))
+                .filter(|e| e.project == *key && !hidden(e))
+                .filter(|e| !self.projects[m].ids.contains(&line_key(e)))
+                .filter(|e| seen.insert(line_key(e)))
                 .cloned()
                 .collect();
             if !missing.is_empty() {
@@ -584,7 +619,7 @@ impl Core {
         match r {
             Ok(()) => {
                 let p = &mut self.projects[m];
-                p.ids.extend(evs.iter().map(|e| e.id));
+                p.ids.extend(evs.iter().map(line_key));
                 p.events.extend(evs);
                 Ok(())
             }
@@ -603,10 +638,11 @@ impl Core {
         }
     }
 
-    fn held(&self, members: &[usize], id: ProjectEventId) -> u32 {
+    /// Members holding event `id` of `key`.
+    fn held(&self, members: &[usize], key: ProjectKey, id: ProjectEventId) -> u32 {
         let n = members
             .iter()
-            .filter(|&&m| self.projects[m].ids.contains(&id))
+            .filter(|&&m| self.projects[m].ids.iter().any(|t| t.0 == key && t.1 == id))
             .count();
         u32::try_from(n).unwrap_or(u32::MAX)
     }
@@ -616,9 +652,16 @@ impl Core {
             let mut raw = [0u8; 5];
             self.cfg.entropy.fill(&mut raw);
             let id = ProjectEventId::from_raw(raw);
-            // Global expert events share the id space (global experts D1).
+            // Global expert events share the id space (global experts D1), and so do local ones.
             let global = self.settings.experts.iter().any(|e| e.id == id);
-            if !global && !self.projects.iter().any(|p| p.ids.contains(&id)) {
+            let local = self.settings.local_experts.iter().any(|e| e.id == id);
+            if !global
+                && !local
+                && !self
+                    .projects
+                    .iter()
+                    .any(|p| p.ids.iter().any(|t| t.1 == id))
+            {
                 return Ok(id);
             }
         }
@@ -634,15 +677,20 @@ impl Core {
                 first.get_or_insert(e);
             }
         }
-        if self.held(members, ev.id) == 0 {
+        if self.held(members, ev.project, ev.id) == 0 {
             return Err(CoreError::Store(first.unwrap_or(StoreError::UserUnset)));
         }
         self.log.project(&ev.project);
         Ok(())
     }
 
-    fn write_result(&self, members: &[usize], id: ProjectEventId) -> ProjectWriteResult {
-        let held = self.held(members, id);
+    fn write_result(
+        &self,
+        members: &[usize],
+        key: ProjectKey,
+        id: ProjectEventId,
+    ) -> ProjectWriteResult {
+        let held = self.held(members, key, id);
         let repos = u32::try_from(members.len()).unwrap_or(u32::MAX);
         ProjectWriteResult {
             id,
@@ -666,13 +714,13 @@ impl Core {
         rules::authorize(cmd, actor).map_err(refused)?;
         let members = self.write_members(key)?;
         self.repair(key, &members);
-        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let ev = match self.checked_event(&fold, *key, cmd, k, actor, channel)? {
-            Checked::Repeat(id) => return Ok(self.write_result(&members, id)),
+            Checked::Repeat(id) => return Ok(self.write_result(&members, *key, id)),
             Checked::New(ev) => *ev,
         };
         self.fan_out(&members, &ev)?;
-        Ok(self.write_result(&members, ev.id))
+        Ok(self.write_result(&members, *key, ev.id))
     }
 
     /// Check-to-event part of a write to `fold`, project or global (global experts D4): a repeat
@@ -769,7 +817,7 @@ impl Core {
             self.repair(key, &members);
         }
         let now = self.cfg.clock.now();
-        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let done = |id, result| Ok(ProjectMigrateResult { id, result });
         let (op, origin) = match &req.part {
             ProjectMigratePart::Charter { text, origin } => {
@@ -844,7 +892,7 @@ impl Core {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
-        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         // The view shows the current charter and its conflicts only (F6).
         let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
         let snap = &self.orca_projects;
@@ -889,7 +937,7 @@ impl Core {
                 .collect(),
             experts: Some(
                 fold.live_experts()
-                    .filter_map(|x| expert_view(x.added, x.def_ev, reveal))
+                    .filter_map(|x| expert_view_of(x.id(), x.added, x.def_ev, x.rev(), reveal))
                     .collect(),
             ),
         };
@@ -914,7 +962,7 @@ impl Core {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
-        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let start = match before {
             None => 0,
             Some(b) => {
@@ -922,8 +970,11 @@ impl Core {
                 at.ok_or(CoreError::BadRequest("before"))? + 1
             }
         };
-        let by_id: HashMap<ProjectEventId, &ProjectEvent> =
-            fold.history.iter().map(|e| (e.id, *e)).collect();
+        // A line id on two rows (one repo line and one local, expert-projects L2): the first wins.
+        let mut by_id: HashMap<ProjectEventId, &ProjectEvent> = HashMap::new();
+        for e in &fold.history {
+            by_id.entry(e.id).or_insert(*e);
+        }
         let rulings: HashMap<ProjectEventId, &RulingState<'_>> =
             fold.rulings.iter().map(|r| (r.ev.id, r)).collect();
         let ruling = |id| rulings.get(&id).and_then(|r| ruling_view(r));
@@ -992,12 +1043,15 @@ impl Core {
                     // shortcut: an edit whose add is not in the fold shows itself as `added`,
                     // the case the fold already ignores; upgrade when the fold keeps orphans.
                     let added = st.map_or(*e, |x| x.added);
-                    v.expert = shown.and_then(|d| expert_view(added, d, reveal));
-                    if let Some(x) = v.expert.as_mut() {
-                        x.id = id;
-                        if def.is_none() {
-                            x.reason = reason.as_deref().map(Cow::Borrowed);
-                        }
+                    let rev = match (def, st) {
+                        (None, Some(x)) => x.rev(),
+                        _ => e.id,
+                    };
+                    v.expert = shown.and_then(|d| expert_view_of(id, added, d, rev, reveal));
+                    if let Some(x) = v.expert.as_mut()
+                        && def.is_none()
+                    {
+                        x.reason = reason.as_deref().map(Cow::Borrowed);
                     }
                     match (expert, def) {
                         (None, _) => ProjectEventKind::ExpertAdded,
@@ -1066,7 +1120,7 @@ impl Core {
         let global = global_fold(&self.settings.experts);
         // No project fold for `scope=global`: the empty one holds no experts.
         let project = match &key {
-            Some(k) => rules::fold(all(&self.projects), std::iter::empty(), k),
+            Some(k) => rules::fold(all(&self.projects), self.settings.local_experts.iter(), k),
             None => rules::fold(
                 std::iter::empty(),
                 std::iter::empty(),
@@ -1077,12 +1131,20 @@ impl Core {
             .into_iter()
             .filter_map(|f| {
                 Some(match f {
-                    Found::Project(x) => {
-                        ExpertLookup::Project(expert_view(x.added, x.def_ev, reveal)?)
-                    }
-                    Found::Global(x) => {
-                        ExpertLookup::Global(expert_view(x.added, x.def_ev, reveal)?)
-                    }
+                    Found::Project(x) => ExpertLookup::Project(expert_view_of(
+                        x.id(),
+                        x.added,
+                        x.def_ev,
+                        x.rev(),
+                        reveal,
+                    )?),
+                    Found::Global(x) => ExpertLookup::Global(expert_view_of(
+                        x.id(),
+                        x.added,
+                        x.def_ev,
+                        x.rev(),
+                        reveal,
+                    )?),
                     Found::Elsewhere(e) => ExpertLookup::Elsewhere(e),
                 })
             })
