@@ -11,6 +11,7 @@ pub mod dag;
 pub mod derived;
 pub mod events;
 pub mod expert_run;
+mod expert_sync;
 pub mod identity;
 pub mod item_experts;
 pub mod journal;
