@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-29T21:46:39Z
+updatedAt: 2026-12-29T23:49:06Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -192,7 +192,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `tests/project.rs`: after git off and an edit no repo file has new text, git on writes only current text; one save edits, adds, removes and switches at once.
   - Gate: Rust gate, `pernix-engine` (`--lib --test project --test settings`).
 
-- [ ] 10 The same key finishes a save
+- [x] 10 The same key finishes a save
   - Deps: 9
   - Files: crates/pernix-engine/src/expert_save.rs, crates/pernix-engine/tests/project.rs
   - Agent: claude:opus:medium
