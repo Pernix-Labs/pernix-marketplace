@@ -910,7 +910,7 @@ impl crate::core::Core {
         );
         let global = global_fold(&self.settings.experts);
         let (expert, x) =
-            // An expert elsewhere is `NoEntry` here, so the item's rows add nothing.
+            // An expert elsewhere is `NoEntry` here; its refusal text is the CLI's own, from its lookup.
             match pernix_rules::expert::find(name, &project, &global, &lines, &[], Some(here)) {
                 Ok(Found::Project(x)) => (pernix_model::ExpertRef::Project(x.id()), x),
                 Ok(Found::Global(x)) => (pernix_model::ExpertRef::Global, x),

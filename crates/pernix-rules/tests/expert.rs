@@ -91,6 +91,24 @@ fn line(rev: u8, machine: &str) -> ConsultLine {
     }
 }
 
+/// A project `started` line of expert `of` (its add event), asked from `machine`.
+fn project_line(of: u8, machine: &str) -> ConsultLine {
+    ConsultLine::Started {
+        id: CS,
+        turn: 1,
+        at: Millis(30),
+        by: H,
+        expert: ExpertRef::Project(pe(of)),
+        rev: None,
+        name: NAME.into(),
+        agent: RoleAgent::builtin(),
+        machine: parse_machine_name(machine).unwrap(),
+        terminal: parse_handle("term_e1").unwrap(),
+        q: "Which index?".into(),
+        files: Vec::new(),
+    }
+}
+
 fn label(r: Result<Found<'_>, ExpertMiss>) -> String {
     match r {
         Ok(Found::Project(_)) => "project".into(),
@@ -176,6 +194,22 @@ fn rows() -> Vec<Row> {
             vec![],
             "mac-here",
             "elsewhere:mac-7f3a",
+        ),
+        (
+            "removed, with an old chat from another computer: missing",
+            vec![add(1, 10, pk(), NAME), rm(2, 20, pk(), 1)],
+            vec![],
+            vec![project_line(1, "mac-b")],
+            "mac-here",
+            "missing",
+        ),
+        (
+            "chat from mac-c, git off on mac-b: elsewhere on mac-b",
+            vec![add(1, 10, pk(), NAME), off(2, 20, 1, "mac-b")],
+            vec![],
+            vec![project_line(1, "mac-c")],
+            "mac-here",
+            "elsewhere:mac-b",
         ),
         (
             "git off here only: removed, not elsewhere",

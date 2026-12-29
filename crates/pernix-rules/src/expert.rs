@@ -56,15 +56,16 @@ pub fn row_state(
     }
 }
 
-/// True when a `started` line is from another computer and its expert is not usable here (D8
-/// "Chats"): a global one whose rev this computer's global history lacks, or a project one that
-/// is not live here. A line of this computer, or without a known machine, is never from elsewhere.
-pub fn from_elsewhere(
+/// The computer that has the expert of a chat from another computer, when the expert is not
+/// usable here (D8 "Chats"): a global one whose rev this computer's global history lacks, or a
+/// project one that `row_state` says `only-on` (git off with another computer left, or no line
+/// here). A removed project expert is no holder. A line of this computer is never from elsewhere.
+pub fn chat_holder(
     line: &ConsultLine,
     project: &Fold<'_>,
     global: &Fold<'_>,
     here: Option<&MachineName>,
-) -> bool {
+) -> Option<MachineName> {
     let ConsultLine::Started {
         expert,
         rev,
@@ -72,13 +73,34 @@ pub fn from_elsewhere(
         ..
     } = line
     else {
-        return false;
+        return None;
     };
-    let known = match expert {
-        ExpertRef::Project(e) => project.experts.iter().any(|x| x.id() == *e && x.live()),
-        ExpertRef::Global => rev.is_some_and(|r| global.history.iter().any(|e| e.id == r)),
-    };
-    !known && Some(machine) != here
+    if Some(machine) == here {
+        return None;
+    }
+    match expert {
+        ExpertRef::Project(e) => {
+            match row_state(&project.experts, &global.experts, *e, here, Some(machine)) {
+                (ExpertRowState::OnlyOn, holder) => holder,
+                _ => None,
+            }
+        }
+        ExpertRef::Global => {
+            let known = rev.is_some_and(|r| global.history.iter().any(|e| e.id == r));
+            (!known).then_some(*machine)
+        }
+    }
+}
+
+/// True when a `started` line is from another computer and its expert is not usable here
+/// (D8 "Chats"): see [`chat_holder`]. `from` labels the chat with the computer it was asked from.
+pub fn from_elsewhere(
+    line: &ConsultLine,
+    project: &Fold<'_>,
+    global: &Fold<'_>,
+    here: Option<&MachineName>,
+) -> bool {
+    chat_holder(line, project, global, here).is_some()
 }
 
 /// Adds `e` unless its name is shown already; a name keeps its first entry, replaced only by a
@@ -134,24 +156,23 @@ pub fn all<'a>(
     }
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut elsewhere: Vec<ExpertElsewhere<'a>> = Vec::new();
-    for line in lines
-        .iter()
-        .filter(|l| from_elsewhere(l, project, global, here))
-    {
-        let ConsultLine::Started {
-            name,
-            agent,
-            machine,
-            at,
-            expert,
-            ..
-        } = line
+    for line in lines {
+        let (
+            Some(holder),
+            ConsultLine::Started {
+                name,
+                agent,
+                at,
+                expert,
+                ..
+            },
+        ) = (chat_holder(line, project, global, here), line)
         else {
             continue;
         };
         let e = ExpertElsewhere {
             name: Cow::Borrowed(name.as_ref()),
-            machine: Cow::Borrowed(machine.as_str()),
+            machine: Cow::Owned(holder.as_str().to_owned()),
             agent: *agent,
             last_asked: Some(*at),
             global: matches!(expert, ExpertRef::Global),
