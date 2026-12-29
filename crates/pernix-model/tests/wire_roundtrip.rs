@@ -3,7 +3,9 @@
 use std::borrow::Cow;
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
+use pernix_model::text::{
+    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+};
 use pernix_model::wire::*;
 use pernix_model::*;
 use serde::Deserialize;
@@ -3362,4 +3364,126 @@ fn expert_assign_required_wire() {
     assert_eq!(v["line"], "approved-without");
     assert_eq!(v["doc"], "design");
     roundtrip!(ExpertAssignLine, record);
+}
+
+/// expert-projects D5, D6: the save body with each op, the answer, and the refusal detail.
+#[test]
+fn expert_save_wire() {
+    let expert = ProjectEventId::from_raw([1; 5]);
+    let key = parse_project_key("pernix").unwrap();
+    let other = parse_project_key("sync").unwrap();
+    let save = ExpertSave::Save {
+        expert: Some(expert),
+        name: "PostgreSQL DBA".into(),
+        description: TRICKY.into(),
+        instructions: TRICKY.into(),
+        agent: "claude".into(),
+        reason: None,
+        projects: vec![
+            ProjectChange::Add {
+                project: key,
+                git: Some(true),
+            },
+            ProjectChange::Add {
+                project: other,
+                git: None,
+            },
+            ProjectChange::Remove { project: key },
+            ProjectChange::Git {
+                project: other,
+                git: false,
+            },
+        ],
+    };
+    let v = serde_json::to_value(&save).unwrap();
+    assert_eq!(v["kind"], "save");
+    assert_eq!(v["projects"][0]["op"], "add");
+    assert_eq!(v["projects"][2]["op"], "remove");
+    assert_eq!(v["projects"][3]["op"], "git");
+    roundtrip!(ExpertSave, save);
+
+    let remove = ExpertSave::Remove {
+        expert,
+        project: None,
+        reason: Some(TRICKY.into()),
+    };
+    assert_eq!(serde_json::to_value(&remove).unwrap()["kind"], "remove");
+    roundtrip!(ExpertSave, remove);
+    let one = ExpertSave::Remove {
+        expert,
+        project: Some(key),
+        reason: None,
+    };
+    let mut extra = serde_json::to_value(&one).unwrap();
+    extra["x"] = Value::Bool(true);
+    assert!(ExpertSave::deserialize(&extra).is_err());
+    roundtrip!(ExpertSave, one);
+
+    let saved = ExpertSaved {
+        expert,
+        complete: false,
+        edit_saved: Some(false),
+        projects: vec![ProjectSaved {
+            project: key,
+            did: Did::GitOff,
+            code: SaveCode::Failed,
+            reason: Some(ReasonView {
+                code: ExpertReason::RepoClosed,
+                repo: Some("repo-a".into()),
+                text: TRICKY.into(),
+            }),
+            git: Some(true),
+            text_in_repo: true,
+            held: 1,
+            repos: 2,
+        }],
+    };
+    let v = serde_json::to_value(&saved).unwrap();
+    assert_eq!(v["editSaved"], false);
+    assert_eq!(v["projects"][0]["textInRepo"], true);
+    assert_eq!(v["projects"][0]["did"], "git-off");
+    assert_eq!(v["projects"][0]["reason"]["code"], "repo-closed");
+    roundtrip!(ExpertSaved, saved);
+
+    let refusal = ExpertSaveRefusal {
+        code: ExpertSaveCode::NothingSaved,
+        projects: vec![
+            ProjectRefusal {
+                project: key,
+                reason: Some(ReasonView {
+                    code: ExpertReason::RepoClosed,
+                    repo: None,
+                    text: TRICKY.into(),
+                }),
+            },
+            ProjectRefusal {
+                project: other,
+                reason: None,
+            },
+        ],
+    };
+    let e = Error {
+        kind: ErrorKind::ExpertSave,
+        detail: ErrorDetail::ExpertSave(refusal),
+        message: "Nothing was saved.",
+    };
+    let v = serde_json::to_value(&e).unwrap();
+    assert_eq!(v["kind"], "expert-save");
+    assert_eq!(v["detail"]["expert-save"]["code"], "nothing-saved");
+    assert_eq!(
+        v["detail"]["expert-save"]["projects"][1]["reason"],
+        Value::Null
+    );
+    roundtrip!(Error, e);
+
+    for code in [
+        ExpertSaveCode::NameTaken,
+        ExpertSaveCode::NotWritable,
+        ExpertSaveCode::NoProject,
+        ExpertSaveCode::NothingSaved,
+        ExpertSaveCode::NoNewGlobal,
+        ExpertSaveCode::NotInProject,
+    ] {
+        assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
+    }
 }

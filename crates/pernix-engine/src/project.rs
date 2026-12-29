@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertView,
-    HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView,
-    ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
+    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertReason,
+    ExpertView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind,
+    ProjectEventView, ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
     ProjectWriteResult, RulingView,
 };
 use pernix_model::{
@@ -435,7 +435,7 @@ pub(crate) fn role_agent(
 }
 
 /// Every loaded event of every slot (unreadable slots hold none).
-fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
+pub(crate) fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
     projects.iter().flat_map(|p| &p.events)
 }
 
@@ -517,7 +517,7 @@ impl Core {
     }
 
     /// Orca lists `key`, or a stored event carries it (D1, DV1).
-    fn project_known(&self, key: &ProjectKey) -> bool {
+    pub(crate) fn project_known(&self, key: &ProjectKey) -> bool {
         self.orca_projects
             .projects
             .rows
@@ -527,45 +527,65 @@ impl Core {
     }
 
     /// Write members of `key`: `NoEntry("project")` when unknown, `Unavailable` when none (R4.1,
-    /// R4.2), `Pending` when none because one is still opening.
-    fn write_members(&self, key: &ProjectKey) -> Result<Vec<usize>, CoreError> {
+    /// R4.2), `Pending` when none because one is still opening. Each error comes with its reason
+    /// code (expert-projects D6).
+    pub(crate) fn write_members(
+        &self,
+        key: &ProjectKey,
+    ) -> Result<Vec<usize>, (CoreError, ExpertReason)> {
         if !self.project_known(key) {
-            return Err(CoreError::NoEntry("project"));
+            return Err((CoreError::NoEntry("project"), ExpertReason::ProjectNotHere));
         }
         let m = self.members(key);
         if m.is_empty() {
             // A repo still opening wins over closed ones: its retry is the answer that helps. A
             // folder that is not git has no next step, so a closed repo that has one wins over it.
-            let mut closed: Option<(bool, CoreError)> = None;
+            let mut closed: Option<(bool, CoreError, ExpertReason)> = None;
             for (i, s) in self.repos.iter().enumerate() {
                 if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()) {
-                    self.pending(i)?;
-                    if let Some(e) = self.write_refusal(i) {
+                    self.pending(i)
+                        .map_err(|e| (e, ExpertReason::RepoOpening))?;
+                    if let Some((e, r)) = self.write_refusal(i) {
                         let no_step = s.state == RepoState::SkippedNotGit;
-                        if closed.as_ref().is_none_or(|(c, _)| *c && !no_step) {
-                            closed = Some((no_step, e));
+                        if closed.as_ref().is_none_or(|(c, ..)| *c && !no_step) {
+                            closed = Some((no_step, e, r));
                         }
                     }
                 }
             }
-            return Err(closed.map_or(CoreError::Unavailable("project repo"), |(_, e)| e));
+            return Err(closed.map_or(
+                (CoreError::Unavailable("project repo"), ExpertReason::NoRepo),
+                |(_, e, r)| (e, r),
+            ));
         }
         Ok(m)
     }
 
     /// Why slot `i` cannot take project writes (not open, not writable, unreadable project data),
     /// with the reason and next step; `None` when it can (it_dd45ee26dc).
-    fn write_refusal(&self, i: usize) -> Option<CoreError> {
+    fn write_refusal(&self, i: usize) -> Option<(CoreError, ExpertReason)> {
         let s = &self.repos[i];
         let Some(repo) = s.repo.as_ref() else {
-            return Some(s.refusal());
+            let e = s.refusal();
+            let r = if matches!(e, CoreError::Pending(_)) {
+                ExpertReason::RepoOpening
+            } else {
+                ExpertReason::RepoClosed
+            };
+            return Some((e, r));
         };
         if let Err(e) = repo.writable() {
-            return Some(CoreError::Closed(format!("repo {}: {e}", s.orca_id).into()));
+            return Some((
+                CoreError::Closed(format!("repo {}: {e}", s.orca_id).into()),
+                ExpertReason::RepoReadOnly,
+            ));
         }
         self.projects[i].unreadable.as_ref().map(|t| {
-            CoreError::Closed(
-                format!("repo {}: project data cannot be read: {t}", s.orca_id).into(),
+            (
+                CoreError::Closed(
+                    format!("repo {}: project data cannot be read: {t}", s.orca_id).into(),
+                ),
+                ExpertReason::DataUnreadable,
             )
         })
     }
@@ -644,7 +664,7 @@ impl Core {
     }
 
     /// Members holding event `id` of `key`.
-    fn held(&self, members: &[usize], key: ProjectKey, id: ProjectEventId) -> u32 {
+    pub(crate) fn held(&self, members: &[usize], key: ProjectKey, id: ProjectEventId) -> u32 {
         let n = members
             .iter()
             .filter(|&&m| self.projects[m].ids.iter().any(|t| t.0 == key && t.1 == id))
@@ -652,7 +672,7 @@ impl Core {
         u32::try_from(n).unwrap_or(u32::MAX)
     }
 
-    fn fresh_project_id(&self) -> Result<ProjectEventId, CoreError> {
+    pub(crate) fn fresh_project_id(&self) -> Result<ProjectEventId, CoreError> {
         for _ in 0..TRIES {
             let mut raw = [0u8; 5];
             self.cfg.entropy.fill(&mut raw);
@@ -717,7 +737,7 @@ impl Core {
         // Role, then state: a refused actor writes nothing, repair included, and gets no
         // retry answer (D7).
         rules::authorize(cmd, actor).map_err(refused)?;
-        let members = self.write_members(key)?;
+        let members = self.write_members(key).map_err(|(e, _)| e)?;
         self.repair(key, &members);
         let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let ev = match self.checked_event(&fold, *key, cmd, k, actor, channel)? {
@@ -810,7 +830,7 @@ impl Core {
         }
         self.pending(slot)?;
         // The `members` predicate: open, writable, readable (D1, D16).
-        if let Some(e) = self.write_refusal(slot) {
+        if let Some((e, _)) = self.write_refusal(slot) {
             return Err(e);
         }
         let mut members = self.members(key);

@@ -1,6 +1,6 @@
 //! Exit codes (R15).
 
-use pernix_model::wire::ErrorKind;
+use pernix_model::wire::{Error, ErrorDetail, ErrorKind, ExpertSaveCode};
 
 /// Failures decided by the CLI itself.
 #[allow(
@@ -208,7 +208,7 @@ pub const MIGRATE_HELP: &str = "Exit codes:
   40  a request failed after items, the charter or rulings were created; rerun the same
       command to finish";
 
-/// Exhaustive over `ErrorKind`.
+/// Exhaustive over `ErrorKind`. `ExpertSave` reads its code from the detail: see [`of_error`].
 pub fn code(kind: ErrorKind) -> u8 {
     match kind {
         ErrorKind::Rule => 10,
@@ -223,12 +223,26 @@ pub fn code(kind: ErrorKind) -> u8 {
         ErrorKind::AgentMissing => 18,
         ErrorKind::AiHelpAgent => 18,
         ErrorKind::Unavailable => 18,
+        ErrorKind::ExpertSave => 10,
+    }
+}
+
+/// Exit code of a daemon error. An expert save refusal reads its code from the detail: 18 when
+/// nothing was saved or a project cannot be written now, else 10 (expert-projects D6).
+pub fn of_error(e: &Error<'_>) -> u8 {
+    match &e.detail {
+        ErrorDetail::ExpertSave(r) => match r.code {
+            ExpertSaveCode::NotWritable | ExpertSaveCode::NothingSaved => 18,
+            _ => 10,
+        },
+        _ => code(e.kind),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pernix_model::wire::ExpertSaveRefusal;
 
     #[test]
     fn error_kind_codes() {
@@ -245,8 +259,32 @@ mod tests {
             (ErrorKind::AgentMissing, 18),
             (ErrorKind::AiHelpAgent, 18),
             (ErrorKind::Unavailable, 18),
+            (ErrorKind::ExpertSave, 10),
         ] {
             assert_eq!(code(kind), want, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn expert_save_codes_read_detail() {
+        for (code, want) in [
+            (ExpertSaveCode::NothingSaved, 18),
+            (ExpertSaveCode::NotWritable, 18),
+            (ExpertSaveCode::NameTaken, 10),
+            (ExpertSaveCode::NoProject, 10),
+            (ExpertSaveCode::NoNewGlobal, 10),
+            (ExpertSaveCode::NotInProject, 10),
+        ] {
+            let refusal = ExpertSaveRefusal {
+                code,
+                projects: vec![],
+            };
+            let e = Error {
+                kind: ErrorKind::ExpertSave,
+                detail: ErrorDetail::ExpertSave(refusal),
+                message: "",
+            };
+            assert_eq!(of_error(&e), want, "{code:?}");
         }
     }
 

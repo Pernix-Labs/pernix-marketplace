@@ -769,7 +769,7 @@ fn live_expert<'a>(fold: &Fold<'a>, id: ProjectEventId) -> Result<&'a ExpertDef,
 
 /// Own-model check of an expert's agent when it is set or changed (custom-models D14). A stored
 /// entry left as it is passes (K1).
-fn own_model_set(agent: RoleAgent, stored: Option<RoleAgent>) -> Result<(), Refusal> {
+pub fn own_model_set(agent: RoleAgent, stored: Option<RoleAgent>) -> Result<(), Refusal> {
     if stored == Some(agent) {
         return Ok(());
     }
@@ -787,7 +787,7 @@ fn own_model_set(agent: RoleAgent, stored: Option<RoleAgent>) -> Result<(), Refu
 }
 
 /// Field checks of an expert definition (experts D6, D12, R1.3).
-fn expert_shape(
+pub fn expert_shape(
     name: &str,
     description: &str,
     persona: &str,
@@ -847,7 +847,7 @@ fn expert_shape(
 }
 
 /// `name` is free among live experts, `own` aside (case-insensitive, R1.4).
-fn name_free(
+pub fn name_free(
     fold: &Fold<'_>,
     name: &ExpertName,
     own: Option<ProjectEventId>,
