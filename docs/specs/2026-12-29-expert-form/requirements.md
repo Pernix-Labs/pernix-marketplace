@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T09:47:13Z
-updatedAt: 2026-12-29T15:57:29Z
-approvedAt: 2026-12-29T15:58:13Z
+updatedAt: 2026-12-29T16:10:04Z
+approvedAt: 2026-12-29T16:10:50Z
 ---
 
 <!--
@@ -58,13 +58,13 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 
 ## Non-goals
 
-- **NG1.** Storage, sync, API and CLI of an expert in several projects, git choice included. it_4d170cf0e7 builds them.
+- **NG1.** Storage, sync, API and CLI of an expert in several projects, git choice included. it_4d170cf0e7 builds them. Exception: `pernix expert copy` goes away here (R10.7).
 - **NG2.** Restricting expert's tools, or making its answers more than advice.
 - **NG3.** New AI help agents, other limits of a run, a second prompt per fill-in.
 - **NG5.** AI choosing the place. Person does.
 - **NG6.** Changing agent notices on other screens that share the Agent, Model, Effort fields.
 - **NG7.** Experts that exist only on another computer in the Settings list.
-- **NG8.** A copy action, a choice "All projects" that also covers later projects, a separate choice "Only on this computer" (H3).
+- **NG8.** A copy action in UI or CLI, a choice "All projects" that also covers later projects, a separate choice "Only on this computer" (H3).
 
 ## Requirements
 
@@ -117,7 +117,7 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 2. WHEN a project gets ticked, by hand or by "Select all", THEN its git choice SHALL start off, except R3.5 (Q1).
 3. Field SHALL say in one short line each what the choice means. On: expert is saved in the project's repo, and everyone who can read the repo can read its instructions. Off: stored only on this computer, for that project.
 4. WHEN person turns a git choice on THEN form SHALL say, before saving, that it can't be fully taken back.
-5. WHEN person turns a saved git choice off, or unticks a project that has the expert in git, THEN form SHALL say, before saving, in one short line, that the older text stays in the project's git history.
+5. WHEN person turns a saved git choice off, or unticks a project that has the expert in git, THEN form SHALL say, before saving, in one short line, that the text saved so far stays in the repo.
 6. No text in list, form, question or message SHALL claim that the text is gone from git, nor that an expert was pushed.
 7. Lines of R3.3, R3.4, R4.4 and R4.5 SHALL name their projects. Several projects with the same change SHALL share one line. They SHALL NOT need an extra confirm window.
 
@@ -193,7 +193,8 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 3. `pernix expert draft` SHALL also take an existing expert, named the way `pernix expert edit` names it, and a request what to change. It SHALL start from the saved expert, follow R13, and save nothing.
 4. Its output SHALL give the whole expert and name the fields that changed, as text and `--json`. IF nothing changed THEN it SHALL say so and succeed. IF no such expert exists THEN it SHALL refuse before a run starts.
 5. Present form and `--json` output of `draft` without an existing expert SHALL stay valid.
-6. Pernix skill SHALL name what is new in `draft`, so foreman finds it.
+6. Pernix skill SHALL name what is new in `draft`, so foreman finds it. It SHALL NOT name `pernix expert copy` any more.
+7. `pernix expert copy` SHALL go away with this item, as copy in the UI does (H3). WHEN somebody still runs it THEN CLI SHALL refuse, change nothing, and name the new way: tick the project for the expert, in Edit or with `pernix expert edit`. The refusal for an expert that lives only on another computer SHALL name the same way, on that computer, instead of `expert copy`.
 
 ### Requirement 11: Also in these files
 
@@ -205,7 +206,7 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 1. This item MAY replace layout and texts, only in these parts:
    - `2026-12-24-experts`: screens 1 and 2, their Appendix B texts, remove question, look of the prompt box (R13.1), which Edit gets too.
    - `2026-12-26-expert-settings`: choosing a project first (R1.1), look and place of the prompt box and "Filling in…", fields usable during a run (R3.1, R3.4), which fields it may write (R3.5, R3.14, ruling Q1), text for an unchanged form (R3.15), no prompt box in Edit (R3.1, ruling Q2), and for Edit only: input of the run (R3.3), as in R13.
-   - `2026-12-26-global-experts`: "Applies to" beside the title and its choice "All projects on this computer" (R2.1-R2.3), new global experts from the form (R1.1, UI only), prompt box "as today" (R2.6), copy in the UI with its window and texts (R5.2, R5.8, picture P2).
+   - `2026-12-26-global-experts`: "Applies to" beside the title and its choice "All projects on this computer" (R2.1-R2.3), new global experts from the form (R1.1, UI only), prompt box "as today" (R2.6), copy in UI and CLI with its window and texts (R5, picture P2), copy command in the refusal for an expert on another computer (R4.4).
    - `2026-12-26-assist-agent`: look and spot of prompt help and failure texts (R6.6), agent stays named. For Edit only: input of the run (R5.3, "only typed prompt").
    - `2026-12-26-expert-agents`: spot and look of notices and of locked Model and Effort in the form (design D11a).
 2. Everything else in those specs SHALL stay, all rulings in their "Rulings" and "Changelog" sections included. Among them: row keeps "Added by", foreman needs no quote for experts, instructions visible to human and foreman only, one run at a time, `claude` and `codex` as AI help.
@@ -300,3 +301,4 @@ Foreman, msg_1825f7d5a349, for this item and it_4d170cf0e7:
 - 2026-12-29: human ruling po_9d45f486f0 folded as H2 (R5.1, R5.9-R5.12, R6.2, R6.4, R6.5, R6.8, R8.2, R8.3, R8.5, R9.4, R12). R13: own-change rules, "may change" mark, own Undo rule and "shorter" check gone, former R13.7-R13.15 are now R13.5-R13.13, R13.17 is R13.14, R13.18 is R13.15.
 - 2026-12-29: human ruling po_5a309651b8 folded as H3: projects by tick (R2, R3), "Commit to git" (R4, was copy), each expert once (R1), checkbox rows (R8.9, R8.10), pictures (R9), D1 and D2 gone, storage and CLI of places to it_4d170cf0e7 (NG1, R10.1). Former R10.5-R10.9 are now R10.2-R10.6. Approval reset.
 - 2026-12-29: foreman answers msg_1825f7d5a349 folded: Q1 to Q5 (R1.9, R1.13, R1.14, R2.9, R3.8, R3.10, R4.2, R9.8, Constraints), Open questions gone.
+- 2026-12-29: foreman msg_e504dac63491 folded: text saved so far stays in the repo (R4.5), `pernix expert copy` goes away (R10.6, R10.7, R12.1, NG1, NG8). Approval reset.
