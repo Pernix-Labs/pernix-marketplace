@@ -592,3 +592,132 @@ async fn change_keeps_the_mark_of_the_shown_row() {
     assert_eq!(v["assigned"][0]["part"], "design", "{v}");
     assert_eq!(v["assigned"][0]["required"], true, "{v}");
 }
+
+/// Commits what was written by hand under `dir`, as the existing item test does.
+fn commit(d: &Daemon, dir: &std::path::Path, msg: &str) {
+    let who = [
+        "-c",
+        "user.name=Scratch",
+        "-c",
+        "user.email=scratch@example.invalid",
+    ];
+    d.scratch.ok(dir, &["add", "-A", "."]);
+    d.scratch
+        .ok(dir, &[&who[..], &["commit", "-q", "-m", msg]].concat());
+}
+
+/// `<login>/project` under `root`: the project's folder of the shared repo.
+fn project_dir(root: &std::path::Path, login: &str) -> Option<std::path::PathBuf> {
+    for e in std::fs::read_dir(root).ok()? {
+        let p = e.ok()?.path();
+        if !p.is_dir() || p.file_name().is_some_and(|n| n == ".git") {
+            continue;
+        }
+        if p.file_name().is_some_and(|n| n == "project")
+            && p.parent()
+                .and_then(|x| x.file_name())
+                .is_some_and(|n| n == login)
+        {
+            return Some(p);
+        }
+        if let Some(f) = project_dir(&p, login) {
+            return Some(f);
+        }
+    }
+    None
+}
+
+/// expert-projects D8, R9.1, R9.3, R9.5, R9.7, R9.8: an expert in git and assigned here. Another
+/// computer switches git off by a line in the shared repo, and its old chat is there too: the row
+/// is `only-on` with that computer, the lookup of an ask names it, and the chat reads in full
+/// with `from`. Git on again makes the row `here`, with no new assignment.
+#[tokio::test(flavor = "current_thread")]
+async fn git_off_elsewhere_then_on_again() {
+    let (mut d, session, main) = world_at("ie-elsewhere").await;
+    let h = human(&d, &session);
+    let dba = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let assign = json!({"op": "assign", "expert": dba, "part": "whole"});
+    let v = ok(&post(&h, &id, "a1", &assign).await);
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    d.stop();
+
+    let file = project_dir(&main, "alice")
+        .expect("project dir")
+        .join("experts.jsonl");
+    let text = std::fs::read_to_string(&file).expect("experts.jsonl");
+    let add: Value = serde_json::from_str(text.lines().next().expect("add line")).expect("json");
+    assert_eq!(add["id"], json!(dba));
+    let off = json!({"id": "pe_00000ff001", "k": "k-off", "at": "2100-01-01T00:00:01.000Z",
+        "by": "human", "project": KEY, "op": "expert", "expert": dba,
+        "origin": json!({"place": "off", "machine": "mac-7f3a"}).to_string()});
+    std::fs::write(&file, format!("{text}{off}\n")).expect("experts.jsonl");
+    // The other computer's chat with the expert, before it switched git off.
+    let worker = json!({"agent": {"handle": handle("07"), "agent": "claude", "model": null,
+        "foreman": false}});
+    let started = json!({"line": "started", "id": "cs_3f9a12bc04", "turn": 1,
+        "at": 1_767_225_600_100u64, "by": worker, "expert": {"project": dba},
+        "name": "PostgreSQL DBA", "agent": {"agent": "claude"}, "machine": "mac-7f3a",
+        "terminal": handle("07"), "q": "Which index?", "files": []});
+    let answered = json!({"line": "ended", "id": "cs_3f9a12bc04", "turn": 1,
+        "at": 1_767_225_600_200u64, "outcome": {"answered": {"a": "Use a btree.", "cut": false}},
+        "ms": 100, "changedWhileWorking": null, "wholeWait": false});
+    let dir = find_dir(&main, &id).expect("item dir");
+    std::fs::write(
+        dir.join("consultations.jsonl"),
+        format!("{started}\n{answered}\n"),
+    )
+    .expect("consultations.jsonl");
+    commit(&d, &dir, "consultations of the other computer");
+    commit(
+        &d,
+        file.parent().expect("project dir"),
+        "git off on another computer",
+    );
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"][0]["state"], "only-on", "{v}");
+    assert_eq!(v["assigned"][0]["computer"], "mac-7f3a", "{v}");
+    let lookup = ok(&h.get(&format!("/api/experts?item={id}")).await);
+    let row = lookup
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|r| r["name"] == "PostgreSQL DBA")
+        .cloned()
+        .expect("lookup row");
+    assert_eq!(row["scope"], "elsewhere", "{lookup}");
+    assert_eq!(row["machine"], "mac-7f3a", "{lookup}");
+    assert_eq!(row["global"], false, "{lookup}");
+    let chats = ok(&h.get(&format!("/api/items/{id}/consultations")).await);
+    assert_eq!(chats[0]["from"], "mac-7f3a", "{chats}");
+    assert_eq!(chats[0]["turns"][0]["q"], "Which index?", "{chats}");
+    assert_eq!(chats[0]["turns"][0]["answer"], "Use a btree.", "{chats}");
+
+    // Git on again on that computer: the same row is `here`, and no assignment is added.
+    let mut on = add.clone();
+    on["id"] = json!("pe_00000ff002");
+    on["k"] = json!("k-on");
+    on["at"] = json!("2100-01-01T00:00:02.000Z");
+    on["expert"] = json!(dba);
+    on["origin"] = json!(
+        json!({"place": "on", "rev": dba, "at": "2100-01-01T00:00:02.000Z",
+        "by": "human"})
+        .to_string()
+    );
+    d.stop();
+    let text = std::fs::read_to_string(&file).expect("experts.jsonl");
+    std::fs::write(&file, format!("{text}{on}\n")).expect("experts.jsonl");
+    commit(&d, file.parent().expect("project dir"), "git on again");
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    assert!(v["assigned"][0].get("computer").is_none(), "{v}");
+    assert_eq!(history(&h, &id).await.len(), 1, "no new assignment");
+}

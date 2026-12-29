@@ -3,6 +3,8 @@ import type { Millis } from "./Millis";
 import type { RoleAgent } from "./RoleAgent";
 
 /**
- * A global expert known only from an item's record, on another computer (global-experts D6).
+ * An expert known only on another computer (global-experts D6, expert-projects D8): from a
+ * chat, an assigned row or a project git that is off there. `global`: the ask names the
+ * global form. `last_asked` only for a chat.
  */
-export type ExpertElsewhere = { name: string, machine: string, agent: RoleAgent, lastAsked: Millis, };
+export type ExpertElsewhere = { name: string, machine: string, agent: RoleAgent, lastAsked?: Millis, global: boolean, };

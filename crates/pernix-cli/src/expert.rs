@@ -193,6 +193,26 @@ pub(crate) fn named<'a, 'b>(
     name: &str,
     err: &mut dyn Write,
 ) -> Result<&'a ExpertView<'b>, u8> {
+    named_with(rows, name, None, err)
+}
+
+/// [`named`] for `ask` of an item in `project`: the refusal of an expert only on another
+/// computer gives the text of expert-projects D8, the form that switches git on there.
+pub(crate) fn named_ask<'a, 'b>(
+    rows: &'a [ExpertLookup<'b>],
+    name: &str,
+    project: &str,
+    err: &mut dyn Write,
+) -> Result<&'a ExpertView<'b>, u8> {
+    named_with(rows, name, Some(project), err)
+}
+
+fn named_with<'a, 'b>(
+    rows: &'a [ExpertLookup<'b>],
+    name: &str,
+    project: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<&'a ExpertView<'b>, u8> {
     let hits: Vec<&ExpertLookup<'b>> = rows
         .iter()
         .filter(|r| pernix_model::same_name(row_name(r), name))
@@ -200,12 +220,28 @@ pub(crate) fn named<'a, 'b>(
     match hits.as_slice() {
         [ExpertLookup::Project(e) | ExpertLookup::Global(e)] => Ok(e),
         [ExpertLookup::Elsewhere(x)] => {
-            let _ = writeln!(
-                err,
-                "{n} lives only on {m}. Ask from that computer, or run: pernix expert copy \"{n}\" --project",
-                n = x.name,
-                m = x.machine
-            );
+            let _ = match project {
+                Some(p) => {
+                    // expert-projects D8: the form that switches git on for this project or for a
+                    // global expert.
+                    let form = match x.global {
+                        true => format!("--global --add-project {p} --git on"),
+                        false => format!("--project {p} --git on"),
+                    };
+                    writeln!(
+                        err,
+                        "{n} lives only on {m}. Ask from that computer, or switch git on for {p} there: pernix expert edit \"{n}\" {form}",
+                        n = x.name,
+                        m = x.machine
+                    )
+                }
+                None => writeln!(
+                    err,
+                    "{n} lives only on {m}. Ask from that computer, or run: pernix expert copy \"{n}\" --project",
+                    n = x.name,
+                    m = x.machine
+                ),
+            };
             Err(exit::code(ErrorKind::Rule))
         }
         [] => Err(missing(false, name, err)),
@@ -352,7 +388,9 @@ fn show_elsewhere(x: &ExpertElsewhere<'_>, out: &mut dyn Write) -> Result<(), u8
     let mut s = String::new();
     let _ = writeln!(s, "{} lives only on {}.", x.name, x.machine);
     let _ = writeln!(s, "Agent: {}", role_line(&x.agent));
-    let _ = writeln!(s, "Last asked: {}", utc(x.last_asked));
+    if let Some(at) = x.last_asked {
+        let _ = writeln!(s, "Last asked: {}", utc(at));
+    }
     write_out(out, &s)
 }
 
@@ -1325,6 +1363,37 @@ mod tests {
         assert_eq!(
             String::from_utf8(err).expect("utf-8"),
             "Two experts are named \"PostgreSQL DBA\" in this project. Ask the foreman to remove one.\n"
+        );
+    }
+
+    /// expert-projects D8: an ask of an expert only on another computer names the project's
+    /// git switch, or the global form for a global expert; nothing else is printed.
+    #[test]
+    fn ask_refusal_names_the_git_switch_in_both_forms() {
+        let elsewhere = |global: bool| {
+            ExpertLookup::Elsewhere(ExpertElsewhere {
+                name: "Mongo DBA".into(),
+                machine: "mac-7f3a".into(),
+                agent: pernix_model::RoleAgent::builtin(),
+                last_asked: None,
+                global,
+            })
+        };
+        let text = |list: &[ExpertLookup<'_>]| {
+            let mut err = Vec::new();
+            assert_eq!(
+                named_ask(list, "Mongo DBA", "alpha", &mut err).err(),
+                Some(exit::code(ErrorKind::Rule))
+            );
+            String::from_utf8(err).expect("utf-8")
+        };
+        assert_eq!(
+            text(&[elsewhere(false)]),
+            "Mongo DBA lives only on mac-7f3a. Ask from that computer, or switch git on for alpha there: pernix expert edit \"Mongo DBA\" --project alpha --git on\n"
+        );
+        assert_eq!(
+            text(&[elsewhere(true)]),
+            "Mongo DBA lives only on mac-7f3a. Ask from that computer, or switch git on for alpha there: pernix expert edit \"Mongo DBA\" --global --add-project alpha --git on\n"
         );
     }
 
