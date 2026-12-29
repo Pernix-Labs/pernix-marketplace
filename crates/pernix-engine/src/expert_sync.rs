@@ -1,6 +1,8 @@
 //! Copies of one expert in several projects follow its newest text (expert-projects D2, D4):
 //! `sync_experts` after each repair, `line_time` for a new line.
 
+use std::collections::BTreeMap;
+
 use pernix_model::{
     ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
 };
@@ -28,7 +30,7 @@ fn version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
 
 /// The line that carries the text of `src` to project `key` (D4 step 3). A marked line has
 /// the text but not the edit: the line is built from its mark, so every computer writes the
-/// same bytes. Any other line is the original edit with only `project` changed.
+/// same bytes. Any other line is the original edit with `project` and `expert` set.
 fn carried(src: &ProjectEvent, key: ProjectKey, x: ProjectEventId) -> ProjectEvent {
     match mark_of(src) {
         Some(ExpertMark::On { rev, at, by }) => ProjectEvent {
@@ -45,11 +47,17 @@ fn carried(src: &ProjectEvent, key: ProjectKey, x: ProjectEventId) -> ProjectEve
             },
             origin: None,
         },
-        _ => ProjectEvent {
-            project: key,
-            origin: None,
-            ..src.clone()
-        },
+        _ => {
+            let mut line = ProjectEvent {
+                project: key,
+                origin: None,
+                ..src.clone()
+            };
+            if let ProjectOp::Expert { expert, .. } = &mut line.op {
+                *expert = Some(x);
+            }
+            line
+        }
     }
 }
 
@@ -77,14 +85,43 @@ impl Core {
         )
     }
 
-    /// The newest line with text of expert `x`, in any project, repo or local (R6.1).
+    /// The newest line with text of expert `x`, in any project, repo or local (R6.1). At an
+    /// equal version the unmarked line wins: a marked line is the source only when no unmarked
+    /// line has its version.
     fn newest_text(&self, x: ProjectEventId) -> Option<&ProjectEvent> {
         self.projects
             .iter()
             .flat_map(|p| &p.events)
             .chain(&self.settings.local_experts)
             .filter(|e| expert_of(e) == Some(x) && expert_def(e).is_some())
-            .max_by_key(|e| (version(e), e.id))
+            .max_by_key(|e| (version(e), mark_of(e).is_none(), e.id))
+    }
+
+    /// Experts with lines in more than one place (a project, git or local). An expert whose
+    /// lines all sit in one project and one kind of store has no other copy to fall behind.
+    fn spread_experts(&self) -> Vec<ProjectEventId> {
+        let mut homes: BTreeMap<ProjectEventId, Option<(ProjectKey, bool)>> = BTreeMap::new();
+        let repo = self
+            .projects
+            .iter()
+            .flat_map(|p| &p.events)
+            .map(|e| (e, true));
+        let local = self.settings.local_experts.iter().map(|e| (e, false));
+        for (e, git) in repo.chain(local) {
+            let Some(x) = expert_of(e) else {
+                continue;
+            };
+            let home = (e.project, git);
+            homes
+                .entry(x)
+                .and_modify(|h| *h = (*h).filter(|old| *old == home))
+                .or_insert(Some(home));
+        }
+        homes
+            .into_iter()
+            .filter(|(_, h)| h.is_none())
+            .map(|(x, _)| x)
+            .collect()
     }
 
     /// Every name of the project can be read: no repo of it is closed or unreadable (R5.3).
@@ -103,11 +140,11 @@ impl Core {
     /// (R8.3). A name that cannot be read blocks only a change of name (R5.3).
     fn plan(
         &self,
+        fold: &Fold<'_>,
         key: &ProjectKey,
         x: ProjectEventId,
         src: &ProjectEvent,
     ) -> Option<(bool, ProjectEvent)> {
-        let fold = self.fold_of(key);
         let copy = fold.live_experts().find(|c| c.id() == x)?;
         if expert_def(copy.def_ev).is_some() && version(copy.def_ev) >= version(src) {
             return None;
@@ -158,26 +195,35 @@ impl Core {
         true
     }
 
-    /// One pass over every expert and project. True when a write went through.
+    /// The first line of `key` the fold asks for, among the experts not tried yet in this pass.
+    fn next_write(
+        &self,
+        key: &ProjectKey,
+        srcs: &[(ProjectEventId, ProjectEvent)],
+        tried: &[ProjectEventId],
+    ) -> Option<(ProjectEventId, bool, ProjectEvent)> {
+        let fold = self.fold_of(key);
+        srcs.iter()
+            .filter(|(x, _)| !tried.contains(x))
+            .find_map(|(x, src)| {
+                self.plan(&fold, key, *x, src)
+                    .map(|(in_git, line)| (*x, in_git, line))
+            })
+    }
+
+    /// One pass over every spread expert and project. True when a write went through. Each
+    /// project is folded once, and again only after a write to it.
     fn sync_pass(&mut self, keys: &[ProjectKey]) -> bool {
-        let mut ids: Vec<ProjectEventId> = self
-            .projects
-            .iter()
-            .flat_map(|p| &p.events)
-            .chain(&self.settings.local_experts)
-            .filter_map(expert_of)
+        let srcs: Vec<(ProjectEventId, ProjectEvent)> = self
+            .spread_experts()
+            .into_iter()
+            .filter_map(|x| Some((x, self.newest_text(x)?.clone())))
             .collect();
-        ids.sort_unstable();
-        ids.dedup();
         let mut wrote = false;
-        for x in ids {
-            let Some(src) = self.newest_text(x).cloned() else {
-                continue;
-            };
-            for key in keys {
-                let Some((in_git, line)) = self.plan(key, x, &src) else {
-                    continue;
-                };
+        for key in keys {
+            let mut tried = Vec::new();
+            while let Some((x, in_git, line)) = self.next_write(key, &srcs, &tried) {
+                tried.push(x);
                 wrote |= if in_git {
                     self.write_git(key, &line)
                 } else {
