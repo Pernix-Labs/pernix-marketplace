@@ -1813,3 +1813,69 @@ fn off_expert_text_stays_out_of_second_repo() {
     assert_eq!(count_id(&core, 0, r.id), 1);
     assert_eq!(count_id(&core, 1, r.id), 1);
 }
+
+/// expert-projects D3, task 5: a local add and a local edit whose `on` mark is this computer's
+/// own copy read as added twice, not as git on.
+#[test]
+fn local_on_edit_reads_added_not_git_on() {
+    use pernix_engine::settings;
+    use pernix_model::{ExpertDef, ExpertMark, ExpertName, RoleAgent};
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let def = || ExpertDef {
+        name: ExpertName::parse("PostgreSQL DBA").unwrap(),
+        description: "Indexes".into(),
+        persona: "You are a DBA.".into(),
+        agent: RoleAgent::builtin(),
+        reason: None,
+    };
+    let add_id = ProjectEventId::from_raw([7; 5]);
+    let add = ProjectEvent {
+        id: add_id,
+        k: parse_idem_key("loc-add").unwrap(),
+        at: env.clock.now(),
+        by: Actor::Human,
+        project: pk("proj"),
+        op: ProjectOp::Expert {
+            expert: None,
+            def: Some(def()),
+            reason: None,
+        },
+        origin: None,
+    };
+    env.tick();
+    let on = ProjectEvent {
+        id: ProjectEventId::from_raw([8; 5]),
+        k: parse_idem_key("loc-on").unwrap(),
+        at: env.clock.now(),
+        by: Actor::Human,
+        project: pk("proj"),
+        op: ProjectOp::Expert {
+            expert: Some(add_id),
+            def: Some(def()),
+            reason: None,
+        },
+        origin: Some(
+            ExpertMark::On {
+                rev: add_id,
+                at: env.clock.now(),
+                by: Actor::Human,
+            }
+            .to_string()
+            .into(),
+        ),
+    };
+    let data = DataDir(env.s.root.join("data"));
+    let mut s = settings::load(&data, Millis(0));
+    settings::push_local(&mut s, vec![add, on]).unwrap();
+    settings::save(&data, &s).unwrap();
+    drop(core);
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    assert_eq!(
+        kinds(&history(&core, "proj")),
+        ["expert-added", "expert-added"]
+    );
+}

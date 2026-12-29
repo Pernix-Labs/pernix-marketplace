@@ -1053,10 +1053,20 @@ impl Core {
                     {
                         x.reason = reason.as_deref().map(Cow::Borrowed);
                     }
+                    // A local line is this computer's own copy: its `on` mark does not come from git.
+                    let local = self
+                        .settings
+                        .local_experts
+                        .iter()
+                        .any(|l| std::ptr::eq(l, *e));
                     match (mark_of(e), expert, def) {
                         (Some(ExpertMark::Off { .. }), _, _) => ProjectEventKind::ExpertGitOff,
-                        (Some(ExpertMark::On { .. }), Some(_), _) => ProjectEventKind::ExpertGitOn,
-                        (_, None, _) => ProjectEventKind::ExpertAdded,
+                        (Some(ExpertMark::On { .. }), Some(_), _) if !local => {
+                            ProjectEventKind::ExpertGitOn
+                        }
+                        (Some(ExpertMark::On { .. }), _, _) | (_, None, _) => {
+                            ProjectEventKind::ExpertAdded
+                        }
                         (_, Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
                         (_, Some(_), None) => ProjectEventKind::ExpertRemoved,
                     }
