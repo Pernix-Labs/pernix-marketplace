@@ -2356,6 +2356,136 @@ fn denied_settings_write_keeps_old_copy_then_next_trigger_follows() {
     );
 }
 
+/// The local copies of project `project` in `<root>/<data>/settings.json`, as JSON lines.
+fn local_lines(env: &Env, data: &str, project: &str) -> Vec<Value> {
+    let s: Value = serde_json::from_str(&settings_text(env, data)).unwrap();
+    s["localExperts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["project"] == project)
+        .cloned()
+        .collect()
+}
+
+/// Rework of task 7: at an equal version the unmarked edit is the source, so the copy carried to
+/// project `third` keeps its `k`, and the marked line with the larger id does not replace it.
+#[test]
+fn unmarked_edit_wins_over_marked_line_of_its_version() {
+    use pernix_model::ExpertMark;
+    let env = Env::new();
+    let main = env.s.repo("a");
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &[]), ("third", &[])]));
+    let t0 = env.clock.now().0;
+    let e = ProjectEventId::from_raw([1; 5]);
+    stored_expert(
+        &env,
+        &core,
+        0,
+        &sync_line(
+            e,
+            "e-k1",
+            t0,
+            "proj",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v1")),
+            None,
+        ),
+    );
+    drop(core);
+    let on = ExpertMark::On {
+        rev: e,
+        at: Millis(t0),
+        by: Actor::Human,
+    }
+    .to_string();
+    local_copies(
+        &env,
+        "data",
+        vec![
+            sync_line(
+                ProjectEventId::from_raw([2; 5]),
+                "mk-1",
+                t0,
+                "other",
+                Some(e),
+                Some(sync_def("PostgreSQL DBA", "persona v1")),
+                Some(on.as_str()),
+            ),
+            sync_line(
+                e,
+                "loc-s",
+                t0 - 10,
+                "third",
+                None,
+                Some(sync_def("PostgreSQL DBA", "persona v0")),
+                None,
+            ),
+        ],
+    );
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &[]), ("third", &[])]));
+    core.sync_experts();
+    let third = local_lines(&env, "data", "third");
+    assert!(
+        third
+            .iter()
+            .any(|l| l["persona"] == "persona v1" && l["k"] == "e-k1"),
+        "{third:?}"
+    );
+}
+
+/// Rework of task 7: a line carried to another project names its expert, so it is an edit
+/// there and not a place choice (an add line with no expert chooses a place).
+#[test]
+fn carried_add_line_names_its_expert() {
+    let env = Env::new();
+    let main = env.s.repo("a");
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &[])]));
+    let t0 = env.clock.now().0;
+    let e = ProjectEventId::from_raw([1; 5]);
+    stored_expert(
+        &env,
+        &core,
+        0,
+        &sync_line(
+            e,
+            "e-k1",
+            t0,
+            "proj",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v1")),
+            None,
+        ),
+    );
+    drop(core);
+    local_copies(
+        &env,
+        "data",
+        vec![sync_line(
+            e,
+            "loc-s",
+            t0 - 10,
+            "other",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v0")),
+            None,
+        )],
+    );
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &[])]));
+    core.sync_experts();
+    let other = local_lines(&env, "data", "other");
+    let carried: Vec<&Value> = other
+        .iter()
+        .filter(|l| l["persona"] == "persona v1")
+        .collect();
+    assert_eq!(carried.len(), 1, "{other:?}");
+    assert_eq!(carried[0]["expert"], e.to_string(), "{other:?}");
+}
+
 /// Permissions of a settings dir: read-only with `on`, as `deny` does for a repo file.
 #[cfg(unix)]
 fn deny_dir(dir: &Path, on: bool) {
