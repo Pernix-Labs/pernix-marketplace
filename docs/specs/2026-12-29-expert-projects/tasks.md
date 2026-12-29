@@ -114,7 +114,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: a line in `localExperts` makes the expert live in `GET /api/experts` of its project, nothing of it in any repo file.
   - Gate: Rust gate, `pernix-engine` (`--lib --test project --test consult --test settings`), `pernix-daemon` (`--test item_experts --test project`).
 
-- [ ] 5 History of git on and git off
+- [x] 5 History of git on and git off
   - Deps: 4
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/project.rs, web/src/api/ProjectEventKind.ts, web/src/project/text.ts, web/src/project/History.tsx, web/src/project/History.test.tsx
   - Agent: claude:claude-haiku-5-5:high
