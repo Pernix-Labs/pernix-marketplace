@@ -162,8 +162,8 @@ fn rows() -> Vec<Row> {
 #[test]
 fn name_meaning_table() {
     for (case, project, global, lines, here, want) in rows() {
-        let pf = fold(project.iter(), &pk());
-        let gf = fold(global.iter(), &gk());
+        let pf = fold(project.iter(), [].iter(), &pk());
+        let gf = fold(global.iter(), [].iter(), &gk());
         let here = parse_machine_name(here).unwrap();
         let got = label(find(NAME, &pf, &gf, &lines, Some(here)));
         assert_eq!(got, want, "{case}");

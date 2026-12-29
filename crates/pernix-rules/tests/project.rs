@@ -5,7 +5,7 @@ mod support;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::ProjectCommand;
 use pernix_model::*;
-use pernix_rules::project::{ExpertMiss, Fold, NAME_TAKEN, Refusal, check, fold};
+use pernix_rules::project::{ExpertMiss, Fold, NAME_TAKEN, Place, Refusal, check, fold};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use support::*;
@@ -68,7 +68,7 @@ fn context(n: u8, at: i64) -> ProjectEvent {
 }
 
 fn folded(evs: &[ProjectEvent]) -> Fold<'_> {
-    fold(evs.iter(), &pk())
+    fold(evs.iter(), [].iter(), &pk())
 }
 
 fn run(f: &Fold<'_>, cmd: &ProjectCommand, actor: &Actor) -> Result<ProjectOp, Refusal> {
@@ -867,4 +867,376 @@ fn experts_who_may_write() {
         reason: None,
     };
     assert_eq!(run(&f, &other, &H), Err(Refusal::BadRequest("agent")));
+}
+
+fn marked(mut e: ProjectEvent, origin: &str) -> ProjectEvent {
+    e.origin = Some(origin.into());
+    e
+}
+
+/// Add line of expert 1. `k` parts two of them (L2).
+fn add(k: &str, at: i64, text: &str) -> ProjectEvent {
+    let mut e = expert(1, at, None, Some(text));
+    e.k = key(k);
+    e
+}
+
+fn edit(n: u8, at: i64, text: &str) -> ProjectEvent {
+    expert(n, at, Some(1), Some(text))
+}
+
+fn rm(n: u8, at: i64) -> ProjectEvent {
+    expert(n, at, Some(1), None)
+}
+
+fn off(n: u8, at: i64, machine: &str) -> ProjectEvent {
+    let machine = text::parse_machine_name(machine).unwrap();
+    marked(rm(n, at), &ExpertMark::Off { machine }.to_string())
+}
+
+/// `e` as a place choice that repeats the text of edit `rev`, made at `at` by the foreman.
+fn on(e: ProjectEvent, rev: u8, at: i64) -> ProjectEvent {
+    let mark = ExpertMark::On {
+        rev: pe(rev),
+        at: Millis(at),
+        by: fm(),
+    };
+    marked(e, &mark.to_string())
+}
+
+/// Place, computers and text of expert 1.
+fn placed(f: &Fold<'_>) -> String {
+    let Some(x) = f.experts.iter().find(|x| x.id() == pe(1)) else {
+        return "none".into();
+    };
+    let place = match &x.place {
+        Place::Git => "git".into(),
+        Place::Local => "local".into(),
+        Place::Removed => "removed".into(),
+        Place::Off { computers } => {
+            let names: Vec<_> = computers.iter().map(|m| m.as_str()).collect();
+            format!("off[{}]", names.join(","))
+        }
+    };
+    assert_eq!(x.live(), matches!(x.place, Place::Git | Place::Local));
+    format!("{place} {}", x.def().map_or("-", |d| d.name.as_str()))
+}
+
+/// Every order of `0..n` (Heap).
+fn orders(n: usize) -> Vec<Vec<usize>> {
+    fn go(k: usize, v: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if k <= 1 {
+            return out.push(v.clone());
+        }
+        for i in 0..k {
+            go(k - 1, v, out);
+            v.swap(if k.is_multiple_of(2) { i } else { 0 }, k - 1);
+        }
+    }
+    let mut out = Vec::new();
+    go(n, &mut (0..n).collect(), &mut out);
+    out
+}
+
+/// (case, repo lines, local lines, expected place and text).
+type PlaceRow = (
+    &'static str,
+    Vec<ProjectEvent>,
+    Vec<ProjectEvent>,
+    &'static str,
+);
+
+fn place_rows() -> Vec<PlaceRow> {
+    // expert-projects D1, evidence A1 to B4: each case adds a line to the one before.
+    let a = [
+        on(add("a", 10, "v1"), 9, 5),
+        rm(2, 20),
+        edit(3, 30, "v2"),
+        on(edit(4, 40, "v2"), 3, 30),
+        edit(5, 50, "v3"),
+        rm(6, 60),
+    ];
+    let b = [
+        add("a", 10, "v1"),
+        off(2, 20, "m-a"),
+        edit(3, 30, "v2"),
+        edit(4, 40, "v3"),
+        on(edit(5, 50, "v3"), 4, 40),
+    ];
+    let v1 = || add("a", 10, "v1");
+    // Text line that a git off at 20 writes to the local store: same id as its `off` line.
+    let kept = |n: u8, at: i64| on(edit(n, at, "v1"), 1, 10);
+    let (off_a, off_b) = (|| off(2, 20, "m-a"), || off(3, 21, "m-b"));
+    vec![
+        ("A1", a[..1].to_vec(), vec![], "git v1"),
+        ("A2", a[..3].to_vec(), vec![], "removed v2"),
+        ("A3", a[..4].to_vec(), vec![], "git v2"),
+        ("A4", a[..5].to_vec(), vec![], "git v3"),
+        ("A5", a.to_vec(), vec![], "removed v3"),
+        ("B1", b[..2].to_vec(), vec![], "off[m-a] v1"),
+        ("B2", b[..3].to_vec(), vec![], "off[m-a] v2"),
+        ("B3", b[..4].to_vec(), vec![], "off[m-a] v3"),
+        ("B4", b.to_vec(), vec![], "git v3"),
+        (
+            "L2: two add lines, the older line has the newer text",
+            vec![on(add("a", 10, "v2"), 9, 6), on(add("b", 20, "v1"), 8, 5)],
+            vec![],
+            "git v2",
+        ),
+        (
+            "L2: a removal between two add lines",
+            vec![v1(), rm(2, 15), on(add("b", 20, "v1"), 1, 10)],
+            vec![],
+            "git v1",
+        ),
+        (
+            "L2: one time, two keys",
+            vec![v1(), add("b", 10, "v2")],
+            vec![],
+            "git v2",
+        ),
+        (
+            "git off here",
+            vec![v1(), off_a()],
+            vec![kept(2, 20)],
+            "local v1",
+        ),
+        (
+            "two blind git offs, first computer",
+            vec![v1(), off_a(), off_b()],
+            vec![kept(2, 20)],
+            "local v1",
+        ),
+        (
+            "two blind git offs, second computer",
+            vec![v1(), off_a(), off_b()],
+            vec![kept(3, 21)],
+            "local v1",
+        ),
+        (
+            "two blind git offs, third computer",
+            vec![v1(), off_a(), off_b()],
+            vec![],
+            "off[m-b,m-a] v1",
+        ),
+        (
+            "off here, on again, off on another computer",
+            vec![
+                v1(),
+                off_a(),
+                on(edit(4, 30, "v1"), 1, 10),
+                off(5, 40, "m-b"),
+            ],
+            vec![kept(2, 20)],
+            "off[m-b] v1",
+        ),
+        (
+            "added here with git off, blind to git on",
+            vec![v1()],
+            vec![add("b", 20, "v1")],
+            "git v1",
+        ),
+        (
+            "the same, then off elsewhere, add here newer than on",
+            vec![v1(), off(3, 30, "m-b")],
+            vec![add("b", 20, "v1")],
+            "local v1",
+        ),
+        (
+            "the same, add here older than on",
+            vec![v1(), off(3, 30, "m-b")],
+            vec![add("b", 5, "v1")],
+            "off[m-b] v1",
+        ),
+        (
+            "git off here, newer blind removal",
+            vec![v1(), off_a(), rm(4, 25)],
+            vec![kept(2, 20)],
+            "removed v1",
+        ),
+        (
+            "git off here, older blind removal",
+            vec![v1(), off_a(), rm(4, 15)],
+            vec![kept(2, 20)],
+            "local v1",
+        ),
+        (
+            "older blind removal, another computer",
+            vec![v1(), off_a(), rm(4, 15)],
+            vec![],
+            "off[m-a] v1",
+        ),
+        (
+            "stop after the local copy was stored",
+            vec![v1()],
+            vec![kept(2, 20)],
+            "git v1",
+        ),
+        (
+            "then another computer switches git off",
+            vec![v1(), off(3, 30, "m-b")],
+            vec![kept(2, 20)],
+            "local v1",
+        ),
+        (
+            "local only, edited",
+            vec![],
+            vec![v1(), edit(2, 20, "v2")],
+            "local v2",
+        ),
+        (
+            "local only, removed, then an edit",
+            vec![],
+            vec![v1(), rm(2, 20), edit(3, 30, "v2")],
+            "removed v2",
+        ),
+        (
+            "local copy removed after git off",
+            vec![v1(), off_a()],
+            vec![kept(2, 20), rm(4, 30)],
+            "removed v1",
+        ),
+        (
+            "local copy removed, then off elsewhere",
+            vec![v1(), off_a(), off(5, 40, "m-b")],
+            vec![kept(2, 20), rm(4, 30)],
+            "off[m-b,m-a] v1",
+        ),
+        (
+            "local copy has its own text",
+            vec![v1(), off_a(), edit(5, 40, "v3")],
+            vec![kept(2, 20), edit(4, 30, "v2")],
+            "local v2",
+        ),
+        (
+            "copy in git has its own text",
+            vec![v1(), off_a(), on(edit(5, 40, "v2"), 4, 30)],
+            vec![kept(2, 20), edit(6, 50, "v9")],
+            "git v2",
+        ),
+        (
+            "blind on and off at one time: the higher id",
+            vec![v1(), on(edit(2, 20, "v1"), 1, 10), off(3, 20, "m-b")],
+            vec![],
+            "off[m-b] v1",
+        ),
+        (
+            "the same, ids swapped",
+            vec![v1(), off(2, 20, "m-b"), on(edit(3, 20, "v1"), 1, 10)],
+            vec![],
+            "git v1",
+        ),
+        (
+            "blind edits at one time: the higher id",
+            vec![v1(), edit(2, 20, "v2"), edit(3, 20, "v3")],
+            vec![],
+            "git v3",
+        ),
+        (
+            "a newer place choice does not make its text newer",
+            vec![v1(), edit(2, 30, "v2"), on(edit(3, 50, "v1"), 1, 10)],
+            vec![],
+            "git v2",
+        ),
+        (
+            "bad origin on an add",
+            vec![marked(v1(), "plan.md:7-41")],
+            vec![],
+            "git v1",
+        ),
+        (
+            "bad on mark is a plain edit",
+            vec![
+                v1(),
+                rm(2, 20),
+                marked(edit(3, 30, "v2"), r#"{"place":"on"}"#),
+            ],
+            vec![],
+            "removed v2",
+        ),
+        (
+            "bad off mark is a plain removal",
+            vec![v1(), marked(rm(2, 20), r#"{"place":"off"}"#)],
+            vec![],
+            "removed v1",
+        ),
+        (
+            "marks that do not fit the line",
+            vec![
+                v1(),
+                marked(edit(2, 20, "v2"), r#"{"place":"off","machine":"m-a"}"#),
+                on(rm(3, 30), 1, 10),
+            ],
+            vec![],
+            "removed v2",
+        ),
+        (
+            "removal without its add",
+            vec![rm(2, 20)],
+            vec![],
+            "removed -",
+        ),
+        ("off without its add", vec![off_a()], vec![], "off[m-a] -"),
+        (
+            "edit without its add",
+            vec![edit(2, 20, "v2")],
+            vec![],
+            "none",
+        ),
+    ]
+}
+
+/// expert-projects D2: place and text of each line set, the same in every order.
+#[test]
+fn expert_place_and_text_table() {
+    for (case, repo, local, want) in place_rows() {
+        let lines: Vec<_> = repo
+            .iter()
+            .map(|e| (e, false))
+            .chain(local.iter().map(|e| (e, true)))
+            .collect();
+        assert!(lines.len() <= 6, "{case}");
+        let first = fold(repo.iter(), local.iter(), &pk());
+        for order in orders(lines.len()) {
+            let of = |store: bool| {
+                let picked = order.iter().map(|&i| lines[i]);
+                picked.filter(move |l| l.1 == store).map(|l| l.0)
+            };
+            let f = fold(of(false), of(true), &pk());
+            assert_eq!(placed(&f), want, "{case} {order:?}");
+            assert_eq!(f, first, "{case} {order:?}");
+        }
+    }
+}
+
+/// expert-projects D2: version, author and time of a marked text, and what local events add.
+#[test]
+fn expert_text_version_and_local_events() {
+    let repo = [add("a", 10, "v1"), off(2, 20, "m-a"), rm(7, 5)];
+    let local = [
+        on(edit(2, 20, "v2"), 9, 8),
+        edit(4, 30, "v3"),
+        ruling(5, 40, 40),
+    ];
+    let f = fold(repo.iter(), local.iter(), &pk());
+    let x = &f.experts[0];
+    assert_eq!((x.rev(), x.changed()), (pe(4), (H, Millis(30))));
+    assert!(x.text_in_repo());
+    let name = |rev| f.expert_rev(pe(1), rev).map(|d| d.name.as_str());
+    assert_eq!(name(pe(1)), Some("v1"));
+    assert_eq!(name(pe(9)), Some("v2"), "the version a mark names");
+    assert_eq!(name(pe(4)), Some("v3"));
+    assert_eq!(name(pe(2)), None, "id of a place choice is no version");
+    assert_eq!(f.expert_rev(pe(3), pe(4)), None, "another expert");
+    // One row for the two lines of the git off, the repo's one. No ruling from local events.
+    let ids: Vec<_> = f.history.iter().map(|e| (e.id, e.at.0)).collect();
+    assert_eq!(ids, [(pe(4), 30), (pe(2), 20), (pe(1), 10), (pe(7), 5)]);
+    assert!(f.history[1].origin.as_deref().unwrap().contains("off"));
+    assert!(f.rulings.is_empty());
+
+    let f = fold(repo.iter(), local[..1].iter(), &pk());
+    assert_eq!(f.experts[0].rev(), pe(9));
+    assert_eq!(f.experts[0].changed(), (fm(), Millis(8)));
+    let f = fold([].iter(), local.iter(), &pk());
+    assert!(!f.experts[0].text_in_repo());
 }

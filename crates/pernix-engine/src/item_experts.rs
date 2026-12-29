@@ -503,7 +503,11 @@ pub(crate) fn missing_in(
     if lines.is_empty() {
         return Vec::new();
     }
-    let f = pernix_rules::project::fold(projects.iter().flat_map(|p| &p.events), &item.project);
+    let f = pernix_rules::project::fold(
+        projects.iter().flat_map(|p| &p.events),
+        std::iter::empty(),
+        &item.project,
+    );
     let g = global_fold(global);
     // Without consultations every required row reads as not answered: none here, none at all.
     if missing(item, &view(item, &lines, &[], &f, &g).assigned).is_empty() {
@@ -568,7 +572,7 @@ impl Core {
         consults: &[ConsultLine],
     ) -> ItemExperts {
         let events = self.projects.iter().flat_map(|p| &p.events);
-        let f = pernix_rules::project::fold(events, &item.project);
+        let f = pernix_rules::project::fold(events, std::iter::empty(), &item.project);
         let global = global_fold(&self.settings.experts);
         view(item, lines, consults, &f, &global)
     }
@@ -610,7 +614,7 @@ impl Core {
         let (slot, item, mut lines, consults) = self.experts_of(id)?;
         let raw = fold(&lines);
         let events = self.projects.iter().flat_map(|p| &p.events);
-        let f = pernix_rules::project::fold(events, &item.project);
+        let f = pernix_rules::project::fold(events, std::iter::empty(), &item.project);
         let global = global_fold(&self.settings.experts);
         let stand = stand_ins(row_ids(&raw), &f, &global);
         let rows = shown(&raw, &stand);

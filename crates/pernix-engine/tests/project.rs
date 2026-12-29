@@ -1707,7 +1707,7 @@ fn global_experts_add_edit_remove_survive_reopen() {
     ));
     let s = settings::load(&DataDir(env.s.root.join("data")), Millis(0));
     let key = settings::global_key();
-    let fold = pernix_rules::project::fold(s.experts.iter(), &key);
+    let fold = pernix_rules::project::fold(s.experts.iter(), std::iter::empty(), &key);
     let live: Vec<_> = fold.live_experts().collect();
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].id(), dba.id);

@@ -50,12 +50,12 @@ pub fn all<'a>(
         if let Some(d) = x.def() {
             shown.insert(d.name.as_str().to_lowercase());
         }
-        out.push(Found::Project(*x));
+        out.push(Found::Project(x.clone()));
     }
     for x in global.live_experts() {
         let Some(d) = x.def() else { continue };
         if shown.insert(d.name.as_str().to_lowercase()) {
-            out.push(Found::Global(*x));
+            out.push(Found::Global(x.clone()));
         }
     }
     // The latest line of each name elsewhere, in order of first line.
@@ -108,12 +108,12 @@ pub fn find<'a>(
     here: Option<MachineName>,
 ) -> Result<Found<'a>, ExpertMiss> {
     match project.expert(name) {
-        Ok(x) => return Ok(Found::Project(*x)),
+        Ok(x) => return Ok(Found::Project(x.clone())),
         Err(ExpertMiss::Ambiguous) => return Err(ExpertMiss::Ambiguous),
         Err(ExpertMiss::Missing) => {}
     }
     match global.expert(name) {
-        Ok(x) => return Ok(Found::Global(*x)),
+        Ok(x) => return Ok(Found::Global(x.clone())),
         Err(ExpertMiss::Ambiguous) => return Err(ExpertMiss::Ambiguous),
         Err(ExpertMiss::Missing) => {}
     }
