@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T15:56:52Z
-updatedAt: 2026-12-29T16:19:47Z
-approvedAt: 2026-12-29T16:19:47Z
+updatedAt: 2026-12-29T18:45:26Z
+approvedAt: 2026-12-29T18:45:26Z
 ---
 
 <!--
@@ -23,10 +23,11 @@ Item it_885cf49669. An agent stopped in the middle of a design on 2026-12-29 at 
 - **Active item**: status Specifying, In Progress, Code Review, QA or PR. All item types.
 - **Coordinator**: agent of the item's open assignment.
 - **Helper**: a worker of a run the coordinator coordinates, an agent started with `pernix role start`, or an expert with an open question of the item. One level: helpers of helpers are not seen (F6).
-- **Quiet**: active item with a coordinator, neither coordinator nor any helper works (R2), and no excuse holds (R3).
+- **Quiet**: active item with a coordinator, neither coordinator nor any helper works (R2), and no excuse holds (R3). Inner term: the board says "Inactive for" (R10.2).
 - **Stopped by a dependency**: an open dependency really stops the item's next step (R3.8). The Blocked label alone does not mean this (F16).
 - **Foreman step**: anything that raises `waiting-foreman` on an active item today (F3), a merged item that is not Done, a Spike with an accepted report that is not Done, or a running wait for the foreman (R5.7).
 - **Board change**: a new history line of the item, except lines Pernix writes for a wake-up, a wait, the early end of a wait (R5.13) or a flag. A thread post counts.
+- **Explanation**: the agent's own words for who or what a wait is for (R5.1).
 - **Waits in a row**: waits of one item with no board change between recording one and recording the next. It does not matter how the earlier wait ended, or whom each wait is for.
 - **Counted time**: time in which the computer was awake and Pernix could read Orca (R3.5). Every limit in minutes or hours below is counted time. Clock times are only: the end time of a recorded wait and, after a restart of Pernix, the two ages in R3.7.
 - **Home computer**: the computer named in the item's newest assignment, open or ended (R12.1).
@@ -48,7 +49,7 @@ Checked at `aef9a6a56`.
 - **F10.** An upload resets its own doc only. Doc order: requirements, design, test-cases, tasks. (`crates/pernix-rules/src/docs.rs:109`, `crates/pernix-model/src/docs.rs:14`)
 - **F11.** An open agent question raises `waiting-human`, until the human posts or the thread is resolved. A question has no link to a doc. (`crates/pernix-rules/src/flags.rs:103`, `crates/pernix-rules/src/threads.rs:229`)
 - **F12.** An item holds one flag per kind. Several red reasons share one place. (`crates/pernix-model/src/flag.rs:110`)
-- **F13.** The board entry carries `statusSince`, but no time of the last change. (`web/src/api/BoardEntry.ts:22`)
+- **F13.** Dropped: only R10.3 needed it.
 - **F14.** CI and conflicts are read for a linked PR from In Progress through PR. (`crates/pernix-rules/src/table.rs:743`)
 - **F15.** Orca's `state` was right for Claude, Codex and OpenCode. Codex and OpenCode show `done` while a background command runs. Antigravity `done` is unproven. A message starts a Codex turn, but Codex can not read the mail. (it_885cf49669 `at_5197776475`, a report, not code)
 - **F16.** Blocked is raised by status, not by what is left to do. An open "until implement" dependency raises it for the whole of Specifying, an open "until merge" one from In Progress through PR. "Until start" raises it in Draft and Planned only. (`crates/pernix-rules/src/flags.rs:67`, `crates/pernix-rules/src/flags.rs:235`)
@@ -79,7 +80,7 @@ Checked at `aef9a6a56`.
 1. WHEN an item has been quiet for 15 minutes THEN Pernix SHALL wake the coordinator once.
 2. The wake-up SHALL start a turn in an idle agent that can be woken, and SHALL name the item, its status and the open step.
 3. The open step SHALL come from the item's own data. Examples: the doc to write or submit, the doc decision to give (R7), the review or QA run to start, the merge to request.
-4. IF the item is still quiet 15 minutes after the wake-up THEN Pernix SHALL raise a red flag "Nobody is working on this" and send the foreman one message that names item, status and open step.
+4. IF the item is still quiet 15 minutes after the wake-up THEN Pernix SHALL raise a red flag "Agent stopped" and send the foreman one message that names item, status and open step.
 5. IF the woken agent works and stops again, and R1.9 allows no new wake-up, THEN Pernix SHALL send no second wake-up, and the red flag SHALL come 15 minutes after it stopped again.
 6. WHEN the coordinator or a helper works again, or an excuse in R3 or R5 starts, THEN the red flag SHALL go away by itself.
 7. WHILE a foreman step is open THEN Pernix SHALL not wake the coordinator for quiet. R6 holds instead.
@@ -117,7 +118,7 @@ Checked at `aef9a6a56`.
 
 ### Requirement 4: No agent at all (rule 5)
 
-1. WHEN an active item has had no open assignment for 5 minutes THEN Pernix SHALL raise a red flag "No agent on this item".
+1. WHEN an active item has had no open assignment for 5 minutes THEN Pernix SHALL raise a red flag "No agent".
 2. The flag SHALL stay until a new agent starts, the item leaves the active statuses, or an excuse of R3.1 starts.
 3. WHEN a terminal closes THEN the foreman SHALL get today's message at once (F8). The flag SHALL send no further message.
 4. A recorded wait (R5) or pending CI SHALL not hide this flag.
@@ -137,7 +138,7 @@ Checked at `aef9a6a56`.
 10. WHEN a second wait in a row is recorded THEN Pernix SHALL accept it and send the foreman one message that names the item, who or what is waited for, and until when. Further waits in the same row SHALL send no message. After a board change a new row starts.
 11. Dropped: rare case, high cost (K1). Each wait for `foreman` is a foreman step of its own, and its age starts at zero (R5.7).
 12. The coordinator manual SHALL say: when you ask the foreman and end your turn, record a wait for `foreman`. Pernix does not read Orca questions.
-13. WHEN a wait ends early (R5.8) THEN Pernix SHALL write one history line that names why: a later turn of the coordinator, or a new coordinator. The line is no board change: "last change" and a used wake-up stay as they are. The ended wait SHALL not come back after a restart.
+13. WHEN a wait ends early (R5.8) THEN Pernix SHALL write one history line that names why: a later turn of the coordinator, or a new coordinator. The line is no board change: a used wake-up stays used. The ended wait SHALL not come back after a restart.
 
 ### Requirement 6: The foreman is late (rule 4)
 
@@ -189,23 +190,30 @@ Checked at `aef9a6a56`.
 |---|---|
 | Coordinator or helper works | As today, no new label |
 | Quiet for less than 5 minutes | As today, no new label |
-| Quiet for 5 minutes or more, no red flag yet | Grey "Quiet for 20 min", with the real number of minutes |
-| Red flag of R1 | Red "Nobody is working on this" |
-| Wait for something else runs, nobody works | "Waits until 15:00: load test", in the viewer's local time |
+| Quiet for 5 minutes or more, no red flag yet | Grey "Inactive for 20m", with the real time |
+| Red flag of R1 | Red "Agent stopped", with what happened (R10.9) |
+| Wait for something else runs, nobody works | "Waits until 15:00" with an "i" icon (R10.8), in the viewer's local time. The explanation, such as "load test", stands behind the icon only. The CLI prints it in the line |
 | Foreman step open, under 30 minutes | "Waiting on foreman", as today |
 | Foreman step open, from 30 minutes | "Waiting on foreman" in red |
-| Wait for `foreman` runs | The two rows above, by its age (R5.7). No "Waits until" on the card. Item page and CLI also say that the coordinator asked, and until when it waits |
-| Red flag of R4 | Red "No agent on this item" |
-| Human has to act | "Waiting on you", no quiet label |
+| Wait for `foreman` runs | The two rows above, by its age (R5.7). No "Waits until". Item page and CLI also say that the coordinator asked, and until when it waits (R10.10) |
+| Red flag of R4 | Red "No agent" |
+| Human has to act | "Waiting on you", no "Inactive for" |
 | Blocked, and stopped by the dependency (R3.8) | "Blocked" as today, no label of R1, R4 or R6 |
 | Blocked, but work can go on (R3.9) | "Blocked" as today, and beside it the label of the row above that holds |
 
-2. "Quiet for" SHALL show from 5 minutes. The number SHALL count from the start of quiet time, so the first label is "Quiet for 5 min".
-3. The card SHALL show the time since the last board change, as "last change 2h ago". It SHALL raise no alarm.
+2. "Inactive for" SHALL show from 5 minutes. The time SHALL count from the start of quiet time, so the first label is "Inactive for 5m". It SHALL be written with "m" and "h", as in the other labels. CLI and messages SHALL use the same words as the board for every label of R10.1.
+3. Dropped: the human removed "last change x ago" (P1). It shows on no card, no item page and not in the CLI. No new field carries the time to the web app or CLI unless something else reads it.
 4. IF another red reason holds at the same time THEN the item page and the CLI SHALL still show the R1 or R4 reason (F12).
-5. State SHALL reach a screen reader in words, not by colour only.
-6. `pernix item show`, `pernix item list` and their `--json` SHALL carry every state of R10.1, the time of R10.3 and open decisions of R7 (charter K14).
+5. State SHALL reach a screen reader in words, not by colour only. The "i" icon SHALL have a name, and the text of its tooltip SHALL be read out.
+6. `pernix item show`, `pernix item list` and their `--json` SHALL carry every state of R10.1, the explanation of a running wait as text, and open decisions of R7 (charter K14).
 7. Text SHALL name no internal switch or state (project ruling).
+8. WHEN the viewer hovers, focuses, clicks or taps the "i" icon of "Waits until" THEN a tooltip SHALL show the explanation, on the card and on the item page. Limits:
+   - The text is full, wrapped and plain.
+   - A click or tap on the icon of a card SHALL not open the item.
+   - On the phone the target SHALL be 44 px, and the card SHALL not get taller by it.
+   - It SHALL use the popover or tooltip component that exists.
+9. WHILE "Agent stopped" shows THEN its tooltip or the item page, and the CLI, SHALL say what happened: woken without result, or never woken because the agent can not be woken, such as Codex (R9.1).
+10. The item page SHALL not repeat a label as a sentence. A sentence SHALL only give a fact that the label does not hold, preferably in the tooltip of that label. No fact SHALL show twice.
 
 ### Requirement 11: Worked examples
 
@@ -224,7 +232,7 @@ Each SHALL hold as a test with an injected clock.
 | 12:05 | Still quiet | One wake-up to the coordinator | R1.1 |
 | 12:20 | Still quiet | Red, message to the foreman | R1.4 |
 
-2. **Crash at night.** 22:00 terminal closes: foreman message (R4.3). 22:05: red "No agent on this item" until a new agent starts (R4.1, R4.2).
+2. **Crash at night.** 22:00 terminal closes: foreman message (R4.3). 22:05: red "No agent" until a new agent starts (R4.1, R4.2).
 3. **Forgotten merge.** 13:20 CI pending: no alarm (R3.2). 14:00 green and approved, merge permitted, not requested: quiet time starts at zero (R3.3). 14:15: coordinator woken, step "request the merge" (R1.1, R1.3). 14:30: red (R1.4).
 4. **Blocked, but work can go on.** Spec item in Specifying with an open "until implement" dependency. Requirements approved, design not written yet.
 
@@ -232,9 +240,9 @@ Each SHALL hold as a test with an injected clock.
 |---|---|---|---|
 | 10:00 | Agent writes the design | "Blocked" only | R2.1, R10.1 |
 | 10:20 | Agent stops in the middle | "Blocked" only, quiet time starts | R2.2, R3.9 |
-| 10:25 | Still quiet | "Blocked" and "Quiet for 5 min" | R10.2 |
+| 10:25 | Still quiet | "Blocked" and "Inactive for 5m" | R10.2 |
 | 10:35 | Still quiet | One wake-up to the coordinator, step "write the design" | R1.1, R1.3 |
-| 10:50 | Still quiet | "Blocked" and red "Nobody is working on this", message to the foreman | R1.4 |
+| 10:50 | Still quiet | "Blocked" and red "Agent stopped", message to the foreman | R1.4 |
 
    Later on the same item:
 
@@ -253,13 +261,14 @@ Only the computer that started an agent judges it. An agent that this computer c
 3. WHILE another computer is the item's home computer THEN this one SHALL not end the assignment because it can not see the agent (F18). A command of an agent or the human can end it on any computer, as today.
 4. The home computer SHALL judge by R1 to R9 as if it were the only one. A board change that comes from another computer SHALL count as a board change.
 5. IF the newest assignment names no computer (older records) THEN every computer SHALL judge the item, and end the assignment, as today. IF the item has no assignment THEN every computer SHALL judge it.
-6. A computer that does not judge the item SHALL still show what the item itself says: status, "Waiting on foreman" without red for its age, "Waiting on you", "Blocked" and "last change". It SHALL show no "Quiet for" and no "Waits until".
+6. A computer that does not judge the item SHALL still show what the item itself says: status, "Waiting on foreman" without red for its age, "Waiting on you" and "Blocked". It SHALL show no "Inactive for" and no "Waits until".
 
 ## Constraints
 
 - **Gate for the design:** after these requirements the human sees pictures of the new board states, before the design is approved and before anything is built. No approval of the design before he has answered in a thread.
   - Views: list card, item page, phone. Each in light and dark.
-  - States: agent woken ("Quiet for 20 min"), agent waits with reason and end, red "Nobody is working on this", foreman late, no agent, waiting on you, "last change x ago", and Blocked beside "Quiet for 20 min" (R3.9).
+  - States: agent woken ("Inactive for 20m"), agent waits ("Waits until 15:00" with the "i" icon, explanation closed and open), red "Agent stopped" with what happened (R10.9), foreman late, red "No agent", waiting on you, and Blocked beside "Inactive for 20m" (R3.9).
+  - He answered the first pictures on 2026-12-29 (P1 to P3). He gets new pictures: board dark and light, phone, item page dark, one tooltip open on a card and one on the phone. No fact shows twice, and the gate stays closed until he has answered those.
   - Pictures and the draft post go to the foreman first.
 - The design says which text the card shows when several red reasons hold (F12).
 - The rules use item data and Orca's agent state only. Never language, build tool or UI of a project.
@@ -298,14 +307,14 @@ By the foreman, 2026-12-29.
 - **Q9.** Orca questions are not read. A wait for `foreman` keeps rule 4 running. One command. R5.1, R5.7, R5.12.
 - **R7.6.** Confirmed with three limits, in R7.6.
 - **Change request 1.** Blocked excuses only when the dependency stops the next step: else the item that stood still would never raise an alarm. R3.1, R3.8, R3.9.
-- **Change request 2.** "Quiet for" from 5 minutes: a label that comes and goes teaches people to ignore it. R10.2.
+- **Change request 2.** "Inactive for" from 5 minutes: a label that comes and goes teaches people to ignore it. R10.2.
 
 Revision after the first design draft:
 
 - **K1.** Dropped, each wait for the foreman starts at zero: rare case, high cost. R5.11, R6.7, R10.1.
 - **K2.** Timers start at zero after a restart, no file: costs at most 30 minutes once, what must survive is in the history. R3.7.
 - **K3.** Kept: a later turn ends the wait. R5.8.
-- **H1.** An early end writes one history line with the reason. No board change, resets neither "last change" nor the one wake-up. R5.13, R1.9.
+- **H1.** An early end writes one history line with the reason. No board change, does not reset the one wake-up. R5.13, R1.9.
 - **H2.** After a restart the CI excuse counts from the stored CI time. R3.7.
 - **H3.** After a restart a foreman step is red at once if its wake-up line is at least 15 minutes old. R3.7.
 - **H4.** "Red at once" needs a message after the last board change and after the last wait end. R3.7.
@@ -313,9 +322,24 @@ Revision after the first design draft:
 - **C1.** The assignment names the computer, by the name experts use. Only that computer judges the item or ends the assignment for a gone agent. R12.
 - **C2.** Costs of two computers: accepted limit.
 
+By the human, 2026-12-29, answer to the pictures (th_66c7c94103):
+
+- **P1.** "Remove the "Last change x ago" from all cards", item page too. Newer than the item text line "The card only shows the time since the last change", so it goes before it. "Board change" stays as a term for the wake-up rules. R10.3, R10.6, R5.13, R12.6.
+- **P2.** "Quiet for 20m" is now "Inactive for 20m". R10.1, R10.2.
+- **P3.** "Waits until 15:00" gets an "i" icon. Hovering or clicking it shows the agent's explanation. R10.1, R10.5, R10.6, R10.8.
+
+By the foreman, 2026-12-29, details of that answer:
+
+- **P4.** "Last change" leaves the CLI too. No new field for the time of the last change if nothing else reads it. R10.3.
+- **P5.** One version of the wait label, without the reason, so no card gets taller. R10.8.
+- **P6.** The red labels say "Agent stopped" (R1) and "No agent" (R4): the human found the old names too similar. The item text has the old names. R1.4, R4.1, R10.1.
+- **P7.** "Agent stopped" says what happened: woken without result, or never woken. R10.9.
+- **P8.** A label at the top is enough, no second sentence (human, ms_1d6ef71f78). it_d8bcb6dc79 redesigns the top section after this item. R10.10.
+
 ## Changelog
 
 - 2026-12-29: first draft.
 - 2026-12-29: foreman rulings Q1 to Q9 and R7.6 folded in, early end of a wait added, picture gate named in full, open questions closed.
 - 2026-12-29: change requests 1 (Blocked) and 2 ("Quiet for" from 5 minutes) applied, worked example 4 added.
 - 2026-12-29: revision after the first design draft: K1 dropped, restart starts timers at zero (K2), early end of a wait in the history (H1), Requirement 12 for two computers, F18 to F20 added.
+- 2026-12-29: answer of the human to the pictures: "last change" dropped (R10.3), "Inactive for 20m" (R10.2), "i" icon with the explanation (R10.8), red labels "Agent stopped" and "No agent" (R1.4, R4.1), what happened (R10.9), no repeated sentence (R10.10).
