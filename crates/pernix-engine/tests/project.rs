@@ -1879,3 +1879,487 @@ fn local_on_edit_reads_added_not_git_on() {
         ["expert-added", "expert-added"]
     );
 }
+
+// ---- one expert in several projects: sync (expert-projects D4, task 7) ----
+
+fn sync_def(name: &str, persona: &str) -> pernix_model::ExpertDef {
+    pernix_model::ExpertDef {
+        name: pernix_model::ExpertName::parse(name).unwrap(),
+        description: "Indexes".into(),
+        persona: persona.into(),
+        agent: pernix_model::RoleAgent::builtin(),
+        reason: None,
+    }
+}
+
+fn sync_add(name: &str, persona: &str) -> ProjectCommand {
+    ProjectCommand::AddExpert {
+        name: name.into(),
+        description: "Indexes".into(),
+        instructions: persona.into(),
+        agent: None,
+        reason: None,
+    }
+}
+
+fn sync_edit(expert: ProjectEventId, persona: &str) -> ProjectCommand {
+    ProjectCommand::EditExpert {
+        expert,
+        name: None,
+        description: None,
+        instructions: Some(persona.into()),
+        agent: None,
+        reason: None,
+    }
+}
+
+/// A stored expert line, as another computer or an older build wrote it.
+fn sync_line(
+    id: ProjectEventId,
+    k: &str,
+    at: i64,
+    project: &str,
+    expert: Option<ProjectEventId>,
+    def: Option<pernix_model::ExpertDef>,
+    origin: Option<&str>,
+) -> ProjectEvent {
+    ProjectEvent {
+        id,
+        k: parse_idem_key(k).unwrap(),
+        at: Millis(at),
+        by: Actor::Human,
+        project: pk(project),
+        op: ProjectOp::Expert {
+            expert,
+            def,
+            reason: None,
+        },
+        origin: origin.map(Into::into),
+    }
+}
+
+/// Appends `ev` to slot `ix`'s experts file and commits it, as a fetch brings a line.
+fn stored_expert(env: &Env, core: &Core, ix: usize, ev: &ProjectEvent) {
+    let line = serde_json::to_string(&pernix_store::expert_to_json(ev).unwrap()).unwrap();
+    let f = expert_file(core, ix);
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    let mut out = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&f)
+        .unwrap();
+    writeln!(out, "{line}").unwrap();
+    drop(out);
+    let data = core.slots()[ix]
+        .repo
+        .as_ref()
+        .unwrap()
+        .data_dir()
+        .to_path_buf();
+    env.s.ok(&data, &["add", "-A"]);
+    env.s.ok(&data, &["commit", "-q", "-m", "expert line"]);
+}
+
+/// Stores `evs` as this computer's local copies in `<root>/<data>`; open cores must be dropped.
+fn local_copies(env: &Env, data: &str, evs: Vec<ProjectEvent>) {
+    use pernix_engine::settings;
+    let data = DataDir(env.s.root.join(data));
+    let mut s = settings::load(&data, Millis(0));
+    settings::push_local(&mut s, evs).unwrap();
+    settings::save(&data, &s).unwrap();
+}
+
+/// The settings file text of `<root>/<data>`: local copies are read from it.
+fn settings_text(env: &Env, data: &str) -> String {
+    std::fs::read_to_string(env.s.root.join(data).join("settings.json")).unwrap()
+}
+
+/// Two clones of one remote, login alice, repo `pernix` in project `proj`; B also knows
+/// project `other`, which has no repo on B (its copies are local there).
+fn sync_clones(env: &Env) -> (Core, Core, PathBuf, PathBuf) {
+    let bare = env.s.bare("remote.git");
+    let ma = env.s.repo("a");
+    env.s
+        .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    let mb = env.s.clone(&bare, "b");
+    let mut a = env.core(&[("pernix", &ma)], "data-a", "alice");
+    let mut b = env.core(&[("pernix", &mb)], "data-b", "alice");
+    assert!(a.set_push("pernix", true).unwrap());
+    a.observe_projects(&snap(&[("proj", &["pernix"]), ("other", &[])]));
+    b.observe_projects(&snap(&[("proj", &["pernix"]), ("other", &[])]));
+    (a, b, ma, mb)
+}
+
+/// R1.2, R7.2, R7.3: an edit that arrives by git reaches the git copy and this computer's local
+/// copy of another project; a second pass writes nothing.
+#[test]
+fn edit_by_git_reaches_git_and_local_copy() {
+    let env = Env::new();
+    let (mut a, mut b, _, mb) = sync_clones(&env);
+    let t_add = env.clock.now().0;
+    let x = write(
+        &mut a,
+        "proj",
+        "x1",
+        sync_add("PostgreSQL DBA", "persona v1"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    sync(&env, &mut a, &mut b);
+    drop(b);
+    local_copies(
+        &env,
+        "data-b",
+        vec![sync_line(
+            x.id,
+            "loc-x",
+            t_add,
+            "other",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v1")),
+            None,
+        )],
+    );
+    let mut b = env.core(&[("pernix", &mb)], "data-b", "alice");
+    b.observe_projects(&snap(&[("proj", &["pernix"]), ("other", &[])]));
+    assert!(!settings_text(&env, "data-b").contains("persona v2"));
+    write(
+        &mut a,
+        "proj",
+        "x2",
+        sync_edit(x.id, "persona v2"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    env.tick();
+    sync(&env, &mut a, &mut b);
+    assert_eq!(
+        expert_lines(&b, 0)
+            .iter()
+            .filter(|l| l.contains("persona v2"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        settings_text(&env, "data-b").matches("persona v2").count(),
+        1
+    );
+    let before = (settings_text(&env, "data-b"), expert_lines(&b, 0));
+    b.sync_experts();
+    assert_eq!((settings_text(&env, "data-b"), expert_lines(&b, 0)), before);
+}
+
+/// R8.3, R8.4: an edit that takes a name held by another live expert of the local copy's project
+/// waits; when that expert is removed the name is free and the copy follows.
+#[test]
+fn taken_name_waits_then_follows_when_freed() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    let t0 = env.clock.now().0;
+    let x = write(
+        &mut core,
+        "proj",
+        "x1",
+        sync_add("Old", "persona v1"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    let y = ProjectEventId::from_raw([21; 5]);
+    drop(core);
+    let core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    stored_expert(
+        &env,
+        &core,
+        1,
+        &sync_line(
+            y,
+            "y-add",
+            t0,
+            "other",
+            None,
+            Some(sync_def("New", "persona y")),
+            None,
+        ),
+    );
+    drop(core);
+    local_copies(
+        &env,
+        "data",
+        vec![sync_line(
+            x.id,
+            "loc-x",
+            t0,
+            "other",
+            None,
+            Some(sync_def("Old", "persona v1")),
+            None,
+        )],
+    );
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    write(
+        &mut core,
+        "proj",
+        "x2",
+        ProjectCommand::EditExpert {
+            expert: x.id,
+            name: Some("New".into()),
+            description: None,
+            instructions: Some("persona v2".into()),
+            agent: None,
+            reason: None,
+        },
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    drop(core);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    assert!(
+        !settings_text(&env, "data").contains("persona v2"),
+        "name taken"
+    );
+    drop(core);
+    stored_expert(
+        &env,
+        &env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice"),
+        1,
+        &sync_line(
+            ProjectEventId::from_raw([22; 5]),
+            "y-rm",
+            t0 + 5,
+            "other",
+            Some(y),
+            None,
+            None,
+        ),
+    );
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    assert!(
+        settings_text(&env, "data").contains("persona v2"),
+        "name freed"
+    );
+}
+
+/// R7.2: a removal stays in its project; the copy in another project is not removed, and no
+/// removal line is written there.
+#[test]
+fn removal_stays_in_its_project() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    let t0 = env.clock.now().0;
+    let x = write(
+        &mut core,
+        "proj",
+        "x1",
+        sync_add("PostgreSQL DBA", "persona v1"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    stored_expert(
+        &env,
+        &core,
+        1,
+        &sync_line(
+            x.id,
+            "x1",
+            t0,
+            "other",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v1")),
+            None,
+        ),
+    );
+    drop(core);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    write(
+        &mut core,
+        "proj",
+        "x2",
+        ProjectCommand::RmExpert {
+            expert: x.id,
+            reason: None,
+        },
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    drop(core);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
+    assert_eq!(
+        expert_lines(&core, 1).len(),
+        1,
+        "{:?}",
+        expert_lines(&core, 1)
+    );
+    assert_eq!(
+        expert_lines(&core, 0).len(),
+        2,
+        "{:?}",
+        expert_lines(&core, 0)
+    );
+    assert!(
+        expert_lines(&core, 0)
+            .last()
+            .is_some_and(|l| !l.contains("persona v1")),
+        "{:?}",
+        expert_lines(&core, 0)
+    );
+}
+
+/// expert-projects D4, R2.5, R6.9: after git off, an unaware edit reaches the local copy; place
+/// stays local and no line is written to the repo.
+#[test]
+fn unaware_edit_after_git_off_reaches_local_copy_place_stays_local() {
+    let env = Env::new();
+    let main = env.s.repo("a");
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let t0 = env.clock.now().0;
+    let x = write(
+        &mut core,
+        "proj",
+        "x1",
+        sync_add("PostgreSQL DBA", "persona v1"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    let off = sync_line(
+        ProjectEventId::from_raw([9; 5]),
+        "off-1",
+        t0 + 10,
+        "proj",
+        Some(x.id),
+        None,
+        Some(r#"{"place":"off","machine":"m-7f3a"}"#),
+    );
+    stored_expert(&env, &core, 0, &off);
+    drop(core);
+    local_copies(
+        &env,
+        "data",
+        vec![sync_line(
+            x.id,
+            "loc-x",
+            t0 + 5,
+            "proj",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v1")),
+            None,
+        )],
+    );
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let edit = sync_line(
+        ProjectEventId::from_raw([10; 5]),
+        "unaware",
+        t0 + 20,
+        "proj",
+        Some(x.id),
+        Some(sync_def("PostgreSQL DBA", "persona v2")),
+        None,
+    );
+    stored_expert(&env, &core, 0, &edit);
+    drop(core);
+    let mut core = env.core(&[("ra", &main)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    assert!(settings_text(&env, "data").contains("persona v2"));
+    assert_eq!(
+        expert_lines(&core, 0).len(),
+        3,
+        "{:?}",
+        expert_lines(&core, 0)
+    );
+    assert!(
+        !expert_lines(&core, 0)
+            .iter()
+            .any(|l| l.contains(r#""place":"on""#))
+    );
+}
+
+/// R7.6: while the settings write is denied, the old local copy is served; the next trigger with
+/// writing allowed brings the new text.
+#[cfg(unix)]
+#[test]
+fn denied_settings_write_keeps_old_copy_then_next_trigger_follows() {
+    let env = Env::new();
+    let (mut a, mut b, _, mb) = sync_clones(&env);
+    let t_add = env.clock.now().0;
+    let x = write(
+        &mut a,
+        "proj",
+        "x1",
+        sync_add("PostgreSQL DBA", "persona v1"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    sync(&env, &mut a, &mut b);
+    drop(b);
+    local_copies(
+        &env,
+        "data-b",
+        vec![sync_line(
+            x.id,
+            "loc-x",
+            t_add,
+            "other",
+            None,
+            Some(sync_def("PostgreSQL DBA", "persona v1")),
+            None,
+        )],
+    );
+    let mut b = env.core(&[("pernix", &mb)], "data-b", "alice");
+    b.observe_projects(&snap(&[("proj", &["pernix"]), ("other", &[])]));
+    write(
+        &mut a,
+        "proj",
+        "x2",
+        sync_edit(x.id, "persona v2"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    deny_dir(&env.s.root.join("data-b"), true);
+    env.tick();
+    sync(&env, &mut a, &mut b);
+    deny_dir(&env.s.root.join("data-b"), false);
+    assert_eq!(
+        expert_lines(&b, 0)
+            .iter()
+            .filter(|l| l.contains("persona v2"))
+            .count(),
+        1
+    );
+    assert!(
+        !settings_text(&env, "data-b").contains("persona v2"),
+        "old copy served"
+    );
+    b.observe_projects(&snap(&[("proj", &["pernix"]), ("other", &[])]));
+    assert!(
+        settings_text(&env, "data-b").contains("persona v2"),
+        "next trigger"
+    );
+}
+
+/// Permissions of a settings dir: read-only with `on`, as `deny` does for a repo file.
+#[cfg(unix)]
+fn deny_dir(dir: &Path, on: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = if on { 0o500 } else { 0o755 };
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+}

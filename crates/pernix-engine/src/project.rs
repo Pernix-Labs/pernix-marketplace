@@ -34,7 +34,7 @@ const TRIES: usize = 4;
 /// idempotency key or time differs (expert-projects D12, L2).
 type LineKey = (ProjectKey, ProjectEventId, IdemKey, Millis);
 
-fn line_key(e: &ProjectEvent) -> LineKey {
+pub(crate) fn line_key(e: &ProjectEvent) -> LineKey {
     (e.project, e.id, e.k, e.at)
 }
 
@@ -501,10 +501,11 @@ impl Core {
             let members = self.members(&k);
             self.repair(&k, &members);
         }
+        self.sync_experts();
     }
 
     /// Open, writable, readable repos Orca maps to `key` (D1, D16).
-    fn members(&self, key: &ProjectKey) -> Vec<usize> {
+    pub(crate) fn members(&self, key: &ProjectKey) -> Vec<usize> {
         (0..self.repos.len())
             .filter(|&i| {
                 let s = &self.repos[i];
@@ -605,7 +606,7 @@ impl Core {
 
     /// One store append; the events join the slot's memory on success. A failure is logged
     /// and reported on the slot like a failed item write (D5 step 4, R5.7).
-    fn append_to(
+    pub(crate) fn append_to(
         &mut self,
         m: usize,
         evs: Vec<ProjectEvent>,
