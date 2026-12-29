@@ -25,7 +25,7 @@ use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
 use crate::events::store_code;
-use crate::settings;
+use crate::{expert_sync, settings};
 
 /// `IdCollision` retries with fresh entropy, as for items.
 const TRIES: usize = 4;
@@ -571,15 +571,20 @@ impl Core {
     }
 
     /// Appends each repo event of `key` a member lacks, unchanged, in one append per member
-    /// (presence by line key, D5). An expert whose place here is local or off keeps its text out
-    /// of the repos (expert-projects D4, R2.5); its lines without text still go to each member.
+    /// (presence by line key, D5). An expert whose place here is local or off, or who is held
+    /// (expert-projects D4), keeps its text out of the repos (R2.5); its lines without text still
+    /// go to each member.
     fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
         let now = self.cfg.clock.now();
-        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
+        let core = &*self;
+        let fold = rules::fold(all(&core.projects), core.settings.local_experts.iter(), key);
         let kept_here: HashSet<ProjectEventId> = fold
             .experts
             .iter()
-            .filter(|x| matches!(x.place, rules::Place::Local | rules::Place::Off { .. }))
+            .filter(|x| {
+                matches!(x.place, rules::Place::Local | rules::Place::Off { .. })
+                    || expert_sync::held(core, key, x.id())
+            })
             .map(|x| x.id())
             .collect();
         let hidden = |e: &ProjectEvent| match &e.op {

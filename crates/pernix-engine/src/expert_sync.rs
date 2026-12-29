@@ -9,7 +9,7 @@ use pernix_model::{
 use pernix_rules::project::{self as rules, ExpertMiss, Fold, Place, expert_def};
 
 use crate::core::Core;
-use crate::project::{line_key, project_of};
+use crate::project::line_key;
 use crate::settings;
 
 /// The expert a line is about.
@@ -59,6 +59,46 @@ fn carried(src: &ProjectEvent, key: ProjectKey, x: ProjectEventId) -> ProjectEve
             line
         }
     }
+}
+
+/// A place line: add, `on`, `off` or removal line (expert-projects D2), not a plain edit.
+fn is_place(e: &ProjectEvent) -> bool {
+    match &e.op {
+        ProjectOp::Expert { expert, def, .. } => {
+            mark_of(e).is_some() || def.is_none() || expert.is_none()
+        }
+        _ => false,
+    }
+}
+
+/// Order of lines, as the fold sorts them.
+fn order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
+    (e.at, e.id, e.k.as_str())
+}
+
+/// Expert `x` is held in project `key` (expert-projects D4, R2.5): not all repos of the project
+/// can be read, and this computer's newest place line of `x` is newer than the newest one seen
+/// in the repos. A project with one repo is never held: no other repo would get the text.
+pub(crate) fn held(core: &Core, key: &ProjectKey, x: ProjectEventId) -> bool {
+    let place = |e: &&ProjectEvent| e.project == *key && expert_of(e) == Some(x) && is_place(e);
+    let Some(own) = core
+        .settings
+        .local_experts
+        .iter()
+        .filter(place)
+        .map(order)
+        .max()
+    else {
+        return false;
+    };
+    let seen = core
+        .projects
+        .iter()
+        .flat_map(|p| &p.events)
+        .filter(place)
+        .map(order)
+        .max();
+    core.repos_of(key).len() > 1 && !core.all_readable(key) && seen.is_none_or(|s| own > s)
 }
 
 impl Core {
@@ -124,15 +164,32 @@ impl Core {
             .collect()
     }
 
-    /// Every name of the project can be read: no repo of it is closed or unreadable (R5.3).
-    fn names_readable(&self, key: &ProjectKey) -> bool {
-        self.repos
+    /// The slot of each repo Orca lists for `key`, None when it has no slot. A folder never had
+    /// lines, so it is not a repo here (expert-projects D4).
+    fn repos_of(&self, key: &ProjectKey) -> Vec<Option<usize>> {
+        self.orca_projects
+            .projects
+            .rows
             .iter()
-            .enumerate()
-            .filter(|(_, s)| project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()))
-            .all(|(i, s)| {
-                s.repo.is_some() && self.projects.get(i).is_some_and(|p| p.unreadable.is_none())
-            })
+            .filter(|p| *p.name == *key.as_str())
+            .flat_map(|p| p.repo_ids.iter())
+            .filter_map(
+                |id| match self.repos.iter().position(|s| *s.orca_id == **id) {
+                    Some(i) if self.repos[i].folder => None,
+                    slot => Some(slot),
+                },
+            )
+            .collect()
+    }
+
+    /// Every repo of `key` can be read: open, with readable project data. A repo without a slot
+    /// can't (expert-projects D4, condition 1). Names and holds both use it (R5.3).
+    pub(crate) fn all_readable(&self, key: &ProjectKey) -> bool {
+        self.repos_of(key).iter().all(|slot| {
+            matches!(slot, Some(i)
+                if self.repos[*i].repo.is_some()
+                    && self.projects.get(*i).is_some_and(|p| p.unreadable.is_none()))
+        })
     }
 
     /// The line that brings `src` to the copy of `x` in `key`, with whether that copy is in
@@ -146,11 +203,15 @@ impl Core {
         src: &ProjectEvent,
     ) -> Option<(bool, ProjectEvent)> {
         let copy = fold.live_experts().find(|c| c.id() == x)?;
+        // A copy in git gets no text while its expert is held (R2.5).
+        if matches!(copy.place, Place::Git) && held(self, key, x) {
+            return None;
+        }
         if expert_def(copy.def_ev).is_some() && version(copy.def_ev) >= version(src) {
             return None;
         }
         let name = expert_def(src)?.name.as_str();
-        let free = if self.names_readable(key) {
+        let free = if self.all_readable(key) {
             match fold.expert(name) {
                 Ok(hit) => hit.id() == x,
                 Err(ExpertMiss::Missing) => true,

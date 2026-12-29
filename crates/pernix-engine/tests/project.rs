@@ -96,6 +96,19 @@ impl Env {
 
     /// Core over `repos` (orca id, main path), data dir `<root>/<data>`, each bound to `login`.
     fn core(&self, repos: &[(&str, &Path)], data: &str, login: &str) -> Core {
+        let core = self.core_some_closed(repos, data, login);
+        for i in 0..repos.len() {
+            assert!(
+                core.slots()[i].repo.is_some(),
+                "{:?}",
+                core.slots()[i].state
+            );
+        }
+        core
+    }
+
+    /// As `core`, but a slot whose checkout is gone (its path does not exist) may stay closed.
+    fn core_some_closed(&self, repos: &[(&str, &Path)], data: &str, login: &str) -> Core {
         let roots: Vec<Root> = repos
             .iter()
             .map(|(id, main)| Root {
@@ -108,18 +121,14 @@ impl Env {
             .collect();
         let mut core = Core::open(self.config(&self.s.root.join(data)), &roots, 7);
         for (i, (id, _)) in repos.iter().enumerate() {
-            if core.slots()[i].state == RepoState::NeedsLogin {
+            let s = &core.slots()[i];
+            if s.state == RepoState::NeedsLogin && s.path.exists() {
                 core.bind_login(id, login, None).unwrap();
             }
             // First fetches run inline, as `pernix-net` would (fetch-off-core-lock).
             for (job, key) in core.first_jobs() {
                 core.fold_first(&key, job.run(), self.clock.now());
             }
-            assert!(
-                core.slots()[i].repo.is_some(),
-                "{:?}",
-                core.slots()[i].state
-            );
         }
         core
     }
@@ -2492,4 +2501,158 @@ fn deny_dir(dir: &Path, on: bool) {
     use std::os::unix::fs::PermissionsExt as _;
     let mode = if on { 0o500 } else { 0o755 };
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Rework of task 7 (expert-projects D4, R2.5): while a repo of `proj` can't be read, the text
+/// of an expert held there stays out of the repos that can. Run 1: the closed repo `ra` has this
+/// computer's `off` line. Run 2: no `off` line, and `ra` has a broken line, so it is unreadable.
+#[test]
+fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
+    use pernix_model::ExpertMark;
+    for off_line in [true, false] {
+        let env = Env::new();
+        let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("c"));
+        let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+        core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+        let t_add = env.clock.now();
+        let x = h(&mut core, "x1", sync_add("PostgreSQL DBA", "persona v1")).id;
+        h(&mut core, "y1", sync_add("Redis Ops", "persona y"));
+        env.tick();
+        // This computer's own copy: an `on` line of v1 (the add line's edit), then an edit v2.
+        let here = ProjectEventId::from_raw([8; 5]);
+        let here_at = env.clock.now();
+        let mark = ExpertMark::On {
+            rev: x,
+            at: t_add,
+            by: Actor::Human,
+        }
+        .to_string();
+        if off_line {
+            // The same id, key and time as the local line: the `off` line of `ra`.
+            let off = sync_line(
+                here,
+                "here-1",
+                here_at.0,
+                "proj",
+                Some(x),
+                None,
+                Some(r#"{"place":"off","machine":"m-7f3a"}"#),
+            );
+            stored_expert(&env, &core, 0, &off);
+        } else {
+            let f = expert_file(&core, 0);
+            let mut out = std::fs::OpenOptions::new().append(true).open(&f).unwrap();
+            writeln!(out, "{{not json}}").unwrap();
+            drop(out);
+            let data = core.slots()[0]
+                .repo
+                .as_ref()
+                .unwrap()
+                .data_dir()
+                .to_path_buf();
+            env.s.ok(&data, &["add", "-A"]);
+            env.s
+                .ok(&data, &["commit", "-q", "-m", "broken expert line"]);
+        }
+        env.tick();
+        let edit = ProjectEventId::from_raw([9; 5]);
+        let edit_at = env.clock.now();
+        drop(core);
+        local_copies(
+            &env,
+            "data",
+            vec![
+                sync_line(
+                    here,
+                    "here-1",
+                    here_at.0,
+                    "proj",
+                    Some(x),
+                    Some(sync_def("PostgreSQL DBA", "persona v1")),
+                    Some(&mark),
+                ),
+                sync_line(
+                    edit,
+                    "edit-2",
+                    edit_at.0,
+                    "proj",
+                    Some(x),
+                    Some(sync_def("PostgreSQL DBA", "persona v2")),
+                    None,
+                ),
+            ],
+        );
+        // Restart with `ra` closed (run 1) or unreadable (run 2); `rc` joins `proj` after it.
+        let moved = env.s.root.join("a-moved");
+        if off_line {
+            std::fs::rename(&ma, &moved).unwrap();
+        }
+        let mut core =
+            env.core_some_closed(&[("ra", &ma), ("rb", &mb), ("rc", &mc)], "data", "alice");
+        core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+        core.observe_projects(&snap(&[("proj", &["ra", "rb", "rc"])]));
+        let rows = |core: &Core, ix: usize, needle: &str| {
+            expert_lines(core, ix)
+                .iter()
+                .filter(|l| l.contains(needle))
+                .count()
+        };
+        // `ra` can't be read: `rb` keeps v1 and gets no v2, `rc` gets no text of X.
+        assert_eq!(rows(&core, 1, "persona v2"), 0, "off_line={off_line}: rb");
+        assert_eq!(rows(&core, 2, "persona v1"), 0, "off_line={off_line}: rc");
+        assert_eq!(
+            rows(&core, 2, "persona y"),
+            1,
+            "off_line={off_line}: rc has Y"
+        );
+        let r = h(&mut core, "r1", ruling("both"));
+        assert_eq!(r.held, 2, "off_line={off_line}");
+        assert_eq!(count_id(&core, 1, r.id), 1);
+        assert_eq!(count_id(&core, 2, r.id), 1);
+        // `ra` is readable again: its repair, then the core opened again.
+        if !off_line {
+            let f = expert_file(&core, 0);
+            let text = std::fs::read_to_string(&f).unwrap();
+            let kept: Vec<&str> = text.lines().filter(|l| *l != "{not json}").collect();
+            std::fs::write(&f, kept.join("\n") + "\n").unwrap();
+            let data = core.slots()[0]
+                .repo
+                .as_ref()
+                .unwrap()
+                .data_dir()
+                .to_path_buf();
+            env.s.ok(&data, &["add", "-A"]);
+            env.s
+                .ok(&data, &["commit", "-q", "-m", "repaired expert line"]);
+        }
+        drop(core);
+        if off_line {
+            std::fs::rename(&moved, &ma).unwrap();
+        }
+        let mut core = env.core(&[("ra", &ma), ("rb", &mb), ("rc", &mc)], "data", "alice");
+        core.observe_projects(&snap(&[("proj", &["ra", "rb", "rc"])]));
+        if off_line {
+            // No repo has v2. `rb` and `rc` get the `off` line, and `rc` no text of X.
+            for ix in 0..3 {
+                assert_eq!(
+                    rows(&core, ix, "persona v2"),
+                    0,
+                    "off_line={off_line}: {ix}"
+                );
+            }
+            let needle = format!(r#""id":"{here}""#);
+            assert_eq!(rows(&core, 1, &needle), 1, "rb gets the off line");
+            assert_eq!(rows(&core, 2, &needle), 1, "rc gets the off line");
+            assert_eq!(rows(&core, 2, "persona v1"), 0, "rc: no text of X");
+        } else {
+            // All three repos have v2 at once.
+            for ix in 0..3 {
+                assert_eq!(
+                    rows(&core, ix, "persona v2"),
+                    1,
+                    "off_line={off_line}: {ix}"
+                );
+            }
+        }
+    }
 }
