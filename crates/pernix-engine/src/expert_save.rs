@@ -135,10 +135,18 @@ struct Prior {
     places: Vec<Found>,
     /// Every project with a line of the save.
     projects: Vec<ProjectKey>,
+    /// Projects without a place line of the save where somebody chose a place after its first
+    /// line: the save makes no choice there any more.
+    later: Vec<ProjectKey>,
 }
 
 fn conflict() -> CoreError {
     CoreError::Rule(RuleError::IdempotencyConflict)
+}
+
+/// `e` is a place line of `x` in `key`.
+fn places_in(e: &ProjectEvent, key: &ProjectKey, x: ProjectEventId) -> bool {
+    e.project == *key && expert_of(e) == Some(x) && is_place(e)
 }
 
 /// The text a line gets, and the edit it comes from: the mark of a place line names it.
@@ -385,7 +393,10 @@ impl Core {
                             !places.any(|f| f.line.project == c.project)
                         };
                         for c in copies.iter().filter(done) {
-                            plan.row(c.project, c.removal(), c.git);
+                            let later =
+                                prior.as_ref().is_some_and(|p| p.later.contains(&c.project));
+                            let act = if later { Act::Keep } else { c.removal() };
+                            plan.row(c.project, act, c.git);
                         }
                         plan.rows
                             .sort_by(|a, b| a.project.as_str().cmp(b.project.as_str()));
@@ -625,6 +636,17 @@ impl Core {
             if places.iter().all(|f| f.line.project != e.project) {
                 let was = self.newest_place(&e.project, x);
                 let left = was.is_some_and(|p| expert_def(p).is_some() && order(p) < order(e));
+                // The `on` line can have arrived after the save. A held copy, whose git off can
+                // look like an add, has an older local place line (D4). A removal after a local
+                // line with text was the removal of that local copy.
+                let own = self.settings.local_experts.iter();
+                let own = own.filter(|p| places_in(p, &e.project, x) && order(p) < order(e));
+                let own = own.max_by_key(|p| order(p));
+                let left = left
+                    && match expert_def(e) {
+                        Some(_) => own.is_some(),
+                        None => own.is_none_or(|p| expert_def(p).is_none()),
+                    };
                 places.push(Found {
                     line: e.clone(),
                     in_repo,
@@ -632,10 +654,18 @@ impl Core {
                 });
             }
         }
+        let oldest = lines.iter().map(|(e, _)| order(e)).min();
+        let later = all(&self.projects).chain(&self.settings.local_experts);
+        let later = later
+            .filter(|e| places_in(e, &e.project, x) && Some(order(e)) > oldest)
+            .map(|e| e.project)
+            .filter(|p| places.iter().all(|f| f.line.project != *p))
+            .collect();
         Ok(Some(Prior {
             x,
             edit: edit.map(version),
             places,
+            later,
             projects: lines.iter().map(|(e, _)| e.project).collect(),
         }))
     }
@@ -643,7 +673,7 @@ impl Core {
     /// The newest place line of `x` in the repos of `key`.
     fn newest_place(&self, key: &ProjectKey, x: ProjectEventId) -> Option<&ProjectEvent> {
         all(&self.projects)
-            .filter(|e| e.project == *key && expert_of(e) == Some(x) && is_place(e))
+            .filter(|e| places_in(e, key, x))
             .max_by_key(|e| order(e))
     }
 
@@ -747,7 +777,27 @@ impl Core {
                 continue;
             }
             let copy = copies.iter().find(|c| c.project == *project);
+            let later = prior.filter(|p| p.later.contains(project));
+            let leaves = matches!(
+                change,
+                ProjectChange::Remove { .. } | ProjectChange::Git { git: false, .. }
+            );
+            // The missing edit must not go to a repo this save wanted to leave (R12.8).
+            if later.is_some_and(|p| edit && p.edit.is_none())
+                && leaves
+                && copy.is_some_and(|c| c.git)
+            {
+                return Err(conflict());
+            }
             let act = match (change, copy) {
+                (_, Some(c)) if later.is_some() => c.unplaced(edit),
+                // The first try edited a copy there that somebody removed since.
+                (ProjectChange::Add { .. } | ProjectChange::Git { .. }, None)
+                    if prior.is_some_and(|p| p.projects.contains(project)) =>
+                {
+                    Act::Edit
+                }
+                (_, None) if later.is_some() => Act::Keep,
                 (ProjectChange::Add { git, .. }, None) => {
                     if git.unwrap_or(DEFAULT_GIT) {
                         Act::AddGit
@@ -765,12 +815,6 @@ impl Core {
                 }
                 (ProjectChange::Git { git: true, .. }, Some(c)) if c.held || !c.git => Act::GitOn,
                 (ProjectChange::Git { git: false, .. }, Some(c)) if c.git => Act::GitOff,
-                // The first try edited a copy there that somebody removed since.
-                (ProjectChange::Git { .. }, None)
-                    if prior.is_some_and(|p| p.projects.contains(project)) =>
-                {
-                    Act::Edit
-                }
                 (ProjectChange::Git { .. }, None) => {
                     plan.not_in.push(*project);
                     continue;
