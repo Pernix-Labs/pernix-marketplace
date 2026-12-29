@@ -414,6 +414,8 @@ pub enum CoreError {
     NoWatch,
     /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
     NoEntry(&'static str),
+    /// A refused expert save: its code and each project's reason (expert-projects D6).
+    ExpertSave(wire::ExpertSaveRefusal),
 }
 
 pub struct Core {

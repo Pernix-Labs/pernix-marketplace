@@ -288,7 +288,7 @@ fn refused(
         && let Some(text) = dag_text(id, r)
     {
         let _ = writeln!(err, "{}: {text}", out::name(&e.kind));
-        return exit::code(e.kind);
+        return exit::of_error(&e);
     }
     out::refusal(err, body, Shape::Applied).unwrap_or_else(|l| {
         let _ = writeln!(err, "internal: undecodable error body from pernixd");
