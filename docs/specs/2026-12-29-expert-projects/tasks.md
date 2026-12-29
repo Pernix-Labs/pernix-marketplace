@@ -97,7 +97,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: reload gives the same lines in the same order.
   - Gate: Rust gate, `pernix-engine` (`--lib --test settings`).
 
-- [ ] 4 Local lines in every read, repair that carries no hidden text
+- [x] 4 Local lines in every read, repair that carries no hidden text
   - Deps: 1, 3
   - Files: crates/pernix-engine/src/project.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-engine/tests/project.rs
   - Agent: claude:claude-haiku-5-5:high
