@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-29T19:17:26Z
+updatedAt: 2026-12-29T20:45:34Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -159,7 +159,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: second run of `sync_experts` writes nothing.
   - Gate: Rust gate, `pernix-engine` (`--lib --test project --test settings`), `pernix-daemon` (`--test project --test events --test sync`).
 
-- [ ] 8 Types of a save, refusals and reason codes
+- [x] 8 Types of a save, refusals and reason codes
   - Deps: 7
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/ts.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/project.rs, crates/pernix-api/src/errors.rs, web/src/api/ExpertSave.ts, web/src/api/ProjectChange.ts, web/src/api/ExpertSaved.ts, web/src/api/ProjectSaved.ts, web/src/api/Did.ts, web/src/api/SaveCode.ts, web/src/api/ExpertReason.ts, web/src/api/ReasonView.ts, web/src/api/ExpertSaveRefusal.ts, web/src/api/ErrorKind.ts, web/src/api/index.ts, crates/pernix-rules/src/project.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/src/out.rs
   - Agent: claude:claude-haiku-5-5:high
