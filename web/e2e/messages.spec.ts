@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { board, message, question } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
-import { expect, test } from "./test";
+import { boxes, expect, test } from "./test";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "New item" });
 const text = (page: Page) => dialog(page).getByRole("textbox", { name: "Message" });
@@ -82,6 +82,8 @@ test("the message grows with its text, also set by code or a new width, up to th
   const fits = () => t.evaluate((e: HTMLTextAreaElement) => e.scrollHeight <= e.clientHeight);
   const min = await height();
   await t.fill(lines(200));
+  // The field grows in the next frame: measure the dialog once it has.
+  await expect.poll(height).toBeGreaterThan(min);
   const box = await dialog(page).boundingBox();
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0);
   expect(await fits()).toBe(false);
@@ -123,14 +125,21 @@ test("Create manually sits left of Submit in one row, touch-sized on a phone als
   }
   fake.down(true);
   await expect(dialog(page).getByText("Reconnect to send.")).toBeVisible();
-  const link = await dialog(page).getByRole("link", { name: "Create manually" }).boundingBox();
-  const submit = await dialog(page).getByRole("button", { name: "Submit" }).boundingBox();
-  if (!link || !submit) throw new Error("no footer row");
-  expect(link.x + link.width).toBeLessThan(submit.x);
-  expect(link.y + link.height / 2).toBeCloseTo(submit.y + submit.height / 2, 0);
-  if (!isMobile) return;
-  expect(Math.min(link.height, submit.height)).toBeGreaterThanOrEqual(44);
-  expect(submit.x + submit.width).toBeLessThanOrEqual(320);
+  // The dialog follows the window height a moment after it changes: compare both boxes of one moment.
+  await expect
+    .poll(async () => {
+      const [link, submit] = await boxes(
+        dialog(page).getByRole("link", { name: "Create manually" }),
+        dialog(page).getByRole("button", { name: "Submit" }),
+      );
+      return {
+        leftOfSubmit: link.x + link.width < submit.x,
+        oneRow: Math.abs(link.y + link.height / 2 - (submit.y + submit.height / 2)) < 0.5,
+        touchSized: !isMobile || Math.min(link.height, submit.height) >= 44,
+        inside320: !isMobile || submit.x + submit.width <= 320,
+      };
+    })
+    .toEqual({ leftOfSubmit: true, oneRow: true, touchSized: true, inside320: true });
 });
 
 test("only a message with a question shows: its section comes with the question and goes with the answer", async ({

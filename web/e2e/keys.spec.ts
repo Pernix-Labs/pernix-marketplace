@@ -11,6 +11,8 @@ const btn = (page: Page, name: string, b: "Change" | "Reset") =>
 
 /** One real press and release at the button's centre as it stands before the press (TC5 step 5). */
 async function press(page: Page, name: string, b: "Change" | "Reset") {
+  // Parts of Settings above the shortcuts land late and push them down: read the box once all have landed.
+  await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(0);
   const box = await btn(page, name, b).boundingBox();
   if (!box) throw new Error(`${name} ${b} has no box`);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
