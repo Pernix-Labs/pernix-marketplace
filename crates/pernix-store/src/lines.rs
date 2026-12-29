@@ -1507,6 +1507,8 @@ struct AssignLine<'a> {
     pause: Option<PauseDto<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fate: Option<FateDto<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    m: O<'a>,
     w: S<'a>,
 }
 
@@ -1538,6 +1540,7 @@ pub(crate) fn write_assignment(
             WorktreeFate::Removed => FateDto::Removed,
             WorktreeFate::Kept(why) => FateDto::Kept(b(why)),
         }),
+        m: r.machine.as_ref().map(|m| b(m.as_str())),
         w: t(w),
     };
     line(&x, out)
@@ -1570,6 +1573,7 @@ pub(crate) fn read_assignment(l: &[u8], actors: &mut ActorTable) -> R<(Assignmen
             FateDto::Removed => Ok(WorktreeFate::Removed),
             FateDto::Kept(why) => why.text(check_reason).map(WorktreeFate::Kept),
         })?,
+        machine: opt(x.m, |m| m.val(parse_machine_name))?,
         worktree: x.wt.text(check_worktree_path)?,
     };
     Ok((r, x.w.time()?))

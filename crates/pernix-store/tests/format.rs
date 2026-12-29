@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use pernix_model::text::{
-    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
-    parse_project_key, parse_repo_key, parse_task_id,
+    parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_machine_name,
+    parse_model_name, parse_project_key, parse_repo_key, parse_task_id,
 };
 use pernix_model::*;
 use pernix_store::testing::{Persisted, load_dir, save_dir};
@@ -252,6 +252,7 @@ fn first() -> Item {
                     note: Some("brb\n".into()),
                 }),
                 worktree_fate: None,
+                machine: None,
             },
             AssignmentRecord {
                 dispatch: parse_dispatch_id("ctx_aaaaaaaaaaaa").unwrap(),
@@ -267,6 +268,7 @@ fn first() -> Item {
                 last_pushed: None,
                 pause: None,
                 worktree_fate: Some(WorktreeFate::Removed),
+                machine: None,
             },
         ],
         attachments: vec![
@@ -894,4 +896,25 @@ fn state_json_pr_checks_and_run_url() {
         !got.contains("\"checks\"") && !got.contains("\"runUrl\""),
         "{got}"
     );
+}
+
+/// R12.1: a record keeps the computer that started it; the line holds `m` only when it names one.
+#[test]
+fn assignment_machine_is_stored_only_when_named() {
+    let s = Scratch::new();
+    let dir = s.root.join("it");
+    let staging = s.root.join("staging");
+    let mut item = first();
+    item.assignments[0].machine = Some(parse_machine_name("mac-a").unwrap());
+    stage(&staging, &item);
+    fs::create_dir_all(&dir).unwrap();
+    let mut buf = Vec::new();
+    let mut p = Persisted::default();
+    save_dir(&dir, &item, &mut p, &staging, T1, &mut buf, None).unwrap();
+    let lines = fs::read_to_string(dir.join("assignments.jsonl")).unwrap();
+    let named: Vec<&str> = lines.lines().filter(|l| l.contains("\"m\":")).collect();
+    assert_eq!(named.len(), 1, "{lines}");
+    assert!(named[0].contains("\"m\":\"mac-a\""), "{lines}");
+    let (back, _) = load_dir(&dir, &mut buf).unwrap();
+    assert_eq!(back, item);
 }

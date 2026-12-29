@@ -318,6 +318,7 @@ fn record(ended: bool) -> AssignmentRecord {
         last_pushed: Some(sha(2)),
         pause: None,
         worktree_fate: ended.then_some(WorktreeFate::Removed),
+        machine: None,
     }
 }
 

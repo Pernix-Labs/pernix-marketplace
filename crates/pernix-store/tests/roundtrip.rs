@@ -931,6 +931,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                         pause: pause.map(|(at, sha, note)| Pause { at, sha, note }),
                         worktree_fate: fate
                             .map(|f| f.map_or(WorktreeFate::Removed, WorktreeFate::Kept)),
+                        machine: None,
                     },
                 )
                 .collect()

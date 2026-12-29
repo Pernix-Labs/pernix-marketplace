@@ -99,6 +99,7 @@ impl Track {
             ci_stalled: None,
             expert_waiting: None,
             agent_waiting: None,
+            elsewhere: false,
         }
     }
 

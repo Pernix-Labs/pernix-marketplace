@@ -155,6 +155,8 @@ pub struct Observations {
     pub expert_waiting: Option<(ConsultId, Millis)>,
     /// The oldest non-expert wait of the item, since when (D9).
     pub agent_waiting: Option<Millis>,
+    /// The agent runs on another computer: no flag about its silence here (R12.2).
+    pub elsewhere: bool,
 }
 
 /// Assignee terminal state.

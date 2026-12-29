@@ -609,6 +609,7 @@ fn obs(
     item: &Item,
     cs: &crate::consult::Consults,
     waits: &crate::waits::Waits,
+    here: Option<&MachineName>,
 ) -> Observations {
     let o = open_record(item)
         .map(|r| live.obs(&r.dispatch))
@@ -622,6 +623,7 @@ fn obs(
         ci_stalled: ci.stalled_since(item.id),
         expert_waiting: cs.waiting(item.id),
         agent_waiting: waits.agent_waiting(item.id),
+        elsewhere: !item.home(here),
         ..o
     }
 }
@@ -631,9 +633,9 @@ fn open_record(item: &Item) -> Option<&pernix_model::AssignmentRecord> {
     item.assignments.iter().find(|r| r.end.is_none())
 }
 
-/// `item`'s open agent assignment, if any.
-fn open_of(item: &Item) -> Option<Open> {
-    let r = open_record(item)?;
+/// `item`'s open agent assignment, if any. Not when another computer started it (R12.2).
+fn open_of(item: &Item, here: Option<&MachineName>) -> Option<Open> {
+    let r = open_record(item).filter(|_| item.home(here))?;
     let a = item.actors.get(usize::from(r.actor))?;
     Some(Open {
         item: item.id,
@@ -1193,11 +1195,19 @@ impl Core {
             // Unreadable lines watch nothing; `consultations` reports the error.
             let lines = repo.consults(id).unwrap_or_default();
             self.consults.note(&item, machine, &lines);
-            note_open(&mut self.open, &item);
+            note_open(&mut self.open, &item, machine.as_ref());
             let mut d = derive(
                 &item,
                 &board,
-                &obs(e, &self.live, &self.ci, &item, &self.consults, &self.waits),
+                &obs(
+                    e,
+                    &self.live,
+                    &self.ci,
+                    &item,
+                    &self.consults,
+                    &self.waits,
+                    machine.as_ref(),
+                ),
                 self.limit(),
                 now,
             );
@@ -1628,6 +1638,7 @@ impl Core {
         let now = self.cfg.clock.now();
         let before = item.history.len();
         let attached = item.attachments.len();
+        let records = item.assignments.len();
         let (status, counted) = (item.status, counts_toward_cap(&item));
         let mut entropy = [0u8; ENTROPY];
         let mut result = Err(RuleError::IdCollision);
@@ -1678,6 +1689,11 @@ impl Core {
                     .saturating_add(usize::from(applied.count));
             self.write_applied(slot, &item, range, None, true, actor, channel, render, out);
             return Ok(());
+        }
+        // Records this command adds name this computer (R12.1); older records keep theirs.
+        let here = self.repos[slot].machine();
+        for r in item.assignments.iter_mut().skip(records) {
+            r.machine = here;
         }
         if item.status.is_terminal() && !status.is_terminal() {
             self.consult_seal(id);
@@ -1795,6 +1811,12 @@ impl Core {
         (!on_file).then_some((doc, experts))
     }
 
+    /// `pernix.machine` of the repo that holds `id`: the computer this one is for the item (R12).
+    fn here_of(&self, id: ItemId) -> Option<MachineName> {
+        let ix = self.index.index(id)?;
+        self.repos[self.src[usize::from(self.index.source(ix))]].machine()
+    }
+
     /// Derived refresh after a save of `item` (DE4).
     fn after_write(
         &mut self,
@@ -1803,7 +1825,8 @@ impl Core {
         counted: bool,
         now: Millis,
     ) {
-        note_open(&mut self.open, item);
+        let here = self.here_of(item.id);
+        note_open(&mut self.open, item, here.as_ref());
         self.prune_waits(item.id, now);
         self.note_assignees();
         self.note_pause_audience();
@@ -1827,6 +1850,7 @@ impl Core {
                 item,
                 &self.consults,
                 &self.waits,
+                here.as_ref(),
             )
         });
         let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
@@ -4398,6 +4422,7 @@ impl Core {
             &item,
             &self.consults,
             &self.waits,
+            self.here_of(id).as_ref(),
         );
         let board = IndexBoard {
             index: &self.index,
@@ -5340,9 +5365,9 @@ impl Core {
 }
 
 /// Replaces `item`'s row in the open-assignment index.
-fn note_open(open: &mut Vec<Open>, item: &Item) {
+fn note_open(open: &mut Vec<Open>, item: &Item, here: Option<&MachineName>) {
     open.retain(|o| o.item != item.id);
-    open.extend(open_of(item));
+    open.extend(open_of(item, here));
 }
 
 /// Outcome of [`Core::append_start_blocked`].

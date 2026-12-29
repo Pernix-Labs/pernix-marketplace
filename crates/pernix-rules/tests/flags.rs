@@ -3,6 +3,7 @@
 
 mod support;
 
+use pernix_model::text::parse_machine_name;
 use pernix_model::*;
 use pernix_rules::flags;
 use support::*;
@@ -390,6 +391,27 @@ fn attention_from_observations() {
     assert!(run(&item, &board, &quiet()).is_empty());
 }
 
+fn at_with(item: &Item, board: &VecBoard, obs: &Observations, now: i64) -> Option<FlagReason> {
+    flags(item, board, obs, CAP, Millis(now))
+        .get(FlagKind::Attention)
+        .map(|f| f.reason)
+}
+
+/// R12.1, R12.5: the newest record decides; no name or no record leaves the item to every computer.
+#[test]
+fn home_follows_the_newest_record() {
+    let here = parse_machine_name("mac-a").unwrap();
+    let other = parse_machine_name("mac-b").unwrap();
+    let mut item = fixture(ItemType::Task, Status::InProgress);
+    assert!(item.home(Some(&other)), "record without a name");
+    item.assignments[0].machine = Some(here);
+    assert!(item.home(Some(&here)));
+    assert!(!item.home(Some(&other)));
+    assert!(!item.home(None));
+    item.assignments.clear();
+    assert!(item.home(Some(&other)), "no record");
+}
+
 #[test]
 fn no_heartbeat_boundary() {
     let item = fixture(ItemType::Task, Status::InProgress); // assignment started at 10
@@ -412,6 +434,12 @@ fn no_heartbeat_boundary() {
             .get(FlagKind::Attention)
             .is_some()
     );
+    // Another computer runs the agent: no flag about its silence here (R12.2).
+    let away = Observations {
+        elsewhere: true,
+        ..obs
+    };
+    assert_eq!(at_with(&item, &board, &away, 10 + 300_000), None);
     // No open assignment, no flag.
     let pr = fixture(ItemType::Task, Status::Pr);
     assert_eq!(
@@ -449,6 +477,7 @@ fn terminal_item_yields_only_tampered() {
         ci_stalled: Some(Millis(840)),
         expert_waiting: Some((ConsultId::from_raw([1; 5]), Millis(860))),
         agent_waiting: Some(Millis(870)),
+        elsewhere: false,
     };
     let board = VecBoard::of(&[&item]);
     let got: Vec<_> = run(&item, &board, &obs).iter().collect();

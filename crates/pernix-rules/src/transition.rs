@@ -548,6 +548,7 @@ pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) 
                 last_pushed: None,
                 pause: None,
                 worktree_fate: None,
+                machine: None,
             });
             st.push(item, Op::AssignmentStarted { index });
             crate::role_agent::push_once(item, s.once, st);

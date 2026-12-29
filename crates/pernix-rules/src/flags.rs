@@ -213,7 +213,7 @@ pub fn flags<B: Board>(
 
     if let Some(rec) = open_assignment(item).and_then(|i| item.assignments.get(i)) {
         let due = Millis(rec.started.0.saturating_add(HEARTBEAT_GRACE));
-        if now >= due && obs.last_heartbeat.is_none_or(|h| h < rec.started) {
+        if !obs.elsewhere && now >= due && obs.last_heartbeat.is_none_or(|h| h < rec.started) {
             raise(K::Attention, R::NoHeartbeat, due);
         }
         if let Some(p) = &rec.pause {
