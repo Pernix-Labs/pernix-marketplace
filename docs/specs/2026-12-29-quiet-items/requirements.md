@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T15:56:52Z
-updatedAt: 2026-12-29T16:03:35Z
-approvedAt: 2026-12-29T16:03:35Z
+updatedAt: 2026-12-29T16:19:47Z
+approvedAt: 2026-12-29T16:19:47Z
 ---
 
 <!--
@@ -26,9 +26,10 @@ Item it_885cf49669. An agent stopped in the middle of a design on 2026-12-29 at 
 - **Quiet**: active item with a coordinator, neither coordinator nor any helper works (R2), and no excuse holds (R3).
 - **Stopped by a dependency**: an open dependency really stops the item's next step (R3.8). The Blocked label alone does not mean this (F16).
 - **Foreman step**: anything that raises `waiting-foreman` on an active item today (F3), a merged item that is not Done, a Spike with an accepted report that is not Done, or a running wait for the foreman (R5.7).
-- **Board change**: a new history line of the item, except lines Pernix writes for a wake-up, a wait or a flag. A thread post counts.
+- **Board change**: a new history line of the item, except lines Pernix writes for a wake-up, a wait, the early end of a wait (R5.13) or a flag. A thread post counts.
 - **Waits in a row**: waits of one item with no board change between recording one and recording the next. It does not matter how the earlier wait ended, or whom each wait is for.
-- **Counted time**: time in which the computer was awake and Pernix could read Orca (R3.5). Every limit in minutes or hours below is counted time. Only the end time of a recorded wait is a clock time.
+- **Counted time**: time in which the computer was awake and Pernix could read Orca (R3.5). Every limit in minutes or hours below is counted time. Clock times are only: the end time of a recorded wait and, after a restart of Pernix, the two ages in R3.7.
+- **Home computer**: the computer named in the item's newest assignment, open or ended (R12.1).
 - **Red**: the look of today's "Needs attention".
 
 ## Facts
@@ -52,10 +53,13 @@ Checked at `aef9a6a56`.
 - **F15.** Orca's `state` was right for Claude, Codex and OpenCode. Codex and OpenCode show `done` while a background command runs. Antigravity `done` is unproven. A message starts a Codex turn, but Codex can not read the mail. (it_885cf49669 `at_5197776475`, a report, not code)
 - **F16.** Blocked is raised by status, not by what is left to do. An open "until implement" dependency raises it for the whole of Specifying, an open "until merge" one from In Progress through PR. "Until start" raises it in Draft and Planned only. (`crates/pernix-rules/src/flags.rs:67`, `crates/pernix-rules/src/flags.rs:235`)
 - **F17.** "Until implement" stops only the move from Specifying to In Progress, which also needs all required docs approved. "Until merge" stops only the merge. The merge can be requested while that dependency is open. (`crates/pernix-rules/src/table.rs:203`, `crates/pernix-rules/src/deps.rs:250`, `crates/pernix-rules/src/pr.rs:91`)
+- **F18.** Defect: a second computer ends the assignment of an agent that still works. Every open assignment is watched, whichever computer started it. An agent without a terminal and worker in the local Orca counts as gone, and Pernix then ends its assignment. (`crates/pernix-engine/src/core.rs:635`, `crates/pernix-engine/src/liveness.rs:231`, `crates/pernix-engine/src/core.rs:4507`)
+- **F19.** An assignment names no computer. The start line of an expert does, and only that computer watches the expert. The name is the one of the repo clone. (`crates/pernix-model/src/assignment.rs:12`, `crates/pernix-model/src/consult.rs:101`, `crates/pernix-engine/src/consult.rs:214`, `crates/pernix-store/src/repo.rs:452`)
+- **F20.** The item stores when its CI state was last recorded. A new head sets it again. (`crates/pernix-model/src/pr.rs:16`, `crates/pernix-rules/src/pr.rs:220`, `crates/pernix-rules/src/assignment.rs:306`)
 
 ## Goals
 
-- **G1.** No active item stands still for more than 30 counted minutes without a red flag, unless an excuse in R3 or R5 holds. An open dependency is an excuse only when it stops the next step.
+- **G1.** No active item stands still for more than 30 counted minutes without a red flag, unless an excuse in R3 or R5 holds. An open dependency is an excuse only when it stops the next step. Limits: a restart of Pernix (R3.7) and a second computer (R12).
 - **G2.** The agent that has to act is woken first, once.
 - **G3.** The board names who has to act. An outdated doc never waits for approval.
 - **G4.** No agent has to remember anything for G1 to work.
@@ -76,12 +80,12 @@ Checked at `aef9a6a56`.
 2. The wake-up SHALL start a turn in an idle agent that can be woken, and SHALL name the item, its status and the open step.
 3. The open step SHALL come from the item's own data. Examples: the doc to write or submit, the doc decision to give (R7), the review or QA run to start, the merge to request.
 4. IF the item is still quiet 15 minutes after the wake-up THEN Pernix SHALL raise a red flag "Nobody is working on this" and send the foreman one message that names item, status and open step.
-5. IF the woken agent works and stops again without a board change THEN Pernix SHALL send no second wake-up, and the red flag SHALL come 15 minutes after it stopped again.
+5. IF the woken agent works and stops again, and R1.9 allows no new wake-up, THEN Pernix SHALL send no second wake-up, and the red flag SHALL come 15 minutes after it stopped again.
 6. WHEN the coordinator or a helper works again, or an excuse in R3 or R5 starts, THEN the red flag SHALL go away by itself.
 7. WHILE a foreman step is open THEN Pernix SHALL not wake the coordinator for quiet. R6 holds instead.
 8. Limits of 15 and 30 minutes SHALL be the same for all projects. No setting changes them.
-9. WHEN a board change happens or a wait ends (R5.4, R5.8) THEN one new wake-up SHALL be allowed.
-10. IF the red flag comes again without a board change and without an ended wait since the last foreman message of R1.4 THEN Pernix SHALL send no second message.
+9. WHEN a board change happens or a wait reaches its end time (R5.4) THEN one new wake-up SHALL be allowed. A wait that ends early (R5.8) SHALL allow none: a used wake-up stays used, and R1.5 holds.
+10. IF the red flag comes again without a board change and without an ended wait (R5.4, R5.8) since the last foreman message of R1.4 THEN Pernix SHALL send no second message.
 
 ### Requirement 2: Who counts as working
 
@@ -100,7 +104,11 @@ Checked at `aef9a6a56`.
 4. WHEN any other excuse of R3.1 ends THEN quiet time and the age of open foreman steps SHALL start at zero.
 5. Time in which the computer sleeps, Orca is off or Orca can not be read SHALL add nothing to any limit. Time counted before SHALL stay.
 6. IF the project has no CI THEN R3.2 SHALL never hold, and all other rules SHALL work the same.
-7. WHEN Pernix itself restarts THEN used wake-ups, sent foreman messages, waits, red flags and time counted before SHALL stay. Time in which Pernix is off SHALL not count.
+7. WHEN Pernix itself restarts THEN every timer SHALL start at zero: quiet time, age of open foreman steps, and the 5 minutes of R4.1. That costs at most 30 minutes once. For a restart this goes before R3.5 and R4.2. What the history or the item holds SHALL stay:
+   - Used wake-ups, sent foreman messages, waits and ended waits. IF the wake-up of R1.1 is used THEN red SHALL come after 15 minutes of new quiet time.
+   - IF a foreman message of R1.4 stands after the last board change and after the last wait end (R5.4, R5.8), and the item is still quiet, THEN the red flag of R1.4 SHALL show at once, with no new message (R1.10).
+   - IF the wake-up line of R6.1 for a foreman step that is still open is at least 15 minutes old THEN "Waiting on foreman" SHALL be red at once.
+   - The 2 hours of R3.2 SHALL count from the time that the item stores for its CI state (F20). Sleep then counts too, which can cost one early wake-up.
 8. An item SHALL count as stopped by a dependency only in these cases:
    - "Until implement": the item is in Specifying, all its required docs are approved, and no doc decision (R7) is open.
    - "Until merge": the item is in PR, and every other condition for the merge holds, the merge request included.
@@ -127,8 +135,9 @@ Checked at `aef9a6a56`.
 8. WHEN the coordinator starts a later turn than the one that recorded the wait, or a new coordinator starts, THEN the wait SHALL end at once. A prompt answered inside the same turn is no later turn. A helper's turn does not end it. No agent has to clear a wait.
 9. WHEN the coordinator records a new wait THEN it SHALL replace the running one.
 10. WHEN a second wait in a row is recorded THEN Pernix SHALL accept it and send the foreman one message that names the item, who or what is waited for, and until when. Further waits in the same row SHALL send no message. After a board change a new row starts.
-11. IF waits for `foreman` follow in a row THEN they SHALL count as one foreman step: its age is the sum of the time these waits ran, and R6.1 wakes the foreman once for all of them.
+11. Dropped: rare case, high cost (K1). Each wait for `foreman` is a foreman step of its own, and its age starts at zero (R5.7).
 12. The coordinator manual SHALL say: when you ask the foreman and end your turn, record a wait for `foreman`. Pernix does not read Orca questions.
+13. WHEN a wait ends early (R5.8) THEN Pernix SHALL write one history line that names why: a later turn of the coordinator, or a new coordinator. The line is no board change: "last change" and a used wake-up stay as they are. The ended wait SHALL not come back after a restart.
 
 ### Requirement 6: The foreman is late (rule 4)
 
@@ -138,7 +147,7 @@ Checked at `aef9a6a56`.
 4. WHEN an item's PR is merged and the item is not Done THEN closing it SHALL be a foreman step, open since the merge. The same holds for a Spike since its report was accepted.
 5. WHEN the step is done THEN its label SHALL go away, and quiet time of the item SHALL start at zero.
 6. IF no foreman runs THEN Pernix SHALL skip the wake-up. R6.2 SHALL still hold.
-7. For a wait for `foreman` the wake-up SHALL name the step "answer the coordinator". Its age follows R5.11.
+7. For a wait for `foreman` the wake-up SHALL name the step "answer the coordinator". Its age counts from the start of that wait (R5.7).
 
 ### Requirement 7: An outdated doc stops waiting (rule 6)
 
@@ -185,7 +194,7 @@ Checked at `aef9a6a56`.
 | Wait for something else runs, nobody works | "Waits until 15:00: load test", in the viewer's local time |
 | Foreman step open, under 30 minutes | "Waiting on foreman", as today |
 | Foreman step open, from 30 minutes | "Waiting on foreman" in red |
-| Wait for `foreman` runs | The two rows above, by its age (R5.11). No "Waits until" on the card. Item page and CLI also say that the coordinator asked, and until when it waits |
+| Wait for `foreman` runs | The two rows above, by its age (R5.7). No "Waits until" on the card. Item page and CLI also say that the coordinator asked, and until when it waits |
 | Red flag of R4 | Red "No agent on this item" |
 | Human has to act | "Waiting on you", no quiet label |
 | Blocked, and stopped by the dependency (R3.8) | "Blocked" as today, no label of R1, R4 or R6 |
@@ -235,6 +244,17 @@ Each SHALL hold as a test with an injected clock.
 | 15:00 | Dependency is Done | "Blocked" gone, quiet time starts at zero | R3.4 |
 | 15:15 | Nobody moved the item | One wake-up, step "move to In Progress" | R1.1, R1.3 |
 
+### Requirement 12: Two computers on one board
+
+Only the computer that started an agent judges it. An agent that this computer can not see is never "quiet" and never "no agent" here.
+
+1. WHEN an assignment is recorded THEN Pernix SHALL store in it the name of the computer that started the agent. It SHALL be the computer name that experts already use (F19). No second way to name a computer.
+2. WHILE another computer is the item's home computer THEN this one SHALL not judge the item: no quiet time, no wake-up, no foreman message, no red flag of R1 or R4, no late foreman (R6), and no flag or message that the agent is gone or gave no sign of life (F1, F8).
+3. WHILE another computer is the item's home computer THEN this one SHALL not end the assignment because it can not see the agent (F18). A command of an agent or the human can end it on any computer, as today.
+4. The home computer SHALL judge by R1 to R9 as if it were the only one. A board change that comes from another computer SHALL count as a board change.
+5. IF the newest assignment names no computer (older records) THEN every computer SHALL judge the item, and end the assignment, as today. IF the item has no assignment THEN every computer SHALL judge it.
+6. A computer that does not judge the item SHALL still show what the item itself says: status, "Waiting on foreman" without red for its age, "Waiting on you", "Blocked" and "last change". It SHALL show no "Quiet for" and no "Waits until".
+
 ## Constraints
 
 - **Gate for the design:** after these requirements the human sees pictures of the new board states, before the design is approved and before anything is built. No approval of the design before he has answered in a thread.
@@ -245,6 +265,7 @@ Each SHALL hold as a test with an injected clock.
 - The rules use item data and Orca's agent state only. Never language, build tool or UI of a project.
 - No test depends on wall clock, sleeps or fixed timeouts. No more tests than needed (project ruling).
 - Pernix restarts, stops and answers no agent.
+- Later docs: the defect F18 is its own DAG task, first a test that fails on main, then the fix. Two computers get one QA case with two data dirs on one shared repo, if that is possible without a second Mac. If not, the test cases say so.
 - The agent manuals say what to do on a wake-up, how to record a wait (R5.12) and how to answer a decision.
 - Item section "Rules for this repo" binds every task.
 
@@ -258,6 +279,8 @@ Each SHALL hold as a test with an injected clock.
 - Any later coordinator turn ends a wait, also one started by other mail. The agent records the wait again if it still holds.
 - If Orca shows no new turn, for example when an agent stays `working` across two turns, a wait can run to its end time.
 - An agent that posts on the board at every wake-up is woken again each time.
+- With restarts of Pernix more often than every 15 minutes, no wake-up and no red come (H5).
+- Two computers (C2): a foreman on another computer than the agent gets no wake-up line. While the agent's computer is off, the others show no alarm. Assignments from before the update, items without an assignment, and computers with the same name can cause one extra message. A computer renamed while its agent runs can miss an alarm.
 - Usage limits, crashes other than a closed terminal, and lost network were not tested with Orca.
 
 ## Rulings
@@ -271,14 +294,28 @@ By the foreman, 2026-12-29.
 - **Q5.** Red 15 minutes after the woken agent stopped again, one foreman message. R1.5, R1.10.
 - **Q6.** Merged item or accepted Spike: foreman step only, its agent is gone on purpose. R4.5, R6.4.
 - **Q7.** No state from Orca: use terminal output, 60 seconds. R2.6.
-- **Q8.** A Pernix restart keeps counts: no second wake-up. R3.7.
+- **Q8.** Replaced by K2.
 - **Q9.** Orca questions are not read. A wait for `foreman` keeps rule 4 running. One command. R5.1, R5.7, R5.12.
 - **R7.6.** Confirmed with three limits, in R7.6.
 - **Change request 1.** Blocked excuses only when the dependency stops the next step: else the item that stood still would never raise an alarm. R3.1, R3.8, R3.9.
 - **Change request 2.** "Quiet for" from 5 minutes: a label that comes and goes teaches people to ignore it. R10.2.
+
+Revision after the first design draft:
+
+- **K1.** Dropped, each wait for the foreman starts at zero: rare case, high cost. R5.11, R6.7, R10.1.
+- **K2.** Timers start at zero after a restart, no file: costs at most 30 minutes once, what must survive is in the history. R3.7.
+- **K3.** Kept: a later turn ends the wait. R5.8.
+- **H1.** An early end writes one history line with the reason. No board change, resets neither "last change" nor the one wake-up. R5.13, R1.9.
+- **H2.** After a restart the CI excuse counts from the stored CI time. R3.7.
+- **H3.** After a restart a foreman step is red at once if its wake-up line is at least 15 minutes old. R3.7.
+- **H4.** "Red at once" needs a message after the last board change and after the last wait end. R3.7.
+- **H5.** Restarts more often than every 15 minutes: accepted limit.
+- **C1.** The assignment names the computer, by the name experts use. Only that computer judges the item or ends the assignment for a gone agent. R12.
+- **C2.** Costs of two computers: accepted limit.
 
 ## Changelog
 
 - 2026-12-29: first draft.
 - 2026-12-29: foreman rulings Q1 to Q9 and R7.6 folded in, early end of a wait added, picture gate named in full, open questions closed.
 - 2026-12-29: change requests 1 (Blocked) and 2 ("Quiet for" from 5 minutes) applied, worked example 4 added.
+- 2026-12-29: revision after the first design draft: K1 dropped, restart starts timers at zero (K2), early end of a wait in the history (H1), Requirement 12 for two computers, F18 to F20 added.
