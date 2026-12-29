@@ -165,10 +165,6 @@
   border-color: var(--accent-ink);
 }
 
-/* --control reaches only 1.4 to 1.8 here, an edge needs 3. :where keeps the weight of one class, so focus, error and off edges still win. */
-.px-set :where(.px-field__box, .px-check__box) {
-  border-color: var(--ink-3);
-}
 .px-set .px-field__input::placeholder,
 .px-set .px-menu__helper {
   color: var(--ink-2);
@@ -200,15 +196,15 @@
 .px-set__help .px-set__mono {
   color: var(--ink);
 }
-/* Off and disabled-on switches are 3:1 against the page; a saving switch keeps its colours (R3.6). */
-.px-set .px-toggle[aria-checked="false"]:enabled {
-  background: var(--ink-3);
+/* toggle.css paints a saving switch --sunken and a disabled-on one --ink-disabled, both below 3:1. Saving off and disabled on use --control, saving on keeps the accent (R3.6). */
+.px-set .px-toggle[aria-checked="false"][aria-readonly="true"]:enabled {
+  background: var(--control);
 }
 .px-set .px-toggle[aria-checked="true"][aria-readonly="true"] {
   background: var(--accent-solid);
 }
 .px-set .px-toggle[aria-checked="true"]:disabled {
-  background: var(--ink-3);
+  background: var(--control);
 }
 .px-set .px-toggle:focus-visible {
   outline: 2px solid var(--accent-ink);
