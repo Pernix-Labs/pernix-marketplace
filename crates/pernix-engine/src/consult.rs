@@ -691,6 +691,7 @@ impl crate::core::Core {
             pernix_model::ConsultLine::Started { .. } => {
                 pernix_rules::project::fold(
                     self.projects.iter().flat_map(|p| &p.events),
+                    std::iter::empty(),
                     &item.project,
                 )
                 .experts
@@ -821,7 +822,8 @@ impl crate::core::Core {
                     (Some(k), _) => k,
                     (None, pernix_model::ExpertRef::Project(pe)) => {
                         let events = self.projects.iter().flat_map(|p| &p.events);
-                        let fold = pernix_rules::project::fold(events, &item.project);
+                        let fold =
+                            pernix_rules::project::fold(events, std::iter::empty(), &item.project);
                         let x = fold.experts.iter().find(|x| x.id() == pe && x.live());
                         let (rev, d) = x
                             .and_then(|x| posted_def(&fold, x, asked))
@@ -897,6 +899,7 @@ impl crate::core::Core {
             .ok_or(CoreError::Unavailable("machine"))?;
         let project = pernix_rules::project::fold(
             self.projects.iter().flat_map(|p| &p.events),
+            std::iter::empty(),
             &item.project,
         );
         let global = global_fold(&self.settings.experts);

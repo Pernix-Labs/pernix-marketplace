@@ -3382,7 +3382,8 @@ impl Core {
             summary: "Saved.".into(),
         };
         let key = settings::global_key();
-        let fold = pernix_rules::project::fold(self.settings.experts.iter(), &key);
+        let fold =
+            pernix_rules::project::fold(self.settings.experts.iter(), std::iter::empty(), &key);
         let ev = match self.checked_event(&fold, key, cmd, k, actor, channel)? {
             crate::project::Checked::Repeat(id) => return Ok(done(id)),
             crate::project::Checked::New(ev) => *ev,

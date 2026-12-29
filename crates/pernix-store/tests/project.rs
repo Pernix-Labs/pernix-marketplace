@@ -224,7 +224,7 @@ fn two_clones_charter_no_quarantine() {
     let key = parse_project_key("pernix-marketplace").unwrap();
     for r in [&a, &b] {
         let events = r.project_events().unwrap();
-        let f = pernix_rules::project::fold(events.iter(), &key);
+        let f = pernix_rules::project::fold(events.iter(), std::iter::empty(), &key);
         assert_eq!(f.charter.map(|e| e.id), Some(pe(4)));
         assert_eq!(
             f.conflicts.iter().map(|e| e.id).collect::<Vec<_>>(),

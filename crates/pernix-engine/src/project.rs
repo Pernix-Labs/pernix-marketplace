@@ -666,7 +666,7 @@ impl Core {
         rules::authorize(cmd, actor).map_err(refused)?;
         let members = self.write_members(key)?;
         self.repair(key, &members);
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
         let ev = match self.checked_event(&fold, *key, cmd, k, actor, channel)? {
             Checked::Repeat(id) => return Ok(self.write_result(&members, id)),
             Checked::New(ev) => *ev,
@@ -769,7 +769,7 @@ impl Core {
             self.repair(key, &members);
         }
         let now = self.cfg.clock.now();
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
         let done = |id, result| Ok(ProjectMigrateResult { id, result });
         let (op, origin) = match &req.part {
             ProjectMigratePart::Charter { text, origin } => {
@@ -844,7 +844,7 @@ impl Core {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
         // The view shows the current charter and its conflicts only (F6).
         let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
         let snap = &self.orca_projects;
@@ -914,7 +914,7 @@ impl Core {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), std::iter::empty(), key);
         let start = match before {
             None => 0,
             Some(b) => {
@@ -1036,7 +1036,7 @@ pub enum ExpertScope {
 
 /// The global experts fold over the raw events of `settings.json` (global experts D1).
 pub(crate) fn global_fold(experts: &[ProjectEvent]) -> Fold<'_> {
-    rules::fold(experts.iter(), &settings::global_key())
+    rules::fold(experts.iter(), std::iter::empty(), &settings::global_key())
 }
 
 impl Core {
@@ -1066,8 +1066,12 @@ impl Core {
         let global = global_fold(&self.settings.experts);
         // No project fold for `scope=global`: the empty one holds no experts.
         let project = match &key {
-            Some(k) => rules::fold(all(&self.projects), k),
-            None => rules::fold(std::iter::empty(), &settings::global_key()),
+            Some(k) => rules::fold(all(&self.projects), std::iter::empty(), k),
+            None => rules::fold(
+                std::iter::empty(),
+                std::iter::empty(),
+                &settings::global_key(),
+            ),
         };
         let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, here)
             .into_iter()

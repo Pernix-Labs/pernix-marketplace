@@ -11,9 +11,9 @@ use pernix_model::text::{
 };
 use pernix_model::wire::ProjectCommand;
 use pernix_model::{
-    Action, Actor, AgentRole, Channel, ContextTarget, EXPERT_AGENTS, ExpertDef, ExpertName,
-    IdemKey, ItemId, Millis, NOTES_MAX, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, Role,
-    RoleAgent, RuleError, RulingSource, own_model,
+    Action, Actor, AgentRole, Channel, ContextTarget, EXPERT_AGENTS, ExpertDef, ExpertMark,
+    ExpertName, IdemKey, ItemId, MachineName, Millis, NOTES_MAX, ProjectEvent, ProjectEventId,
+    ProjectKey, ProjectOp, Role, RoleAgent, RuleError, RulingSource, mark_of, own_model,
 };
 
 use crate::matrix::wide_without_row;
@@ -33,19 +33,38 @@ pub struct ContextState<'a> {
     pub removed: Option<&'a ProjectEvent>,
 }
 
-/// One expert: its add event, its last event and its last definition, by `(at, id)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Where one project has an expert (expert-projects D2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// Here, in the project's repos.
+    Git,
+    /// Here, on this computer only.
+    Local,
+    /// Git was switched off. `computers` have a copy of their own, newest first; this computer
+    /// can be one of them.
+    Off {
+        computers: Vec<MachineName>,
+    },
+    Removed,
+}
+
+/// One expert in one project. Lines are ordered by `(at, id, k)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpertState<'a> {
+    /// First add line; first place line when its add line is in no store here.
     pub added: &'a ProjectEvent,
-    /// Last event of this expert: a removal when the expert is gone.
+    /// Newest line of any kind.
     pub last: &'a ProjectEvent,
-    /// Last add or edit.
+    /// Newest text among the lines of `place`, of both stores when it is not live. `last` when no
+    /// line has text.
     pub def_ev: &'a ProjectEvent,
+    pub place: Place,
+    text_in_repo: bool,
 }
 
 impl<'a> ExpertState<'a> {
     pub fn id(&self) -> ProjectEventId {
-        self.added.id
+        expert_id(self.added).unwrap_or(self.added.id)
     }
 
     /// The definition of `def_ev`.
@@ -54,7 +73,25 @@ impl<'a> ExpertState<'a> {
     }
 
     pub fn live(&self) -> bool {
-        expert_def(self.last).is_some()
+        matches!(self.place, Place::Git | Place::Local)
+    }
+
+    /// The edit whose text `def_ev` has.
+    pub fn rev(&self) -> ProjectEventId {
+        text_version(self.def_ev).1
+    }
+
+    /// Author and time of the text.
+    pub fn changed(&self) -> (Actor, Millis) {
+        match mark_of(self.def_ev) {
+            Some(ExpertMark::On { at, by, .. }) => (by, at),
+            _ => (self.def_ev.by, self.def_ev.at),
+        }
+    }
+
+    /// Any line in the project's repos has text of this expert, also after git off or a removal.
+    pub fn text_in_repo(&self) -> bool {
+        self.text_in_repo
     }
 }
 
@@ -74,6 +111,123 @@ pub fn expert_def(e: &ProjectEvent) -> Option<&ExpertDef> {
     }
 }
 
+/// The expert an expert line is about.
+fn expert_id(e: &ProjectEvent) -> Option<ProjectEventId> {
+    match e.op {
+        ProjectOp::Expert { expert, .. } => Some(expert.unwrap_or(e.id)),
+        _ => None,
+    }
+}
+
+/// `(at, id)` of the edit whose text `e` has: a marked line repeats the text of another one.
+fn text_version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
+    match mark_of(e) {
+        Some(ExpertMark::On { rev, at, .. }) => (at, rev),
+        _ => (e.at, e.id),
+    }
+}
+
+/// Order of expert lines. `k` parts two add lines of one expert (expert-projects L2).
+fn line_order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
+    (e.at, e.id, e.k.as_str())
+}
+
+/// Lines are the same when this is the same. Two computers can add one expert to a project
+/// without knowing of each other: two add lines with one id (expert-projects L2).
+fn identity(e: &ProjectEvent) -> (ProjectEventId, Option<(IdemKey, Millis)>) {
+    let add = matches!(e.op, ProjectOp::Expert { expert: None, .. });
+    (e.id, add.then_some((e.k, e.at)))
+}
+
+/// What an expert line says about the place; None for a plain edit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    Here,
+    Off(MachineName),
+    Removed,
+}
+
+fn choice(e: &ProjectEvent) -> Option<Choice> {
+    let ProjectOp::Expert { expert, def, .. } = &e.op else {
+        return None;
+    };
+    match (mark_of(e), def) {
+        (Some(ExpertMark::Off { machine }), _) => Some(Choice::Off(machine)),
+        (Some(ExpertMark::On { .. }), _) => Some(Choice::Here),
+        (None, Some(_)) => expert.is_none().then_some(Choice::Here),
+        (None, None) => Some(Choice::Removed),
+    }
+}
+
+/// Place and text of one expert from its lines, each list in `line_order`. None when no line
+/// chooses a place: the expert is not in this project.
+fn expert_state<'a>(
+    repo: &[&'a ProjectEvent],
+    local: &[&'a ProjectEvent],
+) -> Option<ExpertState<'a>> {
+    let choices = |lines: &[&'a ProjectEvent]| -> Vec<(&'a ProjectEvent, Choice)> {
+        lines
+            .iter()
+            .filter_map(|&e| Some((e, choice(e)?)))
+            .collect()
+    };
+    let (in_repo, here) = (choices(repo), choices(local));
+    // An `off` line ends only the copy in git, so it never competes with a local copy.
+    let firm = in_repo
+        .iter()
+        .rev()
+        .find(|(_, c)| !matches!(c, Choice::Off(_)))
+        .map(|(e, _)| line_order(e));
+    let own = here.last().copied();
+    let place = match (in_repo.last().copied(), own) {
+        (Some((_, Choice::Here)), _) => Place::Git,
+        (_, Some((l, Choice::Here))) if Some(line_order(l)) > firm => Place::Local,
+        (Some((r, Choice::Off(_))), own)
+            if !own.is_some_and(|(l, c)| c != Choice::Here && line_order(l) > line_order(r)) =>
+        {
+            let mut computers = Vec::new();
+            for (e, c) in in_repo.iter().rev() {
+                if let Choice::Off(m) = c
+                    && Some(line_order(e)) > firm
+                    && !computers.contains(m)
+                {
+                    computers.push(*m);
+                }
+            }
+            Place::Off { computers }
+        }
+        (None, None) => return None,
+        _ => Place::Removed,
+    };
+    let (from_repo, from_local) = match place {
+        Place::Git => (repo, &[][..]),
+        Place::Local => (&[][..], local),
+        Place::Off { .. } | Place::Removed => (repo, local),
+    };
+    let every = || repo.iter().chain(local).copied();
+    let last = every().max_by_key(|e| line_order(e))?;
+    let added = every()
+        .filter(|e| matches!(e.op, ProjectOp::Expert { expert: None, .. }))
+        .min_by_key(|e| line_order(e))
+        .or_else(|| {
+            let places = in_repo.iter().chain(&here).map(|(e, _)| *e);
+            places.min_by_key(|e| line_order(e))
+        })?;
+    Some(ExpertState {
+        added,
+        last,
+        def_ev: newest_text(from_repo.iter().chain(from_local).copied()).unwrap_or(last),
+        place,
+        text_in_repo: repo.iter().any(|e| expert_def(e).is_some()),
+    })
+}
+
+fn newest_text<'a>(lines: impl Iterator<Item = &'a ProjectEvent>) -> Option<&'a ProjectEvent> {
+    lines
+        .filter(|e| expert_def(e).is_some())
+        .max_by_key(|e| (text_version(e), line_order(e)))
+}
+
 /// One project's state from its events, the same for any input order (R4.4, R5.4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fold<'a> {
@@ -87,12 +241,15 @@ pub struct Fold<'a> {
     pub context: Vec<ContextState<'a>>,
     /// Idempotency key -> event id (smallest id on a clash).
     pub keys: HashMap<IdemKey, ProjectEventId>,
-    /// Every event, `(at, id)` newest first.
+    /// Every event, repo and local, `(at, id)` newest first.
     pub history: Vec<&'a ProjectEvent>,
     /// Last role-agent change of each role, `AgentRole::ALL` order (it_59e90fcbf6).
     pub role_agents: [Option<&'a ProjectEvent>; 5],
     /// Every expert, removed too, add order `(at, id)` (experts D4).
     pub experts: Vec<ExpertState<'a>>,
+    /// Every expert line of both stores. `history` has one line per identity, but a git off
+    /// writes two with one id: `off` in the repo, the text in the local store.
+    expert_lines: Vec<&'a ProjectEvent>,
 }
 
 impl<'a> Fold<'a> {
@@ -103,6 +260,13 @@ impl<'a> Fold<'a> {
             Some(ProjectOp::RoleAgent { entry, .. }) => *entry,
             _ => None,
         }
+    }
+
+    /// The definition of expert `id` that the edit `rev` made, from any line that has it.
+    pub fn expert_rev(&self, id: ProjectEventId, rev: ProjectEventId) -> Option<&'a ExpertDef> {
+        let lines = self.expert_lines.iter().copied();
+        newest_text(lines.filter(|e| expert_id(e) == Some(id) && text_version(e).1 == rev))
+            .and_then(expert_def)
     }
 
     /// Live experts, add order.
@@ -156,16 +320,50 @@ fn is_note(e: &ProjectEvent) -> bool {
     )
 }
 
-/// Folds the events of `key`, deduplicated by id (D3, D4).
-pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey) -> Fold<'a> {
-    let mut by_id: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
-    for e in events.filter(|e| &e.project == key) {
-        by_id.entry(e.id).or_insert(e);
+/// Folds the events of `key` in its repos, each line once (D3, D4), and the expert lines of
+/// this computer's local store (expert-projects D2). Other local events are ignored.
+pub fn fold<'a>(
+    repo_events: impl Iterator<Item = &'a ProjectEvent>,
+    local_events: impl Iterator<Item = &'a ProjectEvent>,
+    key: &ProjectKey,
+) -> Fold<'a> {
+    let mut lines = HashMap::new();
+    for e in repo_events.filter(|e| &e.project == key) {
+        lines.entry(identity(e)).or_insert(e);
     }
-    let mut all: Vec<&'a ProjectEvent> = by_id.values().copied().collect();
-    all.sort_by_key(|e| (e.at, e.id));
-
+    let mut own = HashMap::new();
+    for e in local_events.filter(|e| &e.project == key && expert_id(e).is_some()) {
+        own.entry(identity(e)).or_insert(e);
+    }
     let mut f = Fold::default();
+    let mut by_expert: HashMap<ProjectEventId, (Vec<&'a ProjectEvent>, Vec<&'a ProjectEvent>)> =
+        HashMap::new();
+    for &e in lines.values() {
+        if let Some(x) = expert_id(e) {
+            by_expert.entry(x).or_default().0.push(e);
+        }
+    }
+    for &e in own.values() {
+        if let Some(x) = expert_id(e) {
+            by_expert.entry(x).or_default().1.push(e);
+        }
+    }
+    for (repo, local) in by_expert.values_mut() {
+        repo.sort_by_key(|e| line_order(e));
+        local.sort_by_key(|e| line_order(e));
+        f.experts.extend(expert_state(repo, local));
+        f.expert_lines.extend(repo.iter().chain(&*local));
+    }
+    f.experts.sort_by_key(|x| line_order(x.added));
+    f.expert_lines.sort_by_key(|e| line_order(e));
+    for (i, e) in own {
+        lines.entry(i).or_insert(e);
+    }
+    let mut all: Vec<&'a ProjectEvent> = lines.into_values().collect();
+    all.sort_by_key(|e| line_order(e));
+    // Bases of charters: their ids are unique.
+    let by_id: HashMap<ProjectEventId, &'a ProjectEvent> = all.iter().map(|e| (e.id, *e)).collect();
+
     let mut retired: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
     let mut removed: HashMap<ProjectEventId, &'a ProjectEvent> = HashMap::new();
     // A note's `replaces` removes only a note: a synced line cannot hide a path or link.
@@ -210,25 +408,7 @@ pub fn fold<'a>(events: impl Iterator<Item = &'a ProjectEvent>, key: &ProjectKey
                     *slot = Some(e);
                 }
             }
-            ProjectOp::Expert { expert: None, .. } => f.experts.push(ExpertState {
-                added: e,
-                last: e,
-                def_ev: e,
-            }),
-            // A change of an expert this fold has no add of is ignored.
-            ProjectOp::Expert {
-                expert: Some(x),
-                ref def,
-                ..
-            } => {
-                if let Some(st) = f.experts.iter_mut().find(|st| st.added.id == x) {
-                    st.last = e;
-                    if def.is_some() {
-                        st.def_ev = e;
-                    }
-                }
-            }
-            ProjectOp::Ruling { .. } | ProjectOp::Charter { .. } => {}
+            ProjectOp::Expert { .. } | ProjectOp::Ruling { .. } | ProjectOp::Charter { .. } => {}
         }
     }
     for c in &mut f.context {

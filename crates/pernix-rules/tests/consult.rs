@@ -101,7 +101,7 @@ fn run<'l>(
     if removed {
         evs.push(expert_ev(2, 2, Some(1), false));
     }
-    let f = fold(evs.iter(), &parse_project_key("pernix").unwrap());
+    let f = fold(evs.iter(), [].iter(), &parse_project_key("pernix").unwrap());
     check(
         line,
         &fixture(ItemType::Task, status),
@@ -120,8 +120,8 @@ fn run_global<'l>(
 ) -> Result<Accept<'l>, Refusal> {
     let key = parse_project_key("pernix").unwrap();
     let evs = [expert_ev(1, 1, None, true), expert_ev(3, 3, None, true)];
-    let f = fold(evs.iter(), &key);
-    let g = fold(global.iter(), &key);
+    let f = fold(evs.iter(), [].iter(), &key);
+    let g = fold(global.iter(), [].iter(), &key);
     check(
         line,
         &fixture(ItemType::Task, Status::InProgress),
