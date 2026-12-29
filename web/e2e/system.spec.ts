@@ -122,8 +122,13 @@ test("host, socket, terminals with items present and absent", async ({ fake, pag
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(320);
-  const box = await socket.boundingBox();
-  expect((box?.x ?? 0) + (box?.width ?? Infinity)).toBeLessThanOrEqual(320);
+  // The page switches to its phone layout by script after the resize: read until it has.
+  await expect
+    .poll(async () => {
+      const box = await socket.boundingBox();
+      return (box?.x ?? 0) + (box?.width ?? Infinity);
+    })
+    .toBeLessThanOrEqual(320);
   await open(page, fake, {
     ...systemFields,
     orca: { ...systemFields.orca, state: ORCA_STATES.unavailable },

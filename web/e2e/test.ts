@@ -1,5 +1,11 @@
 import { fileURLToPath } from "node:url";
-import { test as base, type ConsoleMessage, expect, type Page } from "@playwright/test";
+import {
+  test as base,
+  type ConsoleMessage,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { type Fake, startFake } from "./fake/server";
 import { nestedControls, watchNested } from "./nested";
 
@@ -81,5 +87,22 @@ export const test = base.extend<{ fake: Fake; noise: RegExp | null }>({
     expect(left, "console errors, page errors or CSP violations").toEqual([]);
   },
 });
+
+/** The boxes of `ls` read in one step, so nothing can move between two reads. */
+export async function boxes(...ls: Locator[]) {
+  const els = await Promise.all(ls.map((l) => l.elementHandle()));
+  try {
+    return await ls[0].page().evaluate(
+      (es) =>
+        es.map((e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }),
+      els,
+    );
+  } finally {
+    await Promise.all(els.map((e) => e.dispose()));
+  }
+}
 
 export { expect };
