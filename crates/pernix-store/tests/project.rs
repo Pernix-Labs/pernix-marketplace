@@ -564,15 +564,17 @@ fn place(n: u8, expert: Option<u8>, def: bool, origin: Option<&str>) -> ProjectE
 fn expert_place_lines_v0031_shape() {
     let s = Scratch::new();
     let mut r = open(&s, &s.repo("r"), 0);
-    let on_added =
+    let on_first =
         r#"{"place":"on","rev":"pe_000000a002","at":"2025-11-28T18:00:02.000Z","by":"human"}"#;
-    let on_edit =
-        r#"{"place":"on","rev":"pe_000000a004","at":"2025-11-28T18:00:04.000Z","by":"human"}"#;
     let off = r#"{"place":"off","machine":"m-7f3a"}"#;
+    // First add in another project: the expert's id, the place choice's time and key.
+    let mut added_elsewhere = place(3, None, true, Some(on_first));
+    added_elsewhere.id = pe(2);
+    added_elsewhere.project = parse_project_key("other-project").unwrap();
     let experts = [
         place(2, None, true, None),
-        place(3, None, true, Some(on_added)),
-        place(4, Some(2), true, Some(on_edit)),
+        added_elsewhere,
+        place(4, Some(2), true, Some(on_first)),
         place(5, Some(2), false, Some(off)),
         place(6, Some(2), false, None),
         place(7, Some(2), true, None),
@@ -598,6 +600,6 @@ fn expert_place_lines_v0031_shape() {
     assert_eq!(count, 7);
     assert_eq!(
         ids(&r),
-        BTreeSet::from([pe(2), pe(3), pe(4), pe(5), pe(6), pe(7), pe(8)])
+        BTreeSet::from([pe(2), pe(4), pe(5), pe(6), pe(7), pe(8)])
     );
 }
