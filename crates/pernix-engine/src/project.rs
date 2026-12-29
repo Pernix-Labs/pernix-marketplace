@@ -575,9 +575,14 @@ impl Core {
             return Some((e, r));
         };
         if let Err(e) = repo.writable() {
+            let reason = if matches!(e, StoreError::SchemaTooNew { .. }) {
+                ExpertReason::RepoReadOnly
+            } else {
+                ExpertReason::DataUnreadable
+            };
             return Some((
                 CoreError::Closed(format!("repo {}: {e}", s.orca_id).into()),
-                ExpertReason::RepoReadOnly,
+                reason,
             ));
         }
         self.projects[i].unreadable.as_ref().map(|t| {

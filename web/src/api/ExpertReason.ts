@@ -3,4 +3,4 @@
 /**
  * Reason codes of a project, refusal, result or list (expert-projects D6).
  */
-export type ExpertReason = "project-not-here" | "no-repo" | "repo-opening" | "repo-closed" | "repo-read-only" | "data-unreadable" | "names-unreadable" | "name-taken" | "local-store" | "place-first" | "write-failed";
+export type ExpertReason = "project-not-here" | "no-repo" | "repo-opening" | "repo-closed" | "repo-read-only" | "data-unreadable" | "names-unreadable" | "name-taken" | "local-store" | "place-first" | "write-failed" | "repo-list-incomplete" | "computer-name-missing";

@@ -3419,6 +3419,26 @@ fn expert_save_wire() {
     assert!(ExpertSave::deserialize(&extra).is_err());
     roundtrip!(ExpertSave, one);
 
+    // A typo in a git choice is refused, never read as the default (expert-projects D5).
+    let changes = [
+        ProjectChange::Add {
+            project: key,
+            git: Some(true),
+        },
+        ProjectChange::Remove { project: key },
+        ProjectChange::Git {
+            project: key,
+            git: false,
+        },
+    ];
+    for change in changes {
+        let mut v = serde_json::to_value(&change).unwrap();
+        v["gti"] = Value::Bool(true);
+        assert!(ProjectChange::deserialize(&v).is_err());
+    }
+    let remove_git = serde_json::json!({"op": "remove", "project": "pernix", "git": true});
+    assert!(ProjectChange::deserialize(&remove_git).is_err());
+
     let saved = ExpertSaved {
         expert,
         complete: false,

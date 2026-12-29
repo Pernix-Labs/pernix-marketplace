@@ -3287,7 +3287,7 @@ pub enum ExpertSave {
 /// One project's change in an `ExpertSave::Save` (expert-projects D5).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "kebab-case")]
+#[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ProjectChange {
     /// `git` none = `DEFAULT_GIT`.
     Add {
@@ -3342,6 +3342,8 @@ pub enum ExpertReason {
     LocalStore,
     PlaceFirst,
     WriteFailed,
+    RepoListIncomplete,
+    ComputerNameMissing,
 }
 
 /// Code of a refused expert save (expert-projects D6). `NameTaken` is also an `ExpertReason`.
