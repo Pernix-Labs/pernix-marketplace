@@ -678,14 +678,16 @@ impl Core {
     }
 
     /// A stored place line that forbids writing the missing edit: it is of a save without one,
-    /// or a newer choice put the expert in git again where this save took it out (R12.8).
+    /// or a newer choice put the expert in git again where this save took it out (R12.8), or the
+    /// expert is in git there and no repo has the removal: the text would go to these repos.
     fn edit_conflicts(&self, r: &Row) -> bool {
         let Some(line) = &r.found else {
             return false;
         };
         let newest = expert_of(line).and_then(|x| self.newest_place(&r.project, x));
-        let again = newest.is_some_and(|p| expert_def(p).is_some() && order(p) > order(line));
-        !r.act.leaves() || again
+        let in_git = newest.filter(|p| expert_def(p).is_some());
+        let unheld = r.act == Act::RemoveLocal && self.all_readable(&r.project);
+        !r.act.leaves() || in_git.is_some_and(|p| unheld || order(p) > order(line))
     }
 
     /// Why the live copy of `x` in `key` lacks the stored `edit`, None when it has it.
@@ -896,7 +898,9 @@ impl Core {
             if everywhere && r.act == Act::RemoveLocal && !listed(&r.project) {
                 continue;
             }
-            let all = editing && matches!(r.act, Act::GitOff | Act::RemoveGit);
+            // A stored removal that no open repo has can be from git: a closed repo may tell.
+            let stored = r.act == Act::RemoveLocal && r.found.is_some();
+            let all = editing && (stored || matches!(r.act, Act::GitOff | Act::RemoveGit));
             let in_repo =
                 |e: &ProjectEvent| self.projects.iter().any(|p| p.ids.contains(&line_key(e)));
             let written = r.found.as_ref().is_some_and(|e| {
@@ -1202,7 +1206,20 @@ impl Core {
         } else {
             Vec::new()
         };
-        let line = row.line.or(edit);
+        // A later `on` line can have brought the text of the edit (R12.10).
+        let has_edit = |m: &&usize| {
+            let mut lines = self.projects[**m].events.iter();
+            lines.any(|e| {
+                e.project == row.project
+                    && expert_of(e) == Some(x)
+                    && expert_def(e).is_some()
+                    && Some(version(e).1) == edit
+            })
+        };
+        let held = match row.line {
+            Some(id) => self.held(&members, row.project, id),
+            None => u32::try_from(members.iter().filter(has_edit).count()).unwrap_or(u32::MAX),
+        };
         ProjectSaved {
             project: row.project,
             did: row.act.did(),
@@ -1210,7 +1227,7 @@ impl Core {
             reason,
             git,
             text_in_repo: state.is_some_and(rules::ExpertState::text_in_repo),
-            held: line.map_or(0, |id| self.held(&members, row.project, id)),
+            held,
             repos: u32::try_from(members.len()).unwrap_or(u32::MAX),
         }
     }
