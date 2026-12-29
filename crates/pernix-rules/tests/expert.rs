@@ -51,6 +51,19 @@ fn add(n: u8, at: i64, project: ProjectKey, name: &str) -> ProjectEvent {
     ev(n, at, project, op)
 }
 
+/// An `off` line of expert `of`: `machine` keeps its own copy, git is off here (expert-projects D1).
+fn off(n: u8, at: i64, of: u8, machine: &str) -> ProjectEvent {
+    let op = ProjectOp::Expert {
+        expert: Some(pe(of)),
+        def: None,
+        reason: None,
+    };
+    ProjectEvent {
+        origin: Some(format!(r#"{{"place":"off","machine":"{machine}"}}"#).into()),
+        ..ev(n, at, pk(), op)
+    }
+}
+
 fn rm(n: u8, at: i64, project: ProjectKey, of: u8) -> ProjectEvent {
     let op = ProjectOp::Expert {
         expert: Some(pe(of)),
@@ -156,6 +169,22 @@ fn rows() -> Vec<Row> {
             "mac-here",
             "missing",
         ),
+        (
+            "elsewhere before the first chat",
+            vec![add(1, 10, pk(), NAME), off(2, 20, 1, "mac-7f3a")],
+            vec![],
+            vec![],
+            "mac-here",
+            "elsewhere:mac-7f3a",
+        ),
+        (
+            "git off here only: removed, not elsewhere",
+            vec![add(1, 10, pk(), NAME), off(2, 20, 1, "mac-here")],
+            vec![],
+            vec![],
+            "mac-here",
+            "missing",
+        ),
     ]
 }
 
@@ -165,7 +194,7 @@ fn name_meaning_table() {
         let pf = fold(project.iter(), [].iter(), &pk());
         let gf = fold(global.iter(), [].iter(), &gk());
         let here = parse_machine_name(here).unwrap();
-        let got = label(find(NAME, &pf, &gf, &lines, Some(here)));
+        let got = label(find(NAME, &pf, &gf, &lines, &[], Some(here)));
         assert_eq!(got, want, "{case}");
     }
 }

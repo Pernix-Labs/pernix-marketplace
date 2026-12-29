@@ -1147,18 +1147,19 @@ impl Core {
     ) -> Result<(), CoreError> {
         // This clone's machine: the item's own, else any clone's. Without lines it is never read.
         let any = self.repos.iter().find_map(|s| s.machine());
-        let (key, lines, here) = match scope {
+        let (key, lines, rows, here) = match scope {
             ExpertScope::Item(id) => {
                 let (slot, item, lines) = self.consult_lines(*id)?;
-                (Some(item.project), lines, self.repos[slot].machine())
+                let rows = pernix_rules::expert_assign::fold(&self.expert_lines(slot, *id));
+                (Some(item.project), lines, rows, self.repos[slot].machine())
             }
             ExpertScope::Project(k) => {
                 if !self.project_known(k) {
                     return Err(CoreError::NoEntry("project"));
                 }
-                (Some(*k), Vec::new(), any)
+                (Some(*k), Vec::new(), Vec::new(), any)
             }
-            ExpertScope::Global => (None, Vec::new(), any),
+            ExpertScope::Global => (None, Vec::new(), Vec::new(), any),
         };
         let global = global_fold(&self.settings.experts);
         // No project fold for `scope=global`: the empty one holds no experts.
@@ -1170,7 +1171,7 @@ impl Core {
                 &settings::global_key(),
             ),
         };
-        let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, here)
+        let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, &rows, here)
             .into_iter()
             .filter_map(|f| {
                 Some(match f {

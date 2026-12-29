@@ -3212,7 +3212,9 @@ pub enum ExpertLookup<'a> {
     Elsewhere(ExpertElsewhere<'a>),
 }
 
-/// A global expert known only from an item's record, on another computer (global-experts D6).
+/// An expert known only on another computer (global-experts D6, expert-projects D8): from a
+/// chat, an assigned row or a project git that is off there. `global`: the ask names the
+/// global form. `last_asked` only for a chat.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3221,7 +3223,10 @@ pub struct ExpertElsewhere<'a> {
     pub name: Cow<'a, str>,
     pub machine: Cow<'a, str>,
     pub agent: crate::role_agent::RoleAgent,
-    pub last_asked: Millis,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub last_asked: Option<Millis>,
+    pub global: bool,
 }
 
 /// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.

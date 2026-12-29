@@ -13,7 +13,7 @@ use pernix_model::{
     Handle, IdemKey, Item, ItemExperts, ItemId, ItemPart, Millis, MissingExperts, ProjectEvent,
     ProjectEventId, ProjectOp, RuleError, TurnOutcome,
 };
-use pernix_rules::expert::{self, Found};
+use pernix_rules::expert::{self, Found, row_state};
 use pernix_rules::expert_assign::{Candidate, Row, check, fold, missing, parts_of, suggest};
 use pernix_rules::project::{ExpertState, Fold};
 
@@ -21,32 +21,10 @@ use crate::core::{Core, CoreError, Slot, open_repo_mut, save_error};
 use crate::project::{SlotProject, global_fold};
 use crate::prompt::expert_lines;
 
-/// The state of an assigned expert's row (D5, D6), by id: the project's history first, then this
-/// computer's global history, else the expert lives only on the computer its line stored. The
-/// one place that decides it. A computer name never decides: an id in a history does.
-pub fn row_state(
-    project: &[ExpertState<'_>],
-    global: &[ExpertState<'_>],
-    expert: ProjectEventId,
-) -> ExpertRowState {
-    if let Some(x) = project.iter().find(|x| x.id() == expert) {
-        return if x.live() {
-            ExpertRowState::Here
-        } else {
-            ExpertRowState::RemovedProject
-        };
-    }
-    match global.iter().find(|x| x.id() == expert) {
-        Some(x) if x.live() => ExpertRowState::Here,
-        Some(_) => ExpertRowState::RemovedComputer,
-        None => ExpertRowState::OnlyOn,
-    }
-}
-
 /// The experts an item may be given (R1.11): live project experts, then live global experts
 /// here, each name once, as the shared lookup lists them. An expert elsewhere is not one.
 fn assignable<'a>(project: &Fold<'a>, global: &Fold<'a>) -> Vec<ExpertState<'a>> {
-    expert::all(project, global, &[], None)
+    expert::all(project, global, &[], &[], None)
         .into_iter()
         .filter_map(|f| match f {
             Found::Project(x) | Found::Global(x) => Some(x),
@@ -80,10 +58,11 @@ fn stand_ins<'n>(
     ids: impl Iterator<Item = (ProjectEventId, &'n str)>,
     project: &Fold<'_>,
     global: &Fold<'_>,
+    here: Option<&MachineName>,
 ) -> StandIn {
     let mut out = StandIn::new();
     for (id, stored) in ids {
-        let state = row_state(&project.experts, &global.experts, id);
+        let (state, _) = row_state(&project.experts, &global.experts, id, here, None);
         if !matches!(state, ExpertRowState::Here | ExpertRowState::OnlyOn)
             || project.experts.iter().any(|x| x.id() == id)
             || out.iter().any(|(g, _)| *g == id)
@@ -251,9 +230,13 @@ pub fn view(
     consults: &[ConsultLine],
     project: &Fold<'_>,
     global: &Fold<'_>,
+    here: Option<MachineName>,
 ) -> ItemExperts {
     let raw = fold(lines);
-    let rows = shown(&raw, &stand_ins(row_ids(&raw), project, global));
+    let rows = shown(
+        &raw,
+        &stand_ins(row_ids(&raw), project, global, here.as_ref()),
+    );
     let coordinator = match item.assignee {
         Assignee::Agent(i) => item.actors.get(usize::from(i)).map(|a| &a.handle),
         _ => None,
@@ -263,7 +246,13 @@ pub fn view(
     let assigned = rows
         .iter()
         .map(|r| {
-            let state = row_state(&project.experts, &global.experts, r.expert);
+            let (state, computer) = row_state(
+                &project.experts,
+                &global.experts,
+                r.expert,
+                here.as_ref(),
+                r.computer.as_ref(),
+            );
             let def = live_def(project, global, r.expert);
             AssignedExpert {
                 expert: r.expert,
@@ -275,9 +264,7 @@ pub fn view(
                 by: r.by,
                 at: r.at,
                 state,
-                computer: (state == ExpertRowState::OnlyOn)
-                    .then(|| r.computer.map(|c| c.as_str().into()))
-                    .flatten(),
+                computer: computer.map(|c| c.as_str().into()),
                 asked: asked(consults, global, r, coordinator),
                 required: r.required,
                 answered: answered(consults, global, r),
@@ -397,7 +384,16 @@ fn line_of(
             ));
         }
         row(id)
-            .filter(|_| row_state(&project.experts, &global.experts, id) == ExpertRowState::OnlyOn)
+            .filter(|r| {
+                row_state(
+                    &project.experts,
+                    &global.experts,
+                    id,
+                    here.as_ref(),
+                    r.computer.as_ref(),
+                )
+                .0 == ExpertRowState::OnlyOn
+            })
             .and_then(|r| {
                 let agent = pernix_model::text::parse_agent_name(&r.agent).ok()?;
                 Some((r.name.clone(), agent, r.model, r.computer))
@@ -510,14 +506,15 @@ pub(crate) fn missing_in(
         &item.project,
     );
     let g = global_fold(global);
+    let here = slot.machine();
     // Without consultations every required row reads as not answered: none here, none at all.
-    if missing(item, &view(item, &lines, &[], &f, &g).assigned).is_empty() {
+    if missing(item, &view(item, &lines, &[], &f, &g, here).assigned).is_empty() {
         return Vec::new();
     }
     let Some(Ok(consults)) = slot.repo.as_mut().map(|r| r.consults(item.id)) else {
         return Vec::new();
     };
-    missing(item, &view(item, &lines, &consults, &f, &g).assigned)
+    missing(item, &view(item, &lines, &consults, &f, &g, here).assigned)
 }
 
 impl Core {
@@ -569,6 +566,7 @@ impl Core {
 
     fn experts_view(
         &self,
+        slot: usize,
         item: &Item,
         lines: &[ExpertAssignLine],
         consults: &[ConsultLine],
@@ -577,13 +575,20 @@ impl Core {
         let f =
             pernix_rules::project::fold(events, self.settings.local_experts.iter(), &item.project);
         let global = global_fold(&self.settings.experts);
-        view(item, lines, consults, &f, &global)
+        view(
+            item,
+            lines,
+            consults,
+            &f,
+            &global,
+            self.repos[slot].machine(),
+        )
     }
 
     /// `GET /api/items/{id}/experts`.
     pub fn item_experts(&mut self, id: ItemId) -> Result<ItemExperts, CoreError> {
-        let (_, item, lines, consults) = self.experts_of(id)?;
-        Ok(self.experts_view(&item, &lines, &consults))
+        let (slot, item, lines, consults) = self.experts_of(id)?;
+        Ok(self.experts_view(slot, &item, &lines, &consults))
     }
 
     /// Start lines of `id` (R5.1, R5.2): the `here` experts of the whole item and of `part`. An
@@ -599,7 +604,7 @@ impl Core {
             Ok(l) => (l, false),
             Err(_) => (Vec::new(), true),
         };
-        let view = self.experts_view(&item, &lines, &[]);
+        let view = self.experts_view(slot, &item, &lines, &[]);
         Ok((expert_lines(id, &view.assigned, part), unread))
     }
 
@@ -620,13 +625,18 @@ impl Core {
         let f =
             pernix_rules::project::fold(events, self.settings.local_experts.iter(), &item.project);
         let global = global_fold(&self.settings.experts);
-        let stand = stand_ins(row_ids(&raw), &f, &global);
+        let here = self.repos[slot].machine();
+        let stand = stand_ins(row_ids(&raw), &f, &global, here.as_ref());
         let rows = shown(&raw, &stand);
         if let Some(l) = lines.iter().find(|l| *key_of(l).0 == key) {
-            if !same(l, post, &stand_ins(line_ids(&lines), &f, &global)) {
+            if !same(
+                l,
+                post,
+                &stand_ins(line_ids(&lines), &f, &global, here.as_ref()),
+            ) {
                 return Err(CoreError::Rule(RuleError::IdempotencyConflict));
             }
-            return Ok(self.experts_view(&item, &lines, &consults));
+            return Ok(self.experts_view(slot, &item, &lines, &consults));
         }
         // Assignable experts, plus assigned rows that still live here or only on another
         // computer: their Change keeps them (D5, F3).
@@ -635,7 +645,15 @@ impl Core {
             .filter_map(|x| Some((x.id(), x.def()?.name.as_str())))
             .collect();
         live.extend(rows.iter().filter_map(|r| {
-            match row_state(&f.experts, &global.experts, r.expert) {
+            match row_state(
+                &f.experts,
+                &global.experts,
+                r.expert,
+                here.as_ref(),
+                r.computer.as_ref(),
+            )
+            .0
+            {
                 ExpertRowState::Here => {
                     Some((r.expert, live_def(&f, &global, r.expert)?.name.as_str()))
                 }
@@ -649,7 +667,6 @@ impl Core {
         let at = lines.iter().map(|l| key_of(l).1).max().map_or(now, |m| {
             now.max(pernix_model::Millis(m.0.saturating_add(1)))
         });
-        let here = self.repos[slot].machine();
         // A stood-in row's other ids are unassigned too, so none comes back (msg_fd33553624ce).
         let srcs = |shown_id: ProjectEventId| -> Vec<ProjectEventId> {
             raw.iter()
@@ -722,6 +739,6 @@ impl Core {
         }
         self.expert_lines.insert(id, lines.clone());
         self.log.item_experts(id, now);
-        Ok(self.experts_view(&item, &lines, &consults))
+        Ok(self.experts_view(slot, &item, &lines, &consults))
     }
 }
