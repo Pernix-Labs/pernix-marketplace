@@ -38,7 +38,7 @@ def flag_chip(key):
 
 
 def pip(state):
-    fill, stroke, ink, dash = {"Missing": (None, "control", "ink-3", [2, 2]),
+    fill, stroke, ink, dash = {"Missing": (None, "control", "ink-2", [2, 2]),
                                "Draft": ("sunken", "control", "ink-2", None),
                                "Pending review": ("caution-50", "caution-600", "caution-600", None),
                                "Approved": ("positive-600", None, "on-solid", None),
@@ -545,7 +545,7 @@ def tab_item(state, size):
     return c
 
 
-PIP = {"Missing": (None, "control", "ink-3", [2, 2]), "Draft": ("sunken", "control", "ink-2", None),
+PIP = {"Missing": (None, "control", "ink-2", [2, 2]), "Draft": ("sunken", "control", "ink-2", None),
        "Pending review": ("caution-50", "caution-600", "caution-600", None),
        "Approved": ("positive-600", None, "on-solid", None),
        "Changes requested": ("negative-50", "negative-600", "negative-600", None)}

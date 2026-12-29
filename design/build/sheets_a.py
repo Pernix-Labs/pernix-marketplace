@@ -348,7 +348,7 @@ def field_shell(size, state, w=280):
     h = 32 if size == "Md" else 44
     fill, stroke = "surface", "control"
     if state == "Hover":
-        stroke = "ink-3"
+        stroke = "ink-2"
     if state in ("Focus", "Open"):
         stroke = "accent-solid"
     if state == "Error":
