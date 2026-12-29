@@ -3011,21 +3011,37 @@ fn one_save_edits_adds_removes_and_switches() {
 }
 
 /// R3.4, R5.4, R12.7: a save with an edit and a git off or a removal whose repo write is denied
-/// saves the edit nowhere, also not in the copy that only waited for it.
+/// saves the edit nowhere, also not in the copy that only waited for it. R3.9: without a stored
+/// local copy no `off` line. R5.1, R12.5: a listed repo that is closed refuses such a save, also
+/// when its first project is another one, and gives a held edit its reason.
 #[cfg(unix)]
 #[test]
 fn edit_waits_for_git_off_and_removal() {
     for (what, did) in [(git("alpha", false), "off"), (leave("alpha"), "removal")] {
         let env = Env::new();
-        let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
-        let repos: [(&str, &Path); 2] = [("ra", &ma), ("rb", &mb)];
+        let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.root.join("closed"));
+        let repos: [(&str, &Path); 3] = [("ra", &ma), ("rb", &mb), ("rc", &mc)];
         let list = snap(&[("alpha", &["ra"]), ("beta", &["rb"])]);
-        let mut core = env.core(&repos, "data", "alice");
+        let mut core = env.core_some_closed(&repos, "data", "alice");
         core.observe_projects(&list);
         let first = vec![put("alpha", true), put("beta", false)];
         let new = change(None, Some("DBA"), Some("persona v1"), first);
         let x = save(&mut core, "s1", &new).unwrap().expert;
         env.tick();
+        let stores = |core: &Core| {
+            let repos = [0, 1].map(|ix| expert_lines(core, ix));
+            (settings_text(&env, "data"), repos)
+        };
+        if did == "off" {
+            let before = stores(&core);
+            deny_dir(&env.s.root.join("data"), true);
+            let off = change(Some(x), None, None, vec![git("alpha", false)]);
+            let r = save_refused(&mut core, "s0", &off);
+            deny_dir(&env.s.root.join("data"), false);
+            assert_eq!(r.code, ExpertSaveCode::NothingSaved);
+            assert_eq!(reasons(&r), [("alpha", Some(ExpertReason::LocalStore))]);
+            assert_eq!(stores(&core), before, "no off line without a stored copy");
+        }
         deny_experts(&core, 0, true);
         let edit = change(Some(x), None, Some("persona v2"), vec![what]);
         let r = save_refused(&mut core, "s2", &edit);
@@ -3034,7 +3050,7 @@ fn edit_waits_for_git_off_and_removal() {
         let waits = ("beta", Some(ExpertReason::PlaceFirst));
         assert_eq!(reasons(&r), [failed, waits], "{did}");
         drop(core);
-        let mut core = env.core(&repos, "data", "alice");
+        let mut core = env.core_some_closed(&repos, "data", "alice");
         core.observe_projects(&list);
         assert!(!settings_text(&env, "data").contains("persona v2"), "{did}");
         assert_eq!(
@@ -3049,6 +3065,28 @@ fn edit_waits_for_git_off_and_removal() {
             "{did}"
         );
         deny_experts(&core, 0, false);
+
+        let closed = Some(ExpertReason::RepoClosed);
+        let own: (&str, &[&str]) = ("alpha", &["ra", "rc"]);
+        for list in [snap(&[own]), snap(&[("first", &["rc"]), own])] {
+            core.observe_projects(&list);
+            let before = stores(&core);
+            let r = save_refused(&mut core, "s3", &edit);
+            assert_eq!(r.code, ExpertSaveCode::NotWritable, "{did}");
+            assert_eq!(reasons(&r), [("alpha", closed)], "{did}");
+            let repo = r.projects[0].reason.as_ref().unwrap().repo.as_deref();
+            assert_eq!(repo, Some("rc"), "{did}");
+            assert_eq!(stores(&core), before, "{did}");
+        }
+        // The denied git off left a local copy, so the copy in git is held.
+        if did == "off" {
+            env.tick();
+            let text = change(Some(x), None, Some("persona v3"), Vec::new());
+            let r = save(&mut core, "s4", &text).unwrap();
+            let alpha = ("alpha", Did::Edited, SaveCode::Later, closed);
+            assert!(results(&r).contains(&alpha), "{:?}", results(&r));
+            assert_eq!(hits(&core, 0, "persona v3"), 0);
+        }
     }
 }
 

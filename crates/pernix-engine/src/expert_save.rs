@@ -684,7 +684,8 @@ impl Core {
     }
 
     /// Why the repos of `key` don't meet `need`. A repo still opening goes first, a folder that
-    /// is not git last (as `write_members`).
+    /// is not git last (as `write_members`). [`Need::Any`] asks the repos the project writes to,
+    /// the others every listed repo, as `all_readable` does.
     fn repo_block(&self, key: &ProjectKey, need: Need) -> Option<ReasonView> {
         if !self.project_known(key) {
             let text = "the project is not on this computer".into();
@@ -695,13 +696,10 @@ impl Core {
             return None;
         }
         let snap = &self.orca_projects;
-        let rows = snap.projects.rows.iter();
-        let ids = rows
-            .filter(|p| *p.name == *key.as_str())
-            .flat_map(|p| p.repo_ids.iter());
+        let asked = |id: &str| need != Need::Any || project_of(snap, id) == Some(key.as_str());
         let mut worst: Option<(u8, ReasonView)> = None;
-        for id in ids.filter(|id| project_of(snap, id) == Some(key.as_str())) {
-            let found = match self.repos.iter().position(|s| *s.orca_id == **id) {
+        for (id, slot) in self.repos_of(key).filter(|(id, _)| asked(id)) {
+            let found = match slot {
                 None => {
                     let text = format!("repo {id}: is not open");
                     Some((1, reason(ExpertReason::RepoClosed, Some(id), text)))
@@ -718,7 +716,7 @@ impl Core {
             return Some(r);
         }
         if need != Need::Any && !(writable && snap.projects.partial.is_none()) {
-            let text = "Orca has not listed all repos of the project yet".into();
+            let text = "Orca's list of repos is incomplete. Pernix waits for the full list.".into();
             return Some(reason(ExpertReason::RepoListIncomplete, None, text));
         }
         (!writable).then(|| {
