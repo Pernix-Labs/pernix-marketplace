@@ -165,36 +165,32 @@ impl Core {
             .collect()
     }
 
-    /// The slot of each repo Orca lists for `key`, None when it has no slot. A folder never had
-    /// lines, so it is not a repo here (expert-projects D4).
-    fn repos_of(&self, key: &ProjectKey) -> Vec<Option<usize>> {
-        self.orca_projects
-            .projects
-            .rows
-            .iter()
-            .filter(|p| *p.name == *key.as_str())
+    /// Orca id and slot of each repo or folder Orca lists for `key`, also of one whose first
+    /// project is another. No slot: None.
+    pub(crate) fn repos_of(&self, key: &ProjectKey) -> impl Iterator<Item = (&str, Option<usize>)> {
+        let rows = self.orca_projects.projects.rows.iter();
+        rows.filter(move |p| *p.name == *key.as_str())
             .flat_map(|p| p.repo_ids.iter())
-            .filter_map(
-                |id| match self.repos.iter().position(|s| *s.orca_id == **id) {
-                    Some(i) if self.repos[i].folder => None,
-                    slot => Some(slot),
-                },
-            )
-            .collect()
+            .map(|id| (&**id, self.repos.iter().position(|s| *s.orca_id == **id)))
     }
 
     /// Every repo of `key` can be read: open, with readable project data. A repo without a slot
     /// can't, and a project list Orca or the reader cut short may lack one (expert-projects D4,
-    /// condition 1). No listed repo counts as that too: Orca's projects may not be known yet.
+    /// condition 1). No listed repo counts as that too: Orca's projects may not be known yet. A
+    /// folder never had lines, so it does not count.
     /// Names and holds both use it (R5.3).
     pub(crate) fn all_readable(&self, key: &ProjectKey) -> bool {
-        let repos = self.repos_of(key);
+        let mut repos = self
+            .repos_of(key)
+            .map(|(_, slot)| slot)
+            .filter(|slot| !slot.is_some_and(|i| self.repos[i].folder))
+            .peekable();
         self.orca_projects.projects.partial.is_none()
-            && !repos.is_empty()
-            && repos.iter().all(|slot| {
+            && repos.peek().is_some()
+            && repos.all(|slot| {
                 matches!(slot, Some(i)
-                if self.repos[*i].repo.is_some()
-                    && self.projects.get(*i).is_some_and(|p| p.unreadable.is_none()))
+                if self.repos[i].repo.is_some()
+                    && self.projects.get(i).is_some_and(|p| p.unreadable.is_none()))
             })
     }
 
