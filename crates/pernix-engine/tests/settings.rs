@@ -24,8 +24,8 @@ use pernix_model::wire::{AddListenAddr, ListenAddr, ListenRefusal, SetAiHelp};
 use pernix_model::{
     Action, Actor, AgentActor, AiHelpRefusal, AiHelpSet, Channel, Ci, Command, CommandKind,
     CreateItem, DocGate, DocKind, DocSet, Effort, FlagKind, FlagReason, GitSha, ItemId, ItemType,
-    MediaType, Millis, MoveArgs, NewAttachment, Observations, PrState, PrVerdict, RoleAgent,
-    RuleError, Skips, Stage, Status, Via,
+    MediaType, Millis, MoveArgs, NewAttachment, Observations, PrState, PrVerdict, ProjectEvent,
+    RoleAgent, RuleError, Skips, Stage, Status, Via,
 };
 use pernix_store::GitEnv;
 use testutil::Scratch;
@@ -1863,6 +1863,39 @@ fn global_experts_no_array_refuses_write() {
     assert_eq!(env.settings().as_deref(), Some(bad), "file unchanged");
     let s = settings::load(&DataDir(env.data()), Millis(0));
     assert!(s.experts.is_empty() && s.experts_bad);
+}
+
+/// one expert in several projects D3: an unreadable `localExperts` entry survives a write, the
+/// lines pushed after it are served after a reload in their order, and an entry of a project
+/// nobody knows stays.
+#[test]
+fn local_expert_bad_entry_survives_write() {
+    let env = Env::new();
+    let mut core = env.core();
+    add_global(&mut core, "g1").unwrap();
+    let ev = settings::load(&DataDir(env.data()), Millis(0)).experts[0].clone();
+    env.write_settings(r#"{"localExperts":[{"bogus":true}]}"#);
+    let mut s = settings::load(&DataDir(env.data()), Millis(0));
+    let api = ProjectEvent {
+        project: parse_project_key("api").unwrap(),
+        ..ev.clone()
+    };
+    let ghost = ProjectEvent {
+        project: parse_project_key("ghost").unwrap(),
+        ..ev
+    };
+    settings::push_local(&mut s, vec![api, ghost]).unwrap();
+    settings::save(&DataDir(env.data()), &s).unwrap();
+    let f = file(&env);
+    let list = f["localExperts"].as_array().unwrap();
+    assert_eq!(list.len(), 3, "{f}");
+    assert_eq!(list[0], serde_json::json!({"bogus": true}));
+    assert_eq!(list[1]["project"], "api");
+    assert_eq!(list[2]["project"], "ghost");
+    let r = settings::load(&DataDir(env.data()), Millis(0));
+    let projects: Vec<&str> = r.local_experts.iter().map(|e| e.project.as_str()).collect();
+    assert_eq!(projects, ["api", "ghost"]);
+    assert!(!r.local_experts_bad);
 }
 
 /// Agent matrix of the AI help tests: claude offers haiku (low, medium) and opus (high), codex

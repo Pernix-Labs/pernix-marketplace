@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..],"aiHelp":[..],"ownModels":{..},"modelNames":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..],"localExperts":[..],"aiHelp":[..],"ownModels":{..},"modelNames":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -65,6 +65,11 @@ pub struct Settings {
     pub experts: Vec<ProjectEvent>,
     /// `experts` present but not an array: no global experts, writes refused, value stays (D2).
     pub experts_bad: bool,
+    /// `localExperts`: local expert copies, oldest first (one expert in several projects D3).
+    /// Unreadable entries are left out here and stay in `file`; `push_local` appends.
+    pub local_experts: Vec<ProjectEvent>,
+    /// `localExperts` present but not an array: no local copies, writes refused, value stays (D3).
+    pub local_experts_bad: bool,
     /// `aiHelp`: every change, oldest first (assist-agent D5). Unreadable entries are left out
     /// here and stay in `file`; `save` never writes this list, `push_ai_help` appends.
     pub ai_help: Vec<AiHelpSet>,
@@ -212,12 +217,15 @@ fn parse(b: &[u8]) -> Option<Settings> {
         Some(out)
     });
     let (experts, experts_bad) = experts(&m);
+    let (local_experts, local_experts_bad) = local_experts(&m);
     let (ai_help, ai_help_last_bad, ai_help_bad) = ai_help(&m);
     let own_models = own_models(&m);
     let model_names = model_names(&m);
     Some(Settings {
         experts,
         experts_bad,
+        local_experts,
+        local_experts_bad,
         ai_help,
         ai_help_last_bad,
         ai_help_bad,
@@ -285,6 +293,34 @@ fn experts(m: &Map<String, Value>) -> (Vec<ProjectEvent>, bool) {
         }
         Some(_) => {
             eprintln!("pernixd: settings.json experts unreadable, no experts for all projects");
+            (Vec::new(), true)
+        }
+    }
+}
+
+/// Readable local expert events of `localExperts`, and whether the key is there but no array (D3).
+/// Any project but `global`. The log names the index and the reason, never the entry.
+fn local_experts(m: &Map<String, Value>) -> (Vec<ProjectEvent>, bool) {
+    match m.get("localExperts") {
+        None => (Vec::new(), false),
+        Some(Value::Array(v)) => {
+            let ok = v.iter().enumerate().filter_map(|(i, e)| {
+                pernix_store::expert_from_json(e)
+                    .and_then(|ev| match ev.project.as_str() {
+                        GLOBAL => Err(pernix_store::Corruption::Schema),
+                        _ => Ok(ev),
+                    })
+                    .inspect_err(|c| {
+                        eprintln!(
+                            "pernixd: settings.json localExperts entry {i} unreadable ({c:?}), kept"
+                        )
+                    })
+                    .ok()
+            });
+            (ok.collect(), false)
+        }
+        Some(_) => {
+            eprintln!("pernixd: settings.json localExperts unreadable, no local copies");
             (Vec::new(), true)
         }
     }
@@ -418,6 +454,29 @@ pub fn push_ai_help(s: &mut Settings, set: AiHelpSet) -> Option<()> {
     list.push(v);
     s.ai_help.push(set);
     s.ai_help_last_bad = false;
+    Some(())
+}
+
+/// Appends `evs` to the raw `localExperts` array of `s.file` and to `s.local_experts`, all or none
+/// (D3). `None`: `localExperts` is no array, an event is of `global` or is no expert event; `s` is
+/// unchanged.
+pub fn push_local(s: &mut Settings, evs: Vec<ProjectEvent>) -> Option<()> {
+    if s.local_experts_bad || evs.iter().any(|ev| ev.project.as_str() == GLOBAL) {
+        return None;
+    }
+    let vals = evs
+        .iter()
+        .map(|ev| models::stored(|| pernix_store::expert_to_json(ev)).ok())
+        .collect::<Option<Vec<_>>>()?;
+    let list = s
+        .file
+        .entry("localExperts")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let Value::Array(list) = list else {
+        return None;
+    };
+    list.extend(vals);
+    s.local_experts.extend(evs);
     Some(())
 }
 
