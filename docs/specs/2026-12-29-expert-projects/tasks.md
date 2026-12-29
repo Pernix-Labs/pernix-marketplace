@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-29T16:38:23Z
+updatedAt: 2026-12-29T19:17:26Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -142,7 +142,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `crates/pernix-rules/tests/consult.rs`: first turn global, second project, same id: accepted; another id: `OtherExpert`.
   - Gate: Rust gate, `pernix-rules` (`--test consult`), `pernix-engine` (`--test consult`), `pernix-cli` (`--test expert_ask`).
 
-- [ ] 7 Bring copies up to date
+- [x] 7 Bring copies up to date
   - Deps: 5
   - Files: crates/pernix-engine/src/expert_sync.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/tests/project.rs
   - Agent: claude:claude-haiku-5-5:high
