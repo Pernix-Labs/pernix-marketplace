@@ -34,6 +34,10 @@ enum Json {
 impl ExpertMark {
     /// None for anything but a mark with all its fields valid: the line then counts as plain.
     pub fn parse(s: &str) -> Option<Self> {
+        // A JSON array also deserializes into the tagged enum; only an object is a mark.
+        if !s.trim_start().starts_with('{') {
+            return None;
+        }
         Some(match serde_json::from_str(s).ok()? {
             Json::On { rev, at, by } => Self::On {
                 rev: ProjectEventId::parse(&rev).ok()?,
@@ -95,6 +99,7 @@ mod tests {
             "",
             "plan.md:7-41",
             "{}",
+            r#"["off","m-7f3a"]"#,
             r#"{"place":"off"}"#,
             r#"{"place":"off","machine":"no spaces"}"#,
             r#"{"place":"gone","machine":"m-7f3a"}"#,

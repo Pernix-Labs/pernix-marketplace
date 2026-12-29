@@ -1037,6 +1037,18 @@ fn place_rows() -> Vec<PlaceRow> {
             "git v1",
         ),
         (
+            "local copy and git removal at one time: the higher id",
+            vec![v1(), rm(2, 20)],
+            vec![on(edit(3, 20, "v1"), 1, 10)],
+            "local v1",
+        ),
+        (
+            "local removal and git off at one time: the higher id",
+            vec![v1(), off(2, 20, "m-a")],
+            vec![rm(3, 20)],
+            "removed v1",
+        ),
+        (
             "the same, then off elsewhere, add here newer than on",
             vec![v1(), off(3, 30, "m-b")],
             vec![add("b", 20, "v1")],
