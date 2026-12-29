@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T09:47:13Z
-updatedAt: 2026-12-29T16:10:04Z
-approvedAt: 2026-12-29T16:10:50Z
+updatedAt: 2026-12-29T18:33:00Z
+approvedAt: 2026-12-29T18:33:56Z
 ---
 
 <!--
@@ -16,7 +16,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Introduction
 
-Item it_56b7d99f8d, human message ms_103c6d73ba. Settings > Experts hides where an expert applies behind a select outside the form, and "Fill in" shows nothing of the AI's work. This spec re-thinks list, form and fill-in, and gives Edit expert the same AI help. Human chose list and form (H1), projects by tick with "Commit to git" for each (H3), and approves the pictures before any implementation (R9).
+Item it_56b7d99f8d, human message ms_103c6d73ba. Settings > Experts hides where an expert applies behind a select outside the form, and "Fill in" shows nothing of the AI's work. This spec re-thinks list, form and fill-in, and gives Edit expert the same AI help. Human chose list and form (H1), projects by tick with "Commit to git" for each (H3), no hints under them (H4), and approves the pictures before any implementation (R9).
 
 This spec says what form and list show and send. Storage, sync, API and CLI of an expert in several projects: it_4d170cf0e7. This item waits for it until implement.
 
@@ -49,7 +49,7 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 ## Goals
 
 - **G1.** Person sees every expert once, with its projects and which of them have it in git, without choosing a project.
-- **G2.** Place is a field of the form: tick projects, choose git for each. What it shows is what gets saved. Before saving, person knows what will be added, removed, or stay readable in git.
+- **G2.** Place is a field of the form: tick projects, choose git for each. What it shows is what gets saved. What "Commit to git" means is one click away, no hint stands under the projects (H4).
 - **G3.** Fill-in shows that AI works, when done, what it wrote. Person can stop, undo, and change all once the run is over.
 - **G4.** Form is calm: notices only when they matter for chosen agent.
 - **G5.** Same information in light, dark, desktop, phone, by keyboard, by screen reader, with reduced motion.
@@ -71,14 +71,14 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 ### Requirement 1: See every expert
 
 1. WHEN person opens Settings > Experts THEN UI SHALL show every expert of every project on the board and every global expert, without a choice first.
-2. Each expert SHALL show once, with all its projects by name and, for each, whether it is in git or only on this computer, told apart by more than colour. Plus what rows show today: name, agent logo with model only (K26), "Ask it about" line, "Added by", reason, "Can't run".
+2. Each expert SHALL show once, with all its projects by name and, for each, whether it is in git or only on this computer, told apart by more than colour. IF git is off there but older text is in its repo, as far as this computer knows, THEN the project SHALL say so (H4). Plus what rows show today: name, agent logo with model only (K26), "Ask it about" line, "Added by", reason, "Can't run".
 3. IF two different experts share a name THEN UI SHALL show both, told apart by place. It SHALL NOT join them.
 4. List SHALL be one list with the place on each row and filter chips that narrow it to one project, or to global experts if there are any (H1). An expert in several projects SHALL show under each of them, with all its projects still named. List SHALL start showing all. WHILE it is narrowed UI SHALL say "Showing n of m", an expert counted once. IF the chosen project disappears THEN list SHALL show all again.
 5. WHEN experts change elsewhere THEN open list SHALL update without reload.
 6. IF experts of one project can't load THEN UI SHALL show the others, name the project that failed and offer Retry. It SHALL NOT call that project empty, nor claim that an expert is not in it.
 7. IF there is no expert anywhere THEN UI SHALL show the empty text and New expert.
 8. IF there is no project on the board THEN global experts SHALL still show, and be editable and removable. New expert SHALL say that it needs a project first.
-9. WHEN person removes an expert THEN question SHALL name the expert and every project it goes away from, and say that past chats stay. IF one of them has it in git THEN question SHALL also hold the line of R4.5. IF one of them can't be written THEN remove SHALL be refused, nothing changed, and UI SHALL name that project, the reason, and unticking single projects in Edit as the other way (Q5).
+9. WHEN person removes an expert THEN question SHALL name the expert and every project it goes away from, and say that past chats stay. IF the text is in the repo of one of them THEN question SHALL also hold the sentence of R4.5. IF one of them can't be written THEN remove SHALL be refused, nothing changed, and UI SHALL name that project, the reason, and unticking single projects in Edit as the other way (Q5).
 10. IF person can't write THEN actions SHALL be disabled with reason, as today.
 11. WHEN an expert is saved and the narrowed list does not show it THEN UI SHALL say where it went.
 12. A global expert SHALL show as what it is: for all projects on this computer, stored only here, in no git. It SHALL NOT look like an expert with all projects ticked.
@@ -90,36 +90,36 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 1. New and Edit SHALL have the same field "Applies to" (H1), in the same spot: every project on the board as a row with a checkbox. Several MAY be ticked (H3).
 2. In New the field SHALL start with one project ticked: the one the list is narrowed to, else the only project if there is exactly one. Else none SHALL be ticked. Nothing else outside the form SHALL influence it, and none SHALL change it after the form opened.
 3. "Select all" SHALL tick every project on the board now that can be ticked. It SHALL NOT change a git choice already made. UI SHALL NOT suggest that a later project gets the expert.
-4. IF no project is ticked THEN system SHALL NOT save, and UI SHALL say so at the field. In Edit the text SHALL name Remove as the way to delete the expert.
+4. IF no project is ticked THEN system SHALL NOT save, and UI SHALL say so at the field, above the project rows, once person tries to save. In Edit the text SHALL name Remove as the way to delete the expert.
 5. WHEN person saves THEN form SHALL send the ticked projects with the git choice of each, as the field shows them. System SHALL save the expert there, nowhere else. Edit: R3.6 holds too.
 6. WHEN person ticks or unticks THEN every other field and the prompt SHALL stay as they are.
 7. IF name is taken in a ticked project THEN save SHALL be refused before anything is written, reason and project name shown at the name field, all input kept. Same name in a project not ticked SHALL NOT block.
 8. IF a ticked project disappears from the board while the form is open THEN UI SHALL name it and save nothing for it silently.
-9. IF a project can't be written THEN its row SHALL show its real state, tick and git choice SHALL be locked, and the reason SHALL stand at the row. The other rows SHALL work. IF it becomes so while the form is open THEN a save that changes its tick or git choice SHALL be refused before anything is written, project named, all input kept (Q2).
+9. IF a project can't be written THEN its row SHALL show its real state, the row SHALL be disabled, tick and git choice included, and the reason SHALL stand behind an "i" icon in that row (H4). The icon SHALL work while the row is disabled, and opens as in R4.3. The other rows SHALL work. IF it becomes so while the form is open THEN a save that changes its tick or git choice SHALL be refused before anything is written, project named, all input kept (Q2).
 10. Fill-in SHALL NOT change ticks or git choices, in New or Edit (NG5).
 
 ### Requirement 3: Edit an existing expert
 
 1. Edit SHALL open with the expert's projects ticked and each git choice as saved.
-2. WHEN person edits name, "Ask it about", instructions, agent, model or effort THEN one save SHALL change the expert in all its projects. Id, assignments and chats SHALL stay. Change applies to later chats only. Form SHALL say in one short line that a change counts for all ticked projects, IF there is more than one.
-3. WHEN person ticks another project THEN form SHALL say, before saving, that the expert is added there.
-4. WHEN person unticks a project THEN form SHALL say, before saving, that the expert is removed there, by project name. Chats stay, items there that have it assigned show it as removed (F6).
-5. WHEN person takes a change of tick or git choice back before saving THEN project SHALL have the state it had, and its line SHALL go.
+2. WHEN person edits name, "Ask it about", instructions, agent, model or effort THEN one save SHALL change the expert in all its projects. Id, assignments and chats SHALL stay. Change applies to later chats only.
+3. WHEN person ticks another project and saves THEN the expert SHALL be added there.
+4. WHEN person unticks a project and saves THEN the expert SHALL be removed there. Chats stay, items there that have it assigned show it as removed (F6).
+5. WHEN person takes a change of tick or git choice back before saving THEN project SHALL have the state it had.
 6. Save SHALL change only the ticks and git choices the person changed. A project added or removed elsewhere while the form was open SHALL NOT be undone by it.
-7. IF one of the expert's projects can't be written THEN edit of the other fields SHALL still work, and form SHALL say, before saving, that this project gets the change later, by name.
+7. IF one of the expert's projects can't be written THEN edit of the other fields SHALL still work. After the save, the save result SHALL say that this project gets the change later, by name, and its row in the list SHALL show it as a state. Form SHALL NOT say it before (H4).
 8. IF a save did not reach every project THEN UI SHALL name those that lack it, with the reason, and SHALL NOT show plain success (Q2).
-9. WHEN person edits a global expert THEN Edit SHALL show its place as in R1.12, no project ticked. It SHALL work and save as a global expert, as long as person ticks no project.
-10. WHEN person ticks projects for a global expert THEN form SHALL say, before saving, that the expert then applies only to the ticked projects and that this can't be turned back into "all projects". One save SHALL do it, id, assignments and chats kept. Without the person's own tick a global expert SHALL never become a project expert (Q4).
+9. WHEN person edits a global expert THEN Edit SHALL show its place as in R1.12, as a state above the project rows, no project ticked. This state SHALL NOT change with ticks. It SHALL work and save as a global expert, as long as person ticks no project.
+10. WHEN person ticks projects for a global expert and saves THEN the expert SHALL apply only to the ticked projects. One save SHALL do it, id, assignments and chats kept. It can't be turned back into "all projects". Without the person's own tick a global expert SHALL never become a project expert (Q4).
 
 ### Requirement 4: "Commit to git" for each project
 
 1. Each ticked project SHALL have its own checkbox "Commit to git" at the right of its row (H3). A project not ticked SHALL NOT offer a git choice.
 2. WHEN a project gets ticked, by hand or by "Select all", THEN its git choice SHALL start off, except R3.5 (Q1).
-3. Field SHALL say in one short line each what the choice means. On: expert is saved in the project's repo, and everyone who can read the repo can read its instructions. Off: stored only on this computer, for that project.
-4. WHEN person turns a git choice on THEN form SHALL say, before saving, that it can't be fully taken back.
-5. WHEN person turns a saved git choice off, or unticks a project that has the expert in git, THEN form SHALL say, before saving, in one short line, that the text saved so far stays in the repo.
+3. Label "Applies to" SHALL have an "i" icon behind it, named "About Commit to git" for a screen reader (H4). WHEN person clicks or taps it, or presses Enter or Space on it, THEN Pernix's existing popover SHALL open with one text, the same in New and Edit and for every tick: "On: the expert is saved in the project's repo. Off: it stays on this computer, only its chats on items go to the repo." The words "Commit to git" MAY lead it. It SHALL replace the button "What is in these chats?".
+4. WHEN person ticks, unticks, or turns a git choice on or off THEN no line, warning or confirm window SHALL come up, before or on Save.
+5. Remove question (R1.9) SHALL say in one short sentence that the text saved so far stays in the repo, and name each project whose repo has it, also when git was turned off earlier. Form SHALL NOT say it.
 6. No text in list, form, question or message SHALL claim that the text is gone from git, nor that an expert was pushed.
-7. Lines of R3.3, R3.4, R4.4 and R4.5 SHALL name their projects. Several projects with the same change SHALL share one line. They SHALL NOT need an extra confirm window.
+7. Nothing SHALL stand below the project rows inside the field, in any state: no explanation, change line, reason or error (H4). Next field follows.
 
 ### Requirement 5: Fill-in at work
 
@@ -155,19 +155,20 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 3. IF agent list is old or missing THEN form SHALL say so only where it limits the chosen agent or the choice of one, with text that fits an expert, not an item.
 4. IF agent list can't be read THEN form SHALL show the error and Retry, as today.
 5. WHEN chosen agent changes THEN notices SHALL follow it.
+6. Form SHALL NOT show a hint that only repeats what a label, checkbox or button already says (H4). Hint of the AI prompt box SHALL stay. Helper lines of "Ask it about" and Instructions SHALL stay: they say who reads the text, the labels don't.
 
 ### Requirement 8: Every screen, every person
 
 1. List, form and all fill-in states SHALL work in light and dark, on desktop and phone.
-2. Every action SHALL work by keyboard: project ticks, git choices, "Select all", Fill in, Stop, Undo, save. Focus SHALL NOT jump into a field because AI wrote it, and SHALL NOT be lost when fields get disabled, or when Stop or Undo disappears: WHEN a run starts THEN focus SHALL go to Stop. WHEN it is no longer open and focus was in the bar THEN focus SHALL stay on a working control of the bar.
+2. Every action SHALL work by keyboard: project ticks, git choices, "Select all", both kinds of "i" icon, Fill in, Stop, Undo, save. Focus SHALL NOT jump into a field because AI wrote it, and SHALL NOT be lost when fields get disabled, or when Stop or Undo disappears: WHEN a run starts THEN focus SHALL go to Stop. WHEN it is no longer open and focus was in the bar THEN focus SHALL stay on a working control of the bar.
 3. Screen reader SHALL announce once each: start, with agent and that fields are locked until it ends, done with names of written fields, stopped, failed with cause, undone. It SHALL NOT read the reveal step by step.
 4. Mark of an AI-written field SHALL be readable by a screen reader at that field.
 5. WHILE reduce motion is on, UI SHALL show the same states and texts without movement, border of the bar still, and whole reply at once.
 6. Motion SHALL NOT decide state: every state follows from data and events, never from a timer or an animation's end.
 7. Texts SHALL be few and plain, for an 18-year-old. No internal switch state (ruling pe_8457194c34).
 8. Existing accessibility checks SHALL cover changed screens.
-9. The two checkboxes of a project row SHALL be separate targets of Pernix's touch size on phone, each with a visible label. Tapping one SHALL NOT change the other. Screen reader SHALL hear the project's name with both, and the reason with a locked one.
-10. Lines that appear when a tick or git choice changes SHALL be announced once. A long project name, and many projects, SHALL NOT push "Commit to git" or Save out of reach.
+9. The two checkboxes of a project row SHALL be separate targets of Pernix's touch size on phone, each with a visible label. Tapping one SHALL NOT change the other. Screen reader SHALL hear the project's name with both, and the reason with a locked one. Each "i" icon SHALL be a target of its own, 44 px on phone, with a name that says what it explains. WHEN its popover opens THEN screen reader SHALL hear the text. Esc, a press outside or the icon SHALL close it, focus back on the icon.
+10. A long project name, and many projects, SHALL NOT push "Commit to git" or Save out of reach.
 
 ### Requirement 9: Human approves designs first
 
@@ -177,7 +178,8 @@ Words: **place** = where an expert applies: its ticked projects, each with its o
 4. Pictures SHALL be one full set in desktop dark, desktop light and phone, with H2 and H3:
    - List: experts with one and several projects, in git and not, a global one. Also narrowed.
    - New: first state, several projects ticked with mixed git choices, "Select all" used.
-   - Edit: project added, project unticked, git choice turned on, turned off, a project that can't be written, a global expert.
+   - Edit: project added, project unticked, git choice turned on, turned off, a project that can't be written, with its reason open, a global expert.
+   - Popover of "Applies to" open, also on phone.
    - Remove question.
    - Edit with AI help in all its states: the seven of R5.2, unchanged and undone.
 5. Pictures SHALL be rendered on the real web components with the e2e fake server, with plausible texts. Nothing drawn, no lorem ipsum.
@@ -285,6 +287,12 @@ Human, same thread, post po_5a309651b8, 2026-12-29, on the foreman's questions i
 
 - **H3.** One expert, several projects by tick, in New and Edit. "Select all" ticks the projects of today. "Commit to git" for each ticked project, not ticked = only on this computer for that project. No copy action. "Commit to git" replaces the separate "Only on this computer" (foreman, po_a6e346cdf6). Replaces former D1 (place fixed) and D2 (copy anywhere).
 
+Human, same thread, post po_5e34cb5184, 2026-12-29:
+
+> The hints under the "Applies to" section are all over the place. Remove them and suffix "Applies to" with an "i" icon. Clicking it opens a tooltip with static one-line explanation of "Commit to git" on/off.
+
+- **H4.** Nothing below the project rows, one static text behind the "i" icon of "Applies to". Reason of a locked project behind an "i" icon in its row. Older text in the repo: said in list and remove question, not in the form. Change that comes later: said after the save and in the list. CLI texts stay (foreman, msg_a78d1d4d5dc3, msg_38e5fac7b782).
+
 Foreman, msg_1825f7d5a349, for this item and it_4d170cf0e7:
 
 1. **Q1.** Git choice starts off: on can't be fully taken back. Human confirms it with the pictures (R9.8).
@@ -302,3 +310,4 @@ Foreman, msg_1825f7d5a349, for this item and it_4d170cf0e7:
 - 2026-12-29: human ruling po_5a309651b8 folded as H3: projects by tick (R2, R3), "Commit to git" (R4, was copy), each expert once (R1), checkbox rows (R8.9, R8.10), pictures (R9), D1 and D2 gone, storage and CLI of places to it_4d170cf0e7 (NG1, R10.1). Former R10.5-R10.9 are now R10.2-R10.6. Approval reset.
 - 2026-12-29: foreman answers msg_1825f7d5a349 folded: Q1 to Q5 (R1.9, R1.13, R1.14, R2.9, R3.8, R3.10, R4.2, R9.8, Constraints), Open questions gone.
 - 2026-12-29: foreman msg_e504dac63491 folded: text saved so far stays in the repo (R4.5), `pernix expert copy` goes away (R10.6, R10.7, R12.1, NG1, NG8). Approval reset.
+- 2026-12-29: human ruling po_5e34cb5184 folded as H4: no hints under the project rows, "i" icon with one static text (G2, R1.2, R1.9, R2.4, R2.9, R3.2-R3.5, R3.7, R3.9, R3.10, R4.3-R4.5, R4.7, R7.6 new, R8.2, R8.9, R8.10, R9.4). Approval reset.
