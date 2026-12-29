@@ -801,10 +801,10 @@ impl crate::core::Core {
                 // The live terminal keeps its definition only for the same expert (D7).
                 let same = prev.is_some_and(|p| {
                     let posted = match expert {
-                        pernix_model::ExpertRef::Project(pe) => Some((expert, pe)),
+                        pernix_model::ExpertRef::Project(pe) => Some(pe),
                         pernix_model::ExpertRef::Global => asked
                             .and_then(|r| pernix_rules::consult::global_expert(r, &global))
-                            .map(|x| (expert, x.id())),
+                            .map(|x| x.id()),
                     };
                     posted.is_some() && pernix_rules::consult::expert_of(p, &global) == posted
                 });
@@ -923,7 +923,7 @@ impl crate::core::Core {
         if let Some(cs) = session {
             let prev = pernix_rules::consult::last_started(&lines, cs)
                 .ok_or(CoreError::NoEntry("consultation"))?;
-            if pernix_rules::consult::expert_of(prev, &global) != Some((expert, x.id())) {
+            if pernix_rules::consult::expert_of(prev, &global) != Some(x.id()) {
                 return Err(CoreError::Rule(RuleError::Consult {
                     code: pernix_model::ConsultRefusal::OtherExpert,
                 }));
@@ -1176,14 +1176,7 @@ fn posted_def<'a>(
     let Some(rev) = rev else {
         return Some((x.rev(), x.def()?));
     };
-    let ev = fold.history.iter().find(|e| e.id == rev)?;
-    let of_x = match ev.op {
-        pernix_model::ProjectOp::Expert { expert, .. } => expert.unwrap_or(ev.id) == x.id(),
-        _ => false,
-    };
-    of_x.then(|| pernix_rules::project::expert_def(ev))
-        .flatten()
-        .map(|d| (rev, d))
+    fold.expert_rev(x.id(), rev).map(|d| (rev, d))
 }
 
 #[cfg(test)]

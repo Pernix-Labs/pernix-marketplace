@@ -359,6 +359,34 @@ fn turn_two_with_another_expert() {
     );
 }
 
+/// R3.2, R10.5, D7: a chat begun on a global expert goes on in its project with the same id;
+/// another id is `OtherExpert`.
+#[test]
+fn turn_two_in_project_same_id() {
+    let key = parse_project_key("pernix").unwrap();
+    let global = [expert_ev(5, 5, None, true), expert_ev(6, 6, Some(5), false)];
+    let g = fold(global.iter(), [].iter(), &key);
+    let project = [expert_ev(3, 3, None, true), expert_ev(5, 6, None, true)];
+    let f = fold(project.iter(), [].iter(), &key);
+    let lines = [started_global(1, Some(5)), sent(1), ended(1, "a")];
+    let turn_two = |id: u8| {
+        let mut line = started(2, as_());
+        if let ConsultLine::Started { expert, rev, .. } = &mut line {
+            *expert = ExpertRef::Project(pe(id));
+            *rev = Some(pe(id));
+        }
+        check(
+            &line,
+            &fixture(ItemType::Task, Status::InProgress),
+            &lines,
+            &f.experts,
+            &g,
+        )
+    };
+    assert_eq!(turn_two(5), Ok(Accept::Append));
+    assert_eq!(turn_two(3), Err(Refusal::OtherExpert));
+}
+
 /// Review CTR-10: Orca's cap counts UTF-16 units: an answer of emoji is cut at 4000 of them.
 #[test]
 fn turn_end_cut_counts_utf16_units() {
