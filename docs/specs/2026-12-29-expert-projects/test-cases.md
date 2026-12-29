@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:20:00Z
-updatedAt: 2026-12-29T16:30:57Z
-approvedAt: 2026-12-29T16:31:58Z
+updatedAt: 2026-12-29T18:41:13Z
+approvedAt: 2026-12-29T18:41:13Z
 ---
 
 <!--
@@ -53,9 +53,10 @@ Never restate acceptance-criteria text: cite the ids.
 | `root a` | scratch folder of the computer. Clones and, on `a`, the remotes `<repo>.git` are in it |
 | `lines <repo>` | expert lines on the remote's Pernix branch |
 | `item a "<title>"` | creates an item in alpha, prints its id |
+| `deny a rg2`, `allow a rg2` | locks and unlocks the folder of that clone: Pernix still has the repo open, but a write to it fails |
 | `close_repo a rb` | stops `mac-a`, takes the login from `rb`, starts it: beta can't be written. Undo: `px a repo login rb --login alice --machine mac-a` |
 
-`X="$(px …)"; echo $?` shows an exit code. "Text R3.3" means the exact text of that criterion with the project filled in. **Off text** is the foreman's newer wording for R3.6 (msg_f3b4d1223b9c), it replaces R3.6 and design D10:
+`X="$(px …)"; echo $?` shows an exit code. "Text R3.3" means the exact text of that criterion with the project filled in. **Off text** is the text of R3.6. For alpha on `mac-a`:
 
 > New changes stay on this computer. The repo of alpha now names it: mac-a. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in alpha.
 
@@ -80,8 +81,8 @@ Covers: R1.1-R1.3, R1.5-R1.8, R2.1, R2.2, R2.4, R2.9, R3.3, R12.1, R12.2, R12.11
 
 Expected:
 
-- 1: exit 0, one line per project. Text R3.3 for alpha, text R2.9 for beta (waits for the human, th_938354be7d).
-- 2: DBA once, one id. `alpha: in git`, `beta: only on this computer`. JSON: two copies with `git` true and false, `state` `in-step`, `by`, `at`. Projects alpha, beta, gamma are offered without a reason. `defaultGit` false. `facts` has `computer` `mac-a` and the five item records name, agent, computer, questions, answers (waits for the human, th_938354be7d).
+- 1: exit 0, one line per project. Text R3.3 for alpha, text R2.9 for beta.
+- 2: DBA once, one id. `alpha: in git`, `beta: only on this computer`. JSON: two copies with `git` true and false, `state` `in-step`, `by`, `at`. Projects alpha, beta, gamma are offered without a reason. `defaultGit` false. `facts` has `computer` `mac-a` and the five item records name, agent, computer, questions, answers.
 - 3: output names alpha and beta, both saved. Both read "Indexes and plans.", instructions still `PERSONA-1`.
 - 4: new text and `PERSONA-1`. No beta.
 - 5: two experts named DBA with two ids. gamma has none.
@@ -108,18 +109,19 @@ Expected:
 - 3: the first three searches find nothing. The last finds only `items/<I>/experts.jsonl`: name, agent unit, `computer` `mac-a`. No `project/experts.jsonl` line with this id.
 - 4: still nothing. The assignment stays.
 - 5: test passes. The expert there is local, because git is off by default. Printed lines are only in `consultations.jsonl`, with `QUESTION-1` and `ANSWER-1`. No line has "You are a DBA" or "Schema design".
-- What the item keeps (2, 3, 5) waits for the human, th_938354be7d.
 
 ### TC3 Git on, off and on again
 
-Covers: R3.1-R3.8, R3.10, R4.6, R9.7
+Covers: R3.1-R3.8, R3.10, R3.11, R4.6, R9.7, R12.3
 
 1. `px a expert add Sw --project alpha --about "V1-TEXT" --persona "P1-TEXT"`, edit to `--about "V2-TEXT"`. Assign it to a new item `$I`.
 2. `px a expert edit Sw --project alpha --git on`, `sync ra a b`, `lines ra`, `px b expert show Sw --project alpha`.
 3. `px a expert edit Sw --project alpha --git off`, then `--about "V3-TEXT"`. `sync ra a b`, `lines ra`.
 4. `px a expert show Sw --project alpha`, `px a --json expert list --all`. On `b`: `px b expert list --project alpha`, `px b expert list --item $I`.
 5. `px a expert edit Sw --project alpha --git on`, `sync ra a b`, `px b expert show Sw --project alpha`.
-6. `px a expert rm Sw --project alpha`. `px a expert list --all`, `px a expert list --item $I`.
+6. `px a expert rm Sw --project alpha`. `px a expert list --all`, also `--json`, `px a expert list --item $I`.
+7. No valid Pernix name: `px a expert add Nam --project alpha --git on --about "N1" --persona "P"`. `rig stop mac-a; git -C $(root a)/ra config --local pernix.machine "not valid"; rig start mac-a`. Save `lines ra` and `$(root a)/data/settings.json`. `px a expert edit Nam --project alpha --git off`, `px a expert show Nam --project alpha`. Compare both.
+8. `px a repo login ra --login alice --machine mac-a`, the git off of step 7 again.
 
 Expected:
 
@@ -127,7 +129,9 @@ Expected:
 - 3: off text. The newest line of this expert has no text, only an `origin` with `"place":"off"` and `"machine":"mac-a"`. `V3-TEXT` is nowhere in `git -C $(root a)/ra.git log -p --all`.
 - 4: `a` has `V3-TEXT`, git off, and says that text is still in the repo of alpha, JSON `textInRepo` true. `b` does not list the expert for alpha. The item row on `b` is "only on mac-a".
 - 5: `b` has `V3-TEXT` and the same id. The item row works again without a new assignment.
-- 6: text R3.7. The expert is gone from the list. The item row reads "removed from the project".
+- 6: text R3.7, only in this output. No list names the expert or says that its text is in the repo, `--json` neither. The item row reads "removed from the project".
+- 7: exit 18, `not-writable`, names alpha, the git setting `pernix.machine` and the command that sets it. Still in git, no expert line added in either place.
+- 8: off text with `mac-a`.
 
 ### TC4 Add and remove projects
 
@@ -156,7 +160,7 @@ Expected:
 
 ### TC5 A project that can't be written
 
-Covers: R1.4, R5.1-R5.8, R12.3, R12.5, R12.6, R12.11, R12.12, R14.2, R14.4
+Covers: R1.4, R2.5, R5.1-R5.8, R12.3, R12.5, R12.6, R12.10-R12.13, R14.1, R14.2, R14.4
 
 1. `px a expert add Files --about "F1" --persona "P" --add-project alpha --git alpha=on --add-project beta --git beta=on --add-project gamma`. `px a expert add Note --project beta --about "N1" --persona "P"`.
 2. `close_repo a rb`. `px a --json expert list --all`.
@@ -166,16 +170,22 @@ Covers: R1.4, R5.1-R5.8, R12.3, R12.5, R12.6, R12.11, R12.12, R14.2, R14.4
 6. `px a repo login rb --login alice --machine mac-a`. Repeat `px a expert show Files --project beta` until alpha and beta agree. No other command.
 7. `rig stop mac-a`. In `$(root a)/orca-fixtures/project.list.json` delete the project beta, in `repo.list.json` the repo `rb`. `rig start mac-a`. `px a expert list --all`, edit Note to `--about "N3"`.
 8. `rig stop mac-a`, put both files back, `rig start mac-a`. `px a expert show Note --project beta`.
+9. Two repos, one without the git off and the removal. For Hold and Gone: `px a expert add <name> --about "<name>-1" --persona "P" --add-project beta --add-project gamma --git gamma=on`. `deny a rg2`, `px a expert edit Hold --project gamma --git off`, `px a expert rm Gone --project gamma`.
+10. `rig stop mac-a; allow a rg2; git -C $(root a)/rg1 config --local --unset pernix.user; rig start mac-a`: now `rg1` is the closed one. `px a expert edit Hold --project beta --about "Hold-2"`, the same for Gone with "Gone-2". `px a expert list --all`. `grep -rlE --exclude-dir=.git 'Hold-2|Gone-2' $(root a)/rg2`.
+11. `px a repo login rg1 --login alice --machine mac-a`, `sync rg1 a`, `sync rg2 a`. `px a expert list --all`. `git -C $(root a)/rg1.git log -p --all | grep -cE 'Hold-2|Gone-2'`, the same in `rg2.git`.
 
 Expected:
 
-- 2: beta is offered with a reason.
+- 2: beta is offered with a reason. JSON: reason code `repo-closed`, also where the projects are listed whose experts can't be read.
 - 3: each exit 18, code `not-writable`, names beta and that the repo needs a login. Nothing saved, alpha has no New.
 - 4: exit 54, first line `Saved only in some projects.` alpha and gamma saved, beta later with the reason and "Pernix finishes this by itself." `show` gives F2 and names beta as behind.
 - 5: first exit 0, saved. Second exit 18, `nothing-saved`, says that the other names can't be read. Still "Note".
 - 6: beta has F2 with the author and time of the edit in step 4.
 - 7: Note is listed, beta marked as not here now. The edit is saved. Nothing about other unknown projects.
 - 8: Note works in beta, with N3.
+- 9: both done, exit 0, 1 of 2 repos.
+- 10: both exit 54: beta saved, gamma later, names `rg1`. The list shows gamma as in git, gets the last change later, with the same reason. `grep` finds nothing.
+- 11: Hold is only on this computer in gamma, with "Hold-2". Gone is not in gamma, and has "Gone-2" in beta. Both counts 0.
 
 ### TC6 A name that is taken
 
@@ -247,24 +257,30 @@ Expected:
 
 ### TC10 A save that reaches only some projects, a stop, the same key again
 
-Covers: R2.5, R2.7, R3.9, R12.5-R12.9, R12.11
+Covers: R2.5, R2.7, R3.4, R3.9, R5.1, R5.4, R12.3, R12.5-R12.11, R12.13
 
 1. `chmod 500 $(root a)/data`. Now local copies can't be saved.
 2. `px a expert add Part --about "PART-1" --persona "P" --add-project alpha --git alpha=on --add-project beta`. Note the printed key.
 3. `rig stop mac-a`, `chmod 700 $(root a)/data`, `rig start mac-a`. `px a expert list --all`.
 4. The command of step 2 with `px a --key <key> …`, twice. `sync ra a`, `lines ra | grep -c PART-1`, `px a expert list --all`.
 5. `chmod 500 $(root a)/data`, `px a expert edit Part --project alpha --git off`, `chmod 700 $(root a)/data`. `px a expert show Part --project alpha`. Then the same command with the printed key.
-6. Text in only one of two repos, then git off: `close_repo a rg2`. `px a expert add Two --project gamma --git on --about "TWO-1" --persona "P"`. `px a expert edit Two --project gamma --git off`. `px a repo login rg2 --login alice --machine mac-a`, `sync rg1 a`, `sync rg2 a`. `git -C $(root a)/rg2.git log -p --all | grep -c TWO-1`.
-7. `rig stop mac-a`, `rig start mac-a`, `px a expert list --all`.
+6. Text in only one of two repos, then git off: `close_repo a rg2`. `px a expert add Two --project gamma --git on --about "TWO-1" --persona "P"`. `px a expert edit Two --project gamma --git off --about "TWO-2"`, then the same without `--about`. `px a repo login rg2 --login alice --machine mac-a`, `sync rg1 a`, `sync rg2 a`. `git -C $(root a)/rg2.git log -p --all | grep -c TWO-`.
+7. An edit with a git off that fails: `px a expert add Edi --about "EDI-1" --persona "P" --add-project alpha --git alpha=on --add-project beta --add-project gamma --git gamma=on`. `deny a ra`, `px a expert edit Edi --project alpha --git alpha=off --about "EDI-2"`, the same with `px a --json --key <key> …`, `allow a ra`. Search: `grep -rl --exclude-dir=.git EDI-2 $(root a)/{ra,rg1,rg2} $(root a)/data/settings.json`. The command with the key again, search again, `px a expert show Edi --project alpha`.
+8. An edit with a removal that reaches one of two repos: `deny a rg2`, `px a expert edit Edi --project alpha --rm-project gamma --about "EDI-3"`, `allow a rg2`. Search for EDI-3. The command with the printed key, search again, `px a expert show Edi --project alpha`.
+9. The person decides otherwise: `px a expert edit Edi --project alpha --add-project gamma --git gamma=on`. `deny a rg2`, `px a expert edit Edi --project alpha --git gamma=off --about "EDI-4"`, `allow a rg2`. `px a expert edit Edi --project alpha --git gamma=on`. Now the `EDI-4` command with its printed key and `--json`. Search for EDI-4, `px a expert show Edi --project alpha`.
+10. `rig stop mac-a`, `rig start mac-a`, `px a expert list --all`.
 
 Expected:
 
 - 2: exit 54, first line `Saved only in some projects.` alpha saved, beta failed with the reason about `settings.json`, the key, and to run the command again with it.
 - 3: Part in alpha only.
 - 4: both exit 0, beta has it. One expert, one line in the repo.
-- 5: alpha reported as failed, not exit 0, still in git. After the retry it is local.
-- 6: count is 0, the old text did not follow into the second repo.
-- 7: all local copies are there, with their text.
+- 5: exit 18, `Nothing was saved.`, alpha with the reason about `settings.json`, and the key. Still in git. After the retry it is local.
+- 6: with the edit: exit 18, `not-writable`, names gamma and that `rg2` needs a login, nothing saved. Without it: exit 0. Count is 0, no text followed into the second repo.
+- 7: exit 18, `Nothing was saved.` alpha has its own reason, beta and gamma wait until git is off in alpha. JSON: `nothing-saved`, reasons `write-failed` and twice `place-first`. The first search finds nothing. After the retry: exit 0, alpha is local, all three have EDI-2. The search finds `rg1`, `rg2` and `settings.json`, never `ra`.
+- 8: exit 54, first line `Saved only in part. The edit was not saved.` gamma: removed in 1 of 2 repos, with the reason. alpha and beta wait until the expert is removed from gamma. The first search finds nothing. After the retry: exit 0, not in gamma, alpha and beta have EDI-3. The search finds only `settings.json`.
+- 9: the edit exits 54 as in 8. The old command is refused, not exit 0, code `idempotency-conflict`. EDI-4 is nowhere, all projects have EDI-3, gamma is in git.
+- 10: all local copies are there, with their text.
 
 ### TC11 Experts of today after the update, beside a computer on v0.0.31
 
@@ -296,7 +312,7 @@ Expected:
 
 - 2: old `a` shows Zed with Z2. That is today's behaviour.
 - 4: no step was needed. Two experts DBA with two ids, both in git. Glo and Glo2 still global. Zed is not in alpha. Both item rows work.
-- 5: first exit 10, `no-new-global`, points to `--add-project` (waits for the human, th_938354be7d). Edit and show work as before.
+- 5: first exit 10, `no-new-global`, points to `--add-project`. Edit and show work as before.
 - 6: first exit 54: alpha saved, beta failed, Glo still global. After the retry exit 0: Glo in alpha in git and beta local, same id, "G1b", no longer global, the D10 text about projects not chosen. The item row still works.
 - 7: a second expert Glo2 with its own id, in git in beta, text R3.3. The global one stays.
 - 8: old `a` shows Ops as a normal expert of alpha and does not show it for beta. The local copy on `d` gets "O2 old".
@@ -324,7 +340,7 @@ Expected:
 - 2: "Cli" appears in alpha, then its text changes, without a reload.
 - 3: the message names beta as not done. beta still has the old name.
 - 4: "Stopped saving expert Web in git", then "Added expert Web to git". No line says that something was deleted.
-- 5: accepted. Waits for the human, th_938354be7d.
+- 5: accepted.
 - 6: row "Only on mac-a".
 
 Layout is as before in every capture. New screens belong to it_56b7d99f8d.
@@ -354,20 +370,19 @@ Expected:
 | --- | --- | --- |
 | R6.3, R6.4, every order and equal times of R6 and R7.7 | needs many orders of the same lines | `crates/pernix-rules/tests/project.rs` |
 | R2.7 damaged entry | needs a broken `settings.json` entry and the log | `crates/pernix-engine/tests/settings.rs` |
-| R12.9 a stop between the local save and the repo line of a git off | can't be hit by hand without timing. TC10 stops after a half-done save | `crates/pernix-engine/tests/project.rs`, write denied at each step, reopen |
-| R12.10 "1 of 2 repos" | only open repos are counted, so it needs a write that fails in one repo | `crates/pernix-engine/tests/project.rs`, `partial_fan_out_held_count_then_repair` |
+| R12.9 a stop between the local save and the repo line of a git off | can't be hit by hand without timing. TC10 stops after a half-done save. The same for a stop between a git off and the edit of one save | `crates/pernix-engine/tests/project.rs`, write denied at each step, reopen |
 | R7.6 an arriving edit that can't be saved locally | needs a denied write during a fetch | `crates/pernix-engine/tests/project.rs` |
+| R2.5 text held back while a repo's data is damaged. TC5 has the closed repo | needs a broken line and hand-made lines | `crates/pernix-engine/tests/project.rs`, `text_stays_out_of_git_while_a_repo_cannot_be_read` |
+| R12.4 a place choice while text is held back | many orders of closing and adding again | same file, `removal_in_one_repo_keeps_text_out_of_the_other` |
 | R9.4 start prompts, R9.5 old chats from another computer | needs scripted starts and chats on two computers | `crates/pernix-daemon/tests/item_experts.rs` |
 | R10.5 going on with a chat after the move | needs a scripted chat | `crates/pernix-daemon/tests/project.rs` |
 | R2.8, R14 instructions hidden from other agents in every answer | one read as human and as agent | `crates/pernix-daemon/tests/project.rs` |
 | R14.3 every combination of codes | one table of saves | `crates/pernix-daemon/tests/project.rs` |
 | R11.7 | known limit, nothing to check | - |
 
-The design's list names no own test for R7.6, R9.4 and R9.5. The tests named here are the nearest.
-
 ## Rig files
 
-Tried on v0.0.31, before this item was built: start, sync of three computers, blind edits, stop and start, a repo without login, a denied `settings.json`, assign, a refused ask, an answered ask, and a second rig on the same remotes. They use `crates/pernix-daemon/tests/support/mod.rs` and `world.rs`, as `crates/pernix-daemon/examples/web_host.rs` does.
+Tried on v0.0.31, before this item was built: start, sync of three computers, blind edits, stop and start, a repo without login, a denied `settings.json`, assign, a refused ask, an answered ask, and a second rig on the same remotes. `deny`, `allow`, closing the other repo of gamma after it, and an invalid `pernix.machine` with its repair were tried on the branch at 05c0d1a0f, with project rulings as the writes. They use `crates/pernix-daemon/tests/support/mod.rs` and `world.rs`, as `crates/pernix-daemon/examples/web_host.rs` does.
 
 ### Rig file 1: `qa_host.rs`
 
@@ -487,7 +502,7 @@ fn main() {
 ### Rig file 2: `rig.sh`
 
 ```bash
-# bash. S = scratch dir. OLD = target/debug of the v0.0.31 build, TC14 only.
+# bash. S = scratch dir. OLD = target/debug of the v0.0.31 build, TC11 only.
 NEW=$S/target/debug
 CLEAN="env -i HOME=$S/home PATH=/usr/bin:/bin:/usr/sbin:/sbin"
 up() { local n=$1 bin=$2; shift 2; rm -f $S/in$n; mkfifo $S/in$n; : > $S/host$n.log
@@ -510,6 +525,8 @@ sync() { local r=$1 same=0 i c t ok; shift; for i in $(seq 200); do rig tick
   done; echo "NOT synced: $r"; return 1; }
 item() { px $1 item create --type spike --title "$2" --project alpha --repo ra | head -1; }
 lines() { git -C $(root a)/$1.git show pernix:alice/project/experts.jsonl; }
+deny() { chmod 000 "$(root $1)/$2"; }
+allow() { chmod 700 "$(root $1)/$2"; }
 close_repo() { rig stop mac-$1; git -C $(root $1)/$2 config --local --unset pernix.user; rig start mac-$1; }
 ```
 
@@ -540,3 +557,4 @@ fn qa_records_of_an_ask() {
 ## Changelog
 
 - 2026-12-29: first draft.
+- 2026-12-29: fits the revised requirements and design: "yes to both" of th_938354be7d, exact git off text, no valid Pernix name (TC3), text held back while a repo is closed (TC5), `nothing-saved` and an edit that waits for a git off or a removal (TC10), rig helpers `deny` and `allow`.

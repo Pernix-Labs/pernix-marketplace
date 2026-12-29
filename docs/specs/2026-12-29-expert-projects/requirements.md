@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T15:56:26Z
-updatedAt: 2026-12-29T16:01:43Z
-approvedAt: 2026-12-29T16:02:55Z
+updatedAt: 2026-12-29T18:41:13Z
+approvedAt: 2026-12-29T18:41:13Z
 ---
 
 <!--
@@ -82,24 +82,25 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 2. WHEN an expert is added to a project and no git choice is given THEN the choice SHALL be **off**. *(Foreman's proposal. The pictures of it_56b7d99f8d ask the human. This is the only criterion that sets the default.)*
 3. The web form of today SHALL ask for git on explicitly, so that it saves as it does now until it_56b7d99f8d replaces it.
 4. WHERE git is on, the copy SHALL be in the project's repo and reach other computers with it, as project experts do today.
-5. WHERE a computer knows that git is off, it SHALL NOT write the definition, the git choice or any change of the copy to the project's repo, its Pernix branch or a push. It also SHALL NOT carry expert text that is already in one repo of the project into another repo of it. Only R2.6 and R3.5 are exceptions.
-6. WHEN a local expert is assigned to an item or asked about one THEN the item's records, which are in the repo, SHALL store what they store for a global expert today: name, agent unit, computer, questions and answers (F13). Pernix SHALL never store its instructions or "Ask it about" line there. *(Waits for the human, th_938354be7d Q1.)*
+5. WHERE a computer knows that git is off, it SHALL NOT write the definition, the git choice or any change of the copy to the project's repo, its Pernix branch or a push. It also SHALL NOT carry expert text that is already in one repo of the project into another repo of it. Only R2.6 and R3.5 are exceptions. IF this computer switched git off for the project, removed the expert from it or added it there with git off, and not all repos of the project can be read, THEN it SHALL write no text of the expert to the other repos until all can be read, or until a newer place choice puts the expert in git there. Limit: design L7.
+6. WHEN a local expert is assigned to an item or asked about one THEN the item's records, which are in the repo, SHALL store what they store for a global expert today: name, agent unit, computer, questions and answers (F13). Pernix SHALL never store its instructions or "Ask it about" line there.
 7. Local copies SHALL survive a restart of pernixd. IF one stored local copy can't be read THEN system SHALL keep it, serve all others and log the fault without its text.
 8. Instructions of a local copy SHALL be visible to the human and the foreman only, as today.
-9. WHEN an expert is added to a project with git off, git is switched off, or a local expert is assigned THEN CLI SHALL print this text: "The expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>." After git off, only the second sentence SHALL be printed, because older text is still in the repo (R3.6). *(Waits for the human, as R2.6.)*
+9. WHEN an expert is added to a project with git off, git is switched off, or a local expert is assigned THEN CLI SHALL print this text: "The expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>." After git off, only the second sentence SHALL be printed, because older text is still in the repo (R3.6).
 
 ### Requirement 3: Switch git on and off later
 
 1. WHEN git is switched on THEN system SHALL write the current definition to the project's repo. Earlier versions that were only local SHALL NOT be written.
 2. WHEN git is switched on or off THEN id, chats and assignments SHALL stay. For other computers R9.7 and R9.8 hold.
 3. WHEN git is switched on THEN CLI SHALL print this text: "Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back."
-4. WHEN git is switched off THEN the copy SHALL become local on this computer, with the current definition, and later edits SHALL NOT reach the repo.
-5. WHEN git is switched off THEN system SHALL write to the repo only what other computers need to stop using the copy. That record SHALL NOT repeat the instructions or the "Ask it about" line.
-6. WHEN git is switched off THEN CLI SHALL print this text: "New changes stay on this computer. The text saved so far stays in the repo of <project> and in its git history. Everyone who can read the repo, or has a copy of it, can still read it. Your other computers can no longer use this expert in <project>."
+4. WHEN git is switched off THEN the copy SHALL become local on this computer, with the current definition, and later edits SHALL NOT reach the repo. IF a save switches git off or removes a project, and also has an edit, THEN the edit SHALL be written only after that is done in every repo of these projects, and on this computer for a local copy that is removed. Else the edit SHALL be written nowhere.
+5. WHEN git is switched off THEN system SHALL write to the repo only what other computers need to stop using the copy, and the name of this computer (R9.9), so that they can show where the expert is. That record SHALL NOT repeat the instructions or the "Ask it about" line.
+6. WHEN git is switched off THEN CLI SHALL print this text: "New changes stay on this computer. The repo of <project> now names it: <computer>. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>." The second sentence of R2.9 SHALL follow it. <computer> is Pernix's own name of this computer (R9.9).
 7. WHEN an expert is removed from a project where git is on, or was on as far as this computer knows, THEN CLI SHALL print this text: "The expert is removed from <project>. Its saved text stays in the repo and in its git history."
 8. No text of the product, in CLI, API or web, SHALL say or suggest that committed text is deleted, erased or gone. it_56b7d99f8d owns the screen texts for R3.3, R3.6 and R3.7.
-9. IF the local copy can't be stored THEN switching off SHALL change nothing. The copy SHALL stay in git and the project SHALL be reported as failed.
-10. The shown git choice SHALL follow the newest place choice for that project (R6.7), not an edit. IF git shows off, or the expert is removed, while its text is in the repo THEN API and CLI SHALL say that the text is there (R14.1).
+9. IF the local copy can't be stored THEN switching off SHALL change nothing. The copy SHALL stay in git and the project SHALL be reported as `failed`, or the whole save refused as in R5.4.
+10. The shown git choice SHALL follow the newest place choice for that project (R6.7), not an edit. IF git shows off, or the expert is removed, while its text is in the repo THEN API and CLI SHALL say that the text is there (R14.1). Exception: after the expert's last project here is removed (R4.6), only the output of the remove command SHALL say it (R3.7), and no list SHALL name the expert.
+11. IF this computer has no valid Pernix name THEN switching git off SHALL be refused before anything is written, as `not-writable` (R12.3). The text SHALL name the setting to fix.
 
 ### Requirement 4: Add and remove a project
 
@@ -113,14 +114,15 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 
 ### Requirement 5: A project that can't be written
 
-1. IF a person adds or removes a project, or switches its git choice, and the project can't be written THEN system SHALL refuse the whole request before writing, and name the project and the reason (F6). This SHALL hold for local copies too.
+1. IF a person adds or removes a project, or switches its git choice, and the project can't be written THEN system SHALL refuse the whole request before writing, and name the project and the reason (F6). This SHALL hold for local copies too. In a save with an edit, a git off or a removal in git needs every git repo of the project to be writable.
 2. IF whole removal (R4.5) meets a project this computer knows that has the expert and can't be written THEN R5.1 SHALL apply. The person can remove the other projects one by one.
 3. WHEN an expert is edited THEN each copy SHALL be handled by where it is stored:
    - in git, and the project can't be written: the copy gets the edit later, reported as `later` with the known reason.
    - local: the edit SHALL be saved on this computer and reported as `done`, also when the project's repo is read-only, closed or unreadable.
    - local, the edit changes the name, and the project's other names can't be read: the copy gets the edit later, as a whole, reported as `later` with that reason.
-4. IF no copy can be saved THEN the edit SHALL be refused with the reason for each project. It SHALL NOT be reported as saved.
-5. WHEN a computer has a newer definition of an expert than one of its live copies, and can save it there, THEN system SHALL bring that copy up to date without a person's action.
+   - Exceptions: an edit that waits for a git off or a removal of the same save (R3.4), an edit of a copy held back by R2.5, which is `later`, and an edit whose text was saved nowhere, which is `failed` (R12.5).
+4. IF no project of a save is `done`, and its edit, if it has one, was saved nowhere, THEN the save SHALL be refused as `nothing-saved`, with the reason for each project. It SHALL NOT be reported as saved. This SHALL hold for every kind of save: edit, adding, removing, git choice, whole removal.
+5. WHEN a computer has a newer definition of an expert than one of its live copies, and can save it there, THEN system SHALL bring that copy up to date without a person's action. R2.5 holds.
 6. R5.5 SHALL run after pernixd starts, after a repo opens, after data arrives by git and after the projects known to Orca change.
 7. System SHALL NOT claim that all copies everywhere are up to date. It SHALL show only what is in this computer's own repos and its own local store. It SHALL NOT show a row or a guess for a project it does not know.
 8. IF a project with a local copy is no longer known to this computer THEN system SHALL keep that copy, and show it with the project's name and that the project is not here. R5.3 holds for its edits. It SHALL work again when the project is back.
@@ -136,7 +138,7 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 7. WHEN a removal or git off in a project meets an edit that did not know of it THEN the place choice SHALL hold, whichever is newer. The edit SHALL NOT bring the expert back into the project, and SHALL NOT put it back in git. After git off, the local copy SHALL take the edit's content if it is newer.
 8. IF two place choices for one project did not know of each other THEN the newer SHALL win. An expert that was removed SHALL be live again only through a person who adds the project again.
 9. WHEN a computer that does not yet know of a removal or git off carries an edit into that project's repo THEN R6.7 SHALL hold as if the edit had been made there.
-10. An edit of R6.7 or R6.9 may already have written the new text to the project's repo. System SHALL NOT claim otherwise: the history SHALL show the edit, and R3.10 SHALL tell that text is in the repo.
+10. An edit of R6.7 or R6.9 may already have written the new text to the project's repo. System SHALL NOT claim otherwise: the history SHALL show the edit, and R3.10 SHALL hold for the text in the repo.
 11. Bringing copies up to date SHALL NOT itself count as a newer change, nor as a place choice. It keeps author and time of the change it carries.
 
 ### Requirement 7: In git for one project, local for another
@@ -144,10 +146,10 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 1. No copy SHALL be the fixed source. The newest content SHALL win, whether it was saved in a repo or locally.
 2. WHEN an edit arrives by git for project A THEN system SHALL bring the local copy of project B on this computer up to date.
 3. WHEN R7.2 updates a local copy THEN nothing about project B SHALL be written to any repo.
-4. WHEN a local copy is edited here THEN the edit SHALL also reach the copies in git (R1.2), and through them other computers.
+4. WHEN a local copy is edited here THEN the edit SHALL also reach the copies in git (R1.2), and through them other computers. R2.5 holds.
 5. IF this computer has no project in git for this expert THEN edits from other computers can't reach its local copies. API and CLI SHALL show when and by whom each copy was last changed, so the person can see its age.
 6. IF an arriving edit can't be saved in a local copy THEN the old copy SHALL stay usable, and system SHALL report the project as `later` with the reason, and try again as in R5.6.
-7. IF a project has a local copy here, and another computer's place choice puts the same expert in git there, THEN the project SHALL show one expert, with git on and the newest content. An edit that arrives SHALL NOT do this (R6.7). A git off that is newer than the other computer's choice SHALL hold (R6.8). Adding the expert here with git off, without knowing that it is in git, SHALL NOT count as git off for the other computers: git shows on.
+7. IF a project has a local copy here, and another computer's place choice puts the same expert in git there, THEN the project SHALL show one expert, with git on and the newest content. R2.5 holds for writing it. An edit that arrives SHALL NOT do this (R6.7). A git off that is newer than the other computer's choice SHALL hold (R6.8). Adding the expert here with git off, without knowing that it is in git, SHALL NOT count as git off for the other computers: git shows on.
 
 ### Requirement 8: A name that is taken
 
@@ -166,7 +168,7 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 4. Start prompts on this computer SHALL NOT name such an expert.
 5. Its past chats SHALL be readable in full and say from which computer they are.
 6. IF the same expert is known here through another project THEN it SHALL still not be usable for this item's project until a person adds that project here. Its row SHALL follow R9.1.
-7. WHEN git was switched off after an assignment THEN other computers SHALL show "Only on <computer>" where the computer is known from the records, else "Removed from the project".
+7. WHEN git was switched off after an assignment THEN other computers SHALL show "Only on <computer>" where the computer is known from the records, else "Removed from the project". IF several computers switched it off without knowing of each other THEN one of them SHALL be named, here and in R9.3.
 8. WHEN git is switched on and the copy arrives THEN the row SHALL work on this computer without a new assignment.
 9. Computer names SHALL be Pernix's own machine names, never the hostname.
 
@@ -179,13 +181,13 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 5. WHEN a person saves a global expert with one or more projects THEN one save SHALL make it an expert of those projects, each with its own git choice, together with any edit in that save. Id, chats and assignments SHALL stay, and the global expert SHALL end. It can't be turned back into a global one.
 6. IF that save fails in one project THEN the global expert SHALL stay until every chosen project has its copy. Names SHALL be checked first (R8.1).
 7. WHEN R10.5 happens THEN CLI SHALL say that projects which were not chosen can no longer use it.
-8. IF a request asks for a new global expert THEN system SHALL refuse and point to choosing projects. The present web form SHALL be exempt until it_56b7d99f8d replaces it. *(Waits for the human, th_938354be7d Q2.)*
+8. IF a request asks for a new global expert THEN system SHALL refuse and point to choosing projects. The present web form SHALL be exempt until it_56b7d99f8d replaces it.
 9. `pernix expert copy` SHALL keep making a separate expert in one project with git **on**, as today, until it_56b7d99f8d decides about it. It SHALL ask for git on explicitly, as R2.3 does, and print the text of R3.3.
 
 ### Requirement 11: An older pernixd
 
 1. System SHALL NOT write anything to a repo that makes project data unreadable for an older pernixd that can read it now (F8).
-2. An older pernixd SHALL see a copy in git as a normal expert of that project, and SHALL NOT see local copies.
+2. An older pernixd SHALL see a copy in git as a normal expert of that project, and SHALL NOT see local copies. IF two computers added the expert to one project without knowing of each other THEN it may show an older text, or the expert as removed.
 3. WHEN an older pernixd edits a copy THEN a newer one that gets the edit SHALL bring the other live copies up to date. R6.7 SHALL hold for that edit too.
 4. WHEN an older pernixd removes a copy THEN it SHALL count as a place choice for that project only.
 5. WHEN git is switched off for a project, or the expert is removed there, THEN an older pernixd SHALL show it as removed there. IF an edit that did not know of it is newer THEN an older pernixd may still show the expert there. Newer ones SHALL NOT.
@@ -198,26 +200,27 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 2. A save SHALL carry only what the person changed. Projects and git choices it does not name SHALL stay as they are at that moment, so a change made elsewhere meanwhile is not undone. A field it does not name SHALL keep its newest text.
 3. System SHALL check rights, fields, names and whether projects can be written, for the whole save before the first write. A refusal SHALL carry a stable code, every project concerned and the reason:
    - `name-taken`: the name is taken in a project (R8.1).
-   - `not-writable`: a project that is added, removed or gets another git choice can't be written (R5.1).
+   - `not-writable`: a project that is added, removed or gets another git choice can't be written (R5.1), or git is switched off and this computer has no valid Pernix name (R3.11).
    - `no-project`: a new expert names no project, or a save would take away the last one (R4.7).
-   - `nothing-saved`: no copy could take the edit (R5.4). This one can also come after the first try to write.
+   - `nothing-saved`: no project is done and no edit was saved, whatever the save changes (R5.4). This one can also come after the first try to write.
    - `no-new-global`: a new global expert was asked for (R10.8).
    - `not-in-project`: a git choice was sent for a project the expert is no longer in. The save SHALL NOT add it there again.
-4. Adding a project that already has the expert, or removing one that no longer has it, SHALL count as done and change nothing.
-5. WHEN a save was started THEN the answer SHALL give one result for each project, with a stable code, the project and, unless done, the reason:
-   - `done`.
+4. Adding a project that already has the expert, or removing one that no longer has it, SHALL count as done and change nothing. Exception: while R2.5 holds text back, a place choice SHALL be written even if it seems to change nothing.
+5. WHEN a save was started and is not refused by R5.4 THEN the answer SHALL give one result for each project, with a stable code, the project and, unless done, the reason:
+   - `done`. A git off or a removal that is done also carries a reason when the edit waits for it.
    - `later`: an edit that Pernix will finish by itself (R5.5).
-   - `failed`: adding, removing or a git choice that was not done. It says what the person can do. Pernix does not finish it by itself.
-6. IF any project is `later` or `failed` THEN the answer SHALL say as a whole that the save reached only some projects. It SHALL NOT look like a plain success.
-7. IF a write fails part way THEN projects that are done SHALL stay done. System SHALL still try the remaining projects.
-8. WHEN the same request is sent again with the same key THEN system SHALL finish only what is missing, and create no second expert or second change.
-9. IF pernixd stops part way THEN after its restart every project SHALL hold either its old or its new state, and R12.8 SHALL work. A copy SHALL NOT be lost while its git choice changes.
+   - `failed`: adding, removing or a git choice that was not done, or an edit whose text was saved nowhere, for example because a git off or a removal of the same save failed. It says what the person can do. Pernix does not finish it by itself.
+6. IF any project in the answer of R12.5 is `later` or `failed`, or the edit was not saved, THEN the answer SHALL say as a whole that the save reached only some projects or was saved only in part. It SHALL NOT look like a plain success. IF the edit was not saved THEN the answer SHALL say so in one plain sentence.
+7. IF a write fails part way THEN projects that are done SHALL stay done. System SHALL still try the remaining projects, except changes that carry the edit while a git off or a removal of the same save is not done (R3.4).
+8. WHEN the same request is sent again with the same key THEN system SHALL finish only what is missing, and create no second expert or second change. Exception: IF its edit is still missing, and a newer place choice has put a project that this save switched off or removed in git again, THEN system SHALL refuse with `idempotency-conflict` and write nothing.
+9. IF pernixd stops part way THEN after its restart every project SHALL hold its old state, its new state, or, when the save also had an edit, git off with the old text, and R12.8 SHALL work. A copy SHALL NOT be lost while its git choice changes.
 10. WHEN a project has several repos and not all got the change THEN its result SHALL say how many did, as today.
-11. The CLI SHALL print each project's result. It SHALL exit 0 only when all are done, and use an own exit code when the save reached only some projects.
+11. The CLI SHALL print each project's result. It SHALL exit 0 only when all are done and the edit, if there is one, was saved. It SHALL use an own exit code for an answer of R12.6. `nothing-saved` SHALL exit 18.
 12. WHEN an expert is read THEN each of its projects SHALL carry a stable state code, the project and, unless in step, the reason:
    - `in-step`: the copy has the newest definition this computer knows.
    - `later`: the copy is behind and gets the change later.
    - `name-taken`: the copy is behind because its name is taken there (R8.3).
+13. Each reason given with `not-writable`, `nothing-saved`, `done`, `later`, `failed` or `name-taken`, or for a project that can't be written (R14.2), SHALL have a stable code beside its text. The codes are in design D6.
 
 ### Requirement 13: CLI
 
@@ -233,10 +236,10 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 
 The form and the list can be built without another storage change when the API gives these:
 
-1. All experts in one read: id, definition, "Added by", projects, git choice and state of each project (R12.12), whether its text is in the repo as far as this computer knows, also after git off or removal, last change of each copy, and global experts marked as such.
-2. All projects the form can offer. A project that can't be written carries its reason, so the form can disable it.
+1. All experts in one read: id, definition, "Added by", projects, git choice and state of each project (R12.12), whether its text is in the repo as far as this computer knows, also after git off or removal, last change of each copy, and global experts marked as such. The same read lists the projects whose experts can't be read, each with its reason code (R12.13).
+2. All projects the form can offer. A project that can't be written carries its reason with its code (R12.13), so the form can disable it.
 3. One save as in R12.1, also for a global expert (R10.5).
-4. Results, refusals and states with the codes of R12. This item owns the codes and the CLI texts, it_56b7d99f8d owns the screen texts.
+4. Results, refusals, states and reasons with the codes of R12. This item owns the codes and the CLI texts, it_56b7d99f8d owns the screen texts.
 5. The default git choice (R2.2), so that the form does not hold its own.
 6. For each project with git off, a stable fact that item records still go to its repo, and which data they hold (R2.6), so the form can say it next to the choice.
 7. An event when experts, copies or git choices change, so that an open list updates without reload.
@@ -270,7 +273,7 @@ This Mac is shared: heavy commands under `nice -n 15`, at most 4 jobs, one at a 
 
 ## Rulings
 
-Foreman, msg_85f60a203222 (1-5) and msg_a7ee05191600 (6-9). In 1-4 the codes in brackets are the questions of it_56b7d99f8d.
+Foreman, msg_85f60a203222 (1-5) and msg_a7ee05191600 (6-8). Human: 9. Foreman again: 10. In 1-4 the codes in brackets are the questions of it_56b7d99f8d.
 
 1. **States and refusals (Q2).** Per project a stable code, the project and a reason. A save that reached only some projects is no plain success (R12). The architect may add a state and tells the coordinator.
 2. **What a computer knows (Q3).** Only its own repos and its own local store. No claim to be complete, no row for an unknown project (R5.7).
@@ -280,9 +283,12 @@ Foreman, msg_85f60a203222 (1-5) and msg_a7ee05191600 (6-9). In 1-4 the codes in 
 6. **A place choice wins over an edit that did not know of it.** An edit never brings an expert back into a project and never puts it back in git. Ticking the project again does. "The newer change wins" holds for content, and between two choices about one project (R6.6-R6.8).
 7. **The same for an edit that a third computer carries** into the project (R6.9).
 8. **Architect's duty for 6 and 7.** Find a way inside the line format an older pernixd can read (R11.1). IF there is no safe way, report to the foreman before falling back to "the newer change wins" for places too.
-9. **Two points wait for the human**, th_938354be7d: what item records keep of a local expert (R2.6, R2.9, R14.6), and no new global experts (R10.8). Written with the foreman's proposal. Another answer is one revision.
+9. **The human decided two points**, th_938354be7d (po_2d63b9e204): "yes to both". The chats stay in the item, with a clear note next to the checkbox (R2.6, R2.9, R14.6; the note is the form's, it_56b7d99f8d). The command line stops creating experts for "all projects on this computer" (R10.8).
+10. **When a text may go into a repo** (msg_e96f3878bd54, msg_730cec8dd991, msg_b9fc9d9a7b4f): a repo of a project gets a text only when nothing this computer knows says that it does not belong there (R2.5, R3.4). Rare cases found later become known limits in the design.
 
 ## Changelog
 
 - 2026-12-29: first draft, with the foreman's decisions of msg_85f60a203222.
 - 2026-12-29: foreman's answers msg_a7ee05191600 folded (place choices win over unaware edits, two points wait for the human), local copies when a repo can't be written (R5.3), refusal codes, git choice of `copy`, Open questions removed.
+- 2026-12-29: human's "yes to both" (ruling 9), and foreman's answers msg_f3b4d1223b9c, msg_49573eacb3da, msg_9633cf25b17c, msg_598788b6a80d: git off text and computer name (R3.5, R3.6, R3.11), `nothing-saved` for every kind of change (R3.9, R5.4, R12.3, R12.5, R12.6, R12.11), last project removed (R3.10, R6.10), reason codes (R12.13, R14.1, R14.2, R14.4), limits L2 and L5 (R9.7, R11.2).
+- 2026-12-29: ruling 10: text held back while a repo can't be read (R2.5, R5.5, R7.4, R7.7, R12.4), git off and removal go before an edit of the same save (R3.4, R5.1, R5.3, R12.5-R12.9), R3.9, R5.4, R12.3, R12.11 and R12.13 fitted to it.

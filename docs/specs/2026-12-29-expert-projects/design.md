@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:13:48Z
-updatedAt: 2026-12-29T16:17:34Z
-approvedAt: 2026-12-29T16:18:35Z
+updatedAt: 2026-12-29T18:41:13Z
+approvedAt: 2026-12-29T18:41:13Z
 ---
 
 <!--
@@ -96,6 +96,7 @@ In A1 to B4 the old code kept the ruling of the repo and reported nothing unread
 - **L4.** If somebody removes that shown expert there, it is a real, newer removal. It also ends the local copy. A person can add it again.
 - **L5.** Two computers switched git off without knowing of each other: other computers name only one of them (D8).
 - **L6.** Local copies make `settings.json` larger with each edit (D3).
+- **L7.** The hold of D4 needs a local line. A removal or git off made on another computer leaves none here, and a removal here leaves none when its local line could not be stored. If only one repo of the project has that line and this repo can't be read, a newer text can still reach the other repos.
 
 ## D2. Fold
 
@@ -159,16 +160,34 @@ Checked with a small model of these rules, 16 cases. The first draft gave "off" 
 - "Has this line" looks at project, id, `k` and `at`, not at the id alone.
 - For an expert whose place is local or off, lines with text are not copied to another repo (R2.5). Lines without text are.
 
-It reads repo lines only.
+It copies repo lines only.
+
+**Hold (repair and sync).** A closed or unreadable repo has no lines in the fold. The missing lines may hold the `off` line of this computer. Expert X is held in project P when both are true:
+
+1. Not all repos of P can be read. Can be read = Orca lists the repo for P, it has a slot with an open repo, and its project data is not `unreadable`. A repo without a slot can't be read. An Orca folder (`Slot.folder`) does not count, it never had lines. A checkout that is gone counts as closed.
+2. The newest place line of X for P in the local store is newer, by `(at, id, k)`, than the newest place line of X seen in the repos of P. Place line = add, `on`, `off` or removal line, not a plain edit. The local line is "here" (git off on this computer) or a removal (the local copy was removed, or the expert was removed from git here, D5). Both say that the expert left git here.
+
+| While held | |
+| --- | --- |
+| Held back | Repair and sync write no line with text of X to any repo of P, old text included |
+| Still goes | Lines of X without text, all other experts, rulings, charter, context, role agents. X in other projects. Local copies of X |
+| Ends | With the trigger that makes the last repo readable: it opens, or its data is read again. Both end in `repair_all`. No timer |
+
+- Then the fold sees all lines. An `off` line in the last repo: local, and repair brings that line to the other repos. No such line: in git, sync writes the newest text at once.
+- **Added here with git off, without knowing of git on (R7.7):** the same lines, no `off` line anywhere. All repos readable: never held, rule 1 of D2 says in git and sync writes at once. A repo closed: held until it opens, when the local add is the newer one. When the `on` line is newer it is never held. The same for a git off that failed in every repo.
+- **Removed from git here:** the local removal line is the same line as in the repo (`id`, `at`, `k`). When all repos can be read it changes nothing in the fold, and the history shows one row, because the same line counts once. While the repo that has it is closed: held. Added again, here or on another computer, with git on: the `on` line is newer, so not held. With git off here: the local "here" line is newer than the removal, so local. An older add that did not know of the removal: held while a repo is closed, then removed.
+- A project whose repos can all be read, or with one repo, is never held.
+- **What the person sees:** the copy is behind, so its state in D9 is `later`, with the reason code of the repo that can't be read (`repo-opening`, `repo-closed`, `data-unreadable`; several: a repo still opening goes first). `list` prints it: `alpha: in git, gets the last change later: repo <repo> …`. A copy that is not behind is `in-step`.
+- **Code:** one function `held(key, x)` in `expert_sync.rs`, with the place lines from `mark_of` and `expert_def`. `plan` returns None for a held copy in git. `repair` adds held experts to those whose text it skips. `names_readable` becomes condition 1, so it no longer counts folders.
 
 **`sync_experts`**, new, after repair and after each expert write. For each expert with a live copy:
 
-1. Newest text version over all lines known here, in any project, repo or local, removed or off ones included (R6.1).
+1. Newest text version over all lines known here, in any project, repo or local, removed or off ones included (R6.1). At an equal version the unmarked line is the source. A marked line is the source only when no unmarked line has that version.
 2. For each live copy that is behind: if the project's names can't be read and the text changes the name, skip. If the name is taken there, skip (R8.3). Else write the edit line.
-3. The line is the original edit with only `project` changed: same id, `k`, time and author, no `origin` (R6.11). If only a marked line has the text, it is built from the mark, with `k` = the `rev` text, so every computer writes the same bytes.
+3. The line is the original edit for the other `project`: same id, `k`, time, author and text, no `origin` (R6.11). It always names its expert (`expert: X`), also when the source is the add line, so it is never read as a place choice. If only a marked line has the text, it is built from the mark, with `k` = the `rev` text, so every computer writes the same bytes.
 4. Repeat until nothing changes. A freed name can let another copy follow. The number of copies bounds it.
 
-It writes only where the place is in git or local, so it never adds a project, never carries a removal and never writes to a repo for a local copy (R4.4, R7.3). A failed write is logged, the copy stays and is `later`. The next trigger of R5.6 tries again. No timer.
+It writes only where the place is in git or local, so it never adds a project, never carries a removal and never writes to a repo for a local copy (R4.4, R7.3). A held copy gets nothing. A failed write is logged, the copy stays and is `later`. The next trigger of R5.6 tries again. No timer.
 
 An edit that a computer carries without knowing of git off is a plain edit line there. D2 never reads it as a place choice (R6.9).
 
@@ -198,31 +217,73 @@ pub const DEFAULT_GIT: bool = false; // R2.2, the only place
 
 `Add` and `Git` are separate so that a git choice never adds a project (`not-in-project`). `Remove` of the outer enum may take the last project (R4.6), `ProjectChange::Remove` may not (R4.7). The same project twice in one save: 400 `projects`.
 
-**Checks, all before the first write:** rights, fields, agent, names in every project concerned, writability of every project added, removed or switched, then `no-project` and `not-in-project`. Names count live copies in git and local ones, never a global expert. A refusal lists every project concerned.
+**Checks, all before the first write:** rights, fields, agent, names in every project concerned, writability of every project added, removed or switched, a valid Pernix name of this computer for each git off, then `no-project` and `not-in-project`. Names count live copies in git and local ones, never a global expert. A refusal lists every project concerned.
 
 - Adding where the expert already is, or removing where it is not: `done`, nothing written, `git` ignored.
 - `Git` with the value the project already has: `done`, no place line, no text about git, no check that the project can be written. `did` is `unchanged`, or `edited` when the save also has an edit.
 - `Git` where the expert is not live here: `not-in-project`, for `true` and `false`. This holds too when the place is off because another computer has the copy. `Add` is the way: with git on it puts the expert in git, and the other computer's local copy becomes the copy in git. With git off it makes a local copy here beside the other one and writes nothing to the repo.
+- Git off needs `Slot::machine()` of the project's first repo, because the `off` line names it. None (unset or not valid): `not-writable` with reason `repo-closed`, nothing is written (R3.11). A git off that changes nothing is not checked.
 - Removing everywhere: known projects must be writable (R5.2). Copies of projects that are not here (R5.8) are only local, so they go without that check.
 - An expert without a live copy can be added again by its id.
+- A copy that is held (D4) looks as if it is in git, but a closed repo may say otherwise. So a place choice for it is always written, never `unchanged`: add with git on, or git on, writes an `on` line. Add with git off is a git off.
+- An edit of a copy that is held (D4) goes to the local store, not to a repo: `later`, with the reason of the repo that can't be read. When all repos can be read, it is the text of the local copy, or sync brings it to git.
 
-**Writes.** The edit is one event, with one id and time for all projects. Per project at most one line is written per store: a place line with text already holds the edit.
+**Writes.** The edit is one event, with one id and time for all projects. Per project at most one line is written per store: a place line with text already holds the edit. Exception: an edit in one save with a git off, below.
 
 | Step | Writes | If it fails |
 | --- | --- | --- |
-| 1 | Local store, one write: edits of local copies, new local copies, local removals, the local copy for each git off | those projects are `failed`, edits `later`, reason `local-store`. Nothing of them reaches a repo (R3.9) |
+| 1 | Local store, one write: edits of local copies, new local copies, local removals, the local copy for each git off | those projects are `failed`, edits `later` (see "Nothing saved"), reason `local-store`. Nothing of them reaches a repo (R3.9) |
 | 2 | Each project's repos: edit, `on`, `off` or removal line | that project is `failed` or `later`. The others go on (R12.7) |
 | 3 | Global expert ended (D7) | the global one stays |
 
+**Removal from git, local line.** After step 2, in one local write: for each project where at least one repo took the removal line, the same line also goes to the local store, for the hold of D4. A plain removal, no new line type.
+
+- After the repos, not before: when no repo took it, nothing is stored here, and the expert stays in git with no trace of the removal.
+- If this write fails, the removal is still `done`. It is logged (L7).
+- Whole removal: the same for each project in git. A project that is not on this computer has only a local copy, its removal is in step 1.
+- Same key: the line is found by its key. The retry writes it where it is missing, in a repo or here, with the same id.
+
 Then `sync_experts`, and `event: project` for each changed project.
 
+**An edit with a git off or a removal: leave first.** Who can read a text is the person's choice, and a text in a repo can't be taken back (foreman). A save that switches git off or removes a project, and has an edit, runs in two parts:
+
+| Part | Order of writes | If it fails |
+| --- | --- | --- |
+| A, no new text | 1. Local store, one write: the local copy for each git off, with the text **as it is now**, and removals of local copies. 2. Repos: each `off` line and each removal line. All are tried. 3. The local line of each removal from git | that project is `failed`. Part B does not start unless every `off` and every removal line is in **every** git repo of its project, and every local removal is stored |
+| B, the edit | Steps 1 to 3 above, with a new, later line time: local copies first, those just switched off included. Then edits, adds and git on in the repos. Then the global expert | as above |
+
+- Adds and git on are in part B, because their line holds the text. With the old text they would put an earlier version into a repo (R4.1).
+- A save without an edit, or whose git offs and removals change nothing, has no part A. Removing the whole expert has no edit and does not change.
+- **Several repos.** A git off or a removal in git is `done` when one repo took its line, as today, with `held` and `repos`. The edit waits until all have it. So for these projects every git repo must be open and writable before the first write, else `not-writable` with that repo's reason. An Orca folder does not count.
+- **Why no repo of these projects gets the new text after that:** each repo holds its own `off` or removal line, newer than every place line known at the save. So also a fold that sees only some repos says off, local or removed, never in git. After a git off the hold of D4 protects later edits too. The same after a removal from git, by its local line. Only a newer place choice of a person puts the expert in git again (R6.8).
+- **Sync, fetch or another computer between the parts.** One save is one call on the core, so nothing runs in between. After a failure or a stop they can run before the retry. The new text is in no store, so nothing can carry it. Repair brings a missing `off` or removal line to the other repos, but does not write the edit. An edit of another computer is followed as always. The retry then writes the edit with a newer time on top of it: fields this save does not name keep that newer text (R12.2).
+
+**Nothing saved (R5.4).** The save is refused as `nothing-saved`, with the reason for each project, when both hold: no project is `done`, and the text of its edit, if it has one, is in no store. This is one rule for edit, adding, removing, git choice and whole removal. A global expert whose adds all fail gets no edit in its global lines either. In all other cases the answer has one result per project. An edit is `later` only when its text is in some store, because only then sync can finish it. Else it is `failed`.
+
+The answer when a git off, a removal or part B fails. "Leaving" = a git off or a removal:
+
+| Case | Answer | Results |
+| --- | --- | --- |
+| Git off alone for the only project, or with an edit, fails | `nothing-saved`, exit 18 | the reason of that project |
+| Every leaving fails, nothing else is `done` | `nothing-saved`, exit 18 | the reason of each. The other projects: `place-first` |
+| One leaving fails, another one is `done` | `complete: false`, `editSaved: false`, exit 54 | done ones `done`. Failed ones `failed`, `git: true` (`git: false` for a local copy that was not removed). Each project that only waited for the edit: `failed`, `place-first`, with `did` = `edited`, `added` or `git-on` |
+| A leaving is in 1 of 2 repos | the same, also when nothing else is in the save | that project `done`, `held: 1`, `repos: 2`, with the reason of the other repo. Waiting ones as above |
+| Every leaving done, then the edit reaches no store | the same | leaving ones `done` with the reason, the others `failed` with theirs |
+| Every leaving done, the edit is in some store | `editSaved: true`, `complete` by the results | as in every save |
+
+A local copy that was stored for a git off stays after the failure. It has the old text and no effect (rule 1 of D2). It is not taken back: a write that failed can still have reached the file, and then the local copy is the only live one.
+
 **A copy is never lost (R12.9).** Git off: the local copy is stored first, but rule 1 of D2 keeps the project in git until the `off` line is in the repo. Both lines have the same id, so a retry finds what is missing. Git on: the repo line is written, the local lines stay unused. A stop between any two steps leaves each project in its old or its new state.
+
+With an edit in the same save there is one more state: **git off with the old text**. Place and text are each old or new, never half. After a stop between part A and part B every git off and removal is done and the edit is stored nowhere. The same key finishes it. If nobody repeats it, the edit is lost, the git offs and removals stay, and all copies keep the old text. pernixd can't finish it by itself, because it does not have the text.
 
 **Same key again (R12.8).** Every line of a save has the request's key as `k`. The retry looks for lines with that key:
 
 - the edit: found in any project or local, used again, not written anew. Different fields: `idempotency-conflict`.
 - a place choice: found in that project, done. A different choice: `idempotency-conflict`. A later change by somebody else is not undone.
-- git off with only the local line: the `off` line is written with its id.
+- git off with only the local line: the `off` line is written with its id. The same for each repo that does not have it yet, and for a removal line.
+- **an edit with a git off or a removal:** the edit is saved when a line with this key has new text: a plain edit, or an `on` line whose mark has the line's own time. The local copy of part A has an older time in its mark, so it does not count. No such line: the edit is still missing, also when all git offs and removals are done. The retry finishes part A first, then part B with the fields of the request. A stored edit is not there to compare with, so they are taken as sent.
+- the edit is missing and a newer choice put a project that this save switched off or removed in git again: `idempotency-conflict`, nothing is written. The new text must not go to a repo that this save wanted to leave. The person looks and saves again.
 - a new expert: its id comes from the add line with that key.
 
 Lines carried by sync have the same key, so the edit is found in any copy.
@@ -232,14 +293,15 @@ Lines carried by sync have the same key, so the edit is found in any copy.
 ```rust
 pub struct ExpertSaved {
     pub expert: ProjectEventId,
-    pub complete: bool,                 // false = reached only some projects (R12.6)
+    pub complete: bool,                 // every project done and the edit not missing (R12.6)
+    pub edit_saved: Option<bool>,       // none = no edit in this save. false = its text is in no store
     pub projects: Vec<ProjectSaved>,
 }
 pub struct ProjectSaved {
     pub project: ProjectKey,
     pub did: Did,                       // edited | added | removed | git-on | git-off | unchanged
     pub code: SaveCode,                 // done | later | failed
-    pub reason: Option<ReasonView>,     // { code, repo?, text }
+    pub reason: Option<ReasonView>,     // { code, repo?, text }. Also on a done git off or removal the edit waits for
     pub git: Option<bool>,              // none after a removal
     pub text_in_repo: bool,
     pub held: u32, pub repos: u32,      // R12.10
@@ -255,7 +317,7 @@ Refusals: new `ErrorKind::ExpertSave`, detail `{ code, projects: [{ project, rea
 | `name-taken` | 409 | 10 | Another expert is already named "<name>" in <projects>. Nothing was saved. |
 | `not-writable` | 503 | 18 | <project> can't be changed now: <reason>. Nothing was saved. |
 | `no-project` | 409 | 10 | New: Choose at least one project. Last one: This is the expert's last project on this computer. To remove the expert, run: pernix expert rm <id> --all-projects |
-| `nothing-saved` | 503 | 18 | Nothing was saved. Then one line per project with its reason. |
+| `nothing-saved` | 503 | 18 | Nothing was saved. Then one line per project with its reason, then: Run the same command again with --key <key>. For every kind of change (D5) |
 | `no-new-global` | 409 | 10 | New experts belong to projects. Choose them with --add-project <project>. |
 | `not-in-project` | 409 | 10 | The expert is no longer in <project>. Nothing was saved. Add it with --add-project <project>. |
 
@@ -267,12 +329,16 @@ Reason codes, one enum `ExpertReason` for refusals, results, states and lists. N
 | `no-repo` | the project has no repo Pernix can use here | the project has no repo that Pernix can use here |
 | `repo-opening` | first fetch still runs | repo <repo> is still opening. Try again in a moment |
 | `repo-closed` | needs a login, no git, can't be read, not open | the text of today with its next step (`core.rs:325`) |
+| `repo-closed`, git off only | this computer has no valid Pernix name in the repo (R3.11) | repo <repo> has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login <repo> --login <login> --machine <name> |
 | `repo-read-only` | data from a newer Pernix | repo <repo> was written by a newer Pernix. Update Pernix on this computer |
 | `data-unreadable` | project data can't be read | the project data in repo <repo> can't be read |
 | `names-unreadable` | a local copy waits with a new name | the names of the other experts in the project can't be read now |
 | `name-taken` | the text's name is taken there | another expert there is already named "<name>" |
 | `local-store` | `settings.json` can't be read or written | Pernix can't save on this computer. Check settings.json in its data folder |
+| `place-first` | the edit, add or git on waits for a git off or a removal of the same save (D5) | waits until git is off in <projects>. For a removal: waits until the expert is removed from <projects>. Both are joined with "and" |
 | `write-failed` | a repo refused the write | repo <repo> could not be written. Pernix's log has the details |
+
+The check for the name is in the save, not in `write_refusal`: other writes work without a name.
 
 `write_members` and `write_refusal` return the code beside today's text. Several repos in one project: the choice of today (`project.rs:516-532`), so a repo still opening goes first.
 
@@ -281,7 +347,7 @@ Reason codes, one enum `ExpertReason` for refusals, results, states and lists. N
 ## D7. Global experts
 
 - **Ask, list, edit, remove** stay on `/api/experts/commands` (R10.3).
-- **New ones (R10.8).** `add-expert` on that route is refused with `no-new-global`, except from the web listener (`Channel::Ui`). One condition. *Waits for th_938354be7d: another answer deletes it.*
+- **New ones (R10.8).** `add-expert` on that route is refused with `no-new-global`, except from the web listener (`Channel::Ui`). One condition.
 - **Into projects (R10.5, R10.6).** `Save` with the id of a live global expert and one or more `Add`. The add lines have the global id X. Its text is the current one with the edit of that save. When every added project is `done`, a removal line ends the global one in `experts`. It is safe:
   - After a stop the expert is both global and in some projects. Project lookup goes first today, so it works. The same key finishes it.
   - Assignments find it by id. The global history keeps every version, so old chats still lead to X.
@@ -292,7 +358,7 @@ Reason codes, one enum `ExpertReason` for refusals, results, states and lists. N
 
 ## D8. Items, and other computers
 
-- **Records (R2.6).** An assignment stores `computer` when the live expert is global **or local**. Chats need no change: they always store the computer. Instructions and "Ask it about" are never stored. *Waits for th_938354be7d: the one condition is in `line_of`, `crates/pernix-engine/src/item_experts.rs:386`.*
+- **Records (R2.6).** An assignment stores `computer` when the live expert is global **or local**. Chats need no change: they always store the computer. Instructions and "Ask it about" are never stored. The one condition is in `line_of`, `crates/pernix-engine/src/item_experts.rs:386`.
 - **Row** (`row_state`, by id). In git or local: `here`. Off: `only-on`, with the item record's computer when it is one of `computers`, else the newest of them. Removed: `removed-project`. Not in the project's lines: global, as today, else `only-on` with the stored computer. Off with no computer left (it was this one, and its local copy is gone): `removed-project`.
 - **Two computers switched git off:** a row and the refusal of an ask name one of them, although both have a copy. The row has room for one name, and a local removal there is never known here. Known limit L5.
 - **After git off** the mark names the computer, so R9.7 holds also for an expert that was never used.
@@ -334,7 +400,9 @@ pub struct ExpertFacts {
 ```
 
 - An expert is listed while it has a live copy here or is a live global one (R4.6).
+- `left` exists only for listed experts. After an expert's last project here is removed, no list names it, and only the output of the remove command says that its text is in the repo (R3.10), from `text_in_repo` of D5.
 - `unreadable` lists each project with a repo that is closed, opening or has unreadable data, with its reason code. A project with one good repo and one bad one is in it too.
+- A held copy (D4) that is behind is `later`, with the reason code of the repo that can't be read.
 - Nothing is said about projects this computer does not know (R5.7).
 - Instructions only through `reveal_instructions`.
 - `GET /api/experts` stays. Its project rows gain `copies`.
@@ -363,13 +431,15 @@ pernix expert show <expert> [--project <key> | --global | --item <id>]
 - Two experts with one name: the refusal lists both ids and says to use one (R8.6).
 - `list` and `show`: one line per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `text still in the repo of zeta`. `show` adds author and time of each copy.
 - `--json`: the bodies of D5 and D9 unchanged.
-- **Exit:** 0 when `complete`. New `Expert::Partial` = **54** when the save reached only some projects. Refusals as in D6, unknown expert 16.
+- **Exit:** 0 when `complete`. New `Expert::Partial` = **54** when the save reached only some projects. 18 when it reached none (`nothing-saved`, D5). Other refusals as in D6, unknown expert 16.
 
 Each project prints one line, for example `alpha: saved`, `beta: saved in 1 of 2 repos; the rest get it at the next sync`, `gamma: gets it later: <reason>. Pernix finishes this by itself.` An incomplete save starts with `Saved only in some projects.` on stderr.
 
+With `editSaved: false` that first line is `Saved only in part. The edit was not saved.` Then, for example: `alpha: still in git: <reason>.`, `beta: only on this computer now`, `delta: not removed: <reason>.`, `gamma: not changed: waits until git is off in alpha and until the expert is removed from delta.` For 1 of 2 repos: `alpha: only on this computer now, saved in 1 of 2 repos: <reason>.` or `delta: removed in 1 of 2 repos: <reason>.` Last: `Run the same command again with --key <key>.` With `nothing-saved` the sentence is `Nothing was saved.`
+
 **Texts**, printed after the results from `did`, `git` and `text_in_repo`, and in the help of the flag that causes them. Exactly those of R2.9, R3.3, R3.7. Others:
 
-- **Git off, the foreman's change to R3.6** (names the computer): "New changes stay on this computer. The repo of <project> now says that this expert is on <computer>, the name Pernix uses for this computer. The text saved so far stays in the repo of <project> and in its git history. Everyone who can read the repo, or has a copy of it, can still read it. Your other computers can no longer use this expert in <project>." Then the second sentence of R2.9.
+- **Git off (R3.6):** "New changes stay on this computer. The repo of <project> now names it: <computer>. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>." Then the second sentence of R2.9. <computer> is the name in the `off` line.
 - **Whole removal (R4.5):** "A project that is not on this computer keeps its copy."
 - **Global into projects (R10.7):** "Projects you did not choose can no longer use this expert."
 
@@ -413,11 +483,16 @@ No change needed: `ExpertAssign.tsx`, `ExpertChats.tsx`, `MissingNote.tsx`, `pro
 | --- | --- |
 | `origin` is not our JSON | plain line (D1) |
 | Removal or `off` line whose add line is in no repo here | kept as removed or off, without text |
-| All copies fail on an edit | `nothing-saved`. If the edit is stored nowhere, sync has nothing to finish |
+| Every project fails, any kind of change | `nothing-saved`, exit 18, when the edit is in no store (D5) |
+| An edit with a git off or a removal, one of them fails | the edit is saved nowhere. `nothing-saved`, exit 18, or `complete: false`, exit 54, when another one was done (D5) |
+| The same, only some repos of a project took the `off` or removal line | that project `done`, the edit waits for the same key, exit 54 (D5) |
+| Stop between part A and the edit | git offs and removals done, old text. The same key writes the edit, nothing else does (D5) |
+| Git off here, then a repo of the project can't be read | its text is held back from the other repos until all can be read, state `later` with the reason (D4) |
+| No valid Pernix name on this computer | git off refused before the first write: `not-writable`, `repo-closed` (D5, D6) |
 | Clock far ahead on one computer | later lines are 1 ms newer each. Order stays right |
 | Local copy, project's repo closed | edit `done`, unless it changes the name (R5.3) |
 | Git off while another computer edits | off holds. The text reaches the local copy by sync |
-| pernixd stops during a save | D5. Edits finish by sync, places by the same key |
+| pernixd stops during a save | D5. Edits that are stored finish by sync, all else by the same key |
 
 ## Tests
 
@@ -427,13 +502,15 @@ No clock, sleep or timeout: `TestClock` is set by the test. Existing tests are e
 | --- | --- |
 | R6, R7.7, R10.1 | `crates/pernix-rules/tests/project.rs`: one table of line sets with expected place and text, each folded in every order (sets of at most 6 lines). Holds A1-B4, L2, the cases of the D2 table (two blind git offs seen from both computers and from a third one), blind choices, equal times, bad `origin` |
 | R11.1, R11.2, R11.5 | `crates/pernix-store/tests/project.rs`: stored lines in `fixtures/expert-places.jsonl`, beside a ruling. The writer gives these bytes, each line has only the keys of a fixed v0.0.31 list, all are read, the ruling too. No build of the old version (foreman) |
-| R1, R4, R5.5, R7.2-7.4, R8.3-8.4, R11.3-11.4 | `crates/pernix-engine/tests/project.rs`: two cores and two projects, one edit reaches git and local copies, a taken name waits and then follows, a removal stays in its project |
+| R1, R4, R5.5, R7.2-7.4, R7.6, R8.3-8.4, R11.3-11.4 | `crates/pernix-engine/tests/project.rs`: two cores and two projects, one edit reaches git and local copies, a taken name waits and then follows, a removal stays in its project. R7.6: the settings write is denied during a fetch, the old copy is still served, and after the next trigger with writing allowed it has the new text |
 | R2.5, R3, R7.3 | same file: after git off and an edit no repo file has the new text, a second repo does not get the old text, git on writes only the current text |
+| R2.5, R3.4, R5.5, R7.7 (hold, D4), rework of task 7 | same file, `text_stays_out_of_git_while_a_repo_cannot_be_read`, red before the change. Repos `ra`, `rb` in `proj`: experts X (text v1) and Y added through the core. By hand: a local "here" line for X (`on` mark of v1, later than the add line), then a local edit v2, later still. A third, empty repo `rc` joins `proj`. Two runs. **Run 1:** `ra` also has the `off` line, same id and time as the "here" line. Restart with the checkout of `ra` moved away, so its slot is closed. This restart uses `Core::open` itself, because `env.core` asserts that every slot is open. **Run 2:** no `off` line anywhere, `ra` has a broken line in `experts.jsonl`, so it is open and `unreadable`. **Expect in both, while `ra` can't be read:** `rb` has v1 and no v2 (sync), `rc` has no line with text of X (repair), `rc` has Y, a new ruling reaches `rb` and `rc`. **Then `ra` is repaired and the core opened again:** run 1: no repo has v2, `rb` and `rc` have the `off` line, `rc` has no text of X. Run 2: all three repos have v2 at once. Files: `crates/pernix-engine/src/expert_sync.rs`, `src/project.rs` (`repair`), `tests/project.rs` |
 | R2.7, R11.6, R5.8 | `crates/pernix-engine/tests/settings.rs`: a bad entry survives a write and the others are served, an unknown project keeps its copy |
-| R12.7-12.9, R3.9 | `crates/pernix-engine/tests/project.rs`: a write is denied at each step (`deny`, as in `partial_fan_out_held_count_then_repair`), reopen, old or new state, same key finishes without a second line |
+| R2.5, R4.4 (removal and hold), task 9 | same file, `removal_in_one_repo_keeps_text_out_of_the_other`: X in git in `proj` (`ra`, `rb`) and local in `other`. Removal from `proj` with the write to `rb` denied: `done`, `held: 1`, `repos: 2`. Allow the write, restart with `ra` closed (as in the row above), edit X in `other`: `rb` does not get the new text. Two ends. **1:** `ra` back: removed in `proj`, `rb` has the removal line and no new text, the history has one removal row. **2:** add X to `proj` with git on while `ra` is closed, then `ra` back: in git, both repos have the newest text |
+| R12.7-12.9, R3.9 | `crates/pernix-engine/tests/project.rs`: a write is denied at each step (`deny`, as in `partial_fan_out_held_count_then_repair`), reopen, old or new state, same key finishes without a second line. One more, `edit_waits_for_git_off_and_removal`: alpha in git, beta local, git off for alpha with an edit, the `off` write denied. The same for a removal of alpha with an edit (one table, two rows; at the end alpha is removed instead of local). `nothing-saved`, no repo file and no `settings.json` has the new text, also after a reopen with writing still denied. Writing allowed, same key: alpha local, every live copy has the new text, still no repo file has it |
 | R12.1-12.6, R5.1-5.4, R8.1, R14 | `crates/pernix-daemon/tests/project.rs`: one table of saves with codes and projects, a git choice that changes nothing and one for a copy on another computer included, one read of `/all` as human and as agent |
 | R10.5, R10.6 | same file: global into two projects, one denied, then finished. Chat goes on, assignment stays |
-| R9 | `crates/pernix-daemon/tests/item_experts.rs`: rows and refusal for a local expert, seen from another computer, before and after git off and on |
+| R9 | `crates/pernix-daemon/tests/item_experts.rs`: rows and refusal for a local expert, seen from another computer, before and after git off and on. R9.4: start lines there do not name it. R9.5: its old chat is readable in full and says from which computer it is |
 | R13, texts | `crates/pernix-cli/tests/expert.rs`: flags to body, exit 54, each text once, list lines. Existing `add --global` tests change to the refusal |
 | R2.3 | existing `web/e2e/experts.spec.ts`: the body has `git: true`. `History.test.tsx`: two labels |
 
@@ -448,7 +525,7 @@ No clock, sleep or timeout: `TestClock` is set by the test. Existing tests are e
 | R2.5 | D4 |
 | R2.6, R2.9 | D8, D10 |
 | R2.7, R2.8 | D3, D9 |
-| R3.1-3.5, R3.9, R3.10 | D1, D2, D5 |
+| R3.1-3.5, R3.9-3.11 | D1, D2, D5, D6, D9 |
 | R3.3, R3.6-3.8 | D10, D11 |
 | R4.1-4.7 | D1, D4, D5, D9, D10 |
 | R5.1-5.4 | D5, D6 |
@@ -460,7 +537,7 @@ No clock, sleep or timeout: `TestClock` is set by the test. Existing tests are e
 | R9.1-9.9 | D1, D8 |
 | R10.1-10.9 | D2, D7 |
 | R11.1-11.7 | D1, D3, known limits |
-| R12.1-12.12 | D5, D6, D9, D10 |
+| R12.1-12.13 | D5, D6, D9, D10 |
 | R13.1-13.7 | D10 |
 | R14.1-14.7 | D5, D9 |
 
@@ -477,9 +554,12 @@ No clock, sleep or timeout: `TestClock` is set by the test. Existing tests are e
 No requirement costs a lot for a rare case. The two largest rare parts: a global expert into projects (R10.5, R10.6), about 150 lines with tests, and "elsewhere" before the first chat (R9.3), about 60 lines. Both are estimates.
 
 - **P1.** R5.1 and R5.8 together: a kept copy of a project that is not here can't be removed by itself, only with the whole expert. Designed as written.
-- **P2.** R3.6 has no computer name in its text. D10 has the new text.
 
 ## Changelog
 
 - 2026-12-29: first draft, with the foreman's approval of the line format (msg_598788b6a80d).
 - 2026-12-29: review: git off never ends a local copy (D2), git choice that changes nothing or is for a copy elsewhere (D5), size of the local store measured (D3), limits L5 and L6.
+- 2026-12-29: fits the revised requirements: git off text (D10), `nothing-saved` for every kind of change and the failed git off with an edit (D5, D6), git off without a valid Pernix name (D5, D6), last project removed (D9), th_938354be7d answered "yes to both" (D7, D8). From the build: source and expert of a carried line (D4). Tests of R7.6, R9.4, R9.5 named.
+- 2026-12-29: foreman (msg_e96f3878bd54): git off first, the edit only after every git off is in every repo of its project, else it is saved nowhere (D5, D6, D10, error handling, one test).
+- 2026-12-29: foreman (msg_730cec8dd991): text is held back while a repo can't be read and a newer local line exists (D4, D5, D9, red test for the rework of task 7). A removal holds the edit back like a git off, reason code `place-first` (D5, D6, D10).
+- 2026-12-29: foreman (msg_b9fc9d9a7b4f): a removal from git also stores its line locally, so that the hold covers it (D4, D5, one test). A place choice for a held copy is always written (D5). Limit L7.
