@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-29T21:35:37Z
+updatedAt: 2026-12-29T21:46:39Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -175,7 +175,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: today's refusals keep code and text.
   - Gate: Rust gate, `pernix-model`, `pernix-engine` (`--lib --test project`), `pernix-api` (`--lib`), `pernix-cli` (`--lib`). Web: typecheck.
 
-- [ ] 9 One save over several projects
+- [x] 9 One save over several projects
   - Deps: 8
   - Files: crates/pernix-engine/src/expert_save.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/tests/project.rs
   - Agent: claude:opus:medium
