@@ -691,7 +691,7 @@ impl crate::core::Core {
             pernix_model::ConsultLine::Started { .. } => {
                 pernix_rules::project::fold(
                     self.projects.iter().flat_map(|p| &p.events),
-                    std::iter::empty(),
+                    self.settings.local_experts.iter(),
                     &item.project,
                 )
                 .experts
@@ -822,8 +822,11 @@ impl crate::core::Core {
                     (Some(k), _) => k,
                     (None, pernix_model::ExpertRef::Project(pe)) => {
                         let events = self.projects.iter().flat_map(|p| &p.events);
-                        let fold =
-                            pernix_rules::project::fold(events, std::iter::empty(), &item.project);
+                        let fold = pernix_rules::project::fold(
+                            events,
+                            self.settings.local_experts.iter(),
+                            &item.project,
+                        );
                         let x = fold.experts.iter().find(|x| x.id() == pe && x.live());
                         let (rev, d) = x
                             .and_then(|x| posted_def(&fold, x, asked))
@@ -899,7 +902,7 @@ impl crate::core::Core {
             .ok_or(CoreError::Unavailable("machine"))?;
         let project = pernix_rules::project::fold(
             self.projects.iter().flat_map(|p| &p.events),
-            std::iter::empty(),
+            self.settings.local_experts.iter(),
             &item.project,
         );
         let global = global_fold(&self.settings.experts);
@@ -929,7 +932,7 @@ impl crate::core::Core {
         let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
         Ok(pernix_model::wire::ExpertStartView {
             expert,
-            rev: x.def_ev.id,
+            rev: x.rev(),
             name: d.name.as_str().into(),
             agent: d.agent,
             instructions: d.persona.clone(),
@@ -1171,7 +1174,7 @@ fn posted_def<'a>(
     rev: Option<pernix_model::ProjectEventId>,
 ) -> Option<(pernix_model::ProjectEventId, &'a pernix_model::ExpertDef)> {
     let Some(rev) = rev else {
-        return Some((x.def_ev.id, x.def()?));
+        return Some((x.rev(), x.def()?));
     };
     let ev = fold.history.iter().find(|e| e.id == rev)?;
     let of_x = match ev.op {

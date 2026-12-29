@@ -489,6 +489,7 @@ pub(crate) fn missing_in(
     cache: &mut HashMap<ItemId, Vec<ExpertAssignLine>>,
     slot: &mut Slot,
     projects: &[SlotProject],
+    local: &[ProjectEvent],
     global: &[ProjectEvent],
     item: &Item,
 ) -> Vec<MissingExperts> {
@@ -505,7 +506,7 @@ pub(crate) fn missing_in(
     }
     let f = pernix_rules::project::fold(
         projects.iter().flat_map(|p| &p.events),
-        std::iter::empty(),
+        local.iter(),
         &item.project,
     );
     let g = global_fold(global);
@@ -532,6 +533,7 @@ impl Core {
             &mut self.expert_lines,
             &mut self.repos[slot],
             &self.projects,
+            &self.settings.local_experts,
             &self.settings.experts,
             item,
         )
@@ -572,7 +574,8 @@ impl Core {
         consults: &[ConsultLine],
     ) -> ItemExperts {
         let events = self.projects.iter().flat_map(|p| &p.events);
-        let f = pernix_rules::project::fold(events, std::iter::empty(), &item.project);
+        let f =
+            pernix_rules::project::fold(events, self.settings.local_experts.iter(), &item.project);
         let global = global_fold(&self.settings.experts);
         view(item, lines, consults, &f, &global)
     }
@@ -614,7 +617,8 @@ impl Core {
         let (slot, item, mut lines, consults) = self.experts_of(id)?;
         let raw = fold(&lines);
         let events = self.projects.iter().flat_map(|p| &p.events);
-        let f = pernix_rules::project::fold(events, std::iter::empty(), &item.project);
+        let f =
+            pernix_rules::project::fold(events, self.settings.local_experts.iter(), &item.project);
         let global = global_fold(&self.settings.experts);
         let stand = stand_ins(row_ids(&raw), &f, &global);
         let rows = shown(&raw, &stand);
