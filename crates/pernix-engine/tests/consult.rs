@@ -1415,19 +1415,53 @@ fn item_json(core: &mut Core, id: ItemId) -> Value {
     serde_json::from_slice(&out).unwrap()
 }
 
+/// Reads Orca on `core` 20 times with the agent's terminal gone; returns the reasons of the
+/// `attention` lines a watcher of `id` got.
+fn gone_lines(env: &mut Env, core: &mut Core, id: ItemId) -> Vec<Value> {
+    env.terminals(&[A]);
+    let p = env.read(core);
+    let a = WatchArgs {
+        items: vec![id],
+        ..WatchArgs::default()
+    };
+    let (tx, mut rx) = mpsc::channel(CHANNEL);
+    let me = asker();
+    let k = KeyRef {
+        actor: &me,
+        pane: None,
+        pty: None,
+        wt: None,
+    };
+    let sid = core
+        .watch_arm_begin(k, &a, &p.snap, &p.terms, tx)
+        .unwrap()
+        .sid;
+    while core.watch_arm_slice(sid, SLICE) {}
+    core.watch_arm_finish(sid);
+    for _ in 0..20 {
+        let p = env.read(core);
+        core.observe_orca(&p);
+    }
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|b| {
+            let t = std::str::from_utf8(&b).unwrap();
+            let d = t.lines().find_map(|l| l.strip_prefix("data: "))?;
+            let v: Value = serde_json::from_str(d).unwrap();
+            (v["kind"] == "attention").then(|| v["detail"]["attention"]["reason"].clone())
+        })
+        .collect()
+}
+
 /// F18 (R12.2, R12.3): `mac-a` starts an agent, and `mac-b`'s Orca has no such terminal. `mac-b`
-/// keeps the record open, ends nothing and raises no flag.
+/// keeps the record open, ends nothing, raises no flag and sends no dead-worker line.
 #[test]
 fn second_computer_keeps_the_agent_it_cannot_see() {
     let mut env = Env::new();
     let (mut a, mut b) = two_computers(&env);
     let id = start_agent(&mut a);
     sync(&env, &mut a, &mut b);
-    env.terminals(&[A]);
-    for _ in 0..20 {
-        let p = env.read(&mut b);
-        b.observe_orca(&p);
-    }
+    let lines = gone_lines(&mut env, &mut b, id);
+    assert!(lines.is_empty(), "{lines:?}");
     let v = item_json(&mut b, id);
     assert!(v["assignments"][0]["end"].is_null(), "{v}");
     assert!(
@@ -1463,6 +1497,43 @@ fn this_computer_ends_the_agent_whose_terminal_is_gone() {
         }
     }
     let v = item_json(&mut a, id);
+    assert_eq!(v["assignments"][0]["end"]["reason"], "dropped", "{v}");
+    assert_eq!(
+        v["history"].as_array().unwrap().last().unwrap()["actor"],
+        "system"
+    );
+}
+
+/// Counter-check of F18 (R12.5): the same record without a computer name, as an older pernixd
+/// wrote it, still ends on `mac-b`.
+#[test]
+fn second_computer_ends_the_agent_of_a_record_without_a_computer() {
+    let mut env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let id = start_agent(&mut a);
+    env.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    let now = env.clock.now();
+    a.commit_due(now, true);
+    let (job, key) = a.push_job(0).expect("push");
+    a.fold_push(&key, job.run(), now);
+    // Take the name out of the pushed record before `mac-b` fetches it.
+    let old = env.s.clone(&env.s.root.join("remote.git"), "old");
+    env.s.ok(&old, &["checkout", "-q", "pernix"]);
+    let files = env.s.ok(&old, &["ls-files", "*assignments.jsonl"]);
+    let file = old.join(files.trim());
+    let text = fs::read_to_string(&file).unwrap();
+    let bare = text.replace(r#""m":"mac-a","#, "");
+    assert_ne!(bare, text, "the record names mac-a");
+    fs::write(&file, bare).unwrap();
+    env.s.ok(&old, &["commit", "-qam", "older pernixd"]);
+    env.s.ok(&old, &["push", "-q", "origin", "pernix"]);
+    let (job, key) = b.fetch_job(0).expect("fetch");
+    b.fold_fetch(&key, job.run(), now);
+    let v = item_json(&mut b, id);
+    assert!(v["assignments"][0]["end"].is_null(), "{v}");
+
+    assert_eq!(gone_lines(&mut env, &mut b, id), ["terminal-gone"]);
+    let v = item_json(&mut b, id);
     assert_eq!(v["assignments"][0]["end"]["reason"], "dropped", "{v}");
     assert_eq!(
         v["history"].as_array().unwrap().last().unwrap()["actor"],
