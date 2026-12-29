@@ -3374,10 +3374,10 @@ fn expert_save_wire() {
     let other = parse_project_key("sync").unwrap();
     let save = ExpertSave::Save {
         expert: Some(expert),
-        name: "PostgreSQL DBA".into(),
-        description: TRICKY.into(),
-        instructions: TRICKY.into(),
-        agent: "claude".into(),
+        name: Some("PostgreSQL DBA".into()),
+        description: Some(TRICKY.into()),
+        instructions: Some(TRICKY.into()),
+        agent: Some(RoleAgent::builtin()),
         reason: None,
         projects: vec![
             ProjectChange::Add {
@@ -3401,6 +3401,30 @@ fn expert_save_wire() {
     assert_eq!(v["projects"][2]["op"], "remove");
     assert_eq!(v["projects"][3]["op"], "git");
     roundtrip!(ExpertSave, save);
+
+    // A save with only a git choice names no field, and a misspelled field is refused (R12.2).
+    let mut git_only = serde_json::json!({
+        "kind": "save",
+        "expert": expert,
+        "projects": [{"op": "git", "project": "pernix", "git": false}],
+    });
+    assert_eq!(
+        ExpertSave::deserialize(&git_only).unwrap(),
+        ExpertSave::Save {
+            expert: Some(expert),
+            name: None,
+            description: None,
+            instructions: None,
+            agent: None,
+            reason: None,
+            projects: vec![ProjectChange::Git {
+                project: key,
+                git: false,
+            }],
+        }
+    );
+    git_only["instuctions"] = Value::from("x");
+    assert!(ExpertSave::deserialize(&git_only).is_err());
 
     let remove = ExpertSave::Remove {
         expert,

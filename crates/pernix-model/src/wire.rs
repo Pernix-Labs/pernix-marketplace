@@ -3257,6 +3257,7 @@ pub enum ExpertAvailability {
 pub const DEFAULT_GIT: bool = false;
 
 /// `POST /api/experts/save` body (expert-projects D5). `Save` with `expert` none makes a new one.
+/// A definition field that is none keeps its newest text (R12.2).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -3268,10 +3269,18 @@ pub const DEFAULT_GIT: bool = false;
 pub enum ExpertSave {
     Save {
         expert: Option<ProjectEventId>,
-        name: Box<str>,
-        description: Box<str>,
-        instructions: Box<str>,
-        agent: Box<str>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        name: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        description: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        instructions: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        agent: Option<crate::role_agent::RoleAgent>,
         /// None keeps the reason.
         reason: Option<Box<str>>,
         projects: Vec<ProjectChange>,
