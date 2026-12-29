@@ -1000,7 +1000,7 @@ fn orca_on_path_never_run() {
     for p in ["orca", "claude", "opencode"] {
         let x = std::env::consts::EXE_SUFFIX;
         let exe = m.fakes.join(format!("gh{x}"));
-        std::fs::hard_link(&exe, m.fakes.join(format!("{p}{x}"))).expect("link persona");
+        support::exe::link_exe(&exe, &m.fakes.join(format!("{p}{x}"))).expect("link persona");
     }
     let fm = s(&m.foreman).to_owned();
     code(
