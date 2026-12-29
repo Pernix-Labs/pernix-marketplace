@@ -1793,6 +1793,10 @@ fn off_expert_text_stays_out_of_second_repo() {
     drop(core);
     let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
     core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    assert_eq!(
+        kinds(&history(&core, "proj")),
+        ["expert-git-off", "expert-added"]
+    );
     let text = |core: &Core, ix| {
         expert_lines(core, ix)
             .iter()

@@ -14,8 +14,8 @@ use pernix_model::wire::{
     ProjectWriteResult, RulingView,
 };
 use pernix_model::{
-    Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, RuleError, RulingSource,
+    Actor, Channel, ContextTarget, ExpertMark, IdemKey, ItemId, Millis, ProjectEvent,
+    ProjectEventId, ProjectKey, ProjectOp, RuleError, RulingSource, mark_of,
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
@@ -1053,14 +1053,17 @@ impl Core {
                     {
                         x.reason = reason.as_deref().map(Cow::Borrowed);
                     }
-                    match (expert, def) {
-                        (None, _) => ProjectEventKind::ExpertAdded,
-                        (Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
-                        (Some(_), None) => ProjectEventKind::ExpertRemoved,
+                    match (mark_of(e), expert, def) {
+                        (Some(ExpertMark::Off { .. }), _, _) => ProjectEventKind::ExpertGitOff,
+                        (Some(ExpertMark::On { .. }), Some(_), _) => ProjectEventKind::ExpertGitOn,
+                        (_, None, _) => ProjectEventKind::ExpertAdded,
+                        (_, Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
+                        (_, Some(_), None) => ProjectEventKind::ExpertRemoved,
                     }
                 }
             };
-            if e.origin.is_none() {
+            // Expert lines keep their own kind: their `origin` is a place mark, not an import.
+            if e.origin.is_none() || matches!(e.op, ProjectOp::Expert { .. }) {
                 v.kind = kind;
             }
             row.clear();

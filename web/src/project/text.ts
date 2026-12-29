@@ -95,6 +95,10 @@ export function eventText(
       return named("Changed expert", e.expert?.name);
     case "expert-removed":
       return named("Removed expert", e.expert?.name);
+    case "expert-git-on":
+      return `${named("Added expert", e.expert?.name)} to git`;
+    case "expert-git-off":
+      return `${named("Stopped saving expert", e.expert?.name)} in git`;
   }
 }
 
