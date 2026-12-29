@@ -225,6 +225,16 @@ export function opText(op: Op, item: ItemView): string {
     return `${docLabel(doc)} approved by ${approval.by === "human" ? "you" : "the foreman"}`;
   }
   if ("doc-reset" in op) return `${docLabel(op["doc-reset"].doc)} approval reset`;
+  if ("doc-outdated" in op) {
+    const { doc, by, asked } = op["doc-outdated"];
+    return asked
+      ? `${docLabel(by)} changed after ${docLabel(doc)} was approved`
+      : `${docLabel(doc)} back to draft: ${docLabel(by)} changed`;
+  }
+  if ("doc-decided" in op) {
+    const { doc, fits, reason } = op["doc-decided"];
+    return `${docLabel(doc)} decision: ${fits ? "still fits" : "it matters"}${why(reason)}`;
+  }
   if ("changes-requested" in op) {
     const d = op["changes-requested"].doc;
     return d ? `Changes requested on ${docLabel(d)}` : "Changes requested";

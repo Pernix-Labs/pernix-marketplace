@@ -452,7 +452,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 63] = [
+pub(crate) const OP_NAMES: [&str; 65] = [
     "created",
     "status",
     "outcome",
@@ -516,6 +516,8 @@ pub(crate) const OP_NAMES: [&str; 63] = [
     "size",
     "category",
     "pr-closed",
+    "doc-outdated",
+    "doc-decided",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -585,6 +587,8 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Size { .. } => 60,
         Op::Category { .. } => 61,
         Op::PrClosed(_) => 62,
+        Op::DocOutdated { .. } => 63,
+        Op::DocDecided { .. } => 64,
         // Never in `history.jsonl` (the writer refuses them): their names are not in `OP_NAMES`.
         Op::ExpertAssigned { .. } => return "expert-assigned",
         Op::ExpertChanged { .. } => return "expert-changed",

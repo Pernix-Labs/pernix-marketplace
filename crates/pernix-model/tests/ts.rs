@@ -721,13 +721,13 @@ fn generated_types_additive() {
         // p119 P1 appends the QA declaration and Spike members after them; wait-permission D15 the start-blocked op.
         (
             "Op.ts",
-            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch?: string, reason: string, kind: WaitKind, terminal: string, } };"#,
+            r#" | { "pr-closed": boolean } | { "doc-outdated": { doc: DocKind, by: DocKind, asked: boolean, } } | { "doc-decided": { doc: DocKind, fits: boolean, reason: string, } } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch?: string, reason: string, kind: WaitKind, terminal: string, } };"#,
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | { "no-doc-decision": { doc: DocKind, } };"#,
         ),
-        ("Action.ts", r#" | "record-closed";"#),
+        ("Action.ts", r#" | "record-closed" | "decide-doc";"#),
         ("Pre.ts", r#" | "pr-not-linked";"#),
         (
             "PreFailure.ts",
@@ -743,7 +743,7 @@ fn generated_types_additive() {
         ),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "record-closed";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "record-closed" | "decide-doc";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -768,7 +768,7 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | { "no-doc-decision": { doc: DocKind, } }"#,
             &[
                 r#"import type { AiHelpRefusal } from "./AiHelpRefusal";"#,
                 r#"import type { ConsultRefusal } from "./ConsultRefusal";"#,
@@ -789,7 +789,7 @@ fn refusal_unions_unchanged() {
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed" | "decide-doc""#,
             &[],
         ),
     ] {
@@ -853,7 +853,7 @@ fn dag_command_override_only() {
 /**
  * The human's words; needed to change a human-set priority (R2.3).
  */
-quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, };"#
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, } | { "kind": "decide-doc", doc: DocKind, fits: boolean, reason: string, };"#
         ),
         "{kind}"
     );

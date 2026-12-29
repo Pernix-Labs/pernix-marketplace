@@ -32,6 +32,8 @@ pub struct Event<'a> {
     pub start: bool,
     /// That op is a restart request (Q7 b1): the command gets `--restart --cause`.
     pub restart: bool,
+    /// A `doc-outdated` op that asks: the doc whose decision the line names (C5).
+    pub decide: Option<String>,
     /// A `wait` event's agent: its watch line (wait-permission D17).
     pub wait: Option<WaitFields>,
     /// A `start-blocked` op: its watch line (wait-permission D15).
@@ -151,6 +153,7 @@ struct Detail<'a> {
     description: bool,
     start: bool,
     restart: bool,
+    decide: Option<String>,
     wait: Option<WaitFields>,
     blocked: Option<BlockedFields>,
 }
@@ -182,7 +185,8 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
                     d.file = Some(cr.file);
                 } else if tag == "op" {
                     let op = a.next_value::<StartOp>()?;
-                    (d.start, d.restart, d.blocked) = (op.start, op.restart, op.blocked);
+                    (d.start, d.restart, d.blocked, d.decide) =
+                        (op.start, op.restart, op.blocked, op.decide);
                 } else if tag == "wait" {
                     d.wait = Some(a.next_value::<WaitDetail>()?.wait);
                 } else {
@@ -196,12 +200,20 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
 }
 
 /// Externally tagged `Op`: whether it is `start-requested`, and its `restart` field; or the
-/// `start-blocked` payload.
+/// `start-blocked` payload; or the doc of an asking `doc-outdated`.
 #[derive(Default)]
 struct StartOp {
     start: bool,
     restart: bool,
     blocked: Option<BlockedFields>,
+    decide: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OutdatedFields {
+    doc: String,
+    asked: bool,
 }
 
 #[derive(Deserialize)]
@@ -229,6 +241,9 @@ impl<'de> Deserialize<'de> for StartOp {
                         op.restart = a.next_value::<StartFields>()?.restart;
                     } else if tag == "start-blocked" {
                         op.blocked = Some(a.next_value::<BlockedFields>()?);
+                    } else if tag == "doc-outdated" {
+                        let o = a.next_value::<OutdatedFields>()?;
+                        op.decide = o.asked.then_some(o.doc);
                     } else {
                         a.next_value::<Skip>()?;
                     }
@@ -342,6 +357,7 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         description: w.detail.description,
         start: w.detail.start,
         restart: w.detail.restart,
+        decide: w.detail.decide,
         wait: w.detail.wait,
         blocked: w.detail.blocked,
     })
@@ -395,6 +411,13 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
             out.extend_from_slice(b"-- "); // else the name parses as a flag
         }
         quote(out, file);
+    }
+    if let Some(doc) = &e.decide {
+        let _ = write!(
+            out,
+            " | decide: pernix doc decide {} {doc} --fits|--matters --reason \"<why>\"",
+            id.item
+        );
     }
     if e.start {
         let _ = write!(out, " | run: pernix item start {}", id.item);
@@ -747,6 +770,41 @@ mod tests {
             format!("it_3f9a01c2d4 field k_7a2f/0 by=human {want}\n")
         );
         assert_eq!(want.chars().count(), CUT);
+    }
+
+    /// C5: an asking `doc-outdated` line names the decision command; a line that does not ask
+    /// names none.
+    #[test]
+    fn doc_outdated_decide_suffix() {
+        let op = Op::DocOutdated {
+            doc: pernix_model::DocKind::Design,
+            by: pernix_model::DocKind::Requirements,
+            asked: true,
+        };
+        let f = frame(
+            EventKind::Doc,
+            ActorView::System,
+            "requirements changed after design was approved",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        );
+        assert_eq!(
+            human(&f),
+            "it_3f9a01c2d4 doc k_7a2f/0 by=system requirements changed after design was approved | decide: pernix doc decide it_3f9a01c2d4 design --fits|--matters --reason \"<why>\"\n"
+        );
+        let op = Op::DocOutdated {
+            doc: pernix_model::DocKind::Design,
+            by: pernix_model::DocKind::Requirements,
+            asked: false,
+        };
+        let f = frame(
+            EventKind::Doc,
+            ActorView::System,
+            "design back to draft: requirements changed",
+            EventDetail::Op(Cow::Borrowed(&op)),
+            None,
+        );
+        assert!(!human(&f).contains(" | decide:"));
     }
 
     /// R3.7: a start request names the command to run.

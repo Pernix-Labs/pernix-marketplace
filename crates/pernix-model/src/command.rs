@@ -352,6 +352,12 @@ pub enum CommandKind {
     RecordClosed {
         closed: bool,
     },
+    /// The coordinator answers an open doc decision (R7.4). `fits` false is "it matters".
+    DecideDoc {
+        doc: DocKind,
+        fits: bool,
+        reason: Box<str>,
+    },
 }
 
 /// Status move. Optional inputs per row (design `Inputs`).

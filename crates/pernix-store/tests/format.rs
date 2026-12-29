@@ -115,6 +115,7 @@ fn first() -> Item {
             approval: (k == DocKind::Requirements).then(|| approval(n)),
             changes_on: (k == DocKind::Tasks).then(|| id(n)),
             cases: None,
+            outdated: None,
         }
     });
     let image = Origin::Post {

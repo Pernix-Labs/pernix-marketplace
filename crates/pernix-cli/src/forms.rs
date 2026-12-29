@@ -407,6 +407,7 @@ pub const FORMS: &[Form] = &[
     c(&["doc", "upload"], CmdTag::UploadDoc),
     c(&["doc", "submit"], CmdTag::SubmitDoc),
     c(&["doc", "approve"], CmdTag::ApproveDoc),
+    c(&["doc", "decide"], CmdTag::DecideDoc),
     g(&["item", "note"], "lines", CmdTag::AddNote),
     g(&["item", "note"], "edit", CmdTag::EditNote),
     g(&["item", "note"], "delete", CmdTag::DeleteNote),

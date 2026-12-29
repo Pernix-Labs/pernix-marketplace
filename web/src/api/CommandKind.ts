@@ -56,4 +56,4 @@ run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: stri
 /**
  * The human's words; needed to change a human-set priority (R2.3).
  */
-quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, };
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, } | { "kind": "decide-doc", doc: DocKind, fits: boolean, reason: string, };

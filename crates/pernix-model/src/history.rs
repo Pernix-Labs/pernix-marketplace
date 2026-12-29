@@ -261,6 +261,20 @@ pub enum Op {
     /// The linked PR closed without a merge (`true`) or open again (`false`). Written by the
     /// CI loop only; no command or view names it (it_a420aa4cb8).
     PrClosed(bool),
+    /// An approved or waiting doc whose earlier doc changed (R7.1, R7.2). `asked` is true when the
+    /// doc stays approved and one decision is open; false when it goes back to draft.
+    DocOutdated {
+        doc: DocKind,
+        by: DocKind,
+        asked: bool,
+    },
+    /// The coordinator's answer to a doc decision (R7.4, R7.9). Pushed before a `DocReset` it
+    /// causes (R7.8).
+    DocDecided {
+        doc: DocKind,
+        fits: bool,
+        reason: Box<str>,
+    },
     /// Expert assignment, shown in the item History (it_6ecb454421 D7). Built from
     /// `experts.jsonl` by the item view; the `history.jsonl` writer refuses these four.
     ExpertAssigned {

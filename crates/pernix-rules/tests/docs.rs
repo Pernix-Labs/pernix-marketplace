@@ -3,6 +3,7 @@
 
 mod support;
 
+use pernix_model::docs::Outdated;
 use pernix_model::*;
 use pernix_rules::{Ctx, apply};
 use support::*;
@@ -751,4 +752,282 @@ fn fm_approve_follows_resolved() {
             );
         }
     }
+}
+
+/// R7.1: a new version of an earlier doc sends a waiting later doc back to draft.
+#[test]
+fn new_requirements_send_waiting_design_back() {
+    let mut i = spec();
+    pass(&mut i, R, 1);
+    upload(&mut i, D, 2, &as_()).unwrap();
+    submit(&mut i, D, &as_()).unwrap();
+    assert_eq!(st(&i, D).gate, DocGate::PendingReview);
+    upload(&mut i, R, 3, &as_()).unwrap();
+    assert_eq!(st(&i, D).gate, DocGate::Draft);
+}
+
+/// Requirements and design approved, then new requirements: the design asks for one decision.
+fn asking() -> Item {
+    let mut i = spec();
+    pass(&mut i, R, 1);
+    pass(&mut i, D, 2);
+    upload(&mut i, R, 3, &as_()).unwrap();
+    i
+}
+
+fn decide(
+    item: &mut Item,
+    doc: DocKind,
+    fits: bool,
+    reason: &str,
+    actor: &Actor,
+) -> Result<(), RuleError> {
+    run(
+        item,
+        CommandKind::DecideDoc {
+            doc,
+            fits,
+            reason: reason.into(),
+        },
+        actor,
+    )
+}
+
+fn held(doc: DocKind, by: DocKind) -> RuleError {
+    RuleError::DocDecisionOpen {
+        item: id(1),
+        doc,
+        by,
+    }
+}
+
+/// R7.2: a new version of an approved doc's earlier doc keeps the approval and asks once.
+#[test]
+fn approved_later_doc_asks_once() {
+    let i = asking();
+    assert_eq!(st(&i, D).gate, DocGate::Approved);
+    assert_eq!(st(&i, D).outdated, Some(Outdated { by: R, at: NOW }));
+    assert_eq!(
+        *last_op(&i),
+        Op::DocOutdated {
+            doc: D,
+            by: R,
+            asked: true
+        }
+    );
+    // The changed doc has no decision of its own.
+    assert_eq!(st(&i, R).outdated, None);
+}
+
+/// R7.6: while the decision is open, the later doc is refused; the change of the earlier doc is
+/// never refused (R7.6, uploads are not held).
+#[test]
+fn open_decision_holds_later_submit_and_move() {
+    let mut i = asking();
+    upload(&mut i, TC, 4, &as_()).unwrap();
+    assert_eq!(submit(&mut i, TC, &as_()), Err(held(D, R)));
+    upload(&mut i, R, 5, &as_()).unwrap();
+    assert_eq!(st(&i, D).outdated, Some(Outdated { by: R, at: NOW }));
+
+    let mut i = asking();
+    assert_eq!(
+        run(&mut i, mv_unquoted(Status::InProgress), &as_()),
+        Err(held(D, R))
+    );
+    // The human's move is not held (R7.6).
+    let r = run(&mut i, mv(Status::InProgress), &H);
+    assert!(
+        !matches!(r, Err(RuleError::DocDecisionOpen { .. })),
+        "{r:?}"
+    );
+}
+
+/// R7.4, R7.9: "still fits" keeps the approval and clears the decision; the answer is in history.
+#[test]
+fn decision_fits_keeps_approval() {
+    let mut i = asking();
+    decide(&mut i, D, true, "still fits", &as_()).unwrap();
+    assert_eq!(st(&i, D).outdated, None);
+    assert_eq!(st(&i, D).gate, DocGate::Approved);
+    assert_eq!(
+        *last_op(&i),
+        Op::DocDecided {
+            doc: D,
+            fits: true,
+            reason: "still fits".into()
+        }
+    );
+    // The decision is gone: no later doc is held any more.
+    upload(&mut i, TC, 4, &as_()).unwrap();
+    submit(&mut i, TC, &as_()).unwrap();
+}
+
+/// R7.8: "it matters" puts the doc back to draft; `DocDecided` comes before its `DocReset`.
+#[test]
+fn decision_matters_resets_the_doc() {
+    let mut i = asking();
+    let current = st(&i, D).current;
+    decide(&mut i, D, false, "changed the design", &as_()).unwrap();
+    let s = st(&i, D);
+    assert_eq!(
+        (s.gate, s.approval.clone(), s.outdated),
+        (DocGate::Draft, None, None)
+    );
+    assert_eq!(s.current, current);
+    let h = i.history.as_slice();
+    let n = h.len();
+    assert!(matches!(
+        h[n - 2].op,
+        Op::DocDecided {
+            doc: D,
+            fits: false,
+            ..
+        }
+    ));
+    assert!(matches!(h[n - 1].op, Op::DocReset { doc: D, .. }));
+    // The same version may be submitted again.
+    submit(&mut i, D, &as_()).unwrap();
+    assert_eq!(st(&i, D).gate, DocGate::PendingReview);
+}
+
+/// R7.5: a blank reason, the human, and a doc with no open decision are refused.
+#[test]
+fn decision_refusals() {
+    let mut i = asking();
+    assert!(decide(&mut i, D, true, "  ", &as_()).is_err());
+    assert_eq!(
+        decide(&mut i, D, true, "why", &H),
+        Err(RuleError::ActorNotAllowed {
+            role: Role::H,
+            action: Action::DecideDoc,
+        })
+    );
+    assert_eq!(
+        decide(&mut i, R, true, "why", &as_()),
+        Err(RuleError::NoDocDecision { doc: R })
+    );
+    decide(&mut i, D, true, "why", &as_()).unwrap();
+    assert_eq!(
+        decide(&mut i, D, true, "why", &as_()),
+        Err(RuleError::NoDocDecision { doc: D })
+    );
+}
+
+/// R7.10: a second change of the earlier doc while the decision is open leaves one decision,
+/// for the newest version.
+#[test]
+fn newer_change_replaces_the_open_decision() {
+    let mut i = asking();
+    upload(&mut i, R, 6, &as_()).unwrap();
+    assert_eq!(st(&i, D).outdated, Some(Outdated { by: R, at: NOW }));
+    assert_eq!(
+        *last_op(&i),
+        Op::DocOutdated {
+            doc: D,
+            by: R,
+            asked: true
+        }
+    );
+}
+
+/// R7.11: the coordinator replaced while the decision is open: the new one answers, and it
+/// counts.
+#[test]
+fn replaced_coordinator_answers_the_decision() {
+    let mut i = asking();
+    let mut new = as_agent();
+    new.handle = pernix_model::text::parse_handle("term_e0").unwrap();
+    i.actors.push(new);
+    i.assignee = Assignee::Agent(u16::try_from(i.actors.len() - 1).unwrap());
+    decide(&mut i, D, true, "fits", &Actor::Agent(new)).unwrap();
+    assert_eq!(st(&i, D).outdated, None);
+}
+
+/// R7.12: an item from before this rule: requirements newer than the approved design and no
+/// `outdated` field. Tasks go on, and no decision can be given.
+#[test]
+fn old_items_have_no_decision() {
+    let mut i = spec();
+    pass(&mut i, R, 1);
+    pass(&mut i, D, 2);
+    upload(&mut i, R, 3, &as_()).unwrap();
+    i.docs.as_mut().unwrap()[D as usize].outdated = None;
+    upload(&mut i, TC, 4, &as_()).unwrap();
+    submit(&mut i, TC, &as_()).unwrap();
+    assert_eq!(
+        decide(&mut i, D, true, "why", &as_()),
+        Err(RuleError::NoDocDecision { doc: D })
+    );
+}
+
+/// R7.1, R7.2 after a QA `fail:case`: new test cases sent for review, then new requirements.
+/// The test cases go back to draft, and `tasks` stays refused (F4 and the qa rule of C5).
+#[test]
+fn tasks_refused_after_qa_fail_case_and_new_requirements() {
+    let approved = || {
+        let mut i = spec();
+        pass(&mut i, R, 1);
+        pass(&mut i, D, 2);
+        pass(&mut i, TC, 4);
+        pass(&mut i, T, 3);
+        i.status = Status::Qa;
+        i
+    };
+    let mut q = approved();
+    let fail = CommandKind::RecordRun {
+        report: md(9),
+        head: sha(2),
+        cases: Box::from([CaseResult {
+            case: "TC1".into(),
+            outcome: CaseOutcome::Fail(FailClass::Case),
+            waiver: None,
+        }]),
+    };
+    run(&mut q, fail, &qa()).unwrap();
+    upload(&mut q, TC, 5, &as_()).unwrap();
+    submit(&mut q, TC, &as_()).unwrap();
+    upload(&mut q, R, 6, &as_()).unwrap();
+    assert_eq!(st(&q, TC).gate, DocGate::Draft);
+    assert_eq!(
+        *last_op(&q),
+        Op::DocOutdated {
+            doc: T,
+            by: R,
+            asked: true
+        }
+    );
+    upload(&mut q, T, 7, &as_()).unwrap();
+    assert_eq!(
+        submit(&mut q, T, &as_()),
+        Err(RuleError::DocOrder { doc: T, needs: TC })
+    );
+}
+
+/// R7.8: `--matters` on test cases right after a QA run does not read as a QA reset: `tasks`
+/// stays gated on test cases.
+#[test]
+fn matters_after_qa_run_does_not_pass_tasks() {
+    let mut i = spec();
+    pass(&mut i, R, 1);
+    pass(&mut i, D, 2);
+    pass(&mut i, TC, 4);
+    pass(&mut i, T, 3);
+    i.status = Status::Qa;
+    upload(&mut i, R, 6, &as_()).unwrap();
+    let pass_run = CommandKind::RecordRun {
+        report: md(9),
+        head: sha(2),
+        cases: Box::from([CaseResult {
+            case: "TC1".into(),
+            outcome: CaseOutcome::Pass,
+            waiver: None,
+        }]),
+    };
+    run(&mut i, pass_run, &qa()).unwrap();
+    decide(&mut i, TC, false, "changed the cases", &as_()).unwrap();
+    upload(&mut i, T, 7, &as_()).unwrap();
+    assert_eq!(
+        submit(&mut i, T, &as_()),
+        Err(RuleError::DocOrder { doc: T, needs: TC })
+    );
 }

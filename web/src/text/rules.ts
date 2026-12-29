@@ -85,6 +85,8 @@ export function actionText(a: Action): string {
       return "submit a doc";
     case "approve-doc":
       return "approve a doc";
+    case "decide-doc":
+      return "decide on a doc";
     case "add-note":
       return "add a note";
     case "edit-note":
@@ -465,6 +467,12 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     const { doc, needs } = e["doc-order"];
     return `${docLabel(doc)} needs ${docLabel(needs)} approved first.`;
   }
+  if ("doc-decision-open" in e) {
+    const { item, doc, by } = e["doc-decision-open"];
+    return `${docLabel(doc)} waits for a decision: ${docLabel(by)} changed after it was approved. Decide with: pernix doc decide ${item} ${doc} --fits|--matters --reason <why>`;
+  }
+  if ("no-doc-decision" in e)
+    return `No decision is open on ${docLabel(e["no-doc-decision"].doc)}.`;
   if ("report-exists" in e) return `Round ${e["report-exists"].round} already has a report.`;
   if ("body-too-large" in e) return `The text is over ${e["body-too-large"].limit} bytes.`;
   if ("image-rejected" in e) {

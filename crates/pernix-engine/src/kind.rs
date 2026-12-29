@@ -42,7 +42,11 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::StartRequested { .. }
         | Op::StartRequestCancelled { .. } => K::Assign,
         Op::AttachmentAdded(_) | Op::DocUploaded { .. } | Op::SpikeReport(_) => K::Attach,
-        Op::DocSubmitted(_) | Op::DocApproved { .. } | Op::DocReset { .. } => K::Doc,
+        Op::DocSubmitted(_)
+        | Op::DocApproved { .. }
+        | Op::DocReset { .. }
+        | Op::DocOutdated { .. }
+        | Op::DocDecided { .. } => K::Doc,
         Op::ChangesRequested { .. } => K::ChangesRequested,
         Op::NoteAdded(_) | Op::NoteEdited { .. } | Op::NoteDeleted(_) => K::Note,
         Op::ThreadOpened { .. } => K::ThreadOpen,
@@ -107,6 +111,22 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
         clean(out);
         return;
     }
+    // R7.3: the watch line names the changed doc and the decision; the CLI adds the command.
+    if let Op::DocOutdated {
+        doc,
+        by,
+        asked: true,
+    } = op
+    {
+        let _ = write!(
+            out,
+            ": {} changed after {} was approved",
+            by.name(),
+            doc.name()
+        );
+        titled(&item.title, out);
+        return;
+    }
     out.push_str(&item.title);
     out.push_str(": ");
     // `fmt::Write` into a `String` cannot fail.
@@ -123,6 +143,18 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
         Op::DocSubmitted(d) => write!(out, "{d:?} submitted"),
         Op::DocApproved { doc, .. } => write!(out, "{doc:?} approved"),
         Op::DocReset { doc, .. } => write!(out, "{doc:?} approval reset"),
+        Op::DocOutdated {
+            doc,
+            by,
+            asked: false,
+        } => write!(out, "{} back to draft: {} changed", doc.name(), by.name()),
+        Op::DocOutdated { .. } => write!(out, "decision open"),
+        Op::DocDecided { doc, fits, .. } => write!(
+            out,
+            "{} decision: {}",
+            doc.name(),
+            if *fits { "still fits" } else { "it matters" }
+        ),
         Op::StartRequested {
             agent,
             model,
@@ -401,13 +433,18 @@ pub fn submitted_missing(item: &Item, doc: DocKind, experts: &[MissingExpert], o
         }
         out.push_str(&e.name);
     }
+    titled(&item.title, out);
+}
+
+/// Puts `title` in front of the text in `out` and cuts at `SUMMARY_MAX`. The title is shortened
+/// first, so the text after it stays whole (C3, required-consult D8).
+fn titled(title: &str, out: &mut String) {
     let room = SUMMARY_MAX.saturating_sub(out.chars().count());
-    let title = item
-        .title
+    let short = title
         .char_indices()
         .nth(room)
-        .map_or(&*item.title, |(at, _)| &item.title[..at]);
-    out.insert_str(0, title);
+        .map_or(title, |(at, _)| &title[..at]);
+    out.insert_str(0, short);
     clean(out);
 }
 
@@ -459,6 +496,18 @@ mod tests {
         ] {
             assert_eq!(kind(&op), k, "{op:?}");
         }
+    }
+
+    #[test]
+    fn titled_keeps_the_text_after_a_long_title() {
+        let tail = ": requirements changed after design was approved";
+        let title = format!("{}\nend", "t".repeat(180));
+        let mut out = String::from(tail);
+        titled(&title, &mut out);
+        // The title gives way: the tail stays whole, the line is one line of SUMMARY_MAX.
+        assert_eq!(out.chars().count(), SUMMARY_MAX);
+        assert!(out.ends_with(tail));
+        assert!(out.starts_with(&"t".repeat(SUMMARY_MAX - tail.chars().count())));
     }
 
     #[test]

@@ -190,7 +190,7 @@ fn check<B: Board>(
         C::OpenThread(_) | C::Reply { .. } | C::ResolveThread { .. } | C::ReopenThread { .. } => {
             Plan::Threads(threads::check(item, kind, by, ctx)?)
         }
-        C::UploadDoc { .. } | C::SubmitDoc { .. } | C::ApproveDoc { .. } => {
+        C::UploadDoc { .. } | C::SubmitDoc { .. } | C::ApproveDoc { .. } | C::DecideDoc { .. } => {
             Plan::Docs(docs::check(item, kind, by, ctx)?)
         }
         C::AddNote { .. }

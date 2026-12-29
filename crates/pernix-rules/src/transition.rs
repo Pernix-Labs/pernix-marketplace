@@ -353,6 +353,14 @@ pub fn check_move<B: Board>(
         },
     )?;
     actor_allowed(row, item, by.roles, Action::Move(a.to), a.quote.is_some())?;
+    // R7.6: an open doc decision holds the item back from its next working status; the human and
+    // a move with his quote are never held.
+    if crate::docs::starts_work(item.status, a.to)
+        && !by.roles.contains(Role::H)
+        && a.quote.is_none()
+    {
+        crate::docs::check_decisions(item, None)?;
+    }
     if let Some(r) = &a.reason {
         check_reason(r)?;
     }
@@ -465,6 +473,10 @@ pub fn check_start<B: Board>(
         by,
         ctx,
     )?;
+    // R7.6: a start is a move to a working status, held like any other (see check_move).
+    if !by.roles.contains(Role::H) && a.quote.is_none() {
+        crate::docs::check_decisions(item, None)?;
+    }
     // T4 "H only for human assignee", R12.2: the foreman assigns the human on the human's word.
     if kind == AssigneeKind::Human && !by.roles.contains(Role::H) && a.quote.is_none() {
         return Err(RuleError::HumanWordRequired);

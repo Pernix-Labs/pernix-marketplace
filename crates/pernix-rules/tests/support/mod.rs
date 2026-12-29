@@ -339,6 +339,7 @@ fn approved_docs() -> Box<[DocState; 4]> {
         }),
         changes_on: None,
         cases: (i == DocKind::TestCases as usize).then(|| Box::from([Box::from(CASE)])),
+        outdated: None,
     }))
 }
 

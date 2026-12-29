@@ -269,6 +269,17 @@ fn approval_model(a: ApprovalDto<'_>) -> R<Approval> {
     deny_unknown_fields,
     bound(deserialize = "'de: 'a")
 )]
+struct OutdatedDto<'a> {
+    by: S<'a>,
+    at: S<'a>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound(deserialize = "'de: 'a")
+)]
 struct DocDto<'a> {
     kind: S<'a>,
     gate: S<'a>,
@@ -282,6 +293,8 @@ struct DocDto<'a> {
     changes_on: O<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cases: Option<Vec<S<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outdated: Option<OutdatedDto<'a>>,
 }
 
 /// The slots `ty` holds, in `DocKind` order: Spec all four, Task test cases only (R3.1).
@@ -303,6 +316,10 @@ fn docs_dto(docs: &[DocState; 4], ty: ItemType) -> Vec<DocDto<'_>> {
             approval: d.approval.as_ref().map(approval_dto),
             changes_on: d.changes_on.map(|x| o(&x)),
             cases: d.cases.as_deref().map(|c| c.iter().map(|x| b(x)).collect()),
+            outdated: d.outdated.map(|x| OutdatedDto {
+                by: b(doc_kind_name(x.by)),
+                at: t(x.at),
+            }),
         })
         .collect()
 }
@@ -332,6 +349,12 @@ fn docs_model(v: Vec<DocDto<'_>>, ty: ItemType) -> R<[DocState; 4]> {
                 c.into_iter()
                     .map(|x| x.name(case_id))
                     .collect::<R<Box<[_]>>>()
+            })?,
+            outdated: opt(d.outdated, |x| {
+                Ok(pernix_model::docs::Outdated {
+                    by: x.by.name(parse_doc_kind)?,
+                    at: x.at.time()?,
+                })
             })?,
         };
     }
@@ -708,6 +731,16 @@ enum OpDto<'a> {
     PrClosed {
         closed: bool,
     },
+    DocOutdated {
+        doc: S<'a>,
+        by: S<'a>,
+        asked: bool,
+    },
+    DocDecided {
+        doc: S<'a>,
+        fits: bool,
+        reason: S<'a>,
+    },
     PrVerdict {
         verdict: S<'a>,
     },
@@ -1001,6 +1034,16 @@ fn op_dto<'e>(
         },
         Op::PrConflict(x) => D::PrConflict { conflict: *x },
         Op::PrClosed(x) => D::PrClosed { closed: *x },
+        Op::DocOutdated { doc, by, asked } => D::DocOutdated {
+            doc: b(doc_kind_name(*doc)),
+            by: b(doc_kind_name(*by)),
+            asked: *asked,
+        },
+        Op::DocDecided { doc, fits, reason } => D::DocDecided {
+            doc: b(doc_kind_name(*doc)),
+            fits: *fits,
+            reason: b(reason),
+        },
         // The item view builds these from `experts.jsonl`; `history.jsonl` never carries them (D7).
         Op::ExpertAssigned { .. }
         | Op::ExpertChanged { .. }
@@ -1319,6 +1362,20 @@ fn op_model(
         },
         D::PrConflict { conflict } => Op::PrConflict(conflict),
         D::PrClosed { closed } => Op::PrClosed(closed),
+        D::DocOutdated { doc: d, by, asked } => Op::DocOutdated {
+            doc: doc(&d)?,
+            by: doc(&by)?,
+            asked,
+        },
+        D::DocDecided {
+            doc: d,
+            fits,
+            reason,
+        } => Op::DocDecided {
+            doc: doc(&d)?,
+            fits,
+            reason: reason.text(check_reason)?,
+        },
         D::PrVerdict { verdict } => Op::PrVerdict(verdict.name(parse_pr_verdict)?),
         D::Merged { sha } => Op::Merged(sha.sha()?),
         D::Cleanup => Op::Cleanup,

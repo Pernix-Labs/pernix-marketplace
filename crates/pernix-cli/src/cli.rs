@@ -1713,6 +1713,8 @@ pub enum Doc {
     Submit(DocRef),
     /// POST /api/items/{id}/commands
     Approve(DocApprove),
+    /// POST /api/items/{id}/commands
+    Decide(DocDecide),
 }
 
 #[derive(Debug, Args)]
@@ -1730,6 +1732,24 @@ pub struct DocUpload {
     #[arg(value_parser = de::<DocKind>)]
     pub doc: DocKind,
     pub path: PathBuf,
+}
+
+/// Answers an open doc decision (R7.4): exactly one of `--fits` and `--matters`.
+#[derive(Debug, Args)]
+pub struct DocDecide {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<DocKind>)]
+    pub doc: DocKind,
+    /// The doc still fits the changed doc: its approval stays.
+    #[arg(long, conflicts_with = "matters", required_unless_present = "matters")]
+    pub fits: bool,
+    /// The doc does not fit: it goes back to draft and needs a new approval.
+    #[arg(long, conflicts_with = "fits", required_unless_present = "fits")]
+    pub matters: bool,
+    /// Why. Required; a refusal (exit 10) when blank or missing.
+    #[arg(long)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Args)]

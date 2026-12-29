@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// `VARIANTS` `CommandKind` variants (indices 0..=55) plus 2 extra `Move` slots.
-const KINDS: u8 = 58;
+/// `VARIANTS` `CommandKind` variants (indices 0..=56) plus 2 extra `Move` slots.
+const KINDS: u8 = 59;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -329,6 +329,20 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
         },
         55 => C::RecordClosed {
             closed: p.is_multiple_of(2),
+        },
+        // An open decision when the item has one: otherwise the refusal is the case under test.
+        56 => C::DecideDoc {
+            doc: item
+                .docs
+                .as_ref()
+                .and_then(|d| {
+                    DocKind::ALL
+                        .into_iter()
+                        .find(|k| d[*k as usize].outdated.is_some())
+                })
+                .unwrap_or_else(|| doc(p)),
+            fits: q.is_multiple_of(2),
+            reason: text(r),
         },
         34 => C::RecordMerged { sha: pr_head(p) },
         35 => C::RecordVerdict {
@@ -806,7 +820,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 56;
+const VARIANTS: usize = 57;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -869,6 +883,7 @@ fn variant(k: &CommandKind) -> usize {
         C::EditSize { .. } => 53,
         C::EditCategory { .. } => 54,
         C::RecordClosed { .. } => 55,
+        C::DecideDoc { .. } => 56,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }

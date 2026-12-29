@@ -1789,3 +1789,119 @@ fn item_show_json_pushed_at() {
     assert_eq!(v["lastPushed"], sha(1), "{v}");
     assert!(v["pushedAt"].as_i64().is_some_and(|t| t > 0), "{v}");
 }
+
+/// R7.4, R7.5, C5: `doc decide` answers an open decision through the command route. Exit 2 for
+/// a wrong answer flag, exit 10 for the human, a blank reason and a second answer.
+#[test]
+fn doc_decide_exit_codes() {
+    let (d, fakes) = world("cli-decide", &[A]);
+    let mut w = walk(&d, &fakes);
+    let (a, e) = (Some(A), claim_env(A));
+    let e = env_ref(&e);
+    let x = w.create("spec", "Decide docs");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000b",
+            "--task",
+            "task_00000000000b",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let upload = |w: &mut Walk<'_>, doc: &str, text: &str| {
+        let f = w.file(&format!("{doc}-{}.md", text.len()), text.as_bytes());
+        w.ok(a, &["doc", "upload", &x, doc, &f]);
+        w.ok(a, &["doc", "submit", &x, doc]);
+    };
+    upload(&mut w, "requirements", "# R\n");
+    w.ok(None, &["doc", "approve", &x, "requirements"]);
+    upload(&mut w, "design", "# D\n");
+    w.ok(None, &["doc", "approve", &x, "design"]);
+    // New requirements: the approved design asks for one decision.
+    upload(&mut w, "requirements", "# R2\n");
+
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &[
+            "doc",
+            "decide",
+            &x,
+            "design",
+            "--fits",
+            "--matters",
+            "--reason",
+            "r",
+        ],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--reason", "r"],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--fits", "--reason", " "],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--fits"],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["doc", "decide", &x, "design", "--fits", "--reason", "r"],
+        10,
+    );
+    w.ok(
+        a,
+        &[
+            "doc",
+            "decide",
+            &x,
+            "design",
+            "--fits",
+            "--reason",
+            "still fits",
+        ],
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--fits", "--reason", "r"],
+        10,
+    );
+}

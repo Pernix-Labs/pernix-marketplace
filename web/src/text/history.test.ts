@@ -70,6 +70,8 @@ const ops = variants<Op>()(
   { "doc-submitted": "design" },
   { "doc-approved": { doc: "requirements", approval } },
   { "doc-reset": { doc: "design", previous: approval } },
+  { "doc-outdated": { doc: "design", by: "requirements", asked: true } },
+  { "doc-decided": { doc: "design", fits: false, reason: "changed" } },
   { "changes-requested": { submission: "s1", doc: null } },
   { "note-added": "nt_1" },
   { "note-edited": { note: "nt_1", from: "a", to: "b" } },

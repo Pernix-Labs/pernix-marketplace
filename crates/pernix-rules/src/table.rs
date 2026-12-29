@@ -840,6 +840,13 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
     if let Err(error) = actor_allowed(row, item, roles, action, true) {
         return MoveVerdict::Rejected { error, needs };
     }
+    // R7.6: an open doc decision holds the move, as `check_move` and `check_start` do.
+    if crate::docs::starts_work(item.status, to)
+        && !roles.contains(pernix_model::Role::H)
+        && let Err(error) = crate::docs::check_decisions(item, None)
+    {
+        return MoveVerdict::Rejected { error, needs };
+    }
     let input = MoveInput {
         reason: Some(""),
         quote: Some(""),

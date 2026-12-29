@@ -171,6 +171,7 @@ export type * from "./OrcaStateView";
 export type * from "./OrcaView";
 export type * from "./Origin";
 export type * from "./Outcome";
+export type * from "./Outdated";
 export type * from "./OverrideOf";
 export type * from "./OwnLogins";
 export type * from "./OwnModelChange";

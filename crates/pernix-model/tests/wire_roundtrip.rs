@@ -535,6 +535,7 @@ fn item_board_events() {
             }),
             changes_on: None,
             cases: None,
+            outdated: None,
         },
         DocState::default(),
         DocState {
@@ -2132,6 +2133,7 @@ fn project_store_old_bodies_decode() {
         approval: None,
         changes_on: None,
         cases: None,
+        outdated: None,
     });
     let item = serde_json::to_value(item_view(&op, &err, &docs, &cases)).unwrap();
     assert!(item["assignments"][0].get("pushedAt").is_none(), "{item}");

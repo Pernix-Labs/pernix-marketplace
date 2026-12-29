@@ -646,6 +646,7 @@ impl Fingerprint for CommandKind {
             }
             C::RecordConflict { conflict } => h.tag(35).put(conflict),
             C::RecordClosed { closed } => h.tag(58).put(closed),
+            C::DecideDoc { doc, fits, reason } => h.tag(59).put(doc).put(fits).put(reason),
             C::RecordMerged { sha } => h.tag(36).put(sha),
             C::RecordVerdict { verdict } => h.tag(37).put(verdict),
             C::RecordCleanup { fates } => h.tag(38).put(fates),

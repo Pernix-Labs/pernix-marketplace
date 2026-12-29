@@ -4,8 +4,8 @@
 
 use pernix_model::{
     Action, Approval, Approver, AttachmentId, AttachmentKind, CommandKind, DocGate, DocKind,
-    DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Stage, Via,
-    text::check_quote,
+    DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Stage, Status, Via,
+    text::{check_quote, check_reason},
 };
 
 use crate::attachments::check_new;
@@ -17,6 +17,7 @@ pub enum Plan {
     Upload(AttachmentId),
     Submit,
     Approve(Approver),
+    Decide,
 }
 
 /// Checks one of this module's commands against `item` without mutating it.
@@ -31,6 +32,7 @@ pub fn check<B: Board>(
         C::UploadDoc { doc, .. } => (*doc, Action::UploadDoc),
         C::SubmitDoc { doc } => (*doc, Action::SubmitDoc),
         C::ApproveDoc { doc, .. } => (*doc, Action::ApproveDoc),
+        C::DecideDoc { doc, .. } => (*doc, Action::DecideDoc),
         // lib.rs dispatches only the kinds above.
         _ => return Err(RuleError::NothingHeld),
     };
@@ -65,6 +67,9 @@ pub fn check<B: Board>(
                     gate: s.gate,
                 });
             }
+            if !by.roles.contains(Role::H) {
+                check_decisions(item, Some(*doc))?;
+            }
             Plan::Submit
         }
         C::ApproveDoc {
@@ -74,7 +79,11 @@ pub fn check<B: Board>(
             quote,
         } => {
             let approve = Approve::of(item, ctx.board.auto_approve_default());
+            let exempt = by.roles.contains(Role::H) || *via == Via::Verbal;
             let by = approver(&approve, *doc, *via, quote.as_deref(), by)?;
+            if !exempt {
+                check_decisions(item, Some(*doc))?;
+            }
             let s = state(item, *doc, Action::ApproveDoc)?;
             if s.gate != DocGate::PendingReview {
                 return Err(RuleError::DocGateInvalid {
@@ -100,6 +109,15 @@ pub fn check<B: Board>(
             }
             Plan::Approve(by)
         }
+        C::DecideDoc { doc, reason, .. } => {
+            allowed(item, *doc, Action::DecideDoc)?;
+            allow(by.roles.contains(Role::AS), by, Action::DecideDoc)?;
+            check_reason(reason)?;
+            if state(item, *doc, Action::DecideDoc)?.outdated.is_none() {
+                return Err(RuleError::NoDocDecision { doc: *doc });
+            }
+            Plan::Decide
+        }
         // lib.rs dispatches only the kinds above.
         _ => return Err(RuleError::NothingHeld),
     })
@@ -123,9 +141,32 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
                 s.current = Some(id);
                 s.submitted_at = None;
                 s.cases = cases.filter(|_| doc == DocKind::TestCases);
+                s.outdated = None;
                 s.approval.take()
             });
             // R8.4: the approval moves to history, status stays.
+            if let Some(p) = previous {
+                st.push(
+                    item,
+                    Op::DocReset {
+                        doc,
+                        previous: Box::new(p),
+                    },
+                );
+            }
+            outdate_later(item, doc, st);
+        }
+        (Plan::Decide, C::DecideDoc { doc, fits, reason }) => {
+            // Before any reset, so `qa_send_back` does not read the reset as a QA one (R7.8).
+            st.push(item, Op::DocDecided { doc, fits, reason });
+            let previous = slot(item, doc).and_then(|s| {
+                s.outdated = None;
+                if fits {
+                    return None;
+                }
+                s.gate = DocGate::Draft;
+                s.approval.take()
+            });
             if let Some(p) = previous {
                 st.push(
                     item,
@@ -176,6 +217,74 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
     }
 }
 
+/// R7.1, R7.2: after `by` gets a new version, each later doc waiting for review goes back to
+/// draft, and each later approved doc keeps its approval and asks for one decision.
+fn outdate_later(item: &mut Item, by: DocKind, st: &Stamp) {
+    for later in DocKind::ALL.into_iter().filter(|d| *d > by) {
+        let Some(s) = slot(item, later) else {
+            continue;
+        };
+        let asked = match s.gate {
+            DocGate::PendingReview => {
+                s.gate = DocGate::Draft;
+                s.submitted_at = None;
+                false
+            }
+            DocGate::Approved => {
+                s.outdated = Some(pernix_model::docs::Outdated { by, at: st.at });
+                true
+            }
+            _ => continue,
+        };
+        st.push(
+            item,
+            Op::DocOutdated {
+                doc: later,
+                by,
+                asked,
+            },
+        );
+    }
+}
+
+/// The decision open on `doc`, if any (R7.2).
+fn decision(item: &Item, doc: DocKind) -> Option<pernix_model::docs::Outdated> {
+    item.docs.as_deref()?.get(doc as usize)?.outdated
+}
+
+/// Refuses while a decision is open on an earlier doc than `doc`, or on any doc when `doc` is
+/// None (R7.6). Callers skip the human and a verbal approval.
+pub fn check_decisions(item: &Item, doc: Option<DocKind>) -> Result<(), RuleError> {
+    let open = DocKind::ALL
+        .into_iter()
+        .filter(|x| doc.is_none_or(|d| *x < d))
+        .find_map(|x| decision(item, x).map(|o| (x, o.by)));
+    match open {
+        Some((x, by)) => Err(RuleError::DocDecisionOpen {
+            item: item.id,
+            doc: x,
+            by,
+        }),
+        None => Ok(()),
+    }
+}
+
+/// A move from `from` to `to` that starts or continues the work: a working status after the one
+/// the item is in (R7.6). Moves back and moves to Done or Abandoned do not count.
+pub fn starts_work(from: Status, to: Status) -> bool {
+    fn rank(s: Status) -> Option<u8> {
+        match s {
+            Status::Specifying => Some(1),
+            Status::InProgress => Some(2),
+            Status::CodeReview => Some(3),
+            Status::Qa => Some(4),
+            Status::Pr => Some(5),
+            _ => None,
+        }
+    }
+    rank(to).is_some_and(|t| rank(from).is_none_or(|f| f < t))
+}
+
 /// A Task's slot before its first upload.
 static MISSING: DocState = DocState {
     gate: DocGate::Missing,
@@ -184,6 +293,7 @@ static MISSING: DocState = DocState {
     approval: None,
     changes_on: None,
     cases: None,
+    outdated: None,
 };
 
 /// The doc's state. A Task without docs yet reads `Missing`, a Spike has none.
@@ -233,6 +343,7 @@ pub fn send_back(item: &mut Item, doc: DocKind, on: Option<AttachmentId>, st: &S
     let previous = slot(item, doc).and_then(|s| {
         s.gate = DocGate::ChangesRequested;
         s.changes_on = on;
+        s.outdated = None;
         s.approval.take()
     });
     if let Some(p) = previous {
@@ -341,6 +452,11 @@ fn qa_send_back(item: &Item) -> bool {
                     .is_some_and(|p| matches!(p.op, Op::QaRun { .. })),
             ),
             Op::DocReset { doc: Design, .. }
+            | Op::DocOutdated {
+                doc: Design | TestCases,
+                asked: false,
+                ..
+            }
             | Op::ChangesRequested {
                 doc: Some(Design | TestCases),
                 ..
