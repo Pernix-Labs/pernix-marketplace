@@ -2401,6 +2401,14 @@ fn project_wire_round_trip() {
         serde_json::to_value(ProjectEventKind::ContextRemoved).unwrap(),
         "context-removed"
     );
+    assert_eq!(
+        serde_json::to_value(ProjectEventKind::ExpertGitOn).unwrap(),
+        "expert-git-on"
+    );
+    assert_eq!(
+        serde_json::to_value(ProjectEventKind::ExpertGitOff).unwrap(),
+        "expert-git-off"
+    );
     roundtrip!(
         ProjectWriteResult,
         ProjectWriteResult {

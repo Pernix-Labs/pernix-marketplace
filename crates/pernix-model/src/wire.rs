@@ -3439,7 +3439,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for ContextView<'a> {
     }
 }
 
-/// History row kind; any event with `origin` is `migrated`.
+/// History row kind; a non-expert event with `origin` is `migrated`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -3454,6 +3454,8 @@ pub enum ProjectEventKind {
     ExpertAdded,
     ExpertEdited,
     ExpertRemoved,
+    ExpertGitOn,
+    ExpertGitOff,
 }
 
 /// `GET /api/project/history`, newest first (R4.3).
