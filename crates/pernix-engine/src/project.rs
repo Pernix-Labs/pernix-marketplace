@@ -563,7 +563,7 @@ impl Core {
 
     /// Why slot `i` cannot take project writes (not open, not writable, unreadable project data),
     /// with the reason and next step; `None` when it can (it_dd45ee26dc).
-    fn write_refusal(&self, i: usize) -> Option<(CoreError, ExpertReason)> {
+    pub(crate) fn write_refusal(&self, i: usize) -> Option<(CoreError, ExpertReason)> {
         let s = &self.repos[i];
         let Some(repo) = s.repo.as_ref() else {
             let e = s.refusal();

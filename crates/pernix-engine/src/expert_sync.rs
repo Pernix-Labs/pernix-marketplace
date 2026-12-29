@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use pernix_model::wire::ExpertReason;
 use pernix_model::{
     ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
 };
-use pernix_rules::project::{self as rules, ExpertMiss, Fold, Place, expert_def};
+use pernix_rules::project::{self as rules, ExpertMiss, ExpertState, Fold, Place, expert_def};
 
 use crate::core::Core;
 use crate::project::line_key;
@@ -21,7 +22,7 @@ fn expert_of(e: &ProjectEvent) -> Option<ProjectEventId> {
 }
 
 /// `(at, id)` of the edit whose text `e` has: a marked line repeats the text of another edit.
-fn version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
+pub(crate) fn version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
     match mark_of(e) {
         Some(ExpertMark::On { rev, at, .. }) => (at, rev),
         _ => (e.at, e.id),
@@ -103,7 +104,7 @@ pub(crate) fn held(core: &Core, key: &ProjectKey, x: ProjectEventId) -> bool {
 
 impl Core {
     /// Every project key of a stored line, repo or local, sorted.
-    fn line_keys(&self) -> Vec<ProjectKey> {
+    pub(crate) fn line_keys(&self) -> Vec<ProjectKey> {
         let mut keys: Vec<ProjectKey> = self
             .projects
             .iter()
@@ -117,7 +118,7 @@ impl Core {
     }
 
     /// The fold of `key` over the repo lines and this computer's local copies.
-    fn fold_of(&self, key: &ProjectKey) -> Fold<'_> {
+    pub(crate) fn fold_of(&self, key: &ProjectKey) -> Fold<'_> {
         rules::fold(
             self.projects.iter().flat_map(|p| &p.events),
             self.settings.local_experts.iter(),
@@ -128,7 +129,7 @@ impl Core {
     /// The newest line with text of expert `x`, in any project, repo or local (R6.1). At an
     /// equal version the unmarked line wins: a marked line is the source only when no unmarked
     /// line has its version.
-    fn newest_text(&self, x: ProjectEventId) -> Option<&ProjectEvent> {
+    pub(crate) fn newest_text(&self, x: ProjectEventId) -> Option<&ProjectEvent> {
         self.projects
             .iter()
             .flat_map(|p| &p.events)
@@ -184,20 +185,42 @@ impl Core {
 
     /// Every repo of `key` can be read: open, with readable project data. A repo without a slot
     /// can't, and a project list Orca or the reader cut short may lack one (expert-projects D4,
-    /// condition 1). Names and holds both use it (R5.3).
+    /// condition 1). No listed repo counts as that too: Orca's projects may not be known yet.
+    /// Names and holds both use it (R5.3).
     pub(crate) fn all_readable(&self, key: &ProjectKey) -> bool {
+        let repos = self.repos_of(key);
         self.orca_projects.projects.partial.is_none()
-            && self.repos_of(key).iter().all(|slot| {
+            && !repos.is_empty()
+            && repos.iter().all(|slot| {
                 matches!(slot, Some(i)
                 if self.repos[*i].repo.is_some()
                     && self.projects.get(*i).is_some_and(|p| p.unreadable.is_none()))
             })
     }
 
+    /// Why the copy of an expert in `key` can't take a text named `name` now: the name is taken
+    /// there (R8.3), or the names can't be read and the text changes the name (R5.3).
+    pub(crate) fn name_block(
+        &self,
+        fold: &Fold<'_>,
+        key: &ProjectKey,
+        copy: &ExpertState<'_>,
+        name: &str,
+    ) -> Option<ExpertReason> {
+        if self.all_readable(key) {
+            match fold.expert(name) {
+                Ok(hit) if hit.id() == copy.id() => None,
+                Err(ExpertMiss::Missing) => None,
+                Ok(_) | Err(ExpertMiss::Ambiguous) => Some(ExpertReason::NameTaken),
+            }
+        } else {
+            let same = copy.def().is_some_and(|d| d.name.same(name));
+            (!same).then_some(ExpertReason::NamesUnreadable)
+        }
+    }
+
     /// The line that brings `src` to the copy of `x` in `key`, with whether that copy is in
-    /// git. None when the copy is not live, is up to date already, or its name is taken there
-    /// (R8.3). Names that cannot be read block only a change of name (R5.3). No listed repo counts
-    /// as that: Orca's projects may not be known yet.
+    /// git. None when the copy is not live, is up to date already, or its name blocks it.
     fn plan(
         &self,
         fold: &Fold<'_>,
@@ -214,15 +237,7 @@ impl Core {
             return None;
         }
         let name = expert_def(src)?.name.as_str();
-        let free = if !self.repos_of(key).is_empty() && self.all_readable(key) {
-            match fold.expert(name) {
-                Ok(hit) => hit.id() == x,
-                Err(ExpertMiss::Missing) => true,
-                Err(ExpertMiss::Ambiguous) => false,
-            }
-        } else {
-            copy.def().is_some_and(|d| d.name.same(name))
-        };
+        let free = self.name_block(fold, key, copy, name).is_none();
         free.then(|| (matches!(copy.place, Place::Git), carried(src, *key, x)))
     }
 
@@ -243,30 +258,28 @@ impl Core {
         wrote
     }
 
-    /// Stores `line` as a local copy. The list in memory changes only when the save goes
-    /// through, so a failed save leaves the old copy served (R7.6). True when it was saved; a line
-    /// that is there already is not stored again.
+    /// Stores `line` as a local copy. True when it was saved; a line that is there already is not
+    /// stored again.
     fn write_local(&mut self, key: &ProjectKey, line: ProjectEvent) -> bool {
         let id = line_key(&line);
-        if self
-            .settings
-            .local_experts
-            .iter()
-            .any(|e| line_key(e) == id)
-        {
-            return false;
-        }
-        let mut next = self.settings.clone();
-        if settings::push_local(&mut next, vec![line]).is_none() {
-            eprintln!("pernixd: local copy of project {key} not written");
-            return false;
-        }
-        if self.save_settings(next).is_err() {
-            eprintln!("pernixd: local copy of project {key} not saved");
+        let known = |e: &ProjectEvent| line_key(e) == id;
+        if self.settings.local_experts.iter().any(known) || !self.store_local(vec![line]) {
             return false;
         }
         self.log.project(key);
         true
+    }
+
+    /// Stores `lines` in the local store in one write, all or none. The list in memory changes
+    /// only when the save goes through, so a failed one leaves the old copies served (R7.6).
+    pub(crate) fn store_local(&mut self, lines: Vec<ProjectEvent>) -> bool {
+        let mut next = self.settings.clone();
+        let ok =
+            settings::push_local(&mut next, lines).is_some() && self.save_settings(next).is_ok();
+        if !ok {
+            eprintln!("pernixd: local expert copies not saved");
+        }
+        ok
     }
 
     /// The first line of `key` the fold asks for, among the experts not tried yet in this pass.
