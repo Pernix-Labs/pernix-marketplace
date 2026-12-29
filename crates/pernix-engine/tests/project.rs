@@ -17,8 +17,9 @@ use pernix_model::text::{
     parse_repo_key,
 };
 use pernix_model::wire::{
-    BoardQuery, HISTORY_PAGE_BYTES, ProjectCommand, ProjectMigratePart, ProjectMigrateRequest,
-    ProjectWriteResult,
+    BoardQuery, Did, ExpertReason, ExpertSave, ExpertSaveCode, ExpertSaveRefusal, ExpertSaved,
+    HISTORY_PAGE_BYTES, ProjectChange, ProjectCommand, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectWriteResult, SaveCode,
 };
 use pernix_model::{
     Actor, AgentActor, Channel, CreateItem, ItemId, ItemType, Millis, ProjectEvent, ProjectEventId,
@@ -2525,6 +2526,28 @@ fn carried_add_line_names_its_expert() {
     assert_eq!(carried[0]["expert"], e.to_string(), "{other:?}");
 }
 
+/// A charter migrated to `repo`: its repair writes the lines of the project there.
+fn migrate_to(repo: &str) -> ProjectMigrateRequest {
+    ProjectMigrateRequest {
+        repo: parse_repo_key(repo).unwrap(),
+        dry_run: false,
+        part: ProjectMigratePart::Charter {
+            text: "goal".into(),
+            origin: "plan.md".into(),
+        },
+    }
+}
+
+/// As `deny`, for the experts file of slot `ix`.
+#[cfg(unix)]
+fn deny_experts(core: &Core, ix: usize, on: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = expert_file(core, ix);
+    let mode = if on { 0o400 } else { 0o644 };
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(mode)).unwrap();
+    deny_dir(f.parent().unwrap(), on);
+}
+
 /// Permissions of a settings dir: read-only with `on`, as `deny` does for a repo file.
 #[cfg(unix)]
 fn deny_dir(dir: &Path, on: bool) {
@@ -2620,6 +2643,15 @@ fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
         }
         let repos: [(&str, &Path); 4] = [("ra", &ma), ("rb", &mb), ("rc", &mc), ("rd", &md)];
         let mut core = env.core_some_closed(&repos, "data", "alice");
+        // Right after the start Orca has listed no repo of `proj`: that counts as not readable.
+        core.observe_projects(&snap(&[("proj", &[])]));
+        core.project_migrate(&pk("proj"), &migrate_to("rd"))
+            .unwrap();
+        assert!(
+            expert_lines(&core, 3)
+                .iter()
+                .all(|l| !l.contains("persona v"))
+        );
         core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
         core.observe_projects(&snap(&[("proj", &["ra", "rb", "rc"])]));
         let rows = |core: &Core, ix: usize, needle: &str| {
@@ -2642,15 +2674,8 @@ fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
         assert_eq!(count_id(&core, 2, r.id), 1);
         // Orca lists only `ra`, and a migrate names `rd`, which has no Orca project.
         core.observe_projects(&snap(&[("proj", &["ra"])]));
-        let req = ProjectMigrateRequest {
-            repo: parse_repo_key("rd").unwrap(),
-            dry_run: false,
-            part: ProjectMigratePart::Charter {
-                text: "goal".into(),
-                origin: "plan.md".into(),
-            },
-        };
-        core.project_migrate(&pk("proj"), &req).unwrap();
+        core.project_migrate(&pk("proj"), &migrate_to("rd"))
+            .unwrap();
         assert_eq!(rows(&core, 3, "persona v"), 0, "off_line={off_line}: rd");
         assert_eq!(rows(&core, 3, "persona y"), 1, "off_line={off_line}: rd");
         // `ra` is readable again: its repair, then the core opened again.
@@ -2750,5 +2775,350 @@ fn rename_waits_while_names_cannot_be_read() {
         core.observe_projects(&list);
         let renamed = settings_text(&env, "data").contains("Renamed");
         assert_eq!(renamed, !waits, "{listed:?} cut={cut}");
+    }
+}
+
+// ---- one save over several projects (expert-projects D5, task 9) ----
+
+fn change(
+    expert: Option<ProjectEventId>,
+    name: Option<&str>,
+    persona: Option<&str>,
+    projects: Vec<ProjectChange>,
+) -> ExpertSave {
+    ExpertSave::Save {
+        expert,
+        name: name.map(Into::into),
+        description: expert.is_none().then(|| "Indexes".into()),
+        instructions: persona.map(Into::into),
+        agent: None,
+        reason: None,
+        projects,
+    }
+}
+
+fn put(project: &str, git: bool) -> ProjectChange {
+    ProjectChange::Add {
+        project: pk(project),
+        git: Some(git),
+    }
+}
+
+fn git(project: &str, git: bool) -> ProjectChange {
+    ProjectChange::Git {
+        project: pk(project),
+        git,
+    }
+}
+
+fn leave(project: &str) -> ProjectChange {
+    ProjectChange::Remove {
+        project: pk(project),
+    }
+}
+
+fn save(core: &mut Core, k: &str, s: &ExpertSave) -> Result<ExpertSaved, CoreError> {
+    core.expert_save(s, parse_idem_key(k).unwrap(), &Actor::Human, Channel::Ui)
+}
+
+fn save_refused(core: &mut Core, k: &str, s: &ExpertSave) -> ExpertSaveRefusal {
+    match save(core, k, s) {
+        Err(CoreError::ExpertSave(r)) => r,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Project, what was done, code and reason code of each result.
+fn results(s: &ExpertSaved) -> Vec<(&str, Did, SaveCode, Option<ExpertReason>)> {
+    let row = |p| {
+        let p: &pernix_model::wire::ProjectSaved = p;
+        (
+            p.project.as_str(),
+            p.did,
+            p.code,
+            p.reason.as_ref().map(|r| r.code),
+        )
+    };
+    s.projects.iter().map(row).collect()
+}
+
+/// Project and reason code of each project of a refusal.
+fn reasons(r: &ExpertSaveRefusal) -> Vec<(&str, Option<ExpertReason>)> {
+    let row = |p| {
+        let p: &pernix_model::wire::ProjectRefusal = p;
+        (p.project.as_str(), p.reason.as_ref().map(|r| r.code))
+    };
+    r.projects.iter().map(row).collect()
+}
+
+/// Expert lines of slot `ix` that contain `needle`.
+fn hits(core: &Core, ix: usize, needle: &str) -> usize {
+    let lines = expert_lines(core, ix);
+    lines.iter().filter(|l| l.contains(needle)).count()
+}
+
+/// Persona of the live expert `x` in `project`, None when it is not live there.
+fn persona(core: &Core, project: &str, x: ProjectEventId) -> Option<String> {
+    let view = view(core, project, false).unwrap();
+    let mut experts = view["experts"].as_array().unwrap().iter();
+    let hit = experts.find(|e| e["id"] == x.to_string())?;
+    Some(hit["instructions"].as_str().unwrap().to_owned())
+}
+
+/// R12.1, R12.4, R3.1, R3.4, R4.1: one save makes an expert in several projects, one edits, adds,
+/// removes and switches at once. After git off the new text is in no file of that repo, and git
+/// on writes only the text of now. What is refused is refused before the first write.
+#[test]
+fn one_save_edits_adds_removes_and_switches() {
+    let env = Env::new();
+    let names = ["alpha", "beta", "gamma", "delta"];
+    let mains = names.map(|n| env.s.repo(n));
+    let repos: Vec<(&str, &Path)> = names.into_iter().zip(mains.iter().map(|m| &**m)).collect();
+    let mut core = env.core(&repos, "data", "alice");
+    let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
+    let list: Vec<(&str, &[&str])> = names.into_iter().zip(own.iter().map(|o| &o[..])).collect();
+    core.observe_projects(&snap(&list));
+
+    let first = vec![put("alpha", true), put("beta", false), put("gamma", true)];
+    let new = change(None, Some("DBA"), Some("persona v1"), first);
+    let made = save(&mut core, "s1", &new).unwrap();
+    let x = made.expert;
+    assert!(made.complete && made.edit_saved.is_none());
+    assert_eq!([0, 1, 2].map(|ix| hits(&core, ix, "persona v1")), [1, 0, 1]);
+
+    env.tick();
+    let all = vec![
+        git("alpha", false),
+        git("beta", true),
+        leave("gamma"),
+        put("delta", true),
+    ];
+    let done = save(
+        &mut core,
+        "s2",
+        &change(Some(x), None, Some("persona v2"), all),
+    )
+    .unwrap();
+    assert_eq!(
+        results(&done),
+        [
+            ("alpha", Did::GitOff, SaveCode::Done, None),
+            ("beta", Did::GitOn, SaveCode::Done, None),
+            ("gamma", Did::Removed, SaveCode::Done, None),
+            ("delta", Did::Added, SaveCode::Done, None),
+        ]
+    );
+    assert_eq!((done.complete, done.edit_saved), (true, Some(true)));
+    let git_now: Vec<_> = done
+        .projects
+        .iter()
+        .map(|p| (p.git, p.text_in_repo))
+        .collect();
+    let on = (Some(true), true);
+    assert_eq!(git_now, [(Some(false), true), on, (None, true), on]);
+    // The repos left have no new text, the others have only the new one.
+    assert_eq!(
+        [0, 1, 2, 3].map(|ix| hits(&core, ix, "persona v2")),
+        [0, 1, 0, 1]
+    );
+    assert_eq!([1, 3].map(|ix| hits(&core, ix, "persona v1")), [0, 0]);
+    let v2 = Some("persona v2".to_owned());
+    let live = [v2.clone(), v2.clone(), None, v2];
+    assert_eq!(names.map(|n| persona(&core, n, x)), live);
+
+    // What is so already changes nothing, also with another git choice in an add.
+    env.tick();
+    let stores = |core: &Core| {
+        let repos = [0, 1, 2, 3].map(|ix| expert_lines(core, ix));
+        (settings_text(&env, "data"), repos)
+    };
+    let before = stores(&core);
+    let same = vec![put("alpha", true), git("beta", true), leave("gamma")];
+    let idle = save(&mut core, "s3", &change(Some(x), None, None, same)).unwrap();
+    assert!(idle.complete && idle.edit_saved.is_none());
+    assert!(idle.projects.iter().all(|p| p.did == Did::Unchanged));
+    assert_eq!(stores(&core), before);
+
+    // Refusals name every project and write nothing. No name for this computer: no git off.
+    for (p, k) in [("gamma", "y1"), ("alpha", "y2")] {
+        let other = sync_add("Other", "persona y");
+        write(&mut core, p, k, other, &Actor::Human, Channel::Ui).unwrap();
+    }
+    let before = stores(&core);
+    let code = |r: &ExpertSaveRefusal| r.code;
+    let taken = change(Some(x), Some("other"), None, vec![put("gamma", false)]);
+    let r = save_refused(&mut core, "s4", &taken);
+    let name = Some(ExpertReason::NameTaken);
+    assert_eq!(code(&r), ExpertSaveCode::NameTaken);
+    assert_eq!(reasons(&r), [("gamma", name), ("alpha", name)]);
+    let gone = change(Some(x), None, Some("persona v3"), vec![git("gamma", true)]);
+    let r = save_refused(&mut core, "s5", &gone);
+    assert_eq!(
+        (code(&r), reasons(&r)),
+        (ExpertSaveCode::NotInProject, vec![("gamma", None)])
+    );
+    let last = change(
+        Some(x),
+        None,
+        None,
+        vec![leave("alpha"), leave("beta"), leave("delta")],
+    );
+    assert_eq!(
+        code(&save_refused(&mut core, "s6", &last)),
+        ExpertSaveCode::NoProject
+    );
+    let none = change(None, Some("Lone"), Some("persona"), Vec::new());
+    assert_eq!(
+        code(&save_refused(&mut core, "s7", &none)),
+        ExpertSaveCode::NoProject
+    );
+    let far = change(Some(x), None, None, vec![put("nowhere", false)]);
+    let r = save_refused(&mut core, "s8", &far);
+    assert_eq!(code(&r), ExpertSaveCode::NotWritable);
+    assert_eq!(
+        reasons(&r),
+        [("nowhere", Some(ExpertReason::ProjectNotHere))]
+    );
+    drop(core);
+    env.s
+        .ok(&mains[1], &["config", "pernix.machine", "no valid name"]);
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&list));
+    let off = change(Some(x), None, None, vec![git("beta", false)]);
+    let r = save_refused(&mut core, "s9", &off);
+    assert_eq!(code(&r), ExpertSaveCode::NotWritable);
+    assert_eq!(
+        reasons(&r),
+        [("beta", Some(ExpertReason::ComputerNameMissing))]
+    );
+    assert_eq!(stores(&core), before);
+
+    // The whole expert goes from every project.
+    env.tick();
+    let rm = ExpertSave::Remove {
+        expert: x,
+        project: None,
+        reason: None,
+    };
+    let r = save(&mut core, "s10", &rm).unwrap();
+    assert!(
+        r.complete
+            && r.projects
+                .iter()
+                .all(|p| p.did == Did::Removed && p.git.is_none())
+    );
+    assert_eq!(names.map(|n| persona(&core, n, x)), [const { None }; 4]);
+}
+
+/// R3.4, R5.4, R12.7: a save with an edit and a git off or a removal whose repo write is denied
+/// saves the edit nowhere, also not in the copy that only waited for it.
+#[cfg(unix)]
+#[test]
+fn edit_waits_for_git_off_and_removal() {
+    for (what, did) in [(git("alpha", false), "off"), (leave("alpha"), "removal")] {
+        let env = Env::new();
+        let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+        let repos: [(&str, &Path); 2] = [("ra", &ma), ("rb", &mb)];
+        let list = snap(&[("alpha", &["ra"]), ("beta", &["rb"])]);
+        let mut core = env.core(&repos, "data", "alice");
+        core.observe_projects(&list);
+        let first = vec![put("alpha", true), put("beta", false)];
+        let new = change(None, Some("DBA"), Some("persona v1"), first);
+        let x = save(&mut core, "s1", &new).unwrap().expert;
+        env.tick();
+        deny_experts(&core, 0, true);
+        let edit = change(Some(x), None, Some("persona v2"), vec![what]);
+        let r = save_refused(&mut core, "s2", &edit);
+        assert_eq!(r.code, ExpertSaveCode::NothingSaved, "{did}");
+        let failed = ("alpha", Some(ExpertReason::WriteFailed));
+        let waits = ("beta", Some(ExpertReason::PlaceFirst));
+        assert_eq!(reasons(&r), [failed, waits], "{did}");
+        drop(core);
+        let mut core = env.core(&repos, "data", "alice");
+        core.observe_projects(&list);
+        assert!(!settings_text(&env, "data").contains("persona v2"), "{did}");
+        assert_eq!(
+            [0, 1].map(|ix| hits(&core, ix, "persona v2")),
+            [0, 0],
+            "{did}"
+        );
+        let v1 = Some("persona v1".to_owned());
+        assert_eq!(
+            ["alpha", "beta"].map(|p| persona(&core, p, x)),
+            [v1.clone(), v1],
+            "{did}"
+        );
+        deny_experts(&core, 0, false);
+    }
+}
+
+/// R2.5, R4.4 (D4, D5): a removal that reached one of two repos is done, and its local line keeps
+/// new text out of the other repo while the first can't be read. Then the first is back: the
+/// expert is removed, or in git again when a person added it meanwhile.
+#[cfg(unix)]
+#[test]
+fn removal_in_one_repo_keeps_text_out_of_the_other() {
+    for added_again in [false, true] {
+        let env = Env::new();
+        let (ma, mb, mo) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("o"));
+        let repos: [(&str, &Path); 3] = [("ra", &ma), ("rb", &mb), ("ro", &mo)];
+        let list = snap(&[("proj", &["ra", "rb"]), ("other", &["ro"])]);
+        let mut core = env.core(&repos, "data", "alice");
+        core.observe_projects(&list);
+        let first = vec![put("proj", true), put("other", false)];
+        let new = change(None, Some("DBA"), Some("persona v1"), first);
+        let x = save(&mut core, "s1", &new).unwrap().expert;
+        env.tick();
+        deny_experts(&core, 1, true);
+        let r = save(
+            &mut core,
+            "s2",
+            &change(Some(x), None, None, vec![leave("proj")]),
+        )
+        .unwrap();
+        deny_experts(&core, 1, false);
+        assert_eq!(results(&r), [("proj", Did::Removed, SaveCode::Done, None)]);
+        assert_eq!((r.projects[0].held, r.projects[0].repos), (1, 2));
+
+        drop(core);
+        let moved = env.s.root.join("a-moved");
+        std::fs::rename(&ma, &moved).unwrap();
+        let mut core = env.core_some_closed(&repos, "data", "alice");
+        core.observe_projects(&list);
+        env.tick();
+        let edit = change(Some(x), None, Some("persona v2"), Vec::new());
+        let r = save(&mut core, "s3", &edit).unwrap();
+        let closed = Some(ExpertReason::RepoClosed);
+        assert_eq!(
+            results(&r),
+            [
+                ("other", Did::Edited, SaveCode::Done, None),
+                ("proj", Did::Edited, SaveCode::Later, closed),
+            ]
+        );
+        assert_eq!((r.complete, r.edit_saved), (false, Some(true)));
+        assert_eq!(hits(&core, 1, "persona v2"), 0);
+        if added_again {
+            env.tick();
+            let on = change(Some(x), None, None, vec![put("proj", true)]);
+            let r = save(&mut core, "s4", &on).unwrap();
+            assert_eq!(results(&r), [("proj", Did::Added, SaveCode::Done, None)]);
+        }
+        drop(core);
+        std::fs::rename(&moved, &ma).unwrap();
+        let mut core = env.core(&repos, "data", "alice");
+        core.observe_projects(&list);
+        let texts = [0, 1].map(|ix| hits(&core, ix, "persona v2"));
+        if added_again {
+            assert_eq!(persona(&core, "proj", x).as_deref(), Some("persona v2"));
+            assert_eq!(texts, [1, 1]);
+        } else {
+            assert_eq!(persona(&core, "proj", x), None);
+            assert_eq!(texts, [0, 0]);
+            let h = history(&core, "proj");
+            let removed = kinds(&h).into_iter().filter(|k| *k == "expert-removed");
+            assert_eq!(removed.count(), 1);
+            assert_eq!(expert_lines(&core, 1), expert_lines(&core, 0));
+        }
     }
 }
