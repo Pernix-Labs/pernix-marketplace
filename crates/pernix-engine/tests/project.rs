@@ -16,12 +16,15 @@ use pernix_model::text::{
     parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
     parse_repo_key,
 };
-use pernix_model::wire::{BoardQuery, HISTORY_PAGE_BYTES, ProjectCommand, ProjectWriteResult};
+use pernix_model::wire::{
+    BoardQuery, HISTORY_PAGE_BYTES, ProjectCommand, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectWriteResult,
+};
 use pernix_model::{
     Actor, AgentActor, Channel, CreateItem, ItemId, ItemType, Millis, ProjectEvent, ProjectEventId,
     ProjectKey, ProjectOp, RuleError, Status,
 };
-use pernix_orca::{Project, Snapshot};
+use pernix_orca::{Partial, Project, Snapshot};
 use pernix_store::{GitEnv, StoreError};
 use serde_json::Value;
 use testutil::Scratch;
@@ -115,7 +118,7 @@ impl Env {
                 orca_id: (*id).into(),
                 name: "".into(),
                 path: main.to_path_buf(),
-                folder: false,
+                folder: *id == "folder",
                 remote: None,
             })
             .collect();
@@ -1821,6 +1824,19 @@ fn off_expert_text_stays_out_of_second_repo() {
     assert_eq!(r.held, 2);
     assert_eq!(count_id(&core, 0, r.id), 1);
     assert_eq!(count_id(&core, 1, r.id), 1);
+    // Then X is removed: a repo that joins later gets the lines without text only.
+    env.tick();
+    let gone = ProjectEventId::from_raw([8; 5]);
+    let at = env.clock.now().0;
+    let removal = sync_line(gone, "gone-1", at, "proj", Some(dba.id), None, None);
+    stored_expert(&env, &core, 0, &removal);
+    drop(core);
+    let mc = env.s.repo("c");
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb), ("rc", &mc)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb", "rc"])]));
+    let rc = expert_lines(&core, 2);
+    assert_eq!(rc.len(), 2, "rc gets the off and the removal line: {rc:?}");
+    assert_eq!(text(&core, 2), 0, "rc gets no text");
 }
 
 /// expert-projects D3, task 5: a local add and a local edit whose `on` mark is this computer's
@@ -2363,6 +2379,20 @@ fn denied_settings_write_keeps_old_copy_then_next_trigger_follows() {
         settings_text(&env, "data-b").contains("persona v2"),
         "next trigger"
     );
+    // A stored line with the id of the next edit and an older time hides that edit: the copy
+    // stays behind, but the edit is not stored again by each trigger.
+    let v3 = sync_edit(x.id, "persona v3");
+    let edit = write(&mut a, "proj", "x3", v3, &Actor::Human, Channel::Ui).unwrap();
+    drop(b);
+    let old = Some(sync_def("PostgreSQL DBA", "persona v0"));
+    let hides = sync_line(edit.id, "x3", t_add - 1, "other", Some(x.id), old, None);
+    local_copies(&env, "data-b", vec![hides]);
+    let mut b = env.core(&[("pernix", &mb)], "data-b", "alice");
+    env.tick();
+    sync(&env, &mut a, &mut b);
+    b.observe_projects(&snap(&[("proj", &["pernix"]), ("other", &[])]));
+    let stored = settings_text(&env, "data-b").matches("persona v3").count();
+    assert_eq!(stored, 1, "one line per edit");
 }
 
 /// The local copies of project `project` in `<root>/<data>/settings.json`, as JSON lines.
@@ -2512,6 +2542,7 @@ fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
     for off_line in [true, false] {
         let env = Env::new();
         let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("c"));
+        let md = env.s.repo("d");
         let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
         core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
         let t_add = env.clock.now();
@@ -2587,8 +2618,8 @@ fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
         if off_line {
             std::fs::rename(&ma, &moved).unwrap();
         }
-        let mut core =
-            env.core_some_closed(&[("ra", &ma), ("rb", &mb), ("rc", &mc)], "data", "alice");
+        let repos: [(&str, &Path); 4] = [("ra", &ma), ("rb", &mb), ("rc", &mc), ("rd", &md)];
+        let mut core = env.core_some_closed(&repos, "data", "alice");
         core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
         core.observe_projects(&snap(&[("proj", &["ra", "rb", "rc"])]));
         let rows = |core: &Core, ix: usize, needle: &str| {
@@ -2609,6 +2640,19 @@ fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
         assert_eq!(r.held, 2, "off_line={off_line}");
         assert_eq!(count_id(&core, 1, r.id), 1);
         assert_eq!(count_id(&core, 2, r.id), 1);
+        // Orca lists only `ra`, and a migrate names `rd`, which has no Orca project.
+        core.observe_projects(&snap(&[("proj", &["ra"])]));
+        let req = ProjectMigrateRequest {
+            repo: parse_repo_key("rd").unwrap(),
+            dry_run: false,
+            part: ProjectMigratePart::Charter {
+                text: "goal".into(),
+                origin: "plan.md".into(),
+            },
+        };
+        core.project_migrate(&pk("proj"), &req).unwrap();
+        assert_eq!(rows(&core, 3, "persona v"), 0, "off_line={off_line}: rd");
+        assert_eq!(rows(&core, 3, "persona y"), 1, "off_line={off_line}: rd");
         // `ra` is readable again: its repair, then the core opened again.
         if !off_line {
             let f = expert_file(&core, 0);
@@ -2654,5 +2698,57 @@ fn text_stays_out_of_git_while_a_repo_cannot_be_read() {
                 );
             }
         }
+    }
+}
+
+/// expert-projects R5.3, D4: a rename waits for a local copy while the names of its project can't
+/// be read. A folder has no names; no listed repo at all means that they are not known yet, and
+/// a list cut short may lack a repo.
+#[test]
+fn rename_waits_while_names_cannot_be_read() {
+    for (listed, cut, waits) in [
+        (&["rb", "folder"][..], false, false),
+        (&[], false, true),
+        (&["rb", "no-slot"], false, true),
+        (&["rb", "closed"], false, true),
+        (&["rb"], true, true),
+    ] {
+        let env = Env::new();
+        let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+        let (folder, closed) = (env.s.root.join("folder"), env.s.root.join("closed"));
+        std::fs::create_dir(&folder).unwrap();
+        let mut core = env.core(&[("ra", &ma)], "data", "alice");
+        core.observe_projects(&snap(&[("proj", &["ra"])]));
+        let t_add = env.clock.now().0;
+        let x = h(&mut core, "x1", sync_add("DBA", "persona")).id;
+        env.tick();
+        let id = ProjectEventId::from_raw([9; 5]);
+        let at = env.clock.now().0;
+        let def = Some(sync_def("Renamed", "persona"));
+        let rename = sync_line(id, "ren-1", at, "proj", Some(x), def, None);
+        stored_expert(&env, &core, 0, &rename);
+        drop(core);
+        let def = Some(sync_def("DBA", "persona"));
+        let copy = sync_line(x, "loc-x", t_add, "two", None, def, None);
+        local_copies(&env, "data", vec![copy]);
+        let repos: [(&str, &Path); 4] = [
+            ("ra", &ma),
+            ("rb", &mb),
+            ("folder", &folder),
+            ("closed", &closed),
+        ];
+        let mut core = env.core_some_closed(&repos, "data", "alice");
+        let mut list = snap(&[("proj", &["ra"]), ("two", listed)]);
+        if cut {
+            Arc::make_mut(&mut list).projects.partial = Some(Partial {
+                shown: 2,
+                total: None,
+                truncated: true,
+                omitted_hosts: 0,
+            });
+        }
+        core.observe_projects(&list);
+        let renamed = settings_text(&env, "data").contains("Renamed");
+        assert_eq!(renamed, !waits, "{listed:?} cut={cut}");
     }
 }

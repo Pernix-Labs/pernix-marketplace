@@ -571,9 +571,9 @@ impl Core {
     }
 
     /// Appends each repo event of `key` a member lacks, unchanged, in one append per member
-    /// (presence by line key, D5). An expert whose place here is local or off, or who is held
-    /// (expert-projects D4), keeps its text out of the repos (R2.5); its lines without text still
-    /// go to each member.
+    /// (presence by line key, D5). An expert whose place here is local, off or removed, or
+    /// who is held (expert-projects D4), keeps its text out of the repos (R2.5); its lines without
+    /// text still go to each member.
     fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
         let now = self.cfg.clock.now();
         let core = &*self;
@@ -582,8 +582,7 @@ impl Core {
             .experts
             .iter()
             .filter(|x| {
-                matches!(x.place, rules::Place::Local | rules::Place::Off { .. })
-                    || expert_sync::held(core, key, x.id())
+                !matches!(x.place, rules::Place::Git) || expert_sync::held(core, key, x.id())
             })
             .map(|x| x.id())
             .collect();

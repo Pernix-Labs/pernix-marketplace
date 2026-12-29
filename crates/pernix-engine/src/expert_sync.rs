@@ -78,7 +78,7 @@ fn order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
 
 /// Expert `x` is held in project `key` (expert-projects D4, R2.5): not all repos of the project
 /// can be read, and this computer's newest place line of `x` is newer than the newest one seen
-/// in the repos. A project with one repo is never held: no other repo would get the text.
+/// in the repos. One listed repo is enough: a migrate can name a repo outside the project.
 pub(crate) fn held(core: &Core, key: &ProjectKey, x: ProjectEventId) -> bool {
     let place = |e: &&ProjectEvent| e.project == *key && expert_of(e) == Some(x) && is_place(e);
     let Some(own) = core
@@ -98,7 +98,7 @@ pub(crate) fn held(core: &Core, key: &ProjectKey, x: ProjectEventId) -> bool {
         .filter(place)
         .map(order)
         .max();
-    core.repos_of(key).len() > 1 && !core.all_readable(key) && seen.is_none_or(|s| own > s)
+    !core.all_readable(key) && seen.is_none_or(|s| own > s)
 }
 
 impl Core {
@@ -183,18 +183,21 @@ impl Core {
     }
 
     /// Every repo of `key` can be read: open, with readable project data. A repo without a slot
-    /// can't (expert-projects D4, condition 1). Names and holds both use it (R5.3).
+    /// can't, and a project list Orca or the reader cut short may lack one (expert-projects D4,
+    /// condition 1). Names and holds both use it (R5.3).
     pub(crate) fn all_readable(&self, key: &ProjectKey) -> bool {
-        self.repos_of(key).iter().all(|slot| {
-            matches!(slot, Some(i)
+        self.orca_projects.projects.partial.is_none()
+            && self.repos_of(key).iter().all(|slot| {
+                matches!(slot, Some(i)
                 if self.repos[*i].repo.is_some()
                     && self.projects.get(*i).is_some_and(|p| p.unreadable.is_none()))
-        })
+            })
     }
 
     /// The line that brings `src` to the copy of `x` in `key`, with whether that copy is in
     /// git. None when the copy is not live, is up to date already, or its name is taken there
-    /// (R8.3). A name that cannot be read blocks only a change of name (R5.3).
+    /// (R8.3). Names that cannot be read block only a change of name (R5.3). No listed repo counts
+    /// as that: Orca's projects may not be known yet.
     fn plan(
         &self,
         fold: &Fold<'_>,
@@ -211,7 +214,7 @@ impl Core {
             return None;
         }
         let name = expert_def(src)?.name.as_str();
-        let free = if self.all_readable(key) {
+        let free = if !self.repos_of(key).is_empty() && self.all_readable(key) {
             match fold.expert(name) {
                 Ok(hit) => hit.id() == x,
                 Err(ExpertMiss::Missing) => true,
@@ -241,8 +244,18 @@ impl Core {
     }
 
     /// Stores `line` as a local copy. The list in memory changes only when the save goes
-    /// through, so a failed save leaves the old copy served (R7.6). True when it was saved.
+    /// through, so a failed save leaves the old copy served (R7.6). True when it was saved; a line
+    /// that is there already is not stored again.
     fn write_local(&mut self, key: &ProjectKey, line: ProjectEvent) -> bool {
+        let id = line_key(&line);
+        if self
+            .settings
+            .local_experts
+            .iter()
+            .any(|e| line_key(e) == id)
+        {
+            return false;
+        }
         let mut next = self.settings.clone();
         if settings::push_local(&mut next, vec![line]).is_none() {
             eprintln!("pernixd: local copy of project {key} not written");
