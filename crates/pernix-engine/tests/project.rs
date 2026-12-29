@@ -3428,6 +3428,33 @@ fn same_key_finishes_a_save() {
     assert_eq!(results(&r), [("proj", Did::Removed, SaveCode::Done, None)]);
     assert_eq!(hits(&core, 1, r#""k":"s2""#), 1);
     assert_eq!(persona(&core, "proj", x), None);
+
+    // Git on fails in beta, then somebody removes beta and adds it with git on: that `on` line
+    // has the text of the edit, so its repo counts.
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let repos: [(&str, &Path); 2] = [("ra", &ma), ("rb", &mb)];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let first = vec![put("alpha", true), put("beta", false)];
+    let new = change(None, Some("DBA"), v1, first);
+    let x = save(&mut core, "s1", &new).unwrap().expert;
+    let other = sync_add("Other", "persona o");
+    write(&mut core, "beta", "o1", other, &Actor::Human, Channel::Ui).unwrap();
+    env.tick();
+    let on = change(Some(x), None, v2, vec![git("beta", true)]);
+    deny_experts(&core, 1, true);
+    assert!(!save(&mut core, "s2", &on).unwrap().complete);
+    deny_experts(&core, 1, false);
+    for (k, c) in [("s3", leave("beta")), ("s4", put("beta", true))] {
+        env.tick();
+        save(&mut core, k, &change(Some(x), None, None, vec![c])).unwrap();
+    }
+    env.tick();
+    let r = save(&mut core, "s2", &on).unwrap();
+    let beta = r.projects.iter().find(|p| p.project == pk("beta")).unwrap();
+    assert_eq!(beta.code, SaveCode::Done);
+    assert_eq!((beta.held, beta.repos), (1, 1));
 }
 
 /// R12.8: a used key with other content is refused, and so is a missing edit when somebody put a
@@ -3672,4 +3699,82 @@ fn same_key_refuses_other_content_and_undoes_nothing() {
         "{r:?}"
     );
     assert_eq!(expert_lines(&core, 0), before);
+
+    // The removal is in ra only and the edit in no store, then repos of alpha are closed: the
+    // new text waits. Row: git was off and on again before, slots closed at the retry, and
+    // whether ra comes back or Orca no longer lists it.
+    let rows: [(bool, &[usize], bool); 4] = [
+        (true, &[0], false),
+        (true, &[0], true),
+        (true, &[0, 1], false),
+        (false, &[0, 1], false),
+    ];
+    for (switched, closed, back) in rows {
+        let what = format!("switched {switched}, closed {closed:?}, back {back}");
+        let env = Env::new();
+        let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("c"));
+        let repos: [(&str, &Path); 3] = [("ra", &ma), ("rb", &mb), ("rc", &mc)];
+        let list = snap(&[("alpha", &["ra", "rb"]), ("beta", &["rc"])]);
+        let mut core = env.core(&repos, "data", "alice");
+        core.observe_projects(&list);
+        let first = vec![put("alpha", true), put("beta", true)];
+        let new = change(None, Some("DBA"), Some("persona v1"), first);
+        let x = save(&mut core, "s1", &new).unwrap().expert;
+        for (k, on) in [("off", false), ("on", true)] {
+            if switched {
+                env.tick();
+                let c = change(Some(x), None, None, vec![git("alpha", on)]);
+                assert!(save(&mut core, k, &c).unwrap().complete, "{what}");
+            }
+        }
+        env.tick();
+        let edit = change(Some(x), None, Some("persona v2"), vec![leave("alpha")]);
+        deny_experts(&core, 1, true);
+        let r = save(&mut core, "s2", &edit).unwrap();
+        deny_experts(&core, 1, false);
+        assert_eq!((r.projects[0].held, r.edit_saved), (1, Some(false)));
+        drop(core);
+        let moved = |ix: usize| env.s.root.join(format!("moved-{ix}"));
+        for &ix in closed {
+            std::fs::rename(repos[ix].1, moved(ix)).unwrap();
+        }
+        let mut core = env.core_some_closed(&repos, "data", "alice");
+        core.observe_projects(&list);
+        env.tick();
+        let own = settings_text(&env, "data");
+        let r = save_refused(&mut core, "s2", &edit);
+        assert_eq!(r.code, ExpertSaveCode::NotWritable, "{what}");
+        let want = [("alpha", Some(ExpertReason::RepoClosed))];
+        assert_eq!(reasons(&r), want, "{what}");
+        assert_eq!(settings_text(&env, "data"), own, "{what}");
+        assert_eq!(hits(&core, 2, "persona v2"), 0, "{what}");
+
+        drop(core);
+        for &ix in closed.iter().filter(|ix| back || **ix != 0) {
+            std::fs::rename(moved(ix), repos[ix].1).unwrap();
+        }
+        let mut core = env.core_some_closed(&repos, "data", "alice");
+        core.observe_projects(&if back {
+            list
+        } else {
+            snap(&[("alpha", &["rb"]), ("beta", &["rc"])])
+        });
+        let r = save(&mut core, "s2", &edit);
+        // Only the older local copy leaves open whether the removal was one from git.
+        let unsure = switched && !back;
+        if unsure {
+            assert!(
+                matches!(r, Err(CoreError::Rule(RuleError::IdempotencyConflict))),
+                "{what}: {r:?}"
+            );
+        } else {
+            assert!(r.unwrap().complete, "{what}");
+            assert_eq!(persona(&core, "alpha", x), None, "{what}");
+        }
+        core.sync_experts();
+        for ix in if back { 0..2 } else { 1..2 } {
+            assert_eq!(hits(&core, ix, "persona v2"), 0, "{what}");
+        }
+        assert_eq!(hits(&core, 2, "persona v2"), usize::from(!unsure), "{what}");
+    }
 }
