@@ -70,7 +70,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: table green in every order, engine and store tests unchanged but for the call.
   - Gate: Rust gate, `pernix-model` (`--lib`), `pernix-rules`, `pernix-store` (`--test project`), `pernix-engine` (`--test project --test consult`), `pernix-daemon` (`--test item_experts --test project`).
 
-- [ ] 2 Stored lines an older pernixd can read
+- [x] 2 Stored lines an older pernixd can read
   - Deps: 1
   - Files: crates/pernix-store/tests/project.rs, crates/pernix-store/tests/fixtures/expert-places.jsonl
   - Agent: claude:claude-haiku-5-5:high
