@@ -14,7 +14,7 @@ use crate::project::line_key;
 use crate::settings;
 
 /// The expert a line is about.
-fn expert_of(e: &ProjectEvent) -> Option<ProjectEventId> {
+pub(crate) fn expert_of(e: &ProjectEvent) -> Option<ProjectEventId> {
     match e.op {
         ProjectOp::Expert { expert, .. } => Some(expert.unwrap_or(e.id)),
         _ => None,
@@ -63,7 +63,7 @@ fn carried(src: &ProjectEvent, key: ProjectKey, x: ProjectEventId) -> ProjectEve
 }
 
 /// A place line: add, `on`, `off` or removal line (expert-projects D2), not a plain edit.
-fn is_place(e: &ProjectEvent) -> bool {
+pub(crate) fn is_place(e: &ProjectEvent) -> bool {
     match &e.op {
         ProjectOp::Expert { expert, def, .. } => {
             mark_of(e).is_some() || def.is_none() || expert.is_none()
@@ -73,7 +73,7 @@ fn is_place(e: &ProjectEvent) -> bool {
 }
 
 /// Order of lines, as the fold sorts them.
-fn order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
+pub(crate) fn order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
     (e.at, e.id, e.k.as_str())
 }
 
