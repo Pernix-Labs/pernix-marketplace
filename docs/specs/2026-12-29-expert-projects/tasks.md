@@ -129,7 +129,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: no text says deleted, erased or gone.
   - Gate: Rust gate, `pernix-model`, `pernix-engine` (`--test project`). Web gate, vitest `src/project`.
 
-- [ ] 6 Chats find an expert by id alone
+- [x] 6 Chats find an expert by id alone
   - Deps: 4
   - Files: crates/pernix-rules/src/consult.rs, crates/pernix-rules/tests/consult.rs, crates/pernix-engine/src/consult.rs, crates/pernix-engine/tests/consult.rs
   - Agent: claude:claude-haiku-5-5:high
