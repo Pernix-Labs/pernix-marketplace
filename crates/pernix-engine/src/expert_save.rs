@@ -8,13 +8,13 @@ use pernix_model::wire::{
 };
 use pernix_model::{
     Actor, Channel, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, RoleAgent, mark_of,
+    ProjectKey, ProjectOp, RoleAgent, RuleError, mark_of,
 };
 use pernix_rules::project::{self as rules, Place, expert_def, expert_shape, own_model_set};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
-use crate::expert_sync::{held, version};
-use crate::project::{project_of, refused};
+use crate::expert_sync::{expert_of, held, is_place, order, version};
+use crate::project::{all, line_key, project_of, refused};
 
 /// What a save does in one project.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,6 +91,54 @@ struct Row {
     reason: Option<ReasonView>,
     /// Id of the line that tells how many repos hold the change.
     line: Option<ProjectEventId>,
+    /// The place line an earlier try with the same key stored.
+    found: Option<ProjectEvent>,
+}
+
+/// A place line that an earlier try with the same key stored in one project.
+struct Found {
+    line: ProjectEvent,
+    /// A repo has it.
+    in_repo: bool,
+    /// The expert was in git there, so the repos need the line too.
+    from_git: bool,
+}
+
+impl Found {
+    /// What the earlier try did, None when `change` asks for something else.
+    fn act(&self, change: &ProjectChange) -> Option<Act> {
+        let here = expert_def(&self.line).is_some();
+        let off = matches!(mark_of(&self.line), Some(ExpertMark::Off { .. }));
+        match change {
+            ProjectChange::Add { git, .. } if git.unwrap_or(DEFAULT_GIT) => {
+                (here && self.in_repo).then_some(Act::AddGit)
+            }
+            ProjectChange::Git { git: true, .. } => (here && self.in_repo).then_some(Act::GitOn),
+            ProjectChange::Add { .. } if here && !self.in_repo && !self.from_git => {
+                Some(Act::AddLocal)
+            }
+            ProjectChange::Add { .. } | ProjectChange::Git { .. } => {
+                (off || (here && !self.in_repo)).then_some(Act::GitOff)
+            }
+            ProjectChange::Remove { .. } if here || off => None,
+            ProjectChange::Remove { .. } if self.from_git => Some(Act::RemoveGit),
+            ProjectChange::Remove { .. } => Some(Act::RemoveLocal),
+        }
+    }
+}
+
+/// What earlier tries with the same key stored (R12.8).
+struct Prior {
+    x: ProjectEventId,
+    /// `(at, id)` of the save's edit, None while its text is in no store.
+    edit: Option<(Millis, ProjectEventId)>,
+    places: Vec<Found>,
+    /// Every project with a line of the save.
+    projects: Vec<ProjectKey>,
+}
+
+fn conflict() -> CoreError {
+    CoreError::Rule(RuleError::IdempotencyConflict)
 }
 
 /// The text a line gets, and the edit it comes from: the mark of a place line names it.
@@ -250,7 +298,17 @@ impl Plan {
             code: SaveCode::Failed,
             reason: None,
             line: None,
+            found: None,
         });
+    }
+
+    fn found(&mut self, f: &Found, act: Act) {
+        let git = matches!(act, Act::GitOff | Act::RemoveGit);
+        self.row(f.line.project, act, git);
+        if let Some(r) = self.rows.last_mut() {
+            r.line = Some(f.line.id);
+            r.found = Some(f.line.clone());
+        }
     }
 }
 
@@ -267,8 +325,7 @@ impl Slot {
 
 impl Core {
     /// `POST /api/experts/save` (expert-projects D5). `k` = the `Idempotency-Key`: every line of
-    /// the save has it.
-    // shortcut: a repeated key is a new save, task 10 of expert-projects finishes the first one
+    /// the save has it, and a repeated key finishes only what is missing (R12.8).
     pub fn expert_save(
         &mut self,
         save: &ExpertSave,
@@ -289,13 +346,20 @@ impl Core {
         if expert.is_some_and(|x| !self.line_keys().iter().any(|p| self.knows(p, x))) {
             return Err(CoreError::NoEntry("expert"));
         }
-        let copies = expert.map_or_else(Vec::new, |x| self.copies(x));
-        let base = expert.and_then(|x| self.newest_text(x)).and_then(Text::of);
+        let prior = self.prior(save, k)?;
+        let target = expert.or_else(|| prior.as_ref().map(|p| p.x));
+        let saved_edit = prior.as_ref().and_then(|p| p.edit);
+        let copies = target.map_or_else(Vec::new, |x| self.copies(x));
+        let base = target.and_then(|x| self.newest_text(x)).and_then(Text::of);
         // `def`: the text of this save, a new expert's or an edit's.
         let (def, mut plan, why) = match save {
             ExpertSave::Save { projects, .. } => {
-                let def = self.new_def(save, base.as_ref().map(|t| &t.def))?;
-                let plan = self.save_plan(expert, &copies, projects, def.is_some())?;
+                let def = match saved_edit {
+                    Some(_) => None,
+                    None => self.new_def(save, base.as_ref().map(|t| &t.def))?,
+                };
+                let edit = def.is_some() || (expert.is_some() && saved_edit.is_some());
+                let plan = self.save_plan(expert, &copies, projects, edit, prior.as_ref())?;
                 (def, plan, None)
             }
             ExpertSave::Remove {
@@ -307,38 +371,54 @@ impl Core {
                 let plan = match (project, expert) {
                     (Some(p), Some(_)) => {
                         let change = [ProjectChange::Remove { project: *p }];
-                        self.save_plan(expert, &copies, &change, false)?
+                        self.save_plan(expert, &copies, &change, false, prior.as_ref())?
                     }
                     _ => {
                         let mut plan = Plan::default();
-                        for c in &copies {
+                        for f in prior.iter().flat_map(|p| &p.places) {
+                            let project = f.line.project;
+                            let act = f.act(&ProjectChange::Remove { project });
+                            plan.found(f, act.ok_or_else(conflict)?);
+                        }
+                        let done = |c: &&LiveCopy| {
+                            let mut places = prior.iter().flat_map(|p| &p.places);
+                            !places.any(|f| f.line.project == c.project)
+                        };
+                        for c in copies.iter().filter(done) {
                             plan.row(c.project, c.removal(), c.git);
                         }
+                        plan.rows
+                            .sort_by(|a, b| a.project.as_str().cmp(b.project.as_str()));
                         plan
                     }
                 };
                 (None, plan, reason.as_deref())
             }
         };
-        let editing = expert.is_some() && def.is_some();
-        self.check_names(expert, &plan.rows, def.as_ref(), base.as_ref())?;
+        // The edit is still to be written; `editing`: the save has one.
+        let missing = expert.is_some() && def.is_some();
+        let editing = expert.is_some() && (missing || saved_edit.is_some());
+        if missing && plan.rows.iter().any(|r| self.edit_conflicts(r)) {
+            return Err(conflict());
+        }
+        self.check_names(target, &plan.rows, def.as_ref(), base.as_ref())?;
         let everywhere = matches!(save, ExpertSave::Remove { project: None, .. });
-        self.check_writable(&plan, editing, everywhere)?;
+        self.check_writable(&plan, missing, everywhere)?;
         if matches!(save, ExpertSave::Save { .. }) {
-            check_last(expert.is_none(), &copies, &plan.rows)?;
+            check_last(target.is_none(), &copies, &plan.rows)?;
         }
         let not_in = plan.not_in.iter().map(|p| ProjectRefusal {
             project: *p,
             reason: None,
         });
         check(ExpertSaveCode::NotInProject, not_in.collect())?;
-        if editing && copies.is_empty() && !plan.rows.iter().any(|r| r.act.places()) {
+        if missing && copies.is_empty() && !plan.rows.iter().any(|r| r.act.places()) {
             return Err(CoreError::NoEntry("expert"));
         }
 
-        let x = expert.map_or_else(|| self.fresh_project_id(), Ok)?;
+        let x = target.map_or_else(|| self.fresh_project_id(), Ok)?;
         let rows = &mut plan.rows;
-        let leaves_first = editing && rows.iter().any(|r| r.act.leaves());
+        let leaves_first = missing && rows.iter().any(|r| r.act.leaves());
         // Part A: git offs and removals with the text as it is now, before any new text (R3.4).
         let mut open = Vec::new();
         if leaves_first {
@@ -364,12 +444,12 @@ impl Core {
             }
         }
         // Part B: the edit, adds and git on. A save that has no part A writes all here.
-        let mut edit = None;
-        let mut stored = false;
+        let mut edit = saved_edit.filter(|_| editing).map(|(_, id)| id);
+        let mut stored = edit.is_some();
         if open.is_empty() {
-            let id = expert.map_or_else(|| Ok(x), |_| self.fresh_project_id())?;
+            let id = target.map_or_else(|| Ok(x), |_| self.fresh_project_id())?;
             let stamp = self.stamp(x, id, k, actor);
-            edit = def.is_some().then_some(stamp.id);
+            edit = edit.or_else(|| def.is_some().then_some(stamp.id));
             let text = match def {
                 Some(def) => Some(Text {
                     def,
@@ -386,12 +466,22 @@ impl Core {
                 let after = Row {
                     act: Act::Edit,
                     git: false,
+                    found: None,
                     ..r.clone()
                 };
                 let row = match r.act {
                     Act::Keep => continue,
+                    // `sync_experts` brings a stored edit to the copies that lack it.
+                    Act::Edit | Act::EditHeld if !missing => continue,
                     Act::RemoveGit | Act::RemoveLocal if leaves_first => continue,
-                    Act::GitOff if leaves_first => &after,
+                    // Somebody can have removed the copy since an earlier try.
+                    Act::GitOff if leaves_first => {
+                        let here = |c: &LiveCopy| c.project == r.project && !c.git;
+                        if !self.copies(x).iter().any(here) {
+                            continue;
+                        }
+                        &after
+                    }
                     _ => r,
                 };
                 match self.job(x, i, row, stamp, text.as_ref(), why) {
@@ -400,7 +490,7 @@ impl Core {
                 }
             }
             let wrote = self.write_part(jobs, rows);
-            stored = editing && wrote.iter().any(|w| w.any);
+            stored |= missing && wrote.iter().any(|w| w.any);
             let unsaved = if stored {
                 SaveCode::Later
             } else {
@@ -446,7 +536,25 @@ impl Core {
         for r in rows.iter_mut().filter(|r| r.act == Act::Keep) {
             r.code = SaveCode::Done;
         }
+        if prior.is_some() {
+            // The lines of the first try for the repos that lack them, with its rule for text.
+            for key in rows.iter().map(|r| r.project) {
+                let members = self.members(&key);
+                self.repair(&key, &members);
+            }
+        }
         self.sync_experts();
+        if let Some(edit) = saved_edit {
+            let edits = |r: &&mut Row| matches!(r.act, Act::Edit | Act::EditHeld);
+            for r in rows.iter_mut().filter(edits) {
+                r.reason = self.behind(x, &r.project, edit);
+                r.code = if r.reason.is_some() {
+                    SaveCode::Later
+                } else {
+                    SaveCode::Done
+                };
+            }
+        }
 
         let nothing = !rows.iter().any(|r| r.code == SaveCode::Done) && !stored;
         if nothing && !rows.is_empty() {
@@ -467,6 +575,113 @@ impl Core {
             edit_saved: editing.then_some(stored),
             projects,
         })
+    }
+
+    /// The lines with key `k`. Err: they are not of this save, or it asks for something else now.
+    fn prior(&self, save: &ExpertSave, k: IdemKey) -> Result<Option<Prior>, CoreError> {
+        // One key space with the commands of a project and of the global experts.
+        if self.settings.experts.iter().any(|e| e.k == k) {
+            return Err(conflict());
+        }
+        let repo = all(&self.projects).map(|e| (e, true));
+        let local = self.settings.local_experts.iter().map(|e| (e, false));
+        let lines: Vec<_> = repo.chain(local).filter(|(e, _)| e.k == k).collect();
+        let Some(&(first, _)) = lines.first() else {
+            return Ok(None);
+        };
+        let x = expert_of(first).ok_or_else(conflict)?;
+        // The local copy of a git off repeats an older text: its mark has an older time.
+        let edit = lines.iter().map(|(e, _)| *e);
+        let edit = edit
+            .filter(|e| expert_def(e).is_some() && version(e).0 == e.at)
+            .max_by_key(|e| version(e));
+        let made_new = edit.is_some_and(|e| version(e).1 == x);
+        let (same, why) = match save {
+            ExpertSave::Save { expert, .. } => {
+                let def = edit.and_then(expert_def);
+                let text = def.is_none() || shape(save, expert.and(def))?.as_ref() == def;
+                (
+                    text && expert.map_or(made_new, |id| id == x && !made_new),
+                    None,
+                )
+            }
+            ExpertSave::Remove { expert, reason, .. } => (
+                *expert == x && lines.iter().all(|(e, _)| expert_def(e).is_none()),
+                reason.as_deref(),
+            ),
+        };
+        let of_save = |e: &ProjectEvent| match &e.op {
+            ProjectOp::Expert {
+                def: None, reason, ..
+            } => reason.as_deref() == why,
+            _ => true,
+        };
+        let ours = |e: &ProjectEvent| expert_of(e) == Some(x) && of_save(e);
+        if !same || !lines.iter().all(|(e, _)| ours(e)) {
+            return Err(conflict());
+        }
+        let mut places: Vec<Found> = Vec::new();
+        for &(e, in_repo) in lines.iter().filter(|(e, _)| is_place(e)) {
+            if places.iter().all(|f| f.line.project != e.project) {
+                let was = self.newest_place(&e.project, x);
+                let left = was.is_some_and(|p| expert_def(p).is_some() && order(p) < order(e));
+                places.push(Found {
+                    line: e.clone(),
+                    in_repo,
+                    from_git: in_repo || left,
+                });
+            }
+        }
+        Ok(Some(Prior {
+            x,
+            edit: edit.map(version),
+            places,
+            projects: lines.iter().map(|(e, _)| e.project).collect(),
+        }))
+    }
+
+    /// The newest place line of `x` in the repos of `key`.
+    fn newest_place(&self, key: &ProjectKey, x: ProjectEventId) -> Option<&ProjectEvent> {
+        all(&self.projects)
+            .filter(|e| e.project == *key && expert_of(e) == Some(x) && is_place(e))
+            .max_by_key(|e| order(e))
+    }
+
+    /// A stored place line that forbids writing the missing edit: it is of a save without one,
+    /// or a newer choice put the expert in git again where this save took it out (R12.8).
+    fn edit_conflicts(&self, r: &Row) -> bool {
+        let Some(line) = &r.found else {
+            return false;
+        };
+        let newest = expert_of(line).and_then(|x| self.newest_place(&r.project, x));
+        let again = newest.is_some_and(|p| expert_def(p).is_some() && order(p) > order(line));
+        !r.act.leaves() || again
+    }
+
+    /// Why the live copy of `x` in `key` lacks the stored `edit`, None when it has it.
+    fn behind(
+        &self,
+        x: ProjectEventId,
+        key: &ProjectKey,
+        edit: (Millis, ProjectEventId),
+    ) -> Option<ReasonView> {
+        let fold = self.fold_of(key);
+        let copy = fold.live_experts().find(|e| e.id() == x)?;
+        if version(copy.def_ev) >= edit {
+            return None;
+        }
+        if copy.place == Place::Git && held(self, key, x) {
+            return self.repo_block(key, Need::Read);
+        }
+        let name = self.newest_text(x).and_then(expert_def)?.name.as_str();
+        if let Some(code) = self.name_block(&fold, key, copy, name) {
+            return Some(name_reason(code, name));
+        }
+        if copy.place == Place::Local {
+            return Some(local_store());
+        }
+        let closed = self.repo_block(key, Need::Any);
+        closed.or_else(|| Some(write_failed(None)))
     }
 
     /// Something readable here places expert `x` in `key`, removed and git off included.
@@ -494,45 +709,9 @@ impl Core {
         save: &ExpertSave,
         base: Option<&ExpertDef>,
     ) -> Result<Option<ExpertDef>, CoreError> {
-        let ExpertSave::Save {
-            expert,
-            name,
-            description,
-            instructions,
-            agent,
-            reason,
-            ..
-        } = save
-        else {
+        let Some(def) = shape(save, base)? else {
             return Ok(None);
         };
-        let named = name.is_some()
-            || description.is_some()
-            || instructions.is_some()
-            || agent.is_some()
-            || reason.is_some();
-        if expert.is_some() && !named {
-            return Ok(None);
-        }
-        if expert.is_some() && base.is_none() {
-            return Err(CoreError::NoEntry("expert"));
-        }
-        let field = |new: &Option<Box<str>>, old: Option<&str>, what| {
-            let text = new.as_deref().or(old).ok_or(CoreError::BadRequest(what))?;
-            Ok::<Box<str>, CoreError>(text.into())
-        };
-        let def = expert_shape(
-            &field(name, base.map(|d| d.name.as_str()), "name")?,
-            &field(description, base.map(|d| &*d.description), "description")?,
-            &field(instructions, base.map(|d| &*d.persona), "instructions")?,
-            agent
-                .or(base.map(|d| d.agent))
-                .unwrap_or_else(RoleAgent::builtin),
-            reason
-                .as_deref()
-                .or_else(|| base.and_then(|d| d.reason.as_deref())),
-        )
-        .map_err(refused)?;
         own_model_set(def.agent, base.map(|d| d.agent)).map_err(refused)?;
         // An edit that keeps the agent passes, also when it is no longer installed.
         if base.is_none_or(|d| d.agent.agent != def.agent.agent) {
@@ -550,6 +729,7 @@ impl Core {
         copies: &[LiveCopy],
         changes: &[ProjectChange],
         edit: bool,
+        prior: Option<&Prior>,
     ) -> Result<Plan, CoreError> {
         let mut plan = Plan::default();
         let mut named: Vec<ProjectKey> = Vec::new();
@@ -561,6 +741,11 @@ impl Core {
                 return Err(CoreError::BadRequest("projects"));
             }
             named.push(*project);
+            let mut places = prior.iter().flat_map(|p| &p.places);
+            if let Some(f) = places.find(|f| f.line.project == *project) {
+                plan.found(f, f.act(change).ok_or_else(conflict)?);
+                continue;
+            }
             let copy = copies.iter().find(|c| c.project == *project);
             let act = match (change, copy) {
                 (ProjectChange::Add { git, .. }, None) => {
@@ -580,6 +765,12 @@ impl Core {
                 }
                 (ProjectChange::Git { git: true, .. }, Some(c)) if c.held || !c.git => Act::GitOn,
                 (ProjectChange::Git { git: false, .. }, Some(c)) if c.git => Act::GitOff,
+                // The first try edited a copy there that somebody removed since.
+                (ProjectChange::Git { .. }, None)
+                    if prior.is_some_and(|p| p.projects.contains(project)) =>
+                {
+                    Act::Edit
+                }
                 (ProjectChange::Git { .. }, None) => {
                     plan.not_in.push(*project);
                     continue;
@@ -594,6 +785,10 @@ impl Core {
                 (_, Some(c)) => c.unplaced(edit),
             };
             plan.row(*project, act, copy.is_some_and(|c| c.git));
+        }
+        let mut places = prior.iter().flat_map(|p| &p.places);
+        if places.any(|f| !named.contains(&f.line.project)) {
+            return Err(conflict());
         }
         if edit {
             for c in copies.iter().filter(|c| !named.contains(&c.project)) {
@@ -617,6 +812,7 @@ impl Core {
         };
         let renamed = def.is_some() && base.is_none_or(|b| b.def.name != *name);
         let taken = rows.iter().filter(|r| match r.act {
+            Act::AddGit | Act::AddLocal | Act::GitOn if r.found.is_some() => false,
             Act::AddGit | Act::AddLocal => true,
             Act::GitOn => def.is_some(),
             Act::Edit | Act::EditHeld | Act::GitOff => renamed,
@@ -657,10 +853,19 @@ impl Core {
                 continue;
             }
             let all = editing && matches!(r.act, Act::GitOff | Act::RemoveGit);
+            let in_repo =
+                |e: &ProjectEvent| self.projects.iter().any(|p| p.ids.contains(&line_key(e)));
+            let written = r.found.as_ref().is_some_and(|e| {
+                !matches!(r.act, Act::GitOff | Act::RemoveGit)
+                    || (expert_def(e).is_none() && in_repo(e))
+            });
+            if written && !all {
+                continue;
+            }
             let need = if all { Need::All } else { Need::Any };
-            let block = self
-                .repo_block(&r.project, need)
-                .or_else(|| (r.act == Act::GitOff).then(|| self.no_machine(&r.project))?);
+            let block = self.repo_block(&r.project, need).or_else(|| {
+                (r.act == Act::GitOff && !written).then(|| self.no_machine(&r.project))?
+            });
             look(r.project, block);
         }
         for p in plan.not_in.iter().chain(&plan.unseen) {
@@ -829,6 +1034,28 @@ impl Core {
             }
             line
         };
+        let off = || {
+            // `check_writable` found a name in the first repo written.
+            let slot = self.members(&key).first().map(|&m| &self.repos[m]);
+            let machine = slot.and_then(|s| s.machine());
+            let machine = machine.ok_or_else(|| write_failed(None))?;
+            Ok(removal(Some(ExpertMark::Off { machine })))
+        };
+        if let Some(e) = &row.found {
+            let git = match row.act {
+                // Only the local copy is stored: its `off` line has the same id and time.
+                Act::GitOff if expert_def(e).is_some() => Some(ProjectEvent {
+                    id: e.id,
+                    at: e.at,
+                    by: e.by,
+                    ..off()?
+                }),
+                Act::GitOff | Act::RemoveGit => Some(e.clone()),
+                _ => None,
+            };
+            let local = None;
+            return Ok(Job { row: i, local, git });
+        }
         let (local, git) = match row.act {
             Act::Keep => (None, None),
             Act::Edit => {
@@ -844,16 +1071,7 @@ impl Core {
                 }
             }
             Act::EditHeld => (Some(edit()), None),
-            Act::GitOff => {
-                let here = on(false);
-                // `check_writable` found a name in the first repo written.
-                let slot = self.members(&key).first().map(|&m| &self.repos[m]);
-                let machine = slot
-                    .and_then(|s| s.machine())
-                    .ok_or_else(|| write_failed(None))?;
-                let off = removal(Some(ExpertMark::Off { machine }));
-                (Some(here), Some(off))
-            }
+            Act::GitOff => (Some(on(false)), Some(off()?)),
             Act::RemoveGit => (None, Some(removal(None))),
             Act::RemoveLocal => (Some(removal(None)), None),
             Act::AddGit | Act::GitOn => (None, Some(on(true))),
@@ -885,18 +1103,24 @@ impl Core {
             wrote.any = job.git.is_none();
             if let Some(line) = job.git {
                 row.line = Some(line.id);
+                let id = line_key(&line);
+                wrote.any = self.projects.iter().any(|p| p.ids.contains(&id));
                 let members = self.members(&row.project);
-                if members.is_empty() {
+                if members.is_empty() && !wrote.any {
                     wrote.miss = self.repo_block(&row.project, Need::Any);
                 }
                 for m in members {
+                    if self.projects[m].ids.contains(&id) {
+                        continue;
+                    }
                     if self.append_to(m, vec![line.clone()], now).is_ok() {
                         wrote.any = true;
                     } else if wrote.miss.is_none() {
                         wrote.miss = Some(write_failed(Some(self.repos[m].label())));
                     }
                 }
-                if wrote.any && row.act == Act::RemoveGit {
+                let mut own = self.settings.local_experts.iter();
+                if wrote.any && row.act == Act::RemoveGit && !own.any(|e| line_key(e) == id) {
                     removed.push(line);
                 }
             }
@@ -952,7 +1176,7 @@ impl Core {
 fn check_last(new: bool, copies: &[LiveCopy], rows: &[Row]) -> Result<(), CoreError> {
     let gone: Vec<&Row> = rows
         .iter()
-        .filter(|r| matches!(r.act, Act::RemoveGit | Act::RemoveLocal))
+        .filter(|r| r.found.is_none() && matches!(r.act, Act::RemoveGit | Act::RemoveLocal))
         .collect();
     let added = rows
         .iter()
@@ -965,4 +1189,48 @@ fn check_last(new: bool, copies: &[LiveCopy], rows: &[Row]) -> Result<(), CoreEr
         reason: None,
     });
     Err(refusal(ExpertSaveCode::NoProject, projects.collect()))
+}
+
+/// The definition `save` asks for: its fields, else those of `base`. None: no edit.
+fn shape(save: &ExpertSave, base: Option<&ExpertDef>) -> Result<Option<ExpertDef>, CoreError> {
+    let ExpertSave::Save {
+        expert,
+        name,
+        description,
+        instructions,
+        agent,
+        reason,
+        ..
+    } = save
+    else {
+        return Ok(None);
+    };
+    let named = name.is_some()
+        || description.is_some()
+        || instructions.is_some()
+        || agent.is_some()
+        || reason.is_some();
+    if expert.is_some() && !named {
+        return Ok(None);
+    }
+    if expert.is_some() && base.is_none() {
+        return Err(CoreError::NoEntry("expert"));
+    }
+    let field = |new: &Option<Box<str>>, old: Option<&str>, what| {
+        let text = new.as_deref().or(old).ok_or(CoreError::BadRequest(what))?;
+        Ok::<Box<str>, CoreError>(text.into())
+    };
+    expert_shape(
+        &field(name, base.map(|d| d.name.as_str()), "name")?,
+        &field(description, base.map(|d| &*d.description), "description")?,
+        &field(instructions, base.map(|d| &*d.persona), "instructions")?,
+        agent
+            .or(base.map(|d| d.agent))
+            .unwrap_or_else(RoleAgent::builtin),
+        reason
+            .as_deref()
+            .or_else(|| base.and_then(|d| d.reason.as_deref())),
+    )
+    .map(Some)
+    .map_err(refused)
 }

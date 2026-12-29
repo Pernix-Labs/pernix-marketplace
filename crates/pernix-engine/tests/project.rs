@@ -3087,6 +3087,18 @@ fn edit_waits_for_git_off_and_removal() {
             assert!(results(&r).contains(&alpha), "{:?}", results(&r));
             assert_eq!(hits(&core, 0, "persona v3"), 0);
         }
+        // Writing is allowed: the same key finishes the save, git off first.
+        core.observe_projects(&list);
+        let r = save(&mut core, "s2", &edit).unwrap();
+        assert_eq!((r.complete, r.edit_saved), (true, Some(true)), "{did}");
+        assert_eq!(hits(&core, 0, "persona v2"), 0, "{did}");
+        let v2 = Some("persona v2".to_owned());
+        let alpha = if did == "off" { v2.clone() } else { None };
+        assert_eq!(
+            ["alpha", "beta"].map(|p| persona(&core, p, x)),
+            [alpha, v2],
+            "{did}"
+        );
     }
 }
 
@@ -3159,4 +3171,307 @@ fn removal_in_one_repo_keeps_text_out_of_the_other() {
             assert_eq!(expert_lines(&core, 1), expert_lines(&core, 0));
         }
     }
+}
+
+/// One repo or settings file that is denied while the first try of a save runs.
+#[cfg(unix)]
+const SETTINGS: usize = 9;
+
+#[cfg(unix)]
+fn deny_step(env: &Env, core: &Core, at: &[usize], on: bool) {
+    for &ix in at {
+        if ix == SETTINGS {
+            deny_dir(&env.s.root.join("data"), on);
+        } else {
+            deny_experts(core, ix, on);
+        }
+    }
+}
+
+/// R12.7-R12.10, R3.9: a write is denied at each step, pernixd starts again, and the same key
+/// finishes the save: no second line, no second expert. Repeated once more it writes nothing.
+#[cfg(unix)]
+#[test]
+fn same_key_finishes_a_save() {
+    let (v1, v2) = (Some("persona v1"), Some("persona v2"));
+    let off = || vec![git("alpha", false)];
+    let gone = || vec![leave("alpha")];
+    // beta in git, changes (none: remove everywhere), new text, denied, alpha and beta after the
+    // first try and at the end.
+    type Texts = [Option<&'static str>; 2];
+    type Case = (
+        &'static str,
+        bool,
+        Option<Vec<ProjectChange>>,
+        bool,
+        &'static [usize],
+        Texts,
+        Texts,
+    );
+    let cases: [Case; 9] = [
+        (
+            "edit, 1 of 2",
+            false,
+            Some(Vec::new()),
+            true,
+            &[1],
+            [v2, v2],
+            [v2, v2],
+        ),
+        (
+            "local copy",
+            false,
+            Some(off()),
+            true,
+            &[SETTINGS],
+            [v1, v1],
+            [v2, v2],
+        ),
+        (
+            "off line",
+            false,
+            Some(off()),
+            false,
+            &[0, 1],
+            [v1, v1],
+            [v1, v1],
+        ),
+        (
+            "off, 1 of 2",
+            false,
+            Some(off()),
+            true,
+            &[1],
+            [v1, v1],
+            [v2, v2],
+        ),
+        (
+            "local removal line",
+            false,
+            Some(gone()),
+            false,
+            &[SETTINGS],
+            [None, v1],
+            [None, v1],
+        ),
+        (
+            "edit after removal",
+            true,
+            Some(gone()),
+            true,
+            &[2],
+            [None, v1],
+            [None, v2],
+        ),
+        (
+            "git on",
+            false,
+            Some(vec![git("beta", true)]),
+            true,
+            &[2],
+            [v2, v2],
+            [v2, v2],
+        ),
+        (
+            "whole removal",
+            false,
+            None,
+            false,
+            &[0, 1],
+            [v1, None],
+            [None, None],
+        ),
+        (
+            "new expert",
+            true,
+            Some(vec![put("alpha", false), put("beta", true)]),
+            true,
+            &[2],
+            [v2, None],
+            [v2, v2],
+        ),
+    ];
+    for (what, beta_git, changes, edits, denied, first, last) in cases {
+        let env = Env::new();
+        let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("c"));
+        let repos: [(&str, &Path); 3] = [("ra", &ma), ("rb", &mb), ("rc", &mc)];
+        let list = snap(&[("alpha", &["ra", "rb"]), ("beta", &["rc"])]);
+        let mut core = env.core(&repos, "data", "alice");
+        core.observe_projects(&list);
+        let made = vec![put("alpha", true), put("beta", beta_git)];
+        let made = change(None, Some("DBA"), v1, made);
+        let mut x = save(&mut core, "s1", &made).unwrap().expert;
+        // Every repo has an experts file that can be denied.
+        let other = sync_add("Other", "persona o");
+        write(&mut core, "beta", "o1", other, &Actor::Human, Channel::Ui).unwrap();
+        env.tick();
+        let text = if edits { v2 } else { None };
+        let req = match changes {
+            Some(c) if what == "new expert" => change(None, Some("New"), text, c),
+            Some(c) => change(Some(x), None, text, c),
+            None => ExpertSave::Remove {
+                expert: x,
+                project: None,
+                reason: None,
+            },
+        };
+        deny_step(&env, &core, denied, true);
+        let r = save(&mut core, "s2", &req);
+        deny_step(&env, &core, denied, false);
+        if what == "off, 1 of 2" {
+            let r = r.as_ref().unwrap();
+            assert_eq!((r.projects[0].held, r.projects[0].repos), (1, 2));
+            assert_eq!((r.complete, r.edit_saved), (false, Some(false)));
+        }
+        if what == "new expert" {
+            x = r.unwrap().expert;
+        }
+        // A restart repairs the other repo by itself, so this row goes on without one.
+        if what != "edit, 1 of 2" {
+            drop(core);
+            core = env.core(&repos, "data", "alice");
+            core.observe_projects(&list);
+        }
+        let texts = |core: &Core| ["alpha", "beta"].map(|p| persona(core, p, x));
+        let want = |t: Texts| t.map(|p| p.map(str::to_owned));
+        assert_eq!(texts(&core), want(first), "{what}: after the first try");
+
+        env.tick();
+        let r = save(&mut core, "s2", &req).unwrap();
+        assert!(r.complete && r.expert == x, "{what}: {:?}", results(&r));
+        assert_eq!(texts(&core), want(last), "{what}");
+        if what == "git on" {
+            assert_eq!(hits(&core, 2, "persona v2"), 1);
+        }
+        for p in r.projects.iter().filter(|p| p.repos > 0) {
+            assert_eq!(p.held, p.repos, "{what}");
+        }
+        let stores = |core: &Core| {
+            let repos = [0, 1, 2].map(|ix| expert_lines(core, ix));
+            (settings_text(&env, "data"), repos)
+        };
+        let before = stores(&core);
+        for lines in &before.1 {
+            let mut one = lines.clone();
+            one.sort_unstable();
+            one.dedup();
+            assert_eq!(one.len(), lines.len(), "{what}");
+            let ours = lines.iter().filter(|l| l.contains(r#""k":"s2""#));
+            assert!(ours.count() <= 1, "{what}: a second line");
+        }
+        if matches!(what, "local removal line" | "whole removal") {
+            let own = local_lines(&env, "data", "alpha");
+            assert_eq!(own.iter().filter(|l| l["k"] == "s2").count(), 1, "{what}");
+        }
+        env.tick();
+        let again = save(&mut core, "s2", &req).unwrap();
+        assert_eq!(results(&again), results(&r), "{what}");
+        assert_eq!(stores(&core), before, "{what}: repeated");
+    }
+}
+
+/// R12.8: a used key with other content is refused, and so is a missing edit when somebody put a
+/// project the save left in git again. A complete save says how things are now and undoes nothing.
+/// A folder in the project does not block an edit with a git off; a whole removal needs no repo
+/// for a local copy whose project is not here.
+#[cfg(unix)]
+#[test]
+fn same_key_refuses_other_content_and_undoes_nothing() {
+    let env = Env::new();
+    let (ma, mb, mf) = (env.s.repo("a"), env.s.repo("b"), env.s.root.join("plain"));
+    std::fs::create_dir_all(&mf).unwrap();
+    let repos: [(&str, &Path); 3] = [("ra", &ma), ("rb", &mb), ("folder", &mf)];
+    let list = snap(&[("alpha", &["ra", "folder"]), ("beta", &["rb"])]);
+    let mut core = env.core_some_closed(&repos, "data", "alice");
+    core.observe_projects(&list);
+    let first = vec![put("alpha", true), put("beta", true)];
+    let new = change(None, Some("DBA"), Some("persona v1"), first);
+    let x = save(&mut core, "s1", &new).unwrap().expert;
+    let stores = |core: &Core| {
+        let repos = [0, 1].map(|ix| expert_lines(core, ix));
+        (settings_text(&env, "data"), repos)
+    };
+    let refused = |core: &mut Core, k: &str, s: &ExpertSave| {
+        let before = stores(core);
+        let r = save(core, k, s);
+        let conflict = CoreError::Rule(RuleError::IdempotencyConflict);
+        assert!(
+            matches!(&r, Err(e) if format!("{e:?}") == format!("{conflict:?}")),
+            "{k} {r:?}"
+        );
+        assert_eq!(stores(core), before, "{k}");
+    };
+
+    // Git off is done, the edit is in no store, then somebody switches git on.
+    env.tick();
+    let edit = change(Some(x), None, Some("persona v2"), vec![leave("alpha")]);
+    deny_experts(&core, 1, true);
+    let r = save(&mut core, "s2", &edit).unwrap();
+    deny_experts(&core, 1, false);
+    assert_eq!(r.edit_saved, Some(false));
+    env.tick();
+    save(
+        &mut core,
+        "s3",
+        &change(Some(x), None, None, vec![put("alpha", true)]),
+    )
+    .unwrap();
+    refused(&mut core, "s2", &edit);
+
+    env.tick();
+    let off = change(Some(x), None, Some("persona v3"), vec![git("alpha", false)]);
+    assert!(
+        save(&mut core, "s4", &off).unwrap().complete,
+        "a folder blocks nothing"
+    );
+    for other in [
+        change(Some(x), None, Some("persona v4"), vec![git("alpha", false)]),
+        change(Some(x), None, Some("persona v3"), vec![git("alpha", true)]),
+        change(Some(x), None, Some("persona v3"), Vec::new()),
+        change(Some(x), None, None, vec![git("alpha", false)]),
+    ] {
+        refused(&mut core, "s4", &other);
+    }
+    // A key of another command.
+    write(
+        &mut core,
+        "beta",
+        "r1",
+        ruling("q"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    refused(&mut core, "r1", &off);
+
+    // Somebody edits and switches git on: the old key changes nothing.
+    env.tick();
+    let on = change(Some(x), None, Some("persona v5"), vec![git("alpha", true)]);
+    save(&mut core, "s5", &on).unwrap();
+    env.tick();
+    let before = stores(&core);
+    let r = save(&mut core, "s4", &off).unwrap();
+    assert!(r.complete && r.edit_saved == Some(true));
+    assert_eq!(
+        (r.projects[0].did, r.projects[0].git),
+        (Did::GitOff, Some(true))
+    );
+    assert_eq!(stores(&core), before);
+    assert_eq!(persona(&core, "beta", x).as_deref(), Some("persona v5"));
+
+    // alpha is local, then Orca here no longer lists it.
+    env.tick();
+    save(
+        &mut core,
+        "s6",
+        &change(Some(x), None, None, vec![git("alpha", false)]),
+    )
+    .unwrap();
+    core.observe_projects(&snap(&[("beta", &["rb"])]));
+    let rm = ExpertSave::Remove {
+        expert: x,
+        project: None,
+        reason: None,
+    };
+    assert!(save(&mut core, "s7", &rm).unwrap().complete);
 }

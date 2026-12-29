@@ -599,7 +599,7 @@ impl Core {
     /// (presence by line key, D5). An expert whose place here is local, off or removed, or
     /// who is held (expert-projects D4), keeps its text out of the repos (R2.5); its lines without
     /// text still go to each member.
-    fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
+    pub(crate) fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
         let now = self.cfg.clock.now();
         let core = &*self;
         let fold = rules::fold(all(&core.projects), core.settings.local_experts.iter(), key);
