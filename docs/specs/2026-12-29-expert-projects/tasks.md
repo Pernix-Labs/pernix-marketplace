@@ -83,7 +83,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: a new key in the writer turns the test red.
   - Gate: Rust gate, `pernix-store` (`--test project`).
 
-- [ ] 3 Local lines in `settings.json`
+- [x] 3 Local lines in `settings.json`
   - Files: crates/pernix-engine/src/settings.rs, crates/pernix-engine/tests/settings.rs
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
