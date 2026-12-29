@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-29T19:46:38Z
+updatedAt: 2026-12-29T21:23:38Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -121,7 +121,7 @@ The full workspace suite runs in CI.
 
 ## Tasks
 
-- [ ] 1 F18: a second computer does not end the work of an agent it can not see
+- [x] 1 F18: a second computer does not end the work of an agent it can not see
   - Files: crates/pernix-model/src/assignment.rs, crates/pernix-model/src/flag.rs, crates/pernix-store/src/lines.rs, crates/pernix-store/tests/format.rs, crates/pernix-store/tests/roundtrip.rs, crates/pernix-rules/src/assignment.rs, crates/pernix-rules/src/restart.rs, crates/pernix-rules/src/transition.rs, crates/pernix-rules/src/flags.rs, crates/pernix-rules/tests/flags.rs, crates/pernix-rules/tests/start_request.rs, crates/pernix-rules/tests/support/mod.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/liveness.rs, crates/pernix-engine/tests/consult.rs, web/src/api/AssignmentView.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
