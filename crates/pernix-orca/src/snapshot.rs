@@ -243,6 +243,9 @@ pub struct Worker {
     pub observed_at: Option<i64>,
     pub outcome: Option<Box<str>>,
     pub requires_action: Option<bool>,
+    /// `incarnationId` of the worker's terminal process ([`Terminal::incarnation`]): it stays when
+    /// an Orca restart gives the terminal a new handle.
+    pub incarnation: Option<Box<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

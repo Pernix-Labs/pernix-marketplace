@@ -840,6 +840,13 @@ fn verdict<B: Board>(item: &Item, to: Status, roles: RoleSet, board: &B, cap: u1
     if let Err(error) = actor_allowed(row, item, roles, action, true) {
         return MoveVerdict::Rejected { error, needs };
     }
+    // R7.6: past an open doc decision only the human's word moves the item, see `check_move`.
+    if crate::docs::starts_work(item.status, to)
+        && !roles.contains(H)
+        && crate::docs::check_decisions(item, None).is_err()
+    {
+        needs = needs.union(Inputs::QUOTE);
+    }
     let input = MoveInput {
         reason: Some(""),
         quote: Some(""),

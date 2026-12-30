@@ -140,6 +140,14 @@ impl TermIndex {
         self.row(h).or_else(|| self.ids.row(h, self))
     }
 
+    /// The terminal of a helper: [`TermIndex::at`], else the row of its terminal process. An Orca
+    /// restart gives a terminal a new handle, and `at` knows only agents that ran a `pernix`
+    /// command: most helpers never do.
+    pub fn find(&self, h: &str, incarnation: Option<&str>) -> Option<&Terminal> {
+        self.at(h)
+            .or_else(|| incarnation.and_then(|i| self.incarnation_row(i)))
+    }
+
     /// The agent's first handle (its Pernix identity), for `handle` as given (C3).
     pub fn first(&self, h: Handle) -> Handle {
         self.ids.first(h, self)
@@ -389,6 +397,7 @@ pub(crate) mod tests {
             observed_at: None,
             outcome: None,
             requires_action: None,
+            incarnation: None,
         }
     }
 

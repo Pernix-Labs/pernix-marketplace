@@ -910,6 +910,15 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       reason: { "expert-waiting": "cs_0123456789" },
       text: "An expert waits for you in its terminal.",
     },
+    // The label says it all (quiet-items R10.10).
+    "agent-stopped": { kind: "attention", reason: { "agent-stopped": { woken: 0 } }, text: "" },
+    "no-agent": { kind: "attention", text: "" },
+    asked: { kind: "waiting-foreman", text: "The coordinator asked the foreman." },
+    close: {
+      kind: "waiting-foreman",
+      at: { type: "spike" },
+      text: "The report is accepted. The foreman moves the item to Done.",
+    },
     "ci-stalled": {
       kind: "attention",
       text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
@@ -930,7 +939,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
   });
   test.each(all)("$tag: its sentence once, and its action", (r) => {
     const s = page(spec([raised(r)], r.at));
-    expect(count(textOf(s), r.text)).toBe(1);
+    if (r.text) expect(count(textOf(s), r.text)).toBe(1);
     if (r.action) expect(s).toContain(`>${r.action}<`);
   });
   test("several flags: every sentence once, and each action", () => {

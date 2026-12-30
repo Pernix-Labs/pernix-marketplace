@@ -261,6 +261,34 @@ pub enum Op {
     /// The linked PR closed without a merge (`true`) or open again (`false`). Written by the
     /// CI loop only; no command or view names it (it_a420aa4cb8).
     PrClosed(bool),
+    /// An approved or waiting doc whose earlier doc changed (R7.1, R7.2). `asked` is true when the
+    /// doc stays approved and one decision is open; false when it goes back to draft.
+    DocOutdated {
+        doc: DocKind,
+        by: DocKind,
+        asked: bool,
+    },
+    /// The coordinator's answer to a doc decision (R7.4, R7.9). Pushed before a `DocReset` it
+    /// causes (R7.8).
+    DocDecided {
+        doc: DocKind,
+        fits: bool,
+        reason: Box<str>,
+    },
+    /// Pernix woke an agent, or told the foreman (quiet-items C3).
+    Nudge(Nudge),
+    /// The coordinator waits for `what` until `until` (quiet-items R5.1). `again`: the second wait
+    /// in a row, the one the foreman is told about (R5.10).
+    Waits {
+        what: Box<str>,
+        until: Millis,
+        again: bool,
+    },
+    /// A wait ended before its time (quiet-items R5.13).
+    WaitEnded {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        why: WaitEnd,
+    },
     /// Expert assignment, shown in the item History (it_6ecb454421 D7). Built from
     /// `experts.jsonl` by the item view; the `history.jsonl` writer refuses these four.
     ExpertAssigned {
@@ -298,6 +326,112 @@ pub enum Op {
     /// A start failed while its agent waited (wait-permission D15). Built from `starts.jsonl` by
     /// the item view; the `history.jsonl` writer refuses it. Boxed: <= 128 B for `Event`.
     StartBlocked(#[cfg_attr(feature = "ts", ts(inline))] Box<StartBlockedOp>),
+}
+
+/// One line by Pernix about an item where nobody works or the foreman is late.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Nudge {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub to: NudgeTo,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub why: NudgeWhy,
+    pub step: OpenStep,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NudgeTo {
+    Coordinator,
+    Foreman,
+}
+
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NudgeWhy {
+    /// Nobody works: the wake-up (R1.1).
+    Quiet,
+    /// Still nobody (R1.4).
+    AgentStopped,
+    /// Nobody works and Pernix can not wake the coordinator (R9.1).
+    CannotWake,
+    /// A foreman step is open for too long (R6.1).
+    Late,
+}
+
+/// Why a wait ended early (R5.8).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WaitEnd {
+    LaterTurn,
+    NewCoordinator,
+}
+
+/// What has to be done next on an item. `Display` is its text in watch lines: no free text.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenStep {
+    // Coordinator.
+    DecideDoc(DocKind),
+    WriteDoc(DocKind),
+    SubmitDoc(DocKind),
+    ReworkDoc(DocKind),
+    StartWork,
+    Implement,
+    StartReview,
+    FixReview,
+    StartQa,
+    FixCases,
+    FixConflict,
+    FixCi,
+    RequestMerge,
+    WriteReport,
+    // Foreman.
+    ApproveDoc(DocKind),
+    Verdict,
+    RoundCap(Stage),
+    DagCap,
+    QaEnv,
+    AcceptReport,
+    StartAgent,
+    Answer,
+    Close,
+}
+
+impl core::fmt::Display for OpenStep {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::DecideDoc(d) => return write!(f, "decide whether {} still fits", d.name()),
+            Self::WriteDoc(d) => return write!(f, "write {}", d.name()),
+            Self::SubmitDoc(d) => return write!(f, "submit {}", d.name()),
+            Self::ReworkDoc(d) => return write!(f, "rework {}", d.name()),
+            Self::ApproveDoc(d) => return write!(f, "approve {}", d.name()),
+            Self::StartWork => "move to In Progress",
+            Self::Implement => "finish the implementation",
+            Self::StartReview => "start the review",
+            Self::FixReview => "fix the review findings",
+            Self::StartQa => "start the QA run",
+            Self::FixCases => "fix the failed cases",
+            Self::FixConflict => "fix the merge conflict",
+            Self::FixCi => "fix CI",
+            Self::RequestMerge => "request the merge",
+            Self::WriteReport => "write the report",
+            Self::Verdict => "give the PR verdict",
+            Self::RoundCap(Stage::CodeReview) => "decide on one more review round",
+            Self::RoundCap(_) => "decide on one more QA round",
+            Self::DagCap => "decide on the escalated task",
+            Self::QaEnv => "decide on the failed QA environment",
+            Self::AcceptReport => "accept the report",
+            Self::StartAgent => "start the agent",
+            Self::Answer => "answer the coordinator",
+            Self::Close => "close the item",
+        })
+    }
 }
 
 /// Payload of `Op::StartBlocked` (wait-permission D15). Same JSON as the fields of the variant.

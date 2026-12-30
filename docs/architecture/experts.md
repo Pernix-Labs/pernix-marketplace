@@ -85,7 +85,7 @@ A global expert is one expert for all projects on this computer. It is an `exper
 - **rev**: a global `started` line carries `rev`, the id of the expert's last add or edit event. `ConsultPost::Started` requires it for a global expert and answers 400 without it. The global history keeps every event, so `rev` finds the expert after a rename, edit or removal.
 - **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
 - **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
-- **Protocol**: `PROTOCOL` 15 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
+- **Protocol**: `PROTOCOL` 16 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
 
 ## Assigned experts
 

@@ -608,7 +608,7 @@ fn generated_types_additive() {
     // p119 P1 appends `needsQa?` and `spike?` after it, it_59e90fcbf6 `roleAgents?`.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, waits?: Array<AgentWait>, "
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, waits?: Array<AgentWait>, standing?: Standing, "
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -691,6 +691,10 @@ fn generated_types_additive() {
     ] {
         assert!(new.contains_key(name), "{name} missing");
     }
+    // quiet-items C6: `standing?` of a card and an item, and its two new types.
+    for name in ["Standing.ts", "StandingWait.ts"] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
     // pause-agents: the six new files of the project pause types.
     for name in [
         "AgentSeen.ts",
@@ -721,13 +725,16 @@ fn generated_types_additive() {
         // p119 P1 appends the QA declaration and Spike members after them; wait-permission D15 the start-blocked op.
         (
             "Op.ts",
-            r#" | { "pr-closed": boolean } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch?: string, reason: string, kind: WaitKind, terminal: string, } };"#,
+            r#" | { "pr-closed": boolean } | { "doc-outdated": { doc: DocKind, by: DocKind, asked: boolean, } } | { "doc-decided": { doc: DocKind, fits: boolean, reason: string, } } | { "nudge": Nudge } | { "waits": { what: string, until: Millis, again: boolean, } } | { "wait-ended": { why: "later-turn" | "new-coordinator", } } | { "expert-assigned": { expert: string, name: string, part: ItemPart, required?: boolean, } } | { "expert-changed": { from: string, fromName: string, expert: string, name: string, part: ItemPart, required?: boolean, wasRequired?: boolean, } } | { "expert-unassigned": { expert: string, name: string, } } | { "doc-approved-without": { doc: DocKind, experts: Array<MissingExpert>, } } | { "start-blocked": { role: WaitRole, agent: string, dispatch?: string, reason: string, kind: WaitKind, terminal: string, } };"#,
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | "wait-for-nothing" | "wait-time-passed" | { "wait-too-long": { latest: Millis, } } | { "wait-not-active": { status: Status, } } | { "no-doc-decision": { doc: DocKind, } };"#,
         ),
-        ("Action.ts", r#" | "record-closed";"#),
+        (
+            "Action.ts",
+            r#" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end";"#,
+        ),
         ("Pre.ts", r#" | "pr-not-linked";"#),
         (
             "PreFailure.ts",
@@ -735,15 +742,15 @@ fn generated_types_additive() {
         ),
         (
             "FlagReason.ts",
-            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled" | "agent-unreachable" | { "expert-waiting": string };"#,
+            r#" | "dag-cap" | "pr-conflict" | "merge-refused" | "spike-review" | "ci-auth" | "ci-stalled" | "agent-unreachable" | { "expert-waiting": string } | { "agent-stopped": { woken?: Millis, } } | "no-agent" | "asked" | "close";"#,
         ),
         (
             "EventKind.ts",
-            r#" | "dag" | "consultation" | "item-experts" | "start-blocked" | "wait" | "item-waits";"#,
+            r#" | "dag" | "consultation" | "item-experts" | "start-blocked" | "wait" | "item-waits" | "nudge";"#,
         ),
         (
             "CmdTag.ts",
-            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "record-closed";"#,
+            r#" | "dag" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end";"#,
         ),
     ] {
         let lines = new.get(name).unwrap_or_else(|| panic!("{name} missing"));
@@ -768,13 +775,14 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | "wait-for-nothing" | "wait-time-passed" | { "wait-too-long": { latest: Millis, } } | { "wait-not-active": { status: Status, } } | { "no-doc-decision": { doc: DocKind, } }"#,
             &[
                 r#"import type { AiHelpRefusal } from "./AiHelpRefusal";"#,
                 r#"import type { ConsultRefusal } from "./ConsultRefusal";"#,
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,
                 r#"import type { MessageRefusal } from "./MessageRefusal";"#,
+                r#"import type { Millis } from "./Millis";"#,
                 r#"import type { OwnModelRefusal } from "./OwnModelRefusal";"#,
             ][..],
         ),
@@ -789,7 +797,7 @@ fn refusal_unions_unchanged() {
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end""#,
             &[],
         ),
     ] {
@@ -853,7 +861,7 @@ fn dag_command_override_only() {
 /**
  * The human's words; needed to change a human-set priority (R2.3).
  */
-quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, };"#
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, } | { "kind": "wait", what: string, until: Millis, } | { "kind": "record-nudge" } & Nudge | { "kind": "record-wait-end", why: "later-turn" | "new-coordinator", } | { "kind": "decide-doc", doc: DocKind, fits: boolean, reason: string, };"#
         ),
         "{kind}"
     );

@@ -26,9 +26,13 @@ pub fn parse_since(v: &str) -> Option<(u64, u64)> {
     Some((u64::from_str_radix(boot, 16).ok()?, pos.parse().ok()?))
 }
 
-/// UI streams are always `Human`: draft frames of agents go to none (design "SSE frame").
+/// UI streams are always `Human`: draft frames of agents go to none (design "SSE frame"). A
+/// message to one agent stands in the item's History, so an open page gets it too.
 pub fn for_ui(a: Audience) -> bool {
-    matches!(a, Audience::All | Audience::Author(ActorKey::Human))
+    matches!(
+        a,
+        Audience::All | Audience::Only(_) | Audience::Author(ActorKey::Human)
+    )
 }
 
 /// `replay` frames first (or `resync` when `None`), then live frames for a `Human` UI stream.
@@ -155,6 +159,8 @@ impl<G: Unpin> HttpBody for Stream<G> {
 mod tests {
     use http_body_util::BodyExt as _;
 
+    use pernix_engine::events::To;
+
     use super::*;
 
     fn ev(pos: u64, audience: Audience) -> Ev {
@@ -188,8 +194,13 @@ mod tests {
             .unwrap();
         tx.send(ev(2, Audience::Author(ActorKey::Human))).unwrap();
         tx.send(ev(3, Audience::All)).unwrap();
-        assert_eq!(next(&mut b).await, "id: 0-2\n\n");
-        assert_eq!(next(&mut b).await, "id: 0-3\n\n");
+        // A message of Pernix to one agent (quiet-items C3).
+        tx.send(ev(4, Audience::Only(To::Coordinator(agent))))
+            .unwrap();
+        tx.send(ev(5, Audience::Only(To::Foreman))).unwrap();
+        for n in 2..=5 {
+            assert_eq!(next(&mut b).await, format!("id: 0-{n}\n\n"));
+        }
     }
 
     #[tokio::test]

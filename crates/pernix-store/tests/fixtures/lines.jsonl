@@ -96,3 +96,8 @@
 {"k":"k8","fp":"00000000000000ff","at":"2026-12-18T09:03:00.000Z","a":"human","op":"size","from":"small","to":"large"}
 {"k":"k9","fp":"00000000000000ff","at":"2026-12-18T09:04:00.000Z","a":"human","op":"category","from":"bug","to":"chore"}
 {"k":"k10","fp":"00000000000000ff","at":"2026-12-18T09:05:00.000Z","a":"system","op":"pr-closed","closed":true}
+{"k":"k11","fp":"000000000000000b","at":"2026-12-18T09:06:00.000Z","a":"system","op":"doc-outdated","doc":"design","by":"requirements","asked":true}
+{"k":"k12","fp":"000000000000000c","at":"2026-12-18T09:07:00.000Z","a":"human","op":"doc-decided","doc":"design","fits":false,"reason":"the design changes"}
+{"k":"k13","fp":"000000000000000d","at":"2026-12-18T09:08:00.000Z","a":"system","op":"nudge","to":"coordinator","why":"quiet","step":"write-design"}
+{"k":"k14","fp":"000000000000000e","at":"2026-12-18T09:09:00.000Z","a":"human","op":"waits","what":"load test","until":"2026-12-18T11:09:00.000Z","again":false}
+{"k":"k15","fp":"000000000000000f","at":"2026-12-18T09:10:00.000Z","a":"system","op":"wait-ended","why":"later-turn"}

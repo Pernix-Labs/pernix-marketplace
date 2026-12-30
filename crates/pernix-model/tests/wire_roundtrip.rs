@@ -154,6 +154,7 @@ fn item_view<'a>(
         size: None,
         category: None,
         waits: None,
+        standing: None,
         missing_experts: None,
         id: item(),
         ty: ItemType::Spec,
@@ -535,6 +536,7 @@ fn item_board_events() {
             }),
             changes_on: None,
             cases: None,
+            outdated: None,
         },
         DocState::default(),
         DocState {
@@ -651,8 +653,29 @@ fn item_board_events() {
             effort: Effort::parse("high"),
         }),
         wait: None,
+        standing: None,
     };
-    assert!(serde_json::to_value(&entry).unwrap().get("wait").is_none());
+    let json = serde_json::to_value(&entry).unwrap();
+    assert!(json.get("wait").is_none() && json.get("standing").is_none());
+    let entry = BoardEntry {
+        standing: Some(Standing {
+            quiet_since: Some(Millis(3)),
+            wait: Some(StandingWait {
+                until: Millis(4),
+                what: TRICKY.into(),
+            }),
+            foreman_late: Some(true),
+            red: Some(Flag {
+                kind: FlagKind::Attention,
+                reason: FlagReason::AgentStopped {
+                    woken: Some(Millis(5)),
+                },
+                raised_at: Millis(6),
+            }),
+            decisions: Some(vec![DocKind::Design]),
+        }),
+        ..entry
+    };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
         Board,
@@ -664,6 +687,7 @@ fn item_board_events() {
                     size: None,
                     category: None,
                     moves: Some(moves),
+                    standing: Some(Standing::default()),
                     start_agent: Some(StartAgent {
                         state: StartAgentState::Missing,
                         agent: None,
@@ -2132,6 +2156,7 @@ fn project_store_old_bodies_decode() {
         approval: None,
         changes_on: None,
         cases: None,
+        outdated: None,
     });
     let item = serde_json::to_value(item_view(&op, &err, &docs, &cases)).unwrap();
     assert!(item["assignments"][0].get("pushedAt").is_none(), "{item}");
@@ -2661,6 +2686,16 @@ fn types_spike_qa_wire() {
     roundtrip!(FlagReason, FlagReason::CiAuth);
     roundtrip!(FlagReason, FlagReason::CiStalled);
     roundtrip!(FlagReason, FlagReason::AgentUnreachable);
+    for woken in [None, Some(Millis(5))] {
+        roundtrip!(FlagReason, FlagReason::AgentStopped { woken });
+    }
+    let nudge = Nudge {
+        to: NudgeTo::Foreman,
+        why: NudgeWhy::Late,
+        step: OpenStep::ApproveDoc(DocKind::Design),
+    };
+    roundtrip!(Op, Op::Nudge(nudge));
+    roundtrip!(CommandKind, CommandKind::RecordNudge(nudge));
     for (p, f) in [
         (Pre::QaDeclared, PreFailure::QaUndeclared),
         (Pre::SpikeReport, PreFailure::SpikeReportMissing),

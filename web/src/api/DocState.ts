@@ -2,6 +2,7 @@
 import type { Approval } from "./Approval";
 import type { DocGate } from "./DocGate";
 import type { Millis } from "./Millis";
+import type { Outdated } from "./Outdated";
 
 /**
  * One doc's gate, current version and approval.
@@ -10,4 +11,8 @@ export type DocState = { gate: DocGate, current: string | null, submittedAt: Mil
 /**
  * Case ids of `current`, test-cases slot only.
  */
-cases?: Array<string>, };
+cases?: Array<string>, 
+/**
+ * Approved doc whose earlier doc changed: one decision is open (R7.2). Left out when none.
+ */
+outdated?: Outdated, };

@@ -25,6 +25,16 @@ impl DocKind {
         Self::TestCases,
         Self::Tasks,
     ];
+
+    /// The name the CLI takes and prints (`pernix doc decide <id> <doc>`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Requirements => "requirements",
+            Self::Design => "design",
+            Self::TestCases => "test-cases",
+            Self::Tasks => "tasks",
+        }
+    }
 }
 
 /// `u8` bitset of docs (Auto Approve set).
@@ -96,6 +106,19 @@ pub struct DocState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub cases: Option<Box<[Box<str>]>>,
+    /// Approved doc whose earlier doc changed: one decision is open (R7.2). Left out when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub outdated: Option<Outdated>,
+}
+
+/// The earlier doc that changed after this doc was approved, and when (R7.2, R7.10).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outdated {
+    pub by: DocKind,
+    pub at: Millis,
 }
 
 /// Hash-bound approval record (R8.8).

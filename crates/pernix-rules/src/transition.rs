@@ -353,6 +353,14 @@ pub fn check_move<B: Board>(
         },
     )?;
     actor_allowed(row, item, by.roles, Action::Move(a.to), a.quote.is_some())?;
+    // R7.6: an open doc decision holds the item back from its next working status; the human and
+    // a move with his quote are never held.
+    if crate::docs::starts_work(item.status, a.to)
+        && !by.roles.contains(Role::H)
+        && a.quote.is_none()
+    {
+        crate::docs::check_decisions(item, None)?;
+    }
     if let Some(r) = &a.reason {
         check_reason(r)?;
     }
@@ -548,6 +556,7 @@ pub fn commit_start(item: &mut Item, plan: StartPlan, a: StartArgs, st: &Stamp) 
                 last_pushed: None,
                 pause: None,
                 worktree_fate: None,
+                machine: None,
             });
             st.push(item, Op::AssignmentStarted { index });
             crate::role_agent::push_once(item, s.once, st);

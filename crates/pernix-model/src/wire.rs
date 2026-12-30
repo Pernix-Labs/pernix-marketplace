@@ -12,10 +12,10 @@ use crate::assignment::{AssignmentEnd, Pause, WorktreeFate};
 use crate::attachment::{AttachmentKind, MediaType, Origin};
 use crate::command::{CommandKind, NewAttachment};
 use crate::dag::{Coord, DagVerdict, IssueLevel, Pick, TaskIssue, VerifyMode};
-use crate::docs::{DocGate, DocSet, DocState};
+use crate::docs::{DocGate, DocKind, DocSet, DocState};
 use crate::error::{Field, RuleError};
 use crate::expert_assign::MissingExperts;
-use crate::flag::{FlagReason, FlagSet};
+use crate::flag::{Flag, FlagReason, FlagSet};
 use crate::history::{Channel, Op};
 use crate::id::{
     AttachmentId, ItemId, MessageId, NoteId, PostId, ProjectEventId, SubmissionId, ThreadId,
@@ -777,10 +777,14 @@ pub enum CmdTag {
     EditSize,
     EditCategory,
     RecordClosed,
+    DecideDoc,
+    Wait,
+    RecordNudge,
+    RecordWaitEnd,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::RecordClosed as usize + 1;
+    pub const COUNT: usize = Self::RecordWaitEnd as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -842,6 +846,10 @@ impl CmdTag {
         Self::EditSize,
         Self::EditCategory,
         Self::RecordClosed,
+        Self::DecideDoc,
+        Self::Wait,
+        Self::RecordNudge,
+        Self::RecordWaitEnd,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -867,6 +875,10 @@ impl CmdTag {
             K::UploadDoc { .. } => Self::UploadDoc,
             K::SubmitDoc { .. } => Self::SubmitDoc,
             K::ApproveDoc { .. } => Self::ApproveDoc,
+            K::DecideDoc { .. } => Self::DecideDoc,
+            K::Wait { .. } => Self::Wait,
+            K::RecordNudge(_) => Self::RecordNudge,
+            K::RecordWaitEnd { .. } => Self::RecordWaitEnd,
             K::AddNote { .. } => Self::AddNote,
             K::EditNote { .. } => Self::EditNote,
             K::DeleteNote { .. } => Self::DeleteNote,
@@ -1074,6 +1086,46 @@ pub struct BoardEntry<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub wait: Option<AgentWait>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub standing: Option<Standing>,
+}
+
+/// Who has to act while nobody works on an item (quiet-items C6). Absent when there is nothing to
+/// show, and on a computer that did not start the item's agent (R12.6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Standing {
+    /// Nobody works since then, not red yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub quiet_since: Option<Millis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub wait: Option<StandingWait>,
+    /// True: a foreman step is open for 30 minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub foreman_late: Option<bool>,
+    /// `agent-stopped` or `no-agent`, also when another red reason holds the one place (R10.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub red: Option<Flag>,
+    /// Approved docs that wait for a decision (R7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub decisions: Option<Vec<DocKind>>,
+}
+
+/// The coordinator's running wait (quiet-items R5).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandingWait {
+    pub until: Millis,
+    /// `foreman`, or the agent's own words.
+    pub what: Box<str>,
 }
 
 /// The agent a board card shows for its item: the next start's entry, or the agent that
@@ -1208,6 +1260,9 @@ pub struct ItemView<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub waits: Option<Vec<AgentWait>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub standing: Option<Standing>,
     /// Docs that wait for approval while a required expert has no answer (required-consult D4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
@@ -2384,6 +2439,8 @@ pub enum EventKind {
     Wait,
     /// The item's agent waits changed (wait-permission R1.1, R3.1): UI streams only, not history.
     ItemWaits,
+    /// Pernix woke an agent, or a wait was recorded or ended (quiet-items C3).
+    Nudge,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -3685,7 +3742,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 58);
+        assert_eq!(CmdTag::COUNT, 62);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

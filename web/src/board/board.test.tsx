@@ -54,6 +54,19 @@ const flag = (kind: Flag["kind"], minsAgo: number): Flag => ({
 });
 const card = (e: BoardEntry) =>
   renderToString(<Card entry={e} sig={JSON.stringify(e)} now={NOW} />);
+const chipsOf = (h: string) =>
+  h
+    .split('<span class="px-flag px-flag--')
+    .slice(1)
+    .map((c) => {
+      const [, look, body] = /^(\S+)">(.*?)(?:<button|<\/span><\/span>)/.exec(c) ?? [];
+      const tip = /class="px-info" data-tip="([^"]*)"/.exec(c)?.[1];
+      const text = body
+        .replace(/<[^>]*>/g, " ")
+        .trim()
+        .replace(/\s+/g, " ");
+      return `${look}: ${text}${tip ? ` (${tip})` : ""}`;
+    });
 const agentOf = (agent: string, model: string) =>
   ({ agent: { handle: "h", agent, model } }) as const;
 
@@ -344,6 +357,85 @@ describe("Card", () => {
     expect(c.shouldComponentUpdate({ entry: e, sig: "a", now: 1 })).toBe(false);
     expect(c.shouldComponentUpdate({ entry: e, sig: "b", now: 1 })).toBe(true);
     expect(c.shouldComponentUpdate({ entry: e, sig: "a", now: 2 })).toBe(true);
+  });
+});
+
+describe("who has to act (quiet-items R10)", () => {
+  const at = (minsAgo: number) => NOW - minsAgo * 60_000;
+  const UNTIL = new Date(2026, 11, 29, 15, 0).getTime();
+  const WOKEN = new Date(2026, 11, 29, 14, 0).getTime();
+  const red = (reason: Flag["reason"], minsAgo: number): Flag => ({
+    kind: "attention",
+    reason,
+    raisedAt: at(minsAgo),
+  });
+  const stopped = red({ "agent-stopped": { woken: WOKEN } }, 35);
+  const never = red({ "agent-stopped": {} }, 35);
+  const none = red("no-agent", 480);
+  const conflict = red("pr-conflict", 60);
+  const step = flag("waiting-foreman", 42);
+  type Row = [string, Partial<BoardEntry>, string[], string];
+  test.each<Row>([
+    ["quiet for 4 minutes", { standing: { quietSince: at(4) } }, [], "Title"],
+    ["quiet for 5", { standing: { quietSince: at(5) } }, ["quiet: Inactive for 5m"], "for 5m"],
+    [
+      "blocked, but work can go on",
+      { flags: [flag("blocked", 180)], standing: { quietSince: at(20) } },
+      ["blocked: Blocked 3h", "quiet: Inactive for 20m"],
+      "Blocked 3h, Inactive for 20m",
+    ],
+    [
+      "a wait: its reason starts with a capital",
+      { standing: { quietSince: at(20), wait: { until: UNTIL, what: "load test <b>" } } },
+      ["quiet: Waits until 15:00 (Load test &lt;b>)"],
+      "Waits until 15:00, Load test <b>",
+    ],
+    [
+      "a wait for the foreman has no chip of its own",
+      { flags: [step], standing: { wait: { until: UNTIL, what: "foreman" } } },
+      ["waiting-foreman: Waiting on foreman 42m"],
+      "Waiting on foreman 42m",
+    ],
+    [
+      "a late foreman beside another red reason",
+      { flags: [step, flag("attention", 50)], standing: { foremanLate: true } },
+      ["attention: Needs attention 50m", "attention: Waiting on foreman 42m"],
+      "Needs attention 50m, Waiting on foreman 42m",
+    ],
+    [
+      "stopped after a wake-up",
+      { flags: [stopped], standing: { red: stopped } },
+      ["attention: Agent stopped 35m (Woken at 14:00, without a result.)"],
+      "Agent stopped 35m, Woken at 14:00, without a result.",
+    ],
+    [
+      "stopped, never woken",
+      { agent: "codex", flags: [never], standing: { red: never } },
+      ["attention: Agent stopped 35m (Never woken: Pernix can't wake Codex.)"],
+      "Agent stopped 35m, Never woken: Pernix can't wake Codex.",
+    ],
+    [
+      "no agent",
+      { flags: [none], standing: { red: none } },
+      ["attention: No agent 8h"],
+      "No agent 8h",
+    ],
+    [
+      "an older red reason keeps the one place",
+      { flags: [flag("attention", 50)], standing: { red: stopped } },
+      ["attention: Needs attention 50m"],
+      "Needs attention 50m",
+    ],
+    [
+      "a grey reason gives way to the red one",
+      { liveness: "idle", flags: [conflict], standing: { red: stopped } },
+      ["attention: Agent stopped 35m (Woken at 14:00, without a result.)"],
+      "Agent stopped 35m",
+    ],
+  ])("%s", (_, o, chips, spoken) => {
+    const e = entry("it_0000000001", o);
+    expect(chipsOf(card(e))).toEqual(chips);
+    expect(cardName(e, NOW)).toContain(spoken);
   });
 });
 
