@@ -291,3 +291,351 @@ mod tests {
         assert_eq!(b.step(), FIRST);
     }
 }
+
+/// Nobody works on an item (quiet-items C2): the lane itself checks it, on the real way from an
+/// Orca change. tokio's paused clock is the injected clock: no real time passes.
+#[cfg(test)]
+mod quiet_tests {
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::sync::{OnceLock, RwLock};
+
+    use pernix_engine::core::RepoState;
+    use pernix_engine::meter::{MIN_GAP_MS, Meter};
+    use pernix_engine::orca::{Published, Shared};
+    use pernix_engine::roots::Root;
+    use pernix_engine::verify::TermIndex;
+    use pernix_engine::watch::{CHANNEL, KeyRef, SLICE, WatchArgs};
+    use pernix_engine::{Config, DataDir, Entropy};
+    use pernix_model::text::{
+        parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_project_key,
+        parse_repo_key, parse_task_id,
+    };
+    use pernix_model::wire::{EventIdent, WatchAck};
+    use pernix_model::{
+        Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
+        ItemType, StartArgs, StartAssignee, Status,
+    };
+    use pernix_orca::{Agent, OrcaState, Path as ReadPath, Sections, Snapshot, Terminal};
+    use tokio::sync::Notify;
+    use tokio::time::Instant;
+
+    use super::*;
+    use crate::store_testutil::Scratch;
+
+    const T0: i64 = 100_000_000;
+    const SEC: i64 = 1_000;
+    const MIN: i64 = 60 * SEC;
+    /// Soon after the start: a longer silence changes the heartbeat flag, which wakes the lane.
+    const STOP: i64 = T0 + MIN;
+    const A: &str = "term_00000000-0000-4000-8000-00000000000a";
+
+    /// tokio's clock as wall time; counts its readers, the lane is one on every turn.
+    struct Virtual(Instant, AtomicUsize);
+    impl Clock for Virtual {
+        fn now(&self) -> Millis {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            Millis(T0 + i64::try_from(self.0.elapsed().as_millis()).unwrap())
+        }
+        fn mono_ms(&self) -> u64 {
+            1
+        }
+    }
+
+    #[derive(Default)]
+    struct Counter(AtomicU64);
+    impl Entropy for Counter {
+        fn fill(&self, buf: &mut [u8]) {
+            for chunk in buf.chunks_mut(5) {
+                let n = self.0.fetch_add(1, Ordering::Relaxed).to_le_bytes();
+                chunk.copy_from_slice(&[n[0], n[1], n[2], n[3], 0x5b][..chunk.len()]);
+            }
+        }
+    }
+
+    struct NoGitHub;
+    impl pernix_engine::ci::port::GitHub for NoGitHub {
+        fn round(
+            &self,
+            _login: &str,
+            _body: &[u8],
+            _cancel: &AtomicBool,
+        ) -> Result<Vec<u8>, pernix_engine::ci::port::Fail> {
+            Err(pernix_engine::ci::port::Fail::Offline)
+        }
+    }
+
+    fn coordinator() -> AgentActor {
+        AgentActor {
+            handle: parse_handle(A).unwrap(),
+            agent: parse_agent_name("claude").unwrap(),
+            model: None,
+            foreman: false,
+        }
+    }
+
+    /// A core with one In Progress task whose coordinator runs on terminal `A`.
+    fn world(s: &Scratch, clock: Arc<dyn Clock>) -> (Core, ItemId) {
+        let data = s.root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let mut cfg = Config {
+            data: DataDir(data),
+            cap: 2,
+            git: Default::default(),
+            orca: Default::default(),
+            orca_install_dir: None,
+            clock,
+            entropy: Arc::new(Counter::default()),
+            github: Arc::new(NoGitHub),
+        };
+        (cfg.git.clear, cfg.git.set) = s.env();
+        let root = Root {
+            orca_id: "pernix".into(),
+            name: "".into(),
+            path: s.repo("r"),
+            folder: false,
+            remote: None,
+        };
+        let mut c = Core::open(cfg, &[root], 7);
+        if c.slots()[0].state == RepoState::NeedsLogin {
+            c.bind_login("pernix", "alice", None).unwrap();
+        }
+        let item = CreateItem {
+            priority: None,
+            size: None,
+            category: None,
+            ty: ItemType::Task,
+            needs_qa: Some(true),
+            status: Status::Planned,
+            title: "it".into(),
+            description: "Body".into(),
+            project: parse_project_key("proj").unwrap(),
+            repo: parse_repo_key("pernix").unwrap(),
+            agent: parse_agent_name("claude").ok(),
+            model: None,
+            effort: None,
+            auto_approve: None,
+            auto_merge: None,
+            relates_to: Box::new([]),
+            quote: None,
+            deps: None,
+            skips: None,
+            skips_reason: None,
+        };
+        let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+        let (by, ch) = (&Actor::Human, Channel::Ui);
+        let key = parse_idem_key("new").unwrap();
+        let id = c
+            .create(item, key, by, ch, &mut render, &mut Vec::new())
+            .unwrap();
+        let start = Command {
+            key: parse_idem_key("st").unwrap(),
+            kind: CommandKind::Start(StartArgs {
+                assignee: StartAssignee::Agent(AssignmentStart {
+                    dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+                    task: parse_task_id("task_000000000001").unwrap(),
+                    worktree: "/tmp/wt".into(),
+                    actor: coordinator(),
+                    once: None,
+                }),
+                capacity_override: None,
+                quote: None,
+            }),
+        };
+        c.command(id, start, by, ch, &mut render, &mut Vec::new())
+            .unwrap();
+        (c, id)
+    }
+
+    /// The coordinator read the news of his start: with unread news his `done` wakes the lane.
+    fn drain(c: &mut Core, p: &Published) {
+        let who = Actor::Agent(coordinator());
+        let k = KeyRef {
+            actor: &who,
+            pane: Some("pane"),
+            pty: Some("pty"),
+            wt: Some("wt1"),
+        };
+        let a = WatchArgs {
+            drain: true,
+            ..WatchArgs::default()
+        };
+        let (tx, _rx) = tokio::sync::mpsc::channel(CHANNEL);
+        let armed = c.watch_arm_begin(k, &a, &p.snap, &p.terms, tx);
+        let sid = armed.unwrap().sid;
+        while c.watch_arm_slice(sid, SLICE) {}
+        let frames = c.watch_arm_finish(sid);
+        let events = frames.iter().filter_map(|f| {
+            let f = std::str::from_utf8(f).unwrap();
+            let data = f.lines().find_map(|l| l.strip_prefix("data: "))?;
+            let v: serde_json::Value = serde_json::from_str(data).unwrap();
+            let id = f.contains("event: ev\n").then(|| &v["id"])?;
+            Some(EventIdent {
+                item: ItemId::parse(id["item"].as_str()?).unwrap(),
+                key: parse_idem_key(id["key"].as_str()?).unwrap(),
+                group: u16::try_from(id["group"].as_u64()?).unwrap(),
+            })
+        });
+        let ack = WatchAck {
+            watch: sid,
+            events: events.collect(),
+            caught_up: true,
+        };
+        c.watch_ack(k, &ack, Millis(T0)).unwrap();
+        assert_eq!(c.watch().bell_due(), None, "nothing unread");
+    }
+
+    /// What Orca shows: the coordinator's terminal with its last output, and its agent row if any.
+    fn shows(out: i64, state: Option<(&str, i64)>) -> Published {
+        let mut snap = Snapshot::empty();
+        snap.terminals.rows = Arc::from(vec![Terminal {
+            handle: A.into(),
+            tab_id: "tab".into(),
+            leaf_id: "leaf".into(),
+            pane_key: "pane".into(),
+            pty_id: Some("pty".into()),
+            recorded_pane_key: None,
+            worktree_id: "wt1".into(),
+            agent_identity: None,
+            connected: true,
+            writable: true,
+            orphaned: false,
+            last_output_at: Some(out),
+            incarnation: None,
+        }]);
+        let agents = state.map(|(state, at)| Agent {
+            worktree_id: "wt1".into(),
+            pane_key: "pane".into(),
+            parent_pane_key: None,
+            state: state.into(),
+            agent_type: Some("claude".into()),
+            blocked: None,
+            blocked_source: None,
+            address: None,
+            state_started_at: Some(at),
+            last_assistant_message: None,
+            program_kind: None,
+            program_message: None,
+            wait_source: None,
+            wait_reason: None,
+            wait_since: None,
+        });
+        snap.agents.rows = agents.into_iter().collect();
+        let (t, r, w) = (&snap.terminals.rows, &snap.runs.rows, &snap.workers.rows);
+        let terms = Arc::new(TermIndex::build(t, r, w));
+        const ORDER: [Sections; 9] = [
+            Sections::STATUS,
+            Sections::TERMINALS,
+            Sections::INBOX,
+            Sections::WORKTREES,
+            Sections::AGENTS,
+            Sections::WORKERS,
+            Sections::RUNS,
+            Sections::REPOS,
+            Sections::PROJECTS,
+        ];
+        Published {
+            snap: Arc::new(snap),
+            state: OrcaState::Connected {
+                app_version: "1.4.278".into(),
+                runtime_id: "rt".into(),
+                protocol: Some(1),
+                unread_hosts: 0,
+                last_read: 1,
+            },
+            paths: std::array::from_fn(|i| (ORDER[i], ReadPath::Socket)),
+            fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(1))),
+            terms,
+            at: 1,
+            endpoint: None,
+        }
+    }
+
+    /// The lane and the Orca task run as in pernixd. At `STOP` `change` happens; then nothing:
+    /// no command, no drain, no other wake. Returns when Pernix woke the coordinator.
+    async fn woken(first: Published, change: impl FnOnce(&Shared)) -> Vec<i64> {
+        let s = Scratch::new();
+        let clock = Arc::new(Virtual(Instant::now(), AtomicUsize::new(0)));
+        let (mut core, id) = world(&s, Arc::clone(&clock) as Arc<dyn Clock>);
+        drain(&mut core, &first);
+        let core = Arc::new(Mutex::new(core));
+        let shared = Arc::new(Shared {
+            cur: RwLock::new(Arc::new(first)),
+            watched: AtomicBool::new(false),
+            read_now: AtomicBool::new(false),
+            thread: std::thread::current(),
+            orca_changed: Notify::new(),
+            meter: Mutex::new(Meter::new(MIN_GAP_MS).view()),
+            scans: OnceLock::new(),
+            consults_open: OnceLock::new(),
+        });
+        let task = crate::watch::orca_changes(Arc::clone(&core), Arc::clone(&shared));
+        let orca = tokio::spawn(task);
+        let ring = |_: &Ring, _: &[&str]| Outcome::Accepted;
+        let lane = tokio::spawn(lane(
+            Arc::clone(&core),
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            ring,
+        ));
+        let until = |t: i64| Duration::from_millis(u64::try_from(t - T0).unwrap());
+        tokio::time::sleep_until(clock.0 + until(STOP)).await;
+        change(&shared);
+        tokio::time::sleep_until(clock.0 + until(STOP + 17 * MIN)).await;
+        // Two readings a turn, a turn or two a check, a check every 30 s: no busy loop.
+        let turns = clock.1.load(Ordering::Relaxed);
+        assert!(turns < 600, "the lane spins: {turns}");
+        orca.abort();
+        lane.abort();
+        let mut out = Vec::new();
+        let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+        let mut c = core.lock().unwrap();
+        c.item(id, &Actor::Human, Channel::Ui, &mut render, &mut out)
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let h = v["history"].as_array().unwrap().iter();
+        h.filter(|e| e["op"]["nudge"]["why"] == "quiet")
+            .map(|e| e["at"].as_i64().unwrap() - STOP)
+            .collect()
+    }
+
+    fn publish(p: Published) -> impl FnOnce(&Shared) {
+        move |s| {
+            *s.cur.write().unwrap() = Arc::new(p);
+            s.orca_changed.notify_one();
+        }
+    }
+
+    /// One wake-up, at `due` after `STOP` or at the next check.
+    fn one_at(got: &[i64], due: i64) {
+        assert!(
+            matches!(got, [at] if (due..=due + 31 * SEC).contains(at)),
+            "woken at {got:?} ms after the stop, expected once at {due}"
+        );
+    }
+
+    /// The standstill of 2026-12-29: the coordinator is done and nothing else happens.
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_alone_starts_the_checks() {
+        let done = shows(STOP, Some(("done", STOP)));
+        let got = woken(shows(T0, Some(("working", T0))), publish(done)).await;
+        one_at(&got, 15 * MIN);
+    }
+
+    /// His agent row goes: he counts as working until 60 s after his last output, then he stopped.
+    /// Orca publishes nothing at that time.
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_agent_row_starts_the_checks() {
+        let gone = shows(STOP - 10 * SEC, None);
+        let got = woken(shows(T0, Some(("working", T0))), publish(gone)).await;
+        one_at(&got, 50 * SEC + 15 * MIN);
+    }
+
+    /// Orca reads its last section and it is empty, as before: `orca::step` publishes nothing.
+    #[tokio::test(start_paused = true)]
+    async fn orca_readable_again_starts_the_checks() {
+        let p = shows(T0, None);
+        let fresh = Arc::clone(&p.fresh);
+        fresh[4].store(u64::MAX, Ordering::Relaxed); // never read
+        let got = woken(p, |_| fresh[4].store(1, Ordering::Relaxed)).await;
+        one_at(&got, 15 * MIN);
+    }
+}

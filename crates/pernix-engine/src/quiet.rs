@@ -3,11 +3,13 @@
 //! Memory only (R3.7). `Core` runs the rule: `Core::judge`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use pernix_model::{AgentName, ItemId, Millis};
 use pernix_orca::Agent;
 use pernix_orca::snapshot::Sections;
 use pernix_rules::quiet::{Judged, Standing, Step, TICK, Timers, Turn};
+use tokio::sync::Notify;
 
 use crate::consult::Consults;
 use crate::liveness::{LiveTracker, Open, WORKING_MS};
@@ -147,6 +149,8 @@ struct Tracked {
     standing: Standing,
     /// The agents of the last check; None while Orca could not be read.
     agents: Option<Agents>,
+    /// When they stop without an Orca change, as of the last check.
+    until: Option<Millis>,
     /// The first check with a readable Orca is over (R3.7).
     seen: bool,
     next: Option<Millis>,
@@ -155,26 +159,39 @@ struct Tracked {
 /// The checked items and the ones to check.
 #[derive(Debug, Default)]
 pub struct Quiet {
+    /// Wakes the bell lane, which runs the checks. Only [`Quiet::mark`] makes an item due before
+    /// the time the lane sleeps to: every other next check is set by a check that was due itself,
+    /// and the lane reads [`Quiet::due`] again after it.
+    wake: Arc<Notify>,
     items: HashMap<ItemId, Tracked>,
     /// Items that changed since their last check, and when.
     dirty: Vec<(ItemId, Millis)>,
 }
 
 impl Quiet {
-    /// `id` changed: check it at the next chance.
+    /// The handle the bell lane listens to.
+    pub fn wakes(&mut self, lane: Arc<Notify>) {
+        self.wake = lane;
+    }
+
+    /// `id` changed: check it at the next chance, by the bell lane if nothing does before.
     pub fn mark(&mut self, id: ItemId, now: Millis) {
         if !self.dirty.iter().any(|d| d.0 == id) {
             self.dirty.push((id, now));
         }
+        self.wake.notify_one();
     }
 
     pub fn tracks(&self, id: ItemId) -> bool {
         self.items.contains_key(&id)
     }
 
-    /// Whether the last check of `id` saw exactly `agents`.
-    pub fn saw(&self, id: ItemId, agents: Option<Agents>) -> bool {
-        self.items.get(&id).is_some_and(|t| t.agents == agents)
+    /// Whether the last check of `id` saw exactly these agents, none of which stops earlier now.
+    pub fn saw(&self, id: ItemId, seen: Option<(Agents, Option<Millis>)>) -> bool {
+        let (agents, until) = seen.map_or((None, None), |(a, u)| (Some(a), u));
+        self.items.get(&id).is_some_and(|t| {
+            t.agents == agents && until.is_none_or(|u| t.until.is_some_and(|x| x <= u))
+        })
     }
 
     /// When the next check is due. None: nothing to check, the lane sleeps.
@@ -198,9 +215,10 @@ impl Quiet {
     }
 
     /// `id` belongs to another computer: nothing runs and nothing shows (R12.2).
-    pub fn away(&mut self, id: ItemId, agents: Option<Agents>) {
+    pub fn away(&mut self, id: ItemId, agents: Option<Agents>, until: Option<Millis>) {
         let t = Tracked {
             agents,
+            until,
             ..Tracked::default()
         };
         self.items.insert(id, t);
@@ -227,7 +245,8 @@ impl Quiet {
         now: Millis,
     ) -> bool {
         // A line that is refused is tried again after one tick.
-        let again = j.line.is_some().then(|| tick(now));
+        // Orca unreadable: its first read of a section that is still empty is no Orca change.
+        let again = (j.line.is_some() || agents.is_none()).then(|| tick(now));
         let next = j.next.into_iter().chain(until).chain(again).min();
         let t = self.items.entry(id).or_default();
         let shown =
@@ -237,6 +256,7 @@ impl Quiet {
             timers: j.timers,
             standing: j.standing,
             agents,
+            until,
             seen: t.seen || agents.is_some(),
             next: next.map(|n| n.max(Millis(now.0.saturating_add(1)))),
         };

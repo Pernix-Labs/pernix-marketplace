@@ -882,6 +882,8 @@ impl Core {
         self.watch = Watch::load(&path, self.cfg.clock.now(), |id| {
             !open || index.index(id).is_some()
         });
+        // The load made a new handle.
+        self.quiet.wakes(self.watch.bell_wake());
         self.watch
             .set_messages(self.messages.unfinished().flat_map(messages::events));
         self.watch.set_pauses(&self.settings.pauses);
@@ -4583,7 +4585,7 @@ impl Core {
             let e = self.index.get(ix);
             let id = e.id;
             if e.status.is_active() && e.error.is_none() {
-                let seen = self.agents_of(id, now).map(|a| a.0);
+                let seen = self.agents_of(id, now);
                 if !self.quiet.saw(id, seen) {
                     self.quiet.mark(id, now);
                 }
@@ -4599,7 +4601,7 @@ impl Core {
         crate::quiet::agents(p, id, open, &self.live, &self.consults, now)
     }
 
-    /// `id` changed: the quiet rule checks it next, by the bell lane if nothing does before.
+    /// `id` changed: the quiet rule checks it next.
     fn mark(&mut self, id: ItemId, now: Millis) {
         let active = self
             .index
@@ -4607,7 +4609,6 @@ impl Core {
             .is_some_and(|ix| self.index.get(ix).status.is_active());
         if active || self.quiet.tracks(id) {
             self.quiet.mark(id, now);
-            self.watch.bell_wake().notify_one();
         }
     }
 
@@ -4646,7 +4647,7 @@ impl Core {
         };
         let here = self.here_of(id);
         if !item.home(here.as_ref()) {
-            self.quiet.away(id, agents);
+            self.quiet.away(id, agents, until);
             return;
         }
         let Some(ix) = self.index.index(id) else {
