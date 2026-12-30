@@ -1180,8 +1180,21 @@ struct Saving {
     global_into: bool,
     /// An id no list held: pernixd's not-found answer is the unknown-expert line (exit 16).
     unknown: bool,
+    /// The command named the expert by its name, not its id: its repeat names the id (N2).
+    by_name: bool,
     /// `rm --all-projects` without `--json`: the projects whose experts can't be read (R4.5).
     unreadable: Vec<String>,
+}
+
+/// The last line of an unfinished save: its repeat with the key. A command that named the
+/// expert by its name repeats with the id too, because the name may be gone by then.
+fn again_line(key: &str, s: &Saving) -> String {
+    match (s.by_name, s.id.as_deref()) {
+        (true, Some(id)) => {
+            format!("Run the same command again with --key {key} and {id} in place of the name.")
+        }
+        _ => format!("Run the same command again with --key {key}."),
+    }
 }
 
 /// One expert a write changes: its id and the fields its agent unit keeps (`edit`).
@@ -1507,7 +1520,7 @@ fn refused_save(
                     }
                 }
             }
-            let _ = writeln!(err, "Run the same command again with --key {key}.");
+            let _ = writeln!(err, "{}", again_line(key, s));
         }
         ExpertSaveCode::NoNewGlobal => {
             let _ = writeln!(err, "{NEW_GLOBAL}");
@@ -1628,10 +1641,7 @@ fn print_saved(
         }
     }
     if !saved.complete {
-        line(
-            err,
-            &format!("Run the same command again with --key {key}."),
-        )?;
+        line(err, &again_line(key, s))?;
     }
     match saved.complete {
         true => Ok(()),
@@ -1840,6 +1850,7 @@ fn add(
         whole: false,
         global_into: false,
         unknown: false,
+        by_name: false,
         unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
@@ -1989,6 +2000,7 @@ fn edit(
         whole: false,
         global_into: global_path && !adds.is_empty(),
         unknown: cur.is_none(),
+        by_name: !id_form,
         unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
@@ -2160,6 +2172,7 @@ fn rm(
         whole: r.all_projects,
         global_into: false,
         unknown: false,
+        by_name: expert_id(&r.name).is_none(),
         unreadable,
     };
     post_save(d, &body, &s, global, out, err)
@@ -2235,6 +2248,7 @@ fn copy(
         whole: false,
         global_into: false,
         unknown: false,
+        by_name: false,
         unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
@@ -2820,7 +2834,7 @@ mod tests {
     /// Every state and place of a copy gives its line (D10), with the text after it.
     #[test]
     fn project_lines_name_each_state_and_place() {
-        let taken = "another expert there is already named \"DBA\"";
+        let taken = "another expert is already named \"DBA\" (id pe_0000000002)";
         let cases = [
             (
                 copy("alpha", true, true, CopyState::InStep, None, false),
@@ -2852,7 +2866,9 @@ mod tests {
                     why(ExpertReason::NameTaken, None, taken),
                     false,
                 ),
-                vec!["delta: in git, not updated: another expert there is already named \"DBA\""],
+                vec![
+                    "delta: in git, not updated: another expert is already named \"DBA\" (id pe_0000000002)",
+                ],
             ),
             (
                 copy(
@@ -3077,6 +3093,7 @@ mod save_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            by_name: false,
             unreadable: Vec::new(),
         }
     }
@@ -3272,6 +3289,7 @@ mod save_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            by_name: false,
             unreadable: Vec::new(),
         };
         assert_eq!(
@@ -3377,6 +3395,7 @@ mod save_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            by_name: false,
             unreadable: Vec::new(),
         };
         let taken = ReasonView {
@@ -3907,6 +3926,7 @@ mod body_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            by_name: false,
             unreadable: Vec::new(),
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());

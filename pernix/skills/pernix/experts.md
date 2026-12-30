@@ -14,7 +14,7 @@ Experts need Orca and can't change the board.
 - Git on: everyone who can read the repo can read the expert. Git off: new changes stay on this computer, and the text saved so far stays in the repo.
 - An expert that lives only on <computer> can't be asked here: `<name> lives only on <computer>. Ask from that computer, or switch git on for <project> there: pernix expert edit "<name>" --project=<project> --git on`. For a global expert the command is `pernix expert edit "<name>" --global --add-project <project> --git on`.
 - Exit 52 `expert-changed-files`: keep or undo the changed files. `wait` lists every file changed since the question, your own changes too. `"changed_while_working":null`: not known, check `git status`. Exit 53 `expert-unavailable`: no answer; ask again.
-- Exit 54 `partial`: a save reached only some projects. Run the same command again with the `--key <key>` it prints. With `--json` the key is on stderr.
+- Exit 54 `partial`: a save reached only some projects. Run the same command again with the `--key <key>` it prints. When it prints an `<id>` in place of the name, repeat with that id. With `--json` the key is on stderr.
 - Exit 18: nothing was saved. Read the reason, then repeat with the printed key when one is printed.
 - Exit 16: no expert with that id.
 - Quote answers only in a `Consulted` block with the expert name and `cs_<id>#<turn>`:
