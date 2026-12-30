@@ -603,6 +603,69 @@ fn a_worker_with_a_new_handle_still_works() {
     }
 }
 
+/// R2.3, G1: a worker's prompt is "Waiting on you" when his terminal is found, by its handle or,
+/// after an Orca restart, by its process. If not, he counts as stopped. The item is never silent.
+#[test]
+fn a_prompt_of_a_worker_is_never_silent() {
+    const W2: &str = "term_00000000-0000-4000-8000-0000000000b2";
+    let stop = T0 + MIN;
+    let (mut got, mut want) = (Vec::new(), Vec::new());
+    for n in 0..24 {
+        let state = ["blocked", "done", "working"][n / 8];
+        let (moved, process, typed) = (n & 4 != 0, n & 2 == 0, n & 1 == 0);
+        let (h, inc) = (if moved { W2 } else { W }, process.then(|| "inc-w".into()));
+        let mut w = worker();
+        w.incarnation.clone_from(&inc);
+        let mut helper = agent(h, state, stop);
+        helper.agent_type = helper.agent_type.filter(|_| typed);
+        let mut p = shows(
+            row(A, Some(stop)),
+            vec![agent(A, "done", stop), helper],
+            vec![w],
+        );
+        let mut snap = (*p.snap).clone();
+        let helper = Terminal {
+            incarnation: inc,
+            ..row(h, None)
+        };
+        snap.terminals.rows = Arc::from(vec![row(A, Some(stop)), helper, row(F, None)]);
+        p.terms = Arc::new(TermIndex::build(
+            &snap.terminals.rows,
+            &snap.runs.rows,
+            &snap.workers.rows,
+        ));
+        p.snap = Arc::new(snap);
+
+        let rig = Rig::new();
+        let mut c = rig.core();
+        let id = started(&mut c, "claude");
+        orca(&mut c, &works());
+        rig.at(stop);
+        orca(&mut c, &p);
+        rig.run(&mut c, stop + 32 * MIN);
+        let shown = (
+            flag(&c, id, "waiting-human")["reason"] == "agent-blocked",
+            !standing(&mut c, id)["red"].is_null(),
+        );
+        let label = |s: (bool, bool)| {
+            let s = match s {
+                (true, false) => "waiting on you",
+                (false, true) => "red",
+                (false, false) => "nothing",
+                _ => "both",
+            };
+            format!("{state} moved={moved} process={process} type={typed}: {s}")
+        };
+        let found = !moved || process;
+        got.push(label(shown));
+        want.push(label((
+            found && state == "blocked",
+            !found || state == "done",
+        )));
+    }
+    assert_eq!(got, want);
+}
+
 /// R2.6: Orca knows no state of the coordinator. He works up to 59 s after his last output, and
 /// quiet time starts at 60 s, without any Orca change.
 #[test]

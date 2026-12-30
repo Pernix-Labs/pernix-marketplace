@@ -34,7 +34,7 @@ pub fn row_wakes(a: &Agent) -> bool {
 /// What Orca shows of an item's agents at one check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Agents {
-    /// `Facts::stopped`.
+    /// `Facts::stopped`. An agent on a prompt does not count as working here.
     pub stopped: Option<Millis>,
     /// `Facts::coordinator`.
     pub coordinator: Option<Turn>,
@@ -106,15 +106,11 @@ pub fn agents(
         output.max(seen).max(Some(o.started.0)),
         now,
     );
-    // An Orca restart gives a terminal a new handle. `at` knows only agents that ran a `pernix`
-    // command, most helpers never do: their terminal process finds the row.
     let helper = |handle: Option<&str>,
                   incarnation: Option<&str>,
                   observed: Option<i64>,
                   antigravity: bool| {
-        let t = handle
-            .and_then(|h| p.terms.at(h))
-            .or_else(|| incarnation.and_then(|i| p.terms.incarnation_row(i)));
+        let t = handle.and_then(|h| p.terms.find(h, incarnation));
         let row = t.and_then(|t| agent_row(p, t));
         let antigravity =
             antigravity || row.is_some_and(|a| a.agent_type.as_deref() == Some(ANTIGRAVITY));
@@ -144,7 +140,10 @@ pub fn agents(
     for (t, end) in std::iter::once(coordinator).chain(workers).chain(experts) {
         match t {
             Turn::Stopped(at) => last = last.max(at),
-            Turn::Works | Turn::Prompt => works = true,
+            Turn::Works => works = true,
+            // The flag "Waiting on you" alone excuses the item (R2.3). A prompt that raises none
+            // must not hide that nobody works.
+            Turn::Prompt => {}
         }
         until = until.into_iter().chain(end).min();
     }

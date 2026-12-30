@@ -20,6 +20,7 @@ use pernix_rules::project::Fold;
 
 use crate::core::{CoreError, open_repo_mut, save_error};
 use crate::project::{actor_view, global_fold};
+use crate::verify::TermIndex;
 
 /// The latest turn of one session whose expert terminal runs on this machine.
 #[derive(Clone, Debug)]
@@ -300,7 +301,7 @@ impl Consults {
     /// One Orca publish (D6a 3-5a, D16 4). A missing handle counts only in a new terminals
     /// read with no `partial`; a failed or unreachable read changes no section, so it decides
     /// nothing.
-    pub fn observe(&mut self, snap: &Arc<Snapshot>, now: Millis) -> Vec<Act> {
+    pub fn observe(&mut self, snap: &Arc<Snapshot>, terms: &TermIndex, now: Millis) -> Vec<Act> {
         self.snap = Arc::clone(snap);
         let list = &snap.terminals;
         let ok = list.read_at.is_some() && list.partial.is_none();
@@ -313,9 +314,9 @@ impl Consults {
             acts.push(Act::Sweep);
         }
         for t in &mut self.terms {
-            let r = row(snap, t.terminal.as_str());
-            let mut rows = list.rows.iter();
-            if let Some(l) = rows.find(|l| *l.handle == *t.terminal.as_str()) {
+            let found = terms.find(t.terminal.as_str(), t.incarnation.as_deref());
+            let r = row(snap, found.map_or(t.terminal.as_str(), |l| &l.handle));
+            if let Some(l) = found {
                 t.incarnation.clone_from(&l.incarnation);
             }
             if t.ended.is_none() && !t.sealed {
@@ -325,7 +326,7 @@ impl Consults {
                     .and_then(|(r, at)| answered(t.id, t.turn, r, at));
                 if let Some(end) = end {
                     acts.push(Act::End(t.item, Box::new(end)));
-                } else if good && !listed(snap, t.terminal.as_str()) {
+                } else if good && found.is_none() {
                     acts.push(Act::End(
                         t.item,
                         Box::new(failed(t.id, t.turn, FailReason::Closed, now)),
@@ -650,10 +651,14 @@ impl Closer {
 impl crate::core::Core {
     /// Consultation watch of one Orca publish (experts D6a 3-5a, D16 4): saves turn ends as
     /// the system, closes expert terminals, reflags waiting items.
-    pub(crate) fn observe_consults(&mut self, snap: &Arc<pernix_orca::Snapshot>) {
+    pub(crate) fn observe_consults(
+        &mut self,
+        snap: &Arc<pernix_orca::Snapshot>,
+        terms: &TermIndex,
+    ) {
         self.closes_done();
         let now = self.cfg.clock.now();
-        for act in self.consults.observe(snap, now) {
+        for act in self.consults.observe(snap, terms, now) {
             match act {
                 crate::consult::Act::End(id, line) => {
                     if let Err(e) = self.consult_append(id, *line) {
@@ -1305,7 +1310,8 @@ mod tests {
     }
 
     /// An Orca restart gives the terminal of a working expert a new handle while another host is
-    /// not read, so his turn stays open: he still works. One whose terminal is gone does not.
+    /// not read, so his turn stays open: he still works, and his prompt shows. One whose terminal is
+    /// gone does not work.
     #[test]
     fn an_expert_with_a_new_handle_still_works() {
         use crate::liveness::{LiveTracker, Open};
@@ -1315,10 +1321,10 @@ mod tests {
 
         const NOW: Millis = Millis(10_000_000);
         let item = ItemId::parse("it_0123456789").unwrap();
-        let shows = |expert: Option<&str>| -> Published {
+        let shows = |expert: Option<&str>, state: &str, process: bool, typed: bool| -> Published {
             let mut rows = vec![term("term_c", "pc", None, "w")];
             rows.extend(expert.map(|h| pernix_orca::Terminal {
-                incarnation: Some("inc-e".into()),
+                incarnation: process.then(|| "inc-e".into()),
                 ..term(h, "pe", None, "w")
             }));
             let mut p = published(rows, &[], &[], Path::Socket);
@@ -1348,7 +1354,11 @@ mod tests {
                 wait_since: None,
             };
             let snap = Arc::make_mut(&mut p.snap);
-            snap.agents.rows = vec![agent("pc", "done"), agent("pe", "working")].into();
+            let mut e = agent("pe", state);
+            e.address = expert.map(Into::into);
+            e.agent_type = e.agent_type.filter(|_| typed);
+            e.blocked = (state == "blocked").then_some(true);
+            snap.agents.rows = vec![agent("pc", "done"), e].into();
             snap.terminals.read_at = Some(1);
             snap.terminals.partial = Some(pernix_orca::snapshot::Partial {
                 shown: 2,
@@ -1366,30 +1376,52 @@ mod tests {
             model: None,
             started: Millis(1),
         };
-        let mut c = Consults::default();
-        c.terms.push(Term {
-            item,
-            id: ConsultId::from_raw(CS),
-            turn: 1,
-            terminal: parse_handle("term_e").unwrap(),
-            name: "DBA".into(),
-            agent: RoleAgent::builtin(),
-            asker: None,
-            sent_at: Some(Millis(4)),
-            ended: None,
-            waiting_since: None,
-            incarnation: None,
-            sealed: false,
-        });
-        let mut stopped = |expert| {
-            let p = shows(expert);
-            assert_eq!(c.observe(&p.snap, NOW), []);
+        // Label and stopped, after `term_e` was listed once.
+        let after = |expert, state, process, typed| {
+            let mut c = Consults::default();
+            c.terms.push(Term {
+                item,
+                id: ConsultId::from_raw(CS),
+                turn: 1,
+                terminal: parse_handle("term_e").unwrap(),
+                name: "DBA".into(),
+                agent: RoleAgent::builtin(),
+                asker: None,
+                sent_at: Some(Millis(4)),
+                ended: None,
+                waiting_since: None,
+                incarnation: None,
+                sealed: false,
+            });
+            let first = shows(Some("term_e"), "working", process, true);
+            c.observe(&first.snap, &first.terms, NOW);
+            let p = shows(expert, state, process, typed);
+            c.observe(&p.snap, &p.terms, NOW);
             let live = LiveTracker::default();
             let a = crate::quiet::agents(Some(&p), item, Some(&open), &live, &c, NOW);
-            a.unwrap().0.stopped.is_some()
+            (c.waiting(item).is_some(), a.unwrap().0.stopped.is_some())
         };
-        assert!(!stopped(Some("term_e")), "before the restart");
-        assert!(!stopped(Some("term_e2")), "new handle");
-        assert!(stopped(None), "gone");
+        assert_eq!(after(None, "working", true, true), (false, true), "gone");
+        let (mut got, mut want) = (Vec::new(), Vec::new());
+        for n in 0..24 {
+            let state = ["blocked", "done", "working"][n / 8];
+            let (moved, process, typed) = (n & 4 != 0, n & 2 == 0, n & 1 == 0);
+            let h = if moved { "term_e2" } else { "term_e" };
+            let (label, stopped) = after(Some(h), state, process, typed);
+            let row = |s| format!("{state} moved={moved} process={process} type={typed}: {s}");
+            // A label excuses the item, whatever `stopped` says.
+            got.push(row(match (label, stopped) {
+                (true, _) => "waiting on you",
+                (false, true) => "stopped",
+                (false, false) => "works",
+            }));
+            want.push(row(match state {
+                _ if moved && !process => "stopped",
+                "blocked" => "waiting on you",
+                "done" => "stopped",
+                _ => "works",
+            }));
+        }
+        assert_eq!(got, want);
     }
 }

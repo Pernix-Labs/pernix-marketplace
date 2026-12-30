@@ -4344,7 +4344,7 @@ impl Core {
         self.note_foreman();
         // Every Orca publish passes here: project members follow its repo -> project map.
         self.observe_projects(snap);
-        self.observe_consults(snap);
+        self.observe_consults(snap, terms);
         self.restart_seen(true);
     }
 
