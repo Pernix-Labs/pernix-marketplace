@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T18:11:23Z
+updatedAt: 2026-12-30T19:35:28Z
 approvedAt: 2026-12-30T15:24:49Z
 ---
 
@@ -106,7 +106,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: any change of `Header.tsx`, `Notice.tsx` or CSS. Nothing on screen changes.
   - Acceptance: every action of requirements F6 is in main or menu in the table. Every row of "Flag reasons" in the requirements has a place.
 
-- [ ] 3 The top stays in place
+- [x] 3 The top stays in place
   - Deps: 1
   - Files: web/src/item/ItemTop.tsx, web/src/item/ItemPage.tsx, web/src/item/item.css, web/src/item/lazy.css, web/src/item/Notice.tsx, web/src/threads/ThreadsTab.tsx, web/e2e/item-top.spec.ts, web/e2e/nav.spec.ts, web/e2e/threads-compose.spec.ts, web/e2e/details-edit.spec.ts
   - Agent: claude:opus:medium
