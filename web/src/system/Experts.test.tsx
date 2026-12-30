@@ -1,8 +1,11 @@
 import { renderToString } from "preact-render-to-string";
 import { expect, test } from "vitest";
 import { settingsExperts } from "../../e2e/fake/fixtures";
+import type { Error as ApiError, ReasonView } from "../api";
+import type { Fail } from "../client/http";
+import { segsText } from "../text/labels";
 import { toastStore } from "../ui/toasts";
-import { addedText, ExpertRow, markText, resultToast } from "./Experts";
+import { addedText, ExpertRow, markText, refusedText, resultToast } from "./Experts";
 
 const [dba] = settingsExperts();
 
@@ -54,4 +57,69 @@ test("a save, copy or removal that is not complete is info, a complete one succe
   resultToast(complete);
   expect(toastStore.get()).toMatchObject({ tone: "success", text: complete.summary });
   toastStore.set(null);
+});
+
+const api = (detail: ApiError["detail"]): Fail => ({
+  type: "api",
+  status: 503,
+  error: { kind: Object.keys(detail)[0] as ApiError["kind"], detail, message: "daemon words" },
+});
+
+test("a refused save or removal names the reason and the step of each project", () => {
+  const closed: ReasonView = { code: "repo-closed", repo: "rb", text: "repo rb: is not open" };
+  const opening: ReasonView = {
+    code: "repo-opening",
+    repo: "rc",
+    text: "repo rc is still opening. Try again in a moment",
+  };
+  const refusal = (projects: { project: string; reason: ReasonView | null }[]) =>
+    api({ "expert-save": { code: "not-writable", projects } });
+  const text = (f: Fail) => {
+    const segs = refusedText(f);
+    return segs === null ? null : segsText(segs);
+  };
+  const rows: [string, string | null, string | null][] = [
+    [
+      "one repo closed",
+      text(refusal([{ project: "beta", reason: closed }])),
+      "beta can't be changed now: repo rb: is not open. Nothing was saved.",
+    ],
+    [
+      "two projects, one with a reason",
+      text(
+        refusal([
+          { project: "alpha", reason: null },
+          { project: "beta", reason: opening },
+        ]),
+      ),
+      "beta can't be changed now: repo rc is still opening. Try again in a moment. Nothing was saved.",
+    ],
+    [
+      "two projects with reasons",
+      text(
+        refusal([
+          { project: "alpha", reason: closed },
+          { project: "beta", reason: opening },
+        ]),
+      ),
+      "alpha can't be changed now: repo rb: is not open. Nothing was saved. beta can't be changed now: repo rc is still opening. Try again in a moment. Nothing was saved.",
+    ],
+    [
+      "no reason on any project keeps its text",
+      text(refusal([{ project: "beta", reason: null }])),
+      null,
+    ],
+    [
+      "no repo to take changes, not opening",
+      text(api({ unavailable: { reason: "repo rb: is not open" } })),
+      "No repo of this project can take changes right now. repo rb: is not open",
+    ],
+    [
+      "no repo to take changes, first fetch pending",
+      text(api({ unavailable: { reason: "repo rb: first fetch pending" } })),
+      null,
+    ],
+    ["any other refusal keeps its text", text(api({ "not-found": { id: "expert" } })), null],
+  ];
+  for (const [name, got, want] of rows) expect(got, name).toBe(want);
 });
