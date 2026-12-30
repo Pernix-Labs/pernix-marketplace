@@ -232,12 +232,12 @@ pub(crate) fn reason(code: ExpertReason, repo: Option<&str>, text: String) -> Re
     }
 }
 
-pub(crate) fn local_store() -> ReasonView {
+fn local_store() -> ReasonView {
     let text = "Pernix can't save on this computer. Check settings.json in its data folder";
     reason(ExpertReason::LocalStore, None, text.into())
 }
 
-pub(crate) fn write_failed(repo: Option<&str>) -> ReasonView {
+fn write_failed(repo: Option<&str>) -> ReasonView {
     let text = match repo {
         Some(r) => format!("repo {r} could not be written. Pernix's log has the details"),
         None => "the repo could not be written. Pernix's log has the details".into(),
@@ -245,7 +245,7 @@ pub(crate) fn write_failed(repo: Option<&str>) -> ReasonView {
     reason(ExpertReason::WriteFailed, repo, text)
 }
 
-pub(crate) fn name_reason(code: ExpertReason, name: &str) -> ReasonView {
+fn name_reason(code: ExpertReason, name: &str) -> ReasonView {
     let text = match code {
         ExpertReason::NameTaken => format!("another expert there is already named \"{name}\""),
         _ => "the names of the other experts in the project can't be read now".into(),

@@ -4,8 +4,8 @@
 
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::{
-    CopyState, CopyView, DEFAULT_GIT, ExpertEverywhere, ExpertFacts, ExpertReason, ExpertsAll,
-    ItemRecord, LeftPlace, LeftView, ProjectOffer, UnreadableProject,
+    CopyState, CopyView, DEFAULT_GIT, ExpertEverywhere, ExpertFacts, ExpertReason, ExpertView,
+    ExpertsAll, ItemRecord, LeftPlace, LeftView, ProjectOffer, UnreadableProject,
 };
 use pernix_model::{
     ExpertMark, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
@@ -66,6 +66,23 @@ impl Core {
         let _ = serde_json::to_writer(out, &read);
     }
 
+    /// The view of expert `x` from the line `def` (expert-projects D9): `by` and `at` are those of
+    /// the text, also when a place line carries it. One rule for every read of an expert.
+    pub(crate) fn expert_text_view<'a>(
+        &'a self,
+        x: ProjectEventId,
+        added: &'a ProjectEvent,
+        def: &'a ProjectEvent,
+        rev: ProjectEventId,
+        reveal: bool,
+    ) -> Option<ExpertView<'a>> {
+        let mut view = expert_view_of(x, added, def, rev, reveal)?;
+        let text = self.text_line(def);
+        view.by = actor_view(&text.by);
+        view.at = text.at;
+        Some(view)
+    }
+
     /// Every project fold of this computer, once each (expert-projects D9).
     pub(crate) fn folds(&self) -> Vec<(ProjectKey, Fold<'_>)> {
         self.line_keys()
@@ -120,10 +137,7 @@ impl Core {
     ) -> Option<((Millis, ProjectEventId), ExpertEverywhere<'a>)> {
         let newest = self.newest_all(x)?;
         let added = self.added_of(x).unwrap_or(newest);
-        let mut expert = expert_view_of(x, added, newest, version(newest).1, reveal)?;
-        let text = self.text_line(newest);
-        expert.by = actor_view(&text.by);
-        expert.at = text.at;
+        let expert = self.expert_text_view(x, added, newest, version(newest).1, reveal)?;
         let (copies, left) = self.placed(x, newest, folds);
         let is_global = global.live_experts().any(|s| s.id() == x);
         let order = (added.at, added.id);

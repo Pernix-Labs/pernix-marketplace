@@ -1182,10 +1182,16 @@ impl Core {
             .filter_map(|f| {
                 Some(match f {
                     Found::Project(x) => ExpertLookup::Project {
-                        expert: expert_view_of(x.id(), x.added, x.def_ev, x.rev(), reveal)?,
+                        expert: self.expert_text_view(
+                            x.id(),
+                            x.added,
+                            x.def_ev,
+                            x.rev(),
+                            reveal,
+                        )?,
                         copies: self.expert_copies(x.id(), &folds),
                     },
-                    Found::Global(x) => ExpertLookup::Global(expert_view_of(
+                    Found::Global(x) => ExpertLookup::Global(self.expert_text_view(
                         x.id(),
                         x.added,
                         x.def_ev,
