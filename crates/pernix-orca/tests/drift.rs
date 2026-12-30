@@ -160,7 +160,9 @@ fn worker(w: &Value) -> Worker {
         observed_at: p["liveness"]["observedAt"].as_i64(),
         outcome: st(p, "outcome"),
         requires_action: p["attention"]["requiresAction"].as_bool(),
-        incarnation: None,
+        incarnation: w["resource"]["endpointIncarnation"]
+            .as_str()
+            .and_then(|e| Some(e.rsplit_once(':')?.1.into())),
     }
 }
 
