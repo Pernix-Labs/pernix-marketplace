@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T03:15:13Z
+updatedAt: 2026-12-30T05:22:40Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -235,7 +235,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: none of its own, task 13 reads it.
   - Gate: Rust gate, `pernix-model`, `pernix-engine` (`--lib --test project`). Web: typecheck.
 
-- [ ] 13 Routes, and today's commands on the new save
+- [x] 13 Routes, and today's commands on the new save
   - Deps: 12
   - Files: crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/project.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/tests/project.rs, crates/pernix-cli/src/conn.rs, crates/pernix-cli/src/expert.rs, crates/pernix-daemon/tests/project.rs, crates/pernix-daemon/tests/routes.rs, web/src/api/ProjectCommand.ts, web/src/system/ExpertForm.tsx, web/src/system/Experts.tsx, crates/pernix-api/src/consult.rs, crates/pernix-rules/src/project.rs, crates/pernix-rules/tests/project.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-engine/tests/watch.rs, crates/pernix-daemon/tests/item_experts.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/project.rs, crates/pernix-cli/tests/commands.rs
   - Agent: claude:claude-haiku-5-5:high
