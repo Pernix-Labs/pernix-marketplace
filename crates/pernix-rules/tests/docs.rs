@@ -5,7 +5,7 @@ mod support;
 
 use pernix_model::docs::Outdated;
 use pernix_model::*;
-use pernix_rules::{Ctx, apply};
+use pernix_rules::{Ctx, Inputs, MoveVerdict, apply, moves};
 use support::*;
 
 use DocKind::{Design as D, Requirements as R, Tasks as T, TestCases as TC};
@@ -1054,12 +1054,64 @@ fn quoted_move_and_verbal_approval_are_not_held() {
         !matches!(r, Err(RuleError::DocDecisionOpen { .. })),
         "{r:?}"
     );
+    // `moves` offers that same move with the quote as an input.
+    let b = VecBoard::of(&[&i]);
+    let all = moves(&i, &as_(), &b, CAP);
+    let m = all.iter().find(|m| m.to == Status::InProgress).unwrap();
+    assert!(
+        matches!(
+            &m.verdict,
+            MoveVerdict::Rejected { error: RuleError::Preconditions(_), needs }
+                if needs.contains(Inputs::QUOTE)
+        ),
+        "{m:?}"
+    );
 }
 
-/// R7.13: a new version of the doc itself ends its open decision; it needs a new approval anyway.
+/// R7.11: an open decision does not hold the start to Specifying: the new coordinator answers it.
+#[test]
+fn open_decision_does_not_hold_the_start_to_specifying() {
+    let mut i = asking();
+    i.status = Status::Planned;
+    i.assignee = Assignee::None;
+    i.assignments.clear();
+    run(&mut i, CommandKind::Start(start_args()), &fm()).unwrap();
+    assert_eq!(i.status, Status::Specifying);
+    assert_eq!(st(&i, D).outdated, Some(Outdated { by: R, at: NOW }));
+}
+
+/// R7.6: with QA skipped the item holds no test cases, so they ask for no decision and hold
+/// nothing, whether QA is skipped before or after the new requirements.
+#[test]
+fn skipped_test_cases_hold_nothing() {
+    for skip_first in [true, false] {
+        let mut i = spec();
+        pass(&mut i, R, 1);
+        pass(&mut i, D, 2);
+        pass(&mut i, TC, 4);
+        if skip_first {
+            i.skips = Skips::NONE.with(Stage::Qa);
+        }
+        upload(&mut i, R, 5, &as_()).unwrap();
+        i.skips = Skips::NONE.with(Stage::Qa);
+        assert_eq!(st(&i, TC).outdated.is_none(), skip_first);
+        decide(&mut i, D, true, "fits", &as_()).unwrap();
+        let r = run(&mut i, mv_unquoted(Status::InProgress), &as_());
+        assert!(matches!(r, Err(RuleError::Preconditions(_))), "{r:?}");
+    }
+}
+
+/// R7.13: a new version of the doc itself, or changes requested on it, ends its open decision.
 #[test]
 fn new_version_of_the_doc_ends_its_decision() {
     let mut i = asking();
     upload(&mut i, D, 7, &as_()).unwrap();
     assert_eq!((st(&i, D).gate, st(&i, D).outdated), (DocGate::Draft, None));
+    // So do changes requested on it.
+    let mut i = asking();
+    send_back(&mut i, D);
+    assert_eq!(
+        (st(&i, D).gate, st(&i, D).outdated),
+        (DocGate::ChangesRequested, None)
+    );
 }

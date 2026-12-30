@@ -3,8 +3,9 @@
 //! Commands: UploadDoc, SubmitDoc, ApproveDoc.
 
 use pernix_model::{
-    Action, Approval, Approver, AttachmentId, AttachmentKind, CommandKind, DocGate, DocKind,
-    DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Stage, Status, Via,
+    Action, ActorRef, Approval, Approver, AttachmentId, AttachmentKind, Channel, CommandKind,
+    DocGate, DocKind, DocSet, DocState, Item, ItemType, MediaType, Op, Role, RuleError, Stage,
+    Status, Via,
     text::{check_quote, check_reason},
 };
 
@@ -218,9 +219,19 @@ pub fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
 }
 
 /// R7.1, R7.2: after `by` gets a new version, each later doc waiting for review goes back to
-/// draft, and each later approved doc keeps its approval and asks for one decision.
+/// draft, and each later approved doc keeps its approval and asks for one decision. A doc the
+/// item does not hold is left alone: `decide` would refuse it. Pernix is the actor, so the watch
+/// also gives the line to the uploader (R7.3); the upload stands before it under the same key.
 fn outdate_later(item: &mut Item, by: DocKind, st: &Stamp) {
+    let st = Stamp {
+        actor: ActorRef::System,
+        channel: Channel::System,
+        ..*st
+    };
     for later in DocKind::ALL.into_iter().filter(|d| *d > by) {
+        if allowed(item, later, Action::DecideDoc).is_err() {
+            continue;
+        }
         let Some(s) = slot(item, later) else {
             continue;
         };
@@ -258,6 +269,7 @@ pub fn check_decisions(item: &Item, doc: Option<DocKind>) -> Result<(), RuleErro
     let open = DocKind::ALL
         .into_iter()
         .filter(|x| doc.is_none_or(|d| *x < d))
+        .filter(|x| allowed(item, *x, Action::DecideDoc).is_ok())
         .find_map(|x| decision(item, x).map(|o| (x, o.by)));
     match open {
         Some((x, by)) => Err(RuleError::DocDecisionOpen {
@@ -269,8 +281,9 @@ pub fn check_decisions(item: &Item, doc: Option<DocKind>) -> Result<(), RuleErro
     }
 }
 
-/// A move from `from` to `to` that starts or continues the work: a working status after the one
-/// the item is in (R7.6). Moves back and moves to Done or Abandoned do not count.
+/// A move from `from` to `to` that continues the work: a working status after the one the item
+/// is in (R7.6). Moves back and moves to Done or Abandoned do not count, and neither does the
+/// start from Planned: the new coordinator has to answer the decision (R7.11).
 pub fn starts_work(from: Status, to: Status) -> bool {
     fn rank(s: Status) -> Option<u8> {
         match s {
@@ -282,7 +295,7 @@ pub fn starts_work(from: Status, to: Status) -> bool {
             _ => None,
         }
     }
-    rank(to).is_some_and(|t| rank(from).is_none_or(|f| f < t))
+    rank(to).is_some_and(|t| rank(from).is_some_and(|f| f < t))
 }
 
 /// A Task's slot before its first upload.

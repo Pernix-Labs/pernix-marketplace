@@ -473,10 +473,6 @@ pub fn check_start<B: Board>(
         by,
         ctx,
     )?;
-    // R7.6: a start is a move to a working status, held like any other (see check_move).
-    if !by.roles.contains(Role::H) && a.quote.is_none() {
-        crate::docs::check_decisions(item, None)?;
-    }
     // T4 "H only for human assignee", R12.2: the foreman assigns the human on the human's word.
     if kind == AssigneeKind::Human && !by.roles.contains(Role::H) && a.quote.is_none() {
         return Err(RuleError::HumanWordRequired);
