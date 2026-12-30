@@ -2288,6 +2288,220 @@ fn item_expert_stand_in_id_and_rerun() {
     assert_eq!(expect(&d, &fakes, &env, &un, 0), first);
 }
 
+/// Dana in `KEY` with git on, then beta's repo closed (Orca lists another repo) and a restart:
+/// pernixd can't read beta's experts. Returns Dana's id.
+#[cfg(unix)]
+fn beta_unread(tag: &str) -> (Daemon, PathBuf, String) {
+    let beta = common::SECOND_PROJECT;
+    let (mut d, fakes, _main) = two_world(tag);
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git_key = format!("{KEY}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--git",
+            &git_key,
+        ]),
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+    d.stop();
+    let mut p = fixture("project.list.json");
+    let first_two = p["projects"].as_array().expect("projects")[..2].to_vec();
+    p["projects"] = json!(first_two);
+    p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+    p["projects"][1]["displayName"] = json!(beta);
+    p["projects"][1]["sourceRepoIds"] = json!(["repo-id-99"]);
+    std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    d.start();
+    served(&d, &fakes);
+    until("beta is unreadable", || {
+        let o = pernix(&d, &fakes, &["--json", "expert", "list", "--all"], &env);
+        serde_json::from_slice::<Value>(&o.stdout)
+            .is_ok_and(|v| v["unreadable"].to_string().contains(beta))
+    });
+    (d, fakes, id)
+}
+
+/// R4.5 over the daemon: a whole removal names the project whose experts can't be read, once, in
+/// one sentence after the result, and exits 0 when the result is complete.
+#[cfg(unix)]
+#[test]
+fn rm_all_projects_names_a_project_that_cannot_be_read() {
+    let (d, fakes, id) = beta_unread("expert-rm-unread");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let o = expect(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "rm", &id, "--all-projects"],
+        0,
+    );
+    assert!(
+        o.ends_with(
+            "Can't read the experts of beta now. If the expert is there, it stays there.\n"
+        ),
+        "{o}"
+    );
+    assert_eq!(o.matches("Can't read").count(), 1, "{o}");
+}
+
+/// R4.5, `--json` as today: the body alone on stdout, no sentence.
+#[cfg(unix)]
+#[test]
+fn rm_all_projects_with_json_names_no_unreadable_project() {
+    let (d, fakes, id) = beta_unread("expert-rm-unread-json");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let o = expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "rm", &id, "--all-projects"],
+        0,
+    );
+    assert!(serde_json::from_str::<Value>(o.trim_end()).is_ok(), "{o}");
+    assert!(!o.contains("Can't read"), "{o}");
+}
+
+/// R4.5: a project whose experts are read and whose save is refused names its own result, so no
+/// sentence about it. Exit 54 with the key, as any partial removal.
+#[cfg(unix)]
+#[test]
+fn rm_all_projects_denied_project_gets_no_sentence() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _main) = two_world("expert-rm-denied");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git_key = format!("{KEY}=on");
+    let git_beta = format!("{beta}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--git",
+            &git_key,
+        ]),
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "edit",
+            &id,
+            "--add-project",
+            beta,
+            "--git",
+            &git_beta,
+        ],
+        0,
+    );
+    let second = d.scratch.root.join("second");
+    deny_experts(&second, true);
+    let o = pernix(
+        &d,
+        &fakes,
+        &[
+            "expert",
+            "rm",
+            &id,
+            "--all-projects",
+            "--key",
+            "rm-denied-1",
+        ],
+        &env,
+    );
+    deny_experts(&second, false);
+    assert_eq!(
+        o.status.code(),
+        Some(54),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let out = String::from_utf8(o.stdout).expect("utf-8 stdout");
+    assert!(!out.contains("Can't read"), "{out}");
+    assert!(out.contains("beta"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn rm_all_projects_with_every_project_readable_says_nothing_of_reads() {
+    let (d, fakes, _orca, _main) = start_world_with("expert-rm-readable", |d, _| {
+        let mut p = fixture("project.list.json");
+        let first = p["projects"].as_array().expect("projects")[..1].to_vec();
+        p["projects"] = json!(first);
+        p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+        std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    });
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "add", "Dana", "--about", "a", "--persona", "b"]),
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+    let o = expect(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "rm", &id, "--all-projects"],
+        0,
+    );
+    assert!(!o.contains("Can't read"), "{o}");
+}
+
 /// R4.1, D5 over the daemon: an expert removed from its last project is added again by its id,
 /// with git on or off. Its text comes back under the same id, and it is one expert. An unknown id
 /// with `--add-project` is exit 16 with the unknown-expert line; a removed id without it too; a
@@ -3103,6 +3317,8 @@ fn two_world(tag: &str) -> (Daemon, PathBuf, PathBuf) {
     let beta = common::SECOND_PROJECT;
     let (d, fakes, _orca, main) = common::start_world_two(tag, |d, _| {
         let mut p = fixture("project.list.json");
+        let first_two = p["projects"].as_array().expect("projects")[..2].to_vec();
+        p["projects"] = json!(first_two);
         p["projects"][0]["sourceRepoIds"] = json!([REPO]);
         p["projects"][1]["displayName"] = json!(beta);
         p["projects"][1]["sourceRepoIds"] = json!([common::SECOND_REPO]);

@@ -1165,6 +1165,8 @@ struct Saving<'a> {
     global_into: bool,
     /// An id no list held: pernixd's not-found answer is the unknown-expert line (exit 16).
     unknown: bool,
+    /// `rm --all-projects` without `--json`: the projects whose experts can't be read (R4.5).
+    unreadable: Vec<String>,
 }
 
 /// One expert a write changes: its id and the fields its agent unit keeps (`edit`).
@@ -1552,6 +1554,43 @@ fn post_save(
     print_saved(&saved, &answer, s, &k, global.json, out, err)
 }
 
+/// The projects whose experts can't be read now (`GET /api/experts/all`), each once, in its order.
+fn unreadable_of(d: &Daemon, err: &mut dyn Write) -> Result<Vec<String>, u8> {
+    let v = all_value(d, err)?;
+    let all = all_of(&v, err)?;
+    let mut keys: Vec<String> = Vec::new();
+    for u in &all.unreadable {
+        let k = u.project.as_str();
+        if !keys.iter().any(|x| x == k) {
+            keys.push(k.to_owned());
+        }
+    }
+    Ok(keys)
+}
+
+/// R4.5: the sentence of a whole removal about the projects whose experts can't be read. A project
+/// the save's result names already is left out.
+fn unread_note(unreadable: &[String], saved: &ExpertSaved) -> Option<String> {
+    let left: Vec<String> = unreadable
+        .iter()
+        .filter(|k| {
+            !saved
+                .projects
+                .iter()
+                .any(|p| p.project.as_str() == k.as_str())
+        })
+        .map(|k| plain(k))
+        .collect();
+    if left.is_empty() {
+        return None;
+    }
+    let list: Vec<&str> = left.iter().map(String::as_str).collect();
+    Some(format!(
+        "Can't read the experts of {} now. If the expert is there, it stays there.",
+        names(&list)
+    ))
+}
+
 /// Prints a save's answer (D10): the results, then the texts. `--json` prints the body alone on stdout.
 /// The exit is 0 when complete, 54 when only some projects took the save.
 fn print_saved(
@@ -1577,6 +1616,9 @@ fn print_saved(
             line(out, &result_line(p))?;
         }
         for n in notes(saved, s) {
+            line(out, &n)?;
+        }
+        if let Some(n) = unread_note(&s.unreadable, saved) {
             line(out, &n)?;
         }
     }
@@ -1794,6 +1836,7 @@ fn add(
         whole: false,
         global_into: false,
         unknown: false,
+        unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -1946,6 +1989,7 @@ fn edit(
         whole: false,
         global_into: global_path && !adds.is_empty(),
         unknown: cur.is_none(),
+        unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -2105,6 +2149,11 @@ fn rm(
         }
     };
     let body = remove_body(id, project.as_deref(), reason);
+    // The read comes before the save: a failed read ends the command as the other reads do.
+    let unreadable = match (r.all_projects, global.json) {
+        (true, false) => unreadable_of(d, err)?,
+        _ => Vec::new(),
+    };
     let s = Saving {
         name: Some(&name),
         id: Some(id.to_string()),
@@ -2112,6 +2161,7 @@ fn rm(
         whole: r.all_projects,
         global_into: false,
         unknown: false,
+        unreadable,
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -2179,6 +2229,7 @@ fn copy(
         whole: false,
         global_into: false,
         unknown: false,
+        unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -2977,6 +3028,7 @@ mod save_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            unreadable: Vec::new(),
         }
     }
 
@@ -3191,6 +3243,7 @@ mod save_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            unreadable: Vec::new(),
         };
         assert_eq!(
             refused_text(&refusal(ExpertSaveCode::NoProject, vec![]), &last),
@@ -3730,6 +3783,7 @@ mod body_tests {
             whole: false,
             global_into: false,
             unknown: false,
+            unreadable: Vec::new(),
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(
