@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T12:04:41Z
+updatedAt: 2026-12-30T12:46:05Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -320,7 +320,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
     4. Nothing on "no new global experts" or on the computer in an assignment: 19, 20.
   - Gate: `node scripts/build.mjs --check`. Build changes a file not on Files line: ask.
 
-- [ ] 19 No new global experts (waits for th_938354be7d)
+- [x] 19 No new global experts (waits for th_938354be7d)
   - Deps: 18
   - Files: crates/pernix-engine/src/core.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-daemon/tests/project.rs, docs/architecture/experts.md, src/pernix/skills/pernix/experts.md, pernix/skills/pernix/experts.md, pernix/agy/skills/pernix/experts.md, pernix/opencode/skills/pernix/experts.md, crates/pernix-daemon/tests/item_experts.rs
   - Agent: claude:claude-haiku-5-5:high
