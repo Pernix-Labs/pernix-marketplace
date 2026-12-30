@@ -3470,7 +3470,7 @@ pub enum ExpertSave {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         agent: Option<crate::role_agent::RoleAgent>,
-        /// None keeps the reason.
+        /// None: the change has no reason. The other fields keep their value.
         reason: Option<Box<str>>,
         projects: Vec<ProjectChange>,
     },

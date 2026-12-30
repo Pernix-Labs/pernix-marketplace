@@ -98,7 +98,7 @@ One expert has one id in every project. Each project keeps its own `expert` line
 
 ### Repair and hold
 
-- **Repair** copies each missing line to the repos of its project. A line is there when project, id, `k` and `at` match. A line with text of an expert whose place is local or off is not copied to another repo. Lines without text are.
+- **Repair** copies each missing line to the repos of its project. A line is there when project, id, `k` and `at` match. A line with text of an expert whose place is local, off or removed is not copied to another repo. Lines without text are.
 - **Hold.** A text is held back from the repos of its project while both hold: not all repos of the project can be read, and the newest place line in the local store is newer than the newest place line in the readable repos. While held, no line with text of that expert goes to any repo of the project. Lines without text, other experts and local copies still go. The hold ends with the trigger that makes the last unreadable repo readable: it opens, or its data is read again. No timer. The copy shows `later` with the reason code of that repo.
 - Orca lists the repos of a project. A repo Orca does not list is not counted (L8).
 
@@ -115,7 +115,7 @@ After each repair and each expert save, `sync_experts` brings every live copy to
 
 `POST /api/experts/save` with `Idempotency-Key`, on both listeners, for the human and the foreman. The body is one `ExpertSave`:
 
-- `save`: `expert` (absent for a new expert), `name`, `description`, `instructions`, `agent`, `reason` (absent keeps the value) and `projects`, a list of `add {project, git?}`, `remove {project}` and `git {project, git}`. An absent `git` on `add` means off. `add` and `git` are separate, so a git choice never adds a project.
+- `save`: `expert` (absent for a new expert), `name`, `description`, `instructions`, `agent`, `reason` (absent: the change has no reason, the other fields keep their value) and `projects`, a list of `add {project, git?}`, `remove {project}` and `git {project, git}`. An absent `git` on `add` means off. `add` and `git` are separate, so a git choice never adds a project.
 - `remove`: `expert` and `project`. Absent `project` means everywhere this computer knows the expert.
 - Unknown fields are refused, and a project named twice is refused.
 
@@ -136,8 +136,11 @@ A save that switches git off or removes a project, and also edits, runs in two p
 A repeat while the edit is still missing is refused with `idempotency-conflict`, and nothing is written, when one of these holds for a project the save found lines in:
 
 - The save has a place choice that does not leave the project: an add or a git on.
+- The edit is missing, the save has no place line in a project it leaves, and somebody chose a place there after the first try, with the expert in git there.
 - A newer place line in the repos of the project puts the expert back in git, after the save's own line.
 - The save removes a local copy of the project, every repo of the project can be read, and the newest place line in the repos still puts the expert in git.
+
+When the edit is missing and the save has a removal or git off, every git repo of that project must be open and writable before anything is written. Else the refusal is `not-writable` (exit 18) and nothing is written.
 
 A repeat never undoes a newer place choice of somebody else. A project where somebody chose a place after the first try is kept as it is.
 
@@ -179,7 +182,7 @@ pernix expert list [--project <key> | --all | --global | --item <id>]
 pernix expert show <expert> [--project <key> | --global | --item <id>]
 ```
 
-- `<expert>` is a name or an id (`pe_…`). An id that exists goes first. Two experts with one name are refused, and the refusal lists both ids.
+- `<expert>` is a name or an id (`pe_…`). An id that exists goes first. `assign`, `change --to` and `ask` take a name or an id too: a matching name goes first, else the id picks its row among the experts the command reads. Two experts with one name are refused, and the refusal lists both ids.
 - `--project`, or the project of the current directory, says which expert a name means. `show` and `edit` with an id need no project.
 - `add` keeps git off unless `--git on`. `--git on` without a key is for the project of `--project`. `--git <key>=on` names another project. `copy` puts the expert into git.
 - `rm` without a flag removes from the current project only, and says so. `--all-projects` removes the expert from every project on this computer. A project that is not on this computer keeps its copy.
@@ -187,8 +190,10 @@ pernix expert show <expert> [--project <key> | --global | --item <id>]
 - `add --global` is refused with `no-new-global` (exit 10): `New experts belong to projects. Choose them with --add-project <project>.`
 - `list --all` prints each expert once, with its id and its projects. `list` and `show` print the id.
 - Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `epsilon: only on mac-7f3a` (git off in its repo, named by another computer), `text still in the repo of zeta`. `show` adds the author and time of each copy.
+- **Refusals with `--json`.** A refusal of a save prints the daemon's error body on stdout, one line, unchanged. Its text stays on stderr. A refusal the CLI decides itself, before any request, prints nothing on stdout.
 - **Exit.** 0 when the save is `complete`. 54 when it reached only some projects: `Saved only in some projects.` on stderr, then the command to run again with the printed `--key`. With `--json` the key goes to stderr. 18 when nothing was saved. 10 for the refusals of the table above. 16 for an unknown expert id in `show`, `edit` and `rm`.
-- **Texts.** Printed after the results. Per project: the local-only note of a new local copy, the git on note, the git off note with the name of the `off` line's computer, and the note that a removal keeps the text in the repo. Once per complete save: the note of a whole removal (`A project that is not on this computer keeps its copy.`), and the global note (`Projects you did not choose can no longer use this expert.`) after a global expert's move into projects.
+- **Adding by id.** `edit <id> --add-project <p>` also adds an expert that a removal left in no project: pernixd decides, and an unknown id is 16 with `No expert with id <id> on this computer.` A lone `--model` or `--effort` needs `--agent`, because the expert's agent is not known here.
+- **Texts.** Printed after the results. `rm --all-projects` without `--json` adds one sentence for the listed projects whose experts can't be read and that the result does not name: `Can't read the experts of <projects> now. If the expert is there, it stays there.` Per project: the local-only note of a new local copy, the git on note, the git off note with the name of the `off` line's computer, and the note that a removal keeps the text in the repo. Once per complete save: the note of a whole removal (`A project that is not on this computer keeps its copy.`), and the global note (`Projects you did not choose can no longer use this expert.`) after a global expert's move into projects.
 - A save with `editSaved: false` starts with `Saved only in part. The edit was not saved.`
 
 ## Global experts
@@ -265,3 +270,4 @@ No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` eve
 | L10 | A computer adds an expert again with a local copy, while another computer's `on` line for it is older than that add, and the command is repeated with its key | Repeating the command switches git off in that project. No text leaks: the `off` line has none | Add the expert to git again: `pernix expert edit <expert> --project <key> --git on` |
 | L11 | A git choice that is already so changes nothing and leaves no record of its key. The same command is sent again after another computer switched git off | The command counts as new: the expert and its text are in git again. The CLI names a key only for an incomplete save | Switch git off again: `pernix expert edit <expert> --project <key> --git off`. Committed text can't be fully taken back |
 | L12 | One save takes an expert out of its last project and adds it to another, and the add fails | The expert is in no list until the same command is repeated with the printed key. Its text is still in the stored data | Repeat the same command with the printed `--key` |
+| L13 | With `--json` a whole removal does not name the projects that can't be read | The result body alone, with no sentence about those projects. The expert may still be in them | `pernix expert list --all --json` names them (`unreadable`) |
