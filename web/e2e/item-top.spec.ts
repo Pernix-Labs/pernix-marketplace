@@ -41,6 +41,14 @@ const noAnchoring = (page: Page) =>
       document.adoptedStyleSheets = [s];
     });
   });
+/** A dialog that closes stays visible while it fades out, so wait for that before you look for it. */
+const itemStays = async (page: Page, url: string) => {
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => 0))),
+  );
+  await expect(page.locator(".px-ihead")).toBeVisible();
+  expect(page.url()).toBe(url);
+};
 /** Whether the last scrim is the uppermost thing at the edges of the window and in the app bar. */
 const scrimOnTop = (page: Page) =>
   page.evaluate(() => {
@@ -270,8 +278,10 @@ for (const [name, place, phone] of [
       expect(await scrimOnTop(page)).toBe(true);
       // Typing in the dialog is not typing in the content: the top stays.
       await expect(page.locator(".px-item[data-typing]")).toHaveCount(0);
+      const url = page.url();
       await page.keyboard.press("Escape");
       await expect(reason).toHaveCount(0);
+      await itemStays(page, url);
       await expect(override).toBeFocused();
       expect(await at(page)).toBe(900);
     });
@@ -302,8 +312,10 @@ for (const [name, place, phone] of [
         expect(seen.top).toBeLessThan(40);
         expect(seen.hit).toBe(true);
       }
+      const url = page.url();
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
+      await itemStays(page, url);
       await expect(button).toBeFocused();
     });
 
@@ -409,10 +421,11 @@ for (const place of ["page", "dialog"] as const) {
       await expect(linkBox(page)).toBeVisible();
       await page.keyboard.press("Tab");
       await expect(otherLink(page)).toBeFocused();
+      const url = page.url();
       await page.keyboard.press("Escape");
       await expect(linkBox(page)).toHaveCount(0);
+      await itemStays(page, url);
       await expect(reason(page)).toBeFocused();
-      await expect(page.locator(".px-ihead")).toBeVisible();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter");
