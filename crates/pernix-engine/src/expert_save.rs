@@ -444,6 +444,13 @@ impl Core {
                         }
                         plan.rows
                             .sort_by(|a, b| a.project.as_str().cmp(b.project.as_str()));
+                        // A local copy removed while a repo of its listed project can't be read:
+                        // done, and the reason says which repo may still hold the expert (R4.5).
+                        for r in plan.rows.iter_mut().filter(|r| r.act == Act::RemoveLocal) {
+                            if self.listed(&r.project) && !self.all_readable(&r.project) {
+                                r.reason = self.repo_block(&r.project, Need::Read);
+                            }
+                        }
                         plan
                     }
                 };

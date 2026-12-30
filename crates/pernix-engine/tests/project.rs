@@ -5352,3 +5352,48 @@ fn git_on_of_a_copy_that_is_behind_writes_only_the_newest_text() {
         );
     }
 }
+
+/// Review 2 N5 (expert-projects R4.5, D5): a whole removal of an expert whose local copy is in a
+/// listed project with a repo that can't be read is done, and the result says which repo.
+#[test]
+fn whole_removal_of_a_local_copy_names_the_unread_repo() {
+    let env = Env::new();
+    let mains: Vec<PathBuf> = ["a", "d", "e"].iter().map(|n| env.s.repo(n)).collect();
+    let repos: Vec<(&str, &Path)> = ["ra", "rd", "re"]
+        .into_iter()
+        .zip(mains.iter().map(PathBuf::as_path))
+        .collect();
+    let lists: [(&str, &[&str]); 2] = [("alpha", &["ra"]), ("gamma", &["rd", "re"])];
+    let mut core = env.core_some_closed(&repos, "data", "alice");
+    core.observe_projects(&snap(&lists));
+    env.tick();
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona"),
+        vec![put("alpha", false), put("gamma", false)],
+    );
+    let x = save(&mut core, "w5-a", &made).unwrap().expert;
+    drop(core);
+    let away = mains[1].with_extension("away");
+    std::fs::rename(&mains[1], &away).unwrap();
+    let mut core = env.core_some_closed(&repos, "data", "alice");
+    core.observe_projects(&snap(&lists));
+    env.tick();
+    let removed = save(&mut core, "w5-b", &remove(x, None)).unwrap();
+    let row = |key: &str| {
+        removed
+            .projects
+            .iter()
+            .find(|p| p.project.as_str() == key)
+            .unwrap()
+    };
+    assert_eq!(
+        (row("gamma").did, row("gamma").code),
+        (Did::Removed, SaveCode::Done)
+    );
+    let reason = row("gamma").reason.as_ref().expect("the unread repo");
+    assert_eq!(reason.repo.as_deref(), Some("rd"), "{reason:?}");
+    assert_eq!(row("alpha").reason, None);
+    assert!(removed.complete);
+}

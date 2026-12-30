@@ -1417,6 +1417,11 @@ fn result_line(p: &ProjectSaved) -> String {
         (SaveCode::Done, Some(r)) if partial && p.did == Did::Removed => {
             format!("{name}: removed in {counted}: {r}.")
         }
+        (SaveCode::Done, Some(r)) if p.did == Did::Removed => {
+            format!(
+                "{name}: removed on this computer. {r}. If the expert is in git there, it comes back."
+            )
+        }
         (SaveCode::Done, Some(r)) => format!("{name}: {done}. Not finished: {r}."),
         (SaveCode::Failed, r) => {
             let verb = match p.did {
@@ -3888,6 +3893,13 @@ mod body_tests {
         assert_eq!(
             result_line(&line(Did::Edited, SaveCode::Failed, None, 0, 1)),
             "alpha: not changed."
+        );
+        // Review 2 N5: a whole removal of a local copy whose repo can't be read names the repo.
+        assert_eq!(
+            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 0, 0)),
+            format!(
+                "alpha: removed on this computer. {r}. If the expert is in git there, it comes back."
+            )
         );
         assert_eq!(
             result_line(&line(Did::Edited, SaveCode::Later, None, 0, 1)),
