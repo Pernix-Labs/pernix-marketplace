@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-29T23:49:06Z
+updatedAt: 2026-12-30T03:15:13Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -220,7 +220,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `crates/pernix-daemon/tests/item_experts.rs`: expert in git, assigned, then git off (lines written straight to the shared repo): row `only-on` with computer on the other one, ask refused, git on makes the row `here` without a new assignment. **R9.4:** start lines there do not name it. **R9.5:** its old chat is readable in full with `from`. `crates/pernix-rules/tests/expert.rs`: elsewhere before the first chat.
   - Gate: Rust gate, `pernix-rules` (`--test expert`), `pernix-model`, `pernix-engine` (`--lib --test consult --test project`), `pernix-daemon` (`--test item_experts`), `pernix-cli` (`--lib --test expert --test expert_ask`). Web: typecheck.
 
-- [ ] 12 Read of all experts
+- [x] 12 Read of all experts
   - Deps: 10, 11
   - Files: crates/pernix-model/src/wire.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/ts.rs, crates/pernix-engine/src/expert_all.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/project.rs, crates/pernix-engine/tests/project.rs, web/src/api/ExpertsAll.ts, web/src/api/ExpertEverywhere.ts, web/src/api/CopyView.ts, web/src/api/LeftView.ts, web/src/api/CopyState.ts, web/src/api/ProjectOffer.ts, web/src/api/UnreadableProject.ts, web/src/api/ExpertFacts.ts, web/src/api/ItemRecord.ts, web/src/api/ExpertLookup.ts, web/src/api/ExpertView.ts, web/src/api/index.ts, web/e2e/fake/fixtures.ts, web/e2e/fake/server.ts
   - Agent: claude:claude-haiku-5-5:high
