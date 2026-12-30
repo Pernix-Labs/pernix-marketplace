@@ -2710,6 +2710,24 @@ fn listings_and_show_name_each_expert_with_its_id_over_the_daemon() {
     assert!(by_id.contains(&format!("\nId: {dana}\nRev: ")), "{by_id}");
 }
 
+/// The lines holding `needle` of every `experts.jsonl` under `root`, outside `.git`.
+fn lines_with(root: &Path, needle: &str) -> usize {
+    let mut n = 0;
+    for e in std::fs::read_dir(root).expect("dir").flatten() {
+        let p = e.path();
+        if p.file_name().is_some_and(|f| f == ".git") {
+            continue;
+        }
+        if p.is_dir() {
+            n += lines_with(&p, needle);
+        } else if p.file_name().is_some_and(|f| f == "experts.jsonl") {
+            let text = std::fs::read_to_string(&p).expect("experts.jsonl");
+            n += text.lines().filter(|l| l.contains(needle)).count();
+        }
+    }
+    n
+}
+
 /// The `experts.jsonl` under `root`, outside `.git`, as the daemon's project tests find it.
 #[cfg(unix)]
 fn experts_file(root: &Path) -> Option<PathBuf> {
@@ -2994,7 +3012,9 @@ fn a_copy_left_behind_names_its_reason_over_the_daemon() {
 /// after the result. An expert in git, a global one and `--json` print none of it.
 #[test]
 fn assign_of_a_local_expert_prints_the_r2_9_text() {
-    let (d, fakes) = world("assign-local-note");
+    let (d, fakes, _orca, main) = start_world_with("assign-local-note", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
     expect(
@@ -3087,6 +3107,24 @@ fn assign_of_a_local_expert_prints_the_r2_9_text() {
         local,
         format!("Assigned \"Local DBA\" to whole item on {item}\n{note}")
     );
+    // The same key again: the same answer, the note once, and one assignment line.
+    let again = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "Local DBA",
+            "--item",
+            &item,
+            "--key",
+            "n1",
+        ]),
+        0,
+    );
+    assert_eq!(again, local);
+    assert_eq!(lines_with(&main, "\"line\":\"assigned\""), 1);
     let git = expect(
         &d,
         &fakes,

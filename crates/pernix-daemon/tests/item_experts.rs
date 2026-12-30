@@ -871,3 +871,130 @@ async fn computer_follows_the_place_at_assignment() {
     assert!(lines[0]["computer"].as_str().is_some(), "{}", lines[0]);
     assert!(lines[1]["computer"].as_str().is_some(), "{}", lines[1]);
 }
+
+/// Moves global expert `g` into `KEY`, as `pernix expert edit --global --add-project` does. The
+/// expert keeps its id (expert-projects D3).
+async fn move_global(h: &Client, k: &str, g: &str, git: bool) {
+    let body = json!({"kind": "save", "expert": g,
+        "projects": [{"op": "add", "project": KEY, "git": git}]});
+    ok(&idem(h, k).post_json("/api/experts/save", &body).await);
+}
+
+/// The lines of the item's `experts.jsonl`.
+fn item_lines(main: &std::path::Path, id: &str) -> Vec<Value> {
+    let dir = find_dir(main, id).expect("item dir");
+    let text = std::fs::read_to_string(dir.join("experts.jsonl")).expect("experts.jsonl");
+    text.lines()
+        .map(|l| serde_json::from_str(l).expect("json"))
+        .collect()
+}
+
+/// expert-projects R2.6, D8 (task 20, rework 1): a global expert moved into a project names this
+/// computer only while it is local. In git it names none, and so does a moved one whose global
+/// copy is gone.
+#[tokio::test(flavor = "current_thread")]
+async fn moved_global_expert_names_its_computer_by_place() {
+    let (mut d, session, main) = world_at("ie-moved").await;
+    let h = human(&d, &session);
+    let in_git = add_global(&h, "g1", "Mongo DBA", "Documents").await;
+    let local = add_global(&h, "g2", "PostgreSQL DBA", "Schema design").await;
+    move_global(&h, "m1", &in_git, true).await;
+    move_global(&h, "m2", &local, false).await;
+    let id = spec(&h, "i1", "Plan").await;
+    let assign = |e: &str| json!({"op": "assign", "expert": e, "part": "whole"});
+    ok(&post(&h, &id, "a1", &assign(&in_git)).await);
+    ok(&post(&h, &id, "a2", &assign(&local)).await);
+    d.stop();
+
+    let lines = item_lines(&main, &id);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].get("computer").is_none(), "{}", lines[0]);
+    assert!(lines[1]["computer"].as_str().is_some(), "{}", lines[1]);
+}
+
+/// expert-projects R2.6, R9.2 (task 20, rework 1): a local expert names this computer. Git on
+/// here keeps that line; git off on another computer makes the row `only-on` with that computer.
+#[tokio::test(flavor = "current_thread")]
+async fn local_expert_row_follows_its_place() {
+    let (mut d, session, main) = world_at("ie-local-place").await;
+    let h = human(&d, &session);
+    let local = add_local_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let assign = json!({"op": "assign", "expert": local, "part": "whole"});
+    ok(&post(&h, &id, "a1", &assign).await);
+    switch_git(&h, "g1", &local, true).await;
+    d.stop();
+    assert!(item_lines(&main, &id)[0]["computer"].as_str().is_some());
+
+    let file = project_dir(&main, "alice")
+        .expect("project dir")
+        .join("experts.jsonl");
+    let text = std::fs::read_to_string(&file).expect("experts.jsonl");
+    let off = json!({"id": "pe_00000ff003", "k": "k-off-local", "at": "2100-01-01T00:00:03.000Z",
+        "by": "human", "project": KEY, "op": "expert", "expert": local,
+        "origin": json!({"place": "off", "machine": "mac-7f3a"}).to_string()});
+    std::fs::write(&file, format!("{text}{off}\n")).expect("experts.jsonl");
+    commit(
+        &d,
+        file.parent().expect("project dir"),
+        "git off on another computer",
+    );
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"][0]["state"], "only-on", "{v}");
+    assert_eq!(v["assigned"][0]["computer"], "mac-7f3a", "{v}");
+}
+
+/// expert-projects R9.1, R9.2 (task 20, rework 1): an approval with a missing local expert writes
+/// one record, and no file of the item holds the expert's instructions or "Ask it about".
+#[tokio::test(flavor = "current_thread")]
+async fn local_expert_files_hold_no_instructions_after_approval() {
+    let (mut d, session, main) = world_at("ie-local-approved").await;
+    let h = human(&d, &session);
+    let local = add_local_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let body = json!({"op": "assign", "expert": local, "part": "requirements", "required": true});
+    ok(&post(&h, &id, "a1", &body).await);
+    let (_, hash) = submit(&h, &id, "r", "requirements").await;
+    let approve = json!({"kind": "approve-doc", "doc": "requirements", "hash": hash,
+        "via": "ui", "quote": null});
+    ok(&cmd(&h, &id, "r-a", &approve).await);
+    assert_eq!(approved_without(&h, &id).await.len(), 1);
+    d.stop();
+
+    let dir = find_dir(&main, &id).expect("item dir");
+    let text = all_text(&dir);
+    assert!(text.contains("approved-without"), "{text}");
+    assert!(!text.contains("Secret persona text."), "{text}");
+    assert!(!text.contains("Ask it about"), "{text}");
+}
+
+/// expert-projects R2.6 (task 20, rework 1): with no valid Pernix name of this computer, an
+/// assignment of a local expert still works, and its line names no computer.
+#[tokio::test(flavor = "current_thread")]
+async fn local_expert_without_a_machine_name_names_no_computer() {
+    let (mut d, session, main) = world_at("ie-no-machine").await;
+    d.stop();
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.machine", "bad name!"]);
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+    let local = add_local_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let v = ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": local, "part": "whole"}),
+    )
+    .await);
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    d.stop();
+
+    let lines = item_lines(&main, &id);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].get("computer").is_none(), "{}", lines[0]);
+}

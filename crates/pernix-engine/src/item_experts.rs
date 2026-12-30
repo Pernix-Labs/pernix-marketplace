@@ -370,14 +370,17 @@ fn line_of(
     // an `only-on` row to itself) as its row stored them (D4).
     let unit = |id: ProjectEventId| {
         if let Some(d) = live_def(project, global, id) {
-            // A global or a local expert names this computer (R2.6, D8); an expert in git names none.
-            let local = project
-                .experts
-                .iter()
-                .any(|x| x.id() == id && matches!(x.place, Place::Local));
-            let computer = (local || global.experts.iter().any(|x| x.id() == id))
-                .then_some(here)
-                .flatten();
+            // A local expert, or a global one that is not in git, names this computer (R2.6, D8).
+            // An expert in git names none, also while a global copy is still live.
+            let computer = match project.experts.iter().find(|x| x.id() == id && x.live()) {
+                Some(x) => matches!(x.place, Place::Local).then_some(here).flatten(),
+                None => global
+                    .experts
+                    .iter()
+                    .any(|x| x.id() == id && x.live())
+                    .then_some(here)
+                    .flatten(),
+            };
             return Ok((
                 Box::<str>::from(d.name.as_str()),
                 d.agent.agent,
