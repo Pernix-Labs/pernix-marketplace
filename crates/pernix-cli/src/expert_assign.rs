@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::io::Write;
 
-use pernix_model::wire::{ErrorKind, ExpertLookup};
+use pernix_model::wire::{CopyView, ErrorKind, ExpertLookup};
 use pernix_model::{
     AssignedExpert, ExpertAssignPost, ExpertRowState, ItemExperts, ItemId, ItemPart,
     ProjectEventId, RuleError, SuggestReason, same_name,
@@ -145,6 +145,51 @@ fn lookup(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<Value, u8> {
     expert::lookup_value(d, &format!("item={item}"), err)
 }
 
+/// The project of `item`, from its record.
+fn item_project(d: &Daemon, item: ItemId, err: &mut dyn Write) -> Result<String, u8> {
+    let body = d.answer(Method::Get, &format!("/api/items/{item}"), &[], None, err)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
+    let v = v.get("item").unwrap_or(&v);
+    v["project"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| project::internal(err))
+}
+
+/// The R2.9 text of a local expert `id` picked for `item`: its copy here is local in the item's
+/// project. None with `--json`, for an expert in git or a global one, or one not local there.
+fn local_note(
+    d: &Daemon,
+    item: ItemId,
+    global: &Global,
+    rows: &[ExpertLookup<'_>],
+    id: ProjectEventId,
+    err: &mut dyn Write,
+) -> Result<Option<String>, u8> {
+    let copies = rows.iter().find_map(|r| match r {
+        ExpertLookup::Project { expert, copies } if expert.id == id => Some(copies),
+        _ => None,
+    });
+    let local = |c: &&CopyView<'_>| c.here && !c.git;
+    let Some(copies) = copies.filter(|c| !global.json && c.iter().any(|c| local(&c))) else {
+        return Ok(None);
+    };
+    let project = item_project(d, item, err)?;
+    if !copies
+        .iter()
+        .any(|c| local(&c) && c.project.as_str() == project)
+    {
+        return Ok(None);
+    }
+    let saved = expert::ITEM_USE.replace("<project>", &expert::plain(&project));
+    Ok(Some(format!("{} {saved}", expert::LOCAL_FIRST)))
+}
+
+/// Prints the note of [`local_note`] after the result line.
+fn note_line(out: &mut dyn Write, note: Option<String>) -> Result<(), u8> {
+    note.map_or(Ok(()), |n| expert::line(out, &n))
+}
+
 pub(crate) fn assign(
     d: &Daemon,
     a: &ExpertAssign,
@@ -155,6 +200,7 @@ pub(crate) fn assign(
     let v = lookup(d, a.item, err)?;
     let rows = expert::rows_of(&v, err)?;
     let pick = resolve_name(&Among::Lookup(&rows), &a.name, err)?;
+    let note = local_note(d, a.item, global, &rows, pick.expert, err)?;
     let post = ExpertAssignPost::Assign {
         expert: pick.expert,
         part: a.part,
@@ -166,7 +212,8 @@ pub(crate) fn assign(
         part_word(a.part),
         a.item
     );
-    send(d, a.item, &post, &done, global, out, err)
+    send(d, a.item, &post, &done, global, out, err)?;
+    note_line(out, note)
 }
 
 pub(crate) fn change(
@@ -184,13 +231,14 @@ pub(crate) fn change(
     }
     let view = item_view(d, a.item, err)?;
     let from = assigned_row(d, a.item, &view, &a.name, global, err)?;
-    let (to, to_name) = match &a.to {
-        None => (from.expert, from.name.clone()),
+    let (to, to_name, note) = match &a.to {
+        None => (from.expert, from.name.clone(), None),
         Some(name) => {
             let v = lookup(d, a.item, err)?;
             let rows = expert::rows_of(&v, err)?;
             let pick = resolve_name(&Among::Lookup(&rows), name, err)?;
-            (pick.expert, pick.name)
+            let note = local_note(d, a.item, global, &rows, pick.expert, err)?;
+            (pick.expert, pick.name, note)
         }
     };
     // Without `--part` the row keeps its part (a `--to` change does not move it to whole item).
@@ -217,7 +265,8 @@ pub(crate) fn change(
         part_word(part),
         a.item
     );
-    send(d, a.item, &post, &done, global, out, err)
+    send(d, a.item, &post, &done, global, out, err)?;
+    note_line(out, note)
 }
 
 pub(crate) fn unassign(

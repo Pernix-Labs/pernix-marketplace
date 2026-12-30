@@ -491,7 +491,17 @@ fn item_experts_assign_change_unassign_and_list() {
             &d,
             &fakes,
             &env,
-            &ex(&["expert", "add", name, "--about", about, "--persona", "b"]),
+            &ex(&[
+                "expert",
+                "add",
+                name,
+                "--about",
+                about,
+                "--persona",
+                "b",
+                "--git",
+                "on",
+            ]),
             0,
         );
     }
@@ -670,6 +680,8 @@ fn item_expert_required_mark_assign_change_and_list() {
             "Schema design",
             "--persona",
             "b",
+            "--git",
+            "on",
         ]),
         0,
     );
@@ -1723,7 +1735,7 @@ fn global_verbs_need_no_project() {
     let empty = expect(&d, &fakes, &env, &["expert", "list", "--global"], 0);
     assert!(
         empty.ends_with(
-            "No experts for all projects on this computer. Only the human or the foreman can add one.\n"
+            "No experts for all projects on this computer. New experts belong to projects. Choose them with --add-project <project>.\n"
         ),
         "{empty}"
     );
@@ -2976,4 +2988,169 @@ fn a_copy_left_behind_names_its_reason_over_the_daemon() {
         shown.contains(&format!("\n  {behind}, changed by ")),
         "{shown}"
     );
+}
+
+/// expert-projects R2.9 (task 20): `assign` and `change --to` of a local expert print its text
+/// after the result. An expert in git, a global one and `--json` print none of it.
+#[test]
+fn assign_of_a_local_expert_prints_the_r2_9_text() {
+    let (d, fakes) = world("assign-local-note");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "Local DBA",
+            "--about",
+            "Schema",
+            "--persona",
+            "b",
+        ]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "Second DBA",
+            "--about",
+            "Tuning",
+            "--persona",
+            "b",
+        ]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "Git DBA",
+            "--about",
+            "Indexes",
+            "--persona",
+            "b",
+            "--git",
+            "on",
+        ]),
+        0,
+    );
+    web_add_global(&d, "g1", "Files", "Files.", "You know files.", &json!({}));
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let other = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Other plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let note = format!(
+        "The expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of {KEY}.\n"
+    );
+    let local = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "assign",
+            "Local DBA",
+            "--item",
+            &item,
+            "--key",
+            "n1",
+        ]),
+        0,
+    );
+    assert_eq!(
+        local,
+        format!("Assigned \"Local DBA\" to whole item on {item}\n{note}")
+    );
+    let git = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert", "assign", "Git DBA", "--item", &item, "--key", "n2",
+        ]),
+        0,
+    );
+    assert_eq!(
+        git,
+        format!("Assigned \"Git DBA\" to whole item on {item}\n")
+    );
+    let global = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "assign", "Files", "--item", &item, "--key", "n3"]),
+        0,
+    );
+    assert_eq!(
+        global,
+        format!("Assigned \"Files\" to whole item on {item}\n")
+    );
+    let changed = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "change",
+            "Git DBA",
+            "--to",
+            "Second DBA",
+            "--item",
+            &item,
+            "--key",
+            "n4",
+        ]),
+        0,
+    );
+    assert_eq!(
+        changed,
+        format!("Changed \"Git DBA\" to \"Second DBA\" for whole item on {item}\n{note}")
+    );
+    let json_out = expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--json",
+            "expert",
+            "assign",
+            "Local DBA",
+            "--item",
+            &other,
+            "--key",
+            "n5",
+        ],
+        0,
+    );
+    assert!(
+        !json_out.contains("stored only on this computer"),
+        "{json_out}"
+    );
+    serde_json::from_str::<Value>(&json_out).expect("json");
 }
