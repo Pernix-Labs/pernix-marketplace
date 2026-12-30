@@ -25,8 +25,9 @@ Title of 120 characters, type, status and seven chips. CSS px. Every number is t
 - When two things wait, the main button has a second part "2" with an arrow. It opens the list of both. The pictures show only "Open thread". Design C5 asks for the number.
 - On a phone without a main button, "⋯" stands to the right of the title. Picture 12 shows it on a line of its own. Design C2 asks for the place beside the title.
 - The tooltip of "Blocked by" opens below the chip. Picture 11 shows it above, over the app bar. Design C4 and picture 12 have it below.
-- The age in a chip of the item top is a little darker, for contrast.
-- On a phone the chips and the title stand about 5 px lower than in the pictures. The tabs end at the same height.
+- The age in a chip of the item top has more contrast: darker in light, lighter in dark.
+- On a phone the chips and the title stand about 4 to 5 px lower than in the pictures, and the main button stands about 4 px higher. The gap between title and button is about 10 px, not 18 px as in picture 09. The tabs end at the same height.
+- On the item page on a computer the chips and the title stand about 10 px lower than in pictures 11 and 12. Middle of the chip row, from the top of the window: 78 px in picture 11, 90 px in picture 37. The dialog matches picture 11 (75 px from the panel edge). This probably explains part of the higher tops in the heights table. The cause was not traced.
 - Not in these pictures: a pending start request and each limit have their own notice under the tabs.
 - Not in these pictures: a Done item shows "New follow-up" as a secondary button and no "⋯". On a phone the button has the full width.
 - Only test data: number at "Needs you", number of reports, state of the docs, headings in the description. The title fits in one line at 1440 px, the pictures have a narrower window.
