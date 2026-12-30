@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-30T06:57:27Z
+updatedAt: 2026-12-30T08:13:34Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -216,7 +216,7 @@ The full workspace suite runs in CI.
   - Evidence: headless screenshots of the same seven views with the e2e fake server, next to the approved ones. Name each difference. Keep them in scratch and give the coordinator the paths before you delete anything.
   - Acceptance: every row of R10.1 shows as in the pictures, dark and light, desktop and phone.
 
-- [ ] 7 Agent manuals
+- [x] 7 Agent manuals
   - Deps: 5
   - Files: src/pernix/skills/pernix/SKILL.src.md, src/pernix/skills/pernix-coordinator/SKILL.src.md, src/pernix/agents/pernix-foreman.src.md, pernix/skills/pernix/SKILL.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/agents/pernix-foreman.md, pernix/agy/skills/pernix/SKILL.md, pernix/agy/skills/pernix-coordinator/SKILL.md, pernix/agy/agents/pernix-foreman.md, pernix/opencode/skills/pernix/SKILL.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/opencode/agents/pernix-foreman.md, crates/pernix-rules/tests/fixtures/render, tests/fixtures/golden, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs
   - Agent: claude:claude-haiku-5-5:high
