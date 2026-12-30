@@ -82,9 +82,9 @@ One expert has one id in every project. Each project keeps its own `expert` line
 ### Place and text
 
 - **Place.** The newest place choice of a project decides. A place choice is an add line, a removal line, or a line with an `on` or `off` mark. A plain edit is no choice. For each project, in order:
-  1. The newest `on` line in the repos of the project: **in git**, whatever a local copy says.
+  1. The newest place line in the repos of the project is an add or an `on` line: **in git**, whatever a local copy says. An `off` or removal line as the newest place line is not in git.
   2. A local copy newer than every add, removal and `on` line in the repos: **local**. An `off` line never ends a local copy.
-  3. Else the newest repo line or local removal decides: **off** (git off in the repo) or **removed**.
+  3. Else the newest of the last repo place line and a local removal decides: an `off` line gives **off** (git off in the repo), anything else **removed**.
 - **Text.** The newest edit over all projects wins as a whole. Its version is the `(at, id)` of the edit. A line that repeats an edit carries that edit's version in its mark.
 - **Place mark.** The line's `origin` holds JSON. `{"place":"on","rev":"pe_…","at":"…","by":"…"}` marks a place choice in git or local, and `rev`, `at` and `by` name the edit whose text the line repeats. `{"place":"off","machine":"m-7f3a"}` marks git off, where `machine` is Pernix's name of this computer (`Slot::machine()`, never the hostname). A mark counts only when all its fields are valid and it fits the line: `on` needs text, `off` needs a removal. Else the line counts as plain, which is never an error. Unknown keys inside the JSON are ignored.
 - **Why `origin`.** Every project line already has `origin`, and pernixd v0.0.31 reads and keeps it. The marks need no new key and no new file in the repo.
@@ -148,7 +148,7 @@ A repeat never undoes a newer place choice of somebody else. A project where som
 | `no-project` | 409 | 10 | the save would leave the expert in no project here, without removing it |
 | `not-writable` | 503 | 18 | a project can't be changed now, with its reason. Nothing is saved |
 | `nothing-saved` | 503 | 18 | no project is `done` and the edit is in no store |
-| `idempotency-conflict` | | 10 | the same key with another request |
+| `idempotency-conflict` | 409 | 10 | the same key with another request |
 
 Reason codes, one list for refusals, results and `list`:
 
@@ -184,9 +184,9 @@ pernix expert show <expert> [--project <key> | --global | --item <id>]
 - `rm` without a flag removes from the current project only, and says so. `--all-projects` removes the expert from every project on this computer. A project that is not on this computer keeps its copy.
 - `edit --rm-project` may not take the expert's last project: it is refused with `no-project`. `rm` may.
 - `list --all` prints each expert once, with its id and its projects. `list` and `show` print the id.
-- Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `text still in the repo of zeta`. `show` adds the author and time of each copy.
+- Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `epsilon: only on mac-7f3a` (git off in its repo, named by another computer), `text still in the repo of zeta`. `show` adds the author and time of each copy.
 - **Exit.** 0 when the save is `complete`. 54 when it reached only some projects: `Saved only in some projects.` on stderr, then the command to run again with the printed `--key`. With `--json` the key goes to stderr. 18 when nothing was saved. 10 for the refusals of the table above. 16 for an unknown expert id in `show`, `edit` and `rm`.
-- **Texts.** Printed after the results, once for each project they name: the local-only note of a new local copy, the git on note, the git off note with the name of the `off` line's computer, the note that a removal keeps the text in the repo, and the note of a whole removal (`A project that is not on this computer keeps its copy.`). The global note (`Projects you did not choose can no longer use this expert.`) follows a global expert's move into projects.
+- **Texts.** Printed after the results. Per project: the local-only note of a new local copy, the git on note, the git off note with the name of the `off` line's computer, and the note that a removal keeps the text in the repo. Once per complete save: the note of a whole removal (`A project that is not on this computer keeps its copy.`), and the global note (`Projects you did not choose can no longer use this expert.`) after a global expert's move into projects.
 - A save with `editSaved: false` starts with `Saved only in part. The edit was not saved.`
 
 ## Global experts
@@ -256,7 +256,7 @@ No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` eve
 | L4 | A person removes an expert that a pernixd of v0.0.31 shows as live (L3) | It is a real, newer removal. It also ends the local copy | Add the expert again with `pernix expert add` if it is wanted |
 | L5 | Two computers switch git off for one project without knowing of each other | Each computer names only one of them, in a row or a refusal. Both have a copy | Check both copies with `pernix expert list --all` on each computer. Remove the copy that is not wanted with `pernix expert rm <expert> --project <key>` |
 | L6 | Local copies get many edits | `settings.json` grows with each edit. Measured: 26 MB after 50 edits of 100 KB text in 5 projects | Remove local copies that are not needed with `pernix expert rm`. No other fix now |
-| L7 | A removal or git off made on another computer, or a removal made here whose local line failed to store, while one repo of the project that has that line can't be read here | Without that local line no hold applies, so a newer text can reach the other repos of the project. A failed local write is logged, and the removal still says `done` | A removal made on another computer has no key here. When the unreadable repo opens, repair copies its removal line to the other repos. A text that already reached a repo stays there. A removal made here with a failed local write is repaired only by a retry with the printed `--key`, and the CLI prints a key only for an incomplete save. Otherwise check `settings.json` in the data folder (the log names `local-store`) |
+| L7 | A removal or git off made on another computer, or a removal made here whose local line failed to store, while one repo of the project that has that line can't be read here | No hold applies without that local line, so a newer text can reach the other repos. A removal made here whose local write failed still says `done` and prints no key | Removal from another computer: repair copies it when the unreadable repo opens, and a text already in a repo stays. Removal made here: check `settings.json` in the data folder (log line `pernixd: local expert copies not saved`) |
 | L8 | Orca lists fewer repos of a project than it has, and does not say so | Pernix counts only the listed repos. A text can reach the other repos, and no hold applies | Make Orca list every repo of the project again. Pernix reads Orca's list at Orca's next read. `pernix repo sync <repo>` does not read the list |
 | L9 | A new expert reaches one repo of a project, and that repo is closed when the command is repeated with its key | Pernix can't see the first expert, and creates a second one with the same name. Both show once the repo is open | Remove one of them by id: `pernix expert rm <id> --project <key>` |
 | L10 | A computer adds an expert again with a local copy, while another computer's `on` line for it is older than that add, and the command is repeated with its key | Repeating the command switches git off in that project. No text leaks: the `off` line has none | Add the expert to git again: `pernix expert edit <expert> --project <key> --git on` |
