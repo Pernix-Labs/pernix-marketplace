@@ -1367,26 +1367,93 @@ pub(crate) fn write_of(
 ) -> ProjectWriteResult {
     let row = r.projects.iter().find(|p| p.project == *key);
     let (held, repos) = row.map_or((0, 0), |p| (p.held, p.repos));
-    let not_done: Vec<String> = r
-        .projects
-        .iter()
-        .filter(|p| p.code != SaveCode::Done)
-        .map(|p| {
-            let why = p.reason.as_ref().map_or("not saved", |v| &*v.text);
-            format!("Not done in {}: {why}.", p.project.as_str())
-        })
-        .collect();
-    let summary = if !not_done.is_empty() {
-        not_done.join(" ").into()
-    } else if row.is_some() {
-        crate::project::summary(held, repos)
+    let summary = if r.complete {
+        row.map_or_else(|| "Saved.".into(), |_| crate::project::summary(held, repos))
     } else {
-        "Saved.".into()
+        partial(r).into()
     };
     ProjectWriteResult {
         id,
         held,
         repos,
         summary,
+    }
+}
+
+/// The sentences of a save that reached only some projects: what was saved, then each project
+/// not done. "Pernix finishes this by itself" only when a project is `later`.
+fn partial(r: &ExpertSaved) -> String {
+    let done: Vec<&str> = r
+        .projects
+        .iter()
+        .filter(|p| p.code == SaveCode::Done)
+        .map(|p| p.project.as_str())
+        .collect();
+    let mut parts = Vec::new();
+    if !done.is_empty() {
+        parts.push(format!("Saved in {}.", done.join(", ")));
+    }
+    if r.edit_saved == Some(false) {
+        parts.push("The edit was not saved.".to_owned());
+    }
+    let mut later = false;
+    for p in r.projects.iter().filter(|p| p.code != SaveCode::Done) {
+        let (lead, why) = match (&p.code, &p.reason) {
+            (SaveCode::Later, why) => {
+                later = true;
+                ("Not yet in", why)
+            }
+            (_, why) => ("Not saved in", why),
+        };
+        let why = why.as_ref().map_or("", |v| v.text.trim_end_matches('.'));
+        parts.push(format!("{lead} {}: {why}.", p.project.as_str()));
+    }
+    if later {
+        parts.push("Pernix finishes this by itself.".to_owned());
+    }
+    parts.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use pernix_model::text::parse_project_key;
+    use pernix_model::wire::{Did, ExpertReason, ExpertSaved, ProjectSaved, ReasonView};
+
+    use super::*;
+
+    /// expert-projects D11, R2.9: a partial save says what was saved and what is not yet done.
+    #[test]
+    fn partial_summary_names_saved_and_pending() {
+        let key = |p: &str| parse_project_key(p).unwrap();
+        let row = |p: &str, code, reason: Option<ReasonView>| ProjectSaved {
+            project: key(p),
+            did: Did::Edited,
+            code,
+            reason,
+            git: Some(true),
+            text_in_repo: false,
+            held: 1,
+            repos: 1,
+        };
+        let opening = ReasonView {
+            code: ExpertReason::RepoOpening,
+            repo: Some("rb".into()),
+            text: "repo rb is still opening. Try again in a moment.".into(),
+        };
+        let saved = ExpertSaved {
+            expert: ProjectEventId::from_raw([1; 5]),
+            complete: false,
+            edit_saved: Some(true),
+            projects: vec![
+                row("alpha", SaveCode::Done, None),
+                row("beta", SaveCode::Later, Some(opening)),
+            ],
+        };
+        let r = write_of(&saved, &key("alpha"), saved.expert);
+        assert_eq!(
+            &*r.summary,
+            "Saved in alpha. Not yet in beta: repo rb is still opening. Try again in a moment. \
+             Pernix finishes this by itself."
+        );
     }
 }

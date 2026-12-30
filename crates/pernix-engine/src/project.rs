@@ -9,9 +9,9 @@ use std::sync::Arc;
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
     ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertReason,
-    ExpertView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind,
-    ProjectEventView, ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
-    ProjectWriteResult, RulingView,
+    ExpertSaveCode, ExpertView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
+    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
     Actor, Channel, ContextTarget, ExpertMark, IdemKey, ItemId, Millis, ProjectEvent,
@@ -745,7 +745,22 @@ impl Core {
         rules::authorize(cmd, actor).map_err(refused)?;
         // Experts of a project are one save (expert-projects D5, D11).
         if let Some(save) = crate::expert_save::expert_save_of(key, cmd) {
-            let saved = self.expert_save(&save, k, actor, channel)?;
+            // Edit or rm of an expert this project does not list: today's answer (not found).
+            let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
+            let target = match cmd {
+                ProjectCommand::EditExpert { expert, .. }
+                | ProjectCommand::RmExpert { expert, .. } => Some(*expert),
+                _ => None,
+            };
+            if let Some(x) = target
+                && !fold.keys.contains_key(&k)
+                && !fold.live_experts().any(|e| e.id() == x)
+            {
+                return Err(self.old_error(key, CoreError::NoEntry("expert")));
+            }
+            let saved = self
+                .expert_save(&save, k, actor, channel)
+                .map_err(|e| self.old_error(key, e))?;
             // The id of the text just written: its line, as an edit or an add has (R12.8 retry).
             let id = match cmd {
                 ProjectCommand::RmExpert { .. } => saved.expert,
@@ -764,6 +779,40 @@ impl Core {
         };
         self.fan_out(&members, &ev)?;
         Ok(self.write_result(&members, *key, ev.id))
+    }
+
+    /// The answer of the old route (`POST /api/project/commands`) for an expert save refused as
+    /// `e`: today's error of the project's repo first, then today's error of the refusal, where
+    /// it has one. Any other refusal stays the save's (expert-projects D6, R2.3).
+    fn old_error(&self, key: &ProjectKey, e: CoreError) -> CoreError {
+        let mapped = match &e {
+            CoreError::ExpertSave(r) => matches!(
+                r.code,
+                ExpertSaveCode::NameTaken
+                    | ExpertSaveCode::NotWritable
+                    | ExpertSaveCode::NothingSaved
+                    | ExpertSaveCode::NotInProject
+            ),
+            CoreError::NoEntry("expert") => true,
+            _ => false,
+        };
+        if !mapped {
+            return e;
+        }
+        if let Err((today, _)) = self.write_members(key) {
+            return today;
+        }
+        match e {
+            CoreError::ExpertSave(r) => match r.code {
+                ExpertSaveCode::NameTaken => CoreError::BadValue {
+                    field: "name",
+                    reason: rules::NAME_TAKEN,
+                },
+                ExpertSaveCode::NotInProject => CoreError::NoEntry("expert"),
+                _ => CoreError::ExpertSave(r),
+            },
+            other => other,
+        }
     }
 
     /// Check-to-event part of a write to `fold`, project or global (global experts D4): a repeat

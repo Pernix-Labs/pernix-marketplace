@@ -406,3 +406,282 @@ async fn old_edit_of_local_copy_writes_no_text_to_repo() {
     let v = ok(&h.get("/api/experts/all").await);
     assert_eq!(v["experts"][0]["instructions"], "persona v2", "{v}");
 }
+
+/// expert-projects D11, R2.9 (task 14): the old route `POST /api/project/commands` answers an
+/// expert refusal as `origin/main` did. Each body is what `origin/main` (aef9a6a56) answers for
+/// the same request, taken from a scratch copy of that tree with the same world (task 14 notes).
+#[tokio::test(flavor = "current_thread")]
+async fn old_route_refusals_are_todays() {
+    let (d, session) = world("old-refusals").await;
+    let h = human(&d, &session);
+    let add = |name: &str| {
+        json!({"kind": "add-expert", "name": name, "description": "Indexes",
+            "instructions": "You are a DBA."})
+    };
+    idem(&h, "d1")
+        .post_json(&commands(KEY), &add("PostgreSQL DBA"))
+        .await;
+    // A name taken in the project: on add, and on an edit that renames.
+    let r = idem(&h, "d2")
+        .post_json(&commands(KEY), &add("PostgreSQL DBA"))
+        .await;
+    assert_eq!(r.status, 400, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "bad-request", "detail": {"bad-request": {"field": "name",
+            "reason": "Another expert already has this name."}},
+            "message": "Another expert already has this name."}),
+        "{}",
+        text(&r)
+    );
+    let second = ok(&idem(&h, "d3")
+        .post_json(&commands(KEY), &add("Cursor helper"))
+        .await)["id"]
+        .clone();
+    let edit = json!({"kind": "edit-expert", "expert": second, "name": "PostgreSQL DBA"});
+    let r = idem(&h, "d4").post_json(&commands(KEY), &edit).await;
+    assert_eq!(r.status, 400, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "bad-request", "detail": {"bad-request": {"field": "name",
+            "reason": "Another expert already has this name."}},
+            "message": "Another expert already has this name."}),
+        "{}",
+        text(&r)
+    );
+    // A project with no repo that can be written: today's repo error, 503.
+    let r = idem(&h, "d5")
+        .post_json(&commands(SLASHED), &add("Other"))
+        .await;
+    assert_eq!(r.status, 503, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "unavailable", "detail": {"unavailable": {"reason": "project repo"}},
+            "message": "unavailable"}),
+        "{}",
+        text(&r)
+    );
+    // An edit and a removal of an expert that is not there: not found, as today.
+    let edit = json!({"kind": "edit-expert", "expert": "pe_0102030405", "instructions": "p2"});
+    let r = idem(&h, "d6").post_json(&commands(KEY), &edit).await;
+    assert_eq!(r.status, 404, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "not-found", "detail": {"not-found": {"id": "expert"}},
+            "message": "not found"}),
+        "{}",
+        text(&r)
+    );
+    let rm = json!({"kind": "rm-expert", "expert": "pe_0102030405"});
+    let r = idem(&h, "d7").post_json(&commands(KEY), &rm).await;
+    assert_eq!(r.status, 404, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "not-found", "detail": {"not-found": {"id": "expert"}},
+            "message": "not found"}),
+        "{}",
+        text(&r)
+    );
+    // An expert removed from this project is not there any more: not found, as today.
+    let rm = json!({"kind": "rm-expert", "expert": second});
+    ok(&idem(&h, "d8").post_json(&commands(KEY), &rm).await);
+    let edit = json!({"kind": "edit-expert", "expert": second, "instructions": "p3"});
+    let r = idem(&h, "d9").post_json(&commands(KEY), &edit).await;
+    assert_eq!(r.status, 404, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "not-found", "detail": {"not-found": {"id": "expert"}},
+            "message": "not found"}),
+        "{}",
+        text(&r)
+    );
+    let rm = json!({"kind": "rm-expert", "expert": second});
+    let r = idem(&h, "d10").post_json(&commands(KEY), &rm).await;
+    assert_eq!(r.status, 404, "{}", text(&r));
+    assert_eq!(
+        r.json(),
+        json!({"kind": "not-found", "detail": {"not-found": {"id": "expert"}},
+            "message": "not found"}),
+        "{}",
+        text(&r)
+    );
+}
+
+/// expert-projects D5, R12.8 (task 14): an agent that is no foreman is refused on the save
+/// route with 403, and nothing is written.
+#[tokio::test(flavor = "current_thread")]
+async fn expert_save_refuses_agent_and_writes_nothing() {
+    let (d, session) = world("save-agent").await;
+    let h = human(&d, &session);
+    let body = json!({"kind": "save", "expert": null, "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA.", "reason": null,
+        "projects": [{"op": "add", "project": KEY, "git": true}]});
+    let e = err(&save_as(&agent(&d, "a1"), "g1", &body).await, 403);
+    assert_eq!(e["detail"]["rule"], "experts-who", "{e}");
+    let v = ok(&h.get("/api/experts/all").await);
+    assert_eq!(v["experts"], json!([]), "{v}");
+}
+
+/// Writes the names of an expert line file found under `root`, for the other-computer test.
+fn experts_file(root: &std::path::Path) -> Option<std::path::PathBuf> {
+    for e in std::fs::read_dir(root).ok()?.flatten() {
+        let p = e.path();
+        if p.file_name().is_some_and(|n| n == ".git") {
+            continue;
+        }
+        if p.is_dir() {
+            if let Some(f) = experts_file(&p) {
+                return Some(f);
+            }
+        } else if p.file_name().is_some_and(|n| n == "experts.jsonl") {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// expert-projects D5 (task 14): a git choice for a copy that only another computer has is
+/// `not-in-project`, and nothing is written, for git on and for git off.
+#[tokio::test(flavor = "current_thread")]
+async fn git_choice_for_another_computers_copy_is_not_in_project() {
+    let (mut d, session, main) = world_at("save-other-git").await;
+    let h = human(&d, &session);
+    let add = json!({"kind": "save", "expert": null, "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA.", "reason": null,
+        "projects": [{"op": "add", "project": KEY, "git": true}]});
+    let x = ok(&save_as(&h, "o1", &add).await)["expert"].clone();
+    // Another computer switches git off for the project: its line is in the repo.
+    d.stop();
+    let file = experts_file(&main).expect("experts.jsonl");
+    let text_before = std::fs::read_to_string(&file).expect("experts.jsonl");
+    let off = json!({"id": "pe_00000ff001", "k": "k-off", "at": "2100-01-01T00:00:01.000Z",
+        "by": "human", "project": KEY, "op": "expert", "expert": x,
+        "origin": json!({"place": "off", "machine": "mac-7f3a"}).to_string()});
+    std::fs::write(&file, format!("{text_before}{off}\n")).expect("experts.jsonl");
+    let dir = file.parent().expect("project dir");
+    d.scratch.ok(dir, &["add", "-A", "."]);
+    d.scratch.ok(
+        dir,
+        &[
+            "-c",
+            "user.name=Scratch",
+            "-c",
+            "user.email=scratch@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "git off on another computer",
+        ],
+    );
+    d.start();
+    served(&d, &session).await;
+    let h = human(&d, &session);
+    let before = std::fs::read_to_string(&file).expect("experts.jsonl");
+    for (k, git) in [("o2", true), ("o3", false)] {
+        let body = json!({"kind": "save", "expert": x, "projects": [
+            {"op": "git", "project": KEY, "git": git}]});
+        let e = err(&save_as(&h, k, &body).await, 409);
+        assert_eq!(e["detail"]["expert-save"]["code"], "not-in-project", "{e}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("experts.jsonl"),
+        before
+    );
+}
+
+/// Waits until `KEY` is served.
+async fn served(d: &Daemon, session: &str) {
+    let h = human(d, session);
+    for _ in 0..100 {
+        if h.get(&format!("/api/project?project={KEY}")).await.status == 200 {
+            return;
+        }
+        h.post_json("/api/orca/read-now", &json!({})).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("project {KEY} never served");
+}
+
+/// Second repo of [`world_two`]; project `BETA` has it.
+const REPO2: &str = "r2";
+/// Second project of [`world_two`]: its repo is [`REPO2`], its copies are local or in that repo.
+const BETA: &str = "beta";
+
+/// [`world`] with a second project `BETA` on its own git repo `REPO2`; returns once both are served.
+async fn world_two(tag: &str) -> (Daemon, String) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
+    let bare2 = d.scratch.bare("remote2.git");
+    let second = d.scratch.clone(&bare2, "second");
+    d.scratch
+        .ok(&second, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&second);
+    orca_world(
+        &d,
+        &["a1"],
+        &[
+            RepoRow {
+                id: REPO,
+                path: &main,
+                kind: "git",
+            },
+            RepoRow {
+                id: REPO2,
+                path: &second,
+                kind: "git",
+            },
+        ],
+    );
+    let mut p = fixture("project.list.json");
+    p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+    p["projects"][1]["displayName"] = json!(BETA);
+    p["projects"][1]["sourceRepoIds"] = json!([REPO2]);
+    std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    let session = seed_session(&d);
+    d.start();
+    let h = human(&d, &session);
+    for _ in 0..100 {
+        let a = h.get(&format!("/api/project?project={KEY}")).await.status;
+        let b = h.get(&format!("/api/project?project={BETA}")).await.status;
+        if a == 200 && b == 200 {
+            return (d, session);
+        }
+        h.post_json("/api/orca/read-now", &json!({})).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("projects never served");
+}
+
+/// expert-projects D9, R14.7 (task 14): a save over two projects sends `event: project` for each
+/// of them. One is in its repo, the other is a local copy only.
+#[tokio::test(flavor = "current_thread")]
+async fn save_sends_project_frame_for_each_project() {
+    let (d, session) = world_two("save-frames").await;
+    let h = human(&d, &session);
+    let mut sse = Sse::open(&d, &session, None).await;
+    sse.drain(SHORT).await;
+    let body = json!({"kind": "save", "expert": null, "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA.", "reason": null,
+        "projects": [{"op": "add", "project": KEY, "git": true},
+            {"op": "add", "project": BETA, "git": false}]});
+    let r = ok(&save_as(&h, "fr1", &body).await);
+    assert_eq!(r["complete"], true, "{r}");
+    let mut seen = Vec::new();
+    while seen.len() < 2 {
+        let f = sse
+            .next(Duration::from_secs(5))
+            .await
+            .expect("project frame");
+        if f.contains("event: project") {
+            let (_, data) = parse_frame(&f);
+            seen.push(data["project"].as_str().expect("key").to_owned());
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, vec![BETA.to_owned(), KEY.to_owned()]);
+}
