@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T05:22:40Z
+updatedAt: 2026-12-30T05:32:54Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -293,7 +293,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `tests/expert.rs`: one list with a line of each kind.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test parity`).
 
-- [ ] 17 Web tests of today's form
+- [x] 17 Web tests of today's form
   - Deps: 13
   - Files: web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts, web/e2e/experts.spec.ts
   - Agent: claude:claude-haiku-5-5:high
