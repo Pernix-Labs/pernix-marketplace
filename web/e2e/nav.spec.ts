@@ -179,6 +179,49 @@ test("F2: Back after Forward restores the newer position, not the first visit's 
   await expect.poll(b.pos).toBe(160);
 });
 
+test("Back and Forward on an item page restore the place the human left (R4.5)", async ({
+  fake,
+  page,
+}) => {
+  const long = (id: string, title: string) => ({
+    ...item(id),
+    title,
+    descriptionHtml: Array.from({ length: 90 }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+  });
+  fake.setItem(long("it_00000000f1", "First item"));
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/items/it_00000000f1");
+  await expect(h1(page)).toHaveText("First item");
+  // Two frames: a pending frame-based restore has run, and the router has seen the scroll event.
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+    );
+  const to = async (y: number) => {
+    await frames();
+    await page.evaluate((v) => scrollTo({ top: v, behavior: "instant" }), y);
+    await frames();
+    expect(await scrollY(page)).toBe(y);
+  };
+  await to(700);
+  await page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: "History" })
+    .click();
+  await expect(page).toHaveURL(/\/history$/);
+  await expect.poll(() => scrollY(page)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/it_00000000f1$/);
+  await expect.poll(() => scrollY(page)).toBe(700);
+  await expect(h1(page)).toBeFocused();
+  await to(500);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/history$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/it_00000000f1$/);
+  await expect.poll(() => scrollY(page)).toBe(500);
+});
+
 test("F2: reload on an item, then Back restores the board's window scroll once it has loaded (R4.2)", async ({
   fake,
   page,

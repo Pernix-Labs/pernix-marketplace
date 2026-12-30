@@ -1,0 +1,354 @@
+import type { Locator, Page } from "@playwright/test";
+import { event, flag, itemFor, post, spec, thread, WAIT_SETS } from "./fake/fixtures";
+import type { Fake } from "./fake/server";
+import { expect, test } from "./test";
+
+const ID = spec.id;
+const last = "th_00000000ff";
+const paras = (n: number, word: string) =>
+  Array.from({ length: n }, (_, i) => `<p>${word} ${i + 1}</p>`).join("");
+const long = {
+  ...spec,
+  title: "Long item",
+  description: "long",
+  descriptionHtml: paras(80, "Line"),
+  threads: Array.from({ length: 25 }, (_, i) =>
+    thread({
+      id: i === 24 ? last : `th_00000001${String(i).padStart(2, "0")}`,
+      posts: [post({ body: `Thread ${i + 1}`, bodyHtml: `<p>Thread ${i + 1}</p>` })],
+    }),
+  ),
+};
+
+const top = (page: Page) => page.locator(".px-item__top");
+const tabs = (page: Page) => page.getByRole("navigation", { name: "Item" });
+const y = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+const end = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+const line = (page: Page, n: number) => page.getByText(`Line ${n}`, { exact: true });
+
+const noAnchoring = (page: Page) =>
+  page.addInitScript(() => {
+    const real = CSS.supports.bind(CSS);
+    CSS.supports = ((p: string, v?: string) =>
+      p === "overflow-anchor"
+        ? false
+        : v === undefined
+          ? real(p)
+          : real(p, v)) as typeof CSS.supports;
+    addEventListener("DOMContentLoaded", () => {
+      const s = new CSSStyleSheet();
+      s.replaceSync("* { overflow-anchor: none !important }");
+      document.adoptedStyleSheets = [s];
+    });
+  });
+/** Whether the last scrim is the uppermost thing at the edges of the window and in the app bar. */
+const scrimOnTop = (page: Page) =>
+  page.evaluate(() => {
+    const scrim = [...document.querySelectorAll(".px-scrim")].at(-1);
+    // A hit test skips what is inert, so it would not see the app bar over the scrim.
+    const inert = [...document.querySelectorAll<HTMLElement>("[inert]")];
+    for (const el of inert) el.inert = false;
+    const hit = [
+      [innerWidth / 2, 26],
+      [4, 4],
+      [innerWidth - 4, 26],
+      [4, innerHeight / 2],
+    ].every(([x, y]) => scrim?.contains(document.elementFromPoint(x, y)));
+    for (const el of inert) el.inert = true;
+    return hit;
+  });
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true };
+for (const [name, place, phone] of [
+  ["page", "page", false],
+  ["dialog", "dialog", false],
+  ["page on a phone", "page", true],
+  ["dialog on a phone", "dialog", true],
+] as const) {
+  const path = (tab = "", query = "") =>
+    place === "page"
+      ? `/items/${ID}${tab && `/${tab}`}${query && `?${query}`}`
+      : `/board?item=${ID}${tab && `&tab=${tab}`}${query && `&${query}`}`;
+  const at = (page: Page) =>
+    page.evaluate(() =>
+      Math.round(
+        (document.querySelector(".px-dialog__body, .px-sheet__body") ?? document.documentElement)
+          .scrollTop,
+      ),
+    );
+  const scroll = async (page: Page, n: number) => {
+    await page.evaluate(
+      (v) =>
+        (
+          document.querySelector(".px-dialog__body, .px-sheet__body") ?? document.documentElement
+        ).scrollTo({
+          top: v,
+          behavior: "instant",
+        }),
+      n,
+    );
+    await expect.poll(() => at(page)).toBe(n);
+  };
+  const open = async (page: Page, fake: Fake, to = path()) => {
+    fake.setItem(long);
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(to);
+    await expect(tabs(page)).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.querySelector(".px-dialog, .px-sheet")?.getAnimations().length ?? 0,
+        ),
+      )
+      .toBe(0);
+  };
+
+  test.describe(name, () => {
+    if (phone) test.use(PHONE);
+    for (const scheme of ["light", "dark"] as const)
+      test(`the top stays where it is and covers the content, ${scheme}`, async ({
+        fake,
+        page,
+      }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await open(page, fake);
+        const h1 = page.locator('.px-item h1[tabindex="-1"]');
+        const rest = [await y(h1), await end(tabs(page))];
+        await scroll(page, 900);
+        expect([await y(h1), await end(tabs(page))]).toEqual(rest);
+        // Every point of the box, its side edges too, belongs to the top; its colour is solid.
+        const seen = await top(page).evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = [0.05, 0.5, 0.95].flatMap((fx) =>
+            [2, r.height / 2, r.height - 2].map((dy) =>
+              el.contains(document.elementFromPoint(r.left + r.width * fx, r.top + dy)),
+            ),
+          );
+          const s = getComputedStyle(el);
+          return { hit: hit.every(Boolean), bg: s.backgroundColor, sides: s.boxShadow };
+        });
+        expect(seen.hit).toBe(true);
+        expect(seen.bg).toMatch(/^rgb\(/);
+        expect(seen.sides).toContain(seen.bg);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+        ).toBeLessThanOrEqual(0);
+      });
+
+    test("Page Down scrolls without a click", async ({ fake, page }) => {
+      await open(page, fake);
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => at(page)).toBeGreaterThan(100);
+    });
+
+    test("focus in the top scrolls nothing", async ({ fake, page }) => {
+      await open(page, fake);
+      await scroll(page, 900);
+      await tabs(page).getByRole("link", { name: "History" }).focus();
+      await page.locator('.px-item h1[tabindex="-1"]').focus();
+      expect(await at(page)).toBe(900);
+    });
+
+    test("a tab starts at its beginning", async ({ fake, page }) => {
+      await open(page, fake);
+      await scroll(page, 900);
+      await tabs(page).getByRole("link", { name: "Threads" }).click();
+      await expect(page.locator(".px-threads__list")).toBeVisible();
+      await expect.poll(() => at(page)).toBe(0);
+    });
+
+    test("a doc part starts under the tabs", async ({ fake, page }) => {
+      await page.route("**/api/**", async (r) => {
+        if (!/attachments\/[^/]+/.test(r.request().url())) return r.fallback();
+        const res = await r.fetch();
+        const json = await res.json().catch(() => null);
+        if (typeof json?.html !== "string") return r.fulfill({ response: res });
+        json.html = `<div data-l="1-1"><p><a href="#part">Go to part</a></p></div><div data-l="3-90">${paras(40, "Before")}<h2 id="part">The part</h2>${paras(60, "After")}</div>`;
+        await r.fulfill({ response: res, json });
+      });
+      await open(page, fake, path("docs", "doc=design"));
+      await page.getByRole("link", { name: "Go to part" }).click();
+      const part = page.getByRole("heading", { name: "The part" });
+      await expect.poll(async () => (await y(part)) - (await end(top(page)))).toBeLessThan(40);
+      expect(await y(part)).toBeGreaterThanOrEqual(await end(top(page)));
+    });
+
+    test("an open thread shows its start, by link and from the list", async ({ fake, page }) => {
+      if (!phone) await page.setViewportSize({ width: 700, height: 800 });
+      const height = phone ? 844 : 800;
+      await open(page, fake, path("threads", `thread=${last}`));
+      const shown = async () => {
+        const t = await y(page.locator(phone ? ".px-threads" : ".px-threads__open"));
+        const from = await end(top(page));
+        return t >= from && t <= from + (height - from) / 2;
+      };
+      await expect.poll(shown).toBe(true);
+      if (phone) await page.getByRole("link", { name: "Threads", exact: true }).last().click();
+      await scroll(page, phone ? 300 : 0);
+      await page
+        .locator(".px-threads__list")
+        .getByRole("link", { name: /Thread 3\b/ })
+        .click();
+      await expect(page.getByRole("region", { name: "Thread 3", exact: true })).toBeVisible();
+      await expect.poll(shown).toBe(true);
+    });
+
+    test("Shift+Tab from the end never lands behind the top", async ({ fake, page }) => {
+      await open(page, fake, path("threads"));
+      const links = page.locator(".px-threads__list a");
+      await links.last().focus();
+      for (let i = 0; i < 24; i++) {
+        await page.keyboard.press("Shift+Tab");
+        const hidden = await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement;
+          const box = document.querySelector(".px-item__top") as HTMLElement;
+          return (
+            !box.contains(el) && el.getBoundingClientRect().top < box.getBoundingClientRect().bottom
+          );
+        });
+        expect(hidden, `focus ${i + 1}`).toBe(false);
+      }
+    });
+
+    for (const anchoring of [true, false])
+      test(`a growing top keeps the line in place, ${anchoring ? "with" : "without"} scroll anchoring`, async ({
+        fake,
+        page,
+      }) => {
+        if (!anchoring) await noAnchoring(page);
+        await open(page, fake);
+        await scroll(page, 900);
+        const was = await y(line(page, 45));
+        const height = await top(page).evaluate((el) => el.clientHeight);
+        const wide = "A title that needs more than one line ".repeat(12);
+        fake.setItem({ ...long, title: wide });
+        fake.emit(event(ID));
+        await expect
+          .poll(() => top(page).evaluate((el) => el.clientHeight))
+          .toBeGreaterThan(height + 15);
+        await expect.poll(() => y(line(page, 45))).toBe(was);
+      });
+
+    for (const anchoring of [true, false])
+      test(`a wait that comes and goes keeps the line in place, ${anchoring ? "with" : "without"} scroll anchoring`, async ({
+        fake,
+        page,
+      }) => {
+        if (!anchoring) await noAnchoring(page);
+        await open(page, fake);
+        await expect(page.locator(".px-item__notice")).toHaveCount(0);
+        await scroll(page, 900);
+        const was = await y(line(page, 45));
+        fake.setItem({ ...long, ...WAIT_SETS.one });
+        fake.emit(event(ID));
+        await expect(page.locator(".px-item__notice .px-wait")).toHaveCount(1);
+        await expect.poll(() => y(line(page, 45))).toBe(was);
+        fake.setItem(long);
+        fake.emit(event(ID));
+        await expect(page.locator(".px-item__notice")).toHaveCount(0);
+        await expect.poll(() => y(line(page, 45))).toBe(was);
+      });
+
+    test("a dialog from the top covers the app bar and gives focus back", async ({
+      fake,
+      page,
+    }) => {
+      await open(page, fake);
+      fake.setItem({
+        ...long,
+        status: "code-review",
+        flags: [flag.roundCap()],
+        review: { ...long.review, rejections: 3, heldSince: flag.roundCap().raisedAt },
+      });
+      fake.emit(event(ID));
+      const override = top(page).getByRole("button", { name: "Override" });
+      await expect(override).toBeVisible();
+      await scroll(page, 900);
+      await override.click();
+      const reason = page.getByRole("dialog").last().getByRole("textbox").first();
+      await reason.fill("Because");
+      expect(await scrimOnTop(page)).toBe(true);
+      // Typing in the dialog is not typing in the content: the top stays.
+      await expect(page.locator(".px-item[data-typing]")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(reason).toHaveCount(0);
+      await expect(override).toBeFocused();
+      expect(await at(page)).toBe(900);
+    });
+
+    test("Move to… lies over the app bar and gives focus back", async ({ fake, page }) => {
+      // Too low for the menu below its button, so on desktop it reaches up to the app bar.
+      if (!phone) await page.setViewportSize({ width: 1280, height: 240 });
+      await open(page, fake);
+      const { status, moves } = itemFor("in-progress");
+      fake.setItem({ ...long, status, moves });
+      fake.emit(event(ID));
+      await expect(top(page).getByText("In Progress", { exact: true })).toBeVisible();
+      const button = phone
+        ? page.getByRole("button", { name: "More", exact: true }).last()
+        : top(page).getByRole("button", { name: "Move to…" });
+      await button.click();
+      const menu = page.getByRole("menu", { name: "Move to" });
+      await expect(menu.getByRole("menuitemradio").first()).toBeVisible();
+      if (phone) expect(await scrimOnTop(page)).toBe(true);
+      else {
+        const seen = await page.locator(".px-mv-menu").evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            top: r.top,
+            hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 10)),
+          };
+        });
+        expect(seen.top).toBeLessThan(40);
+        expect(seen.hit).toBe(true);
+      }
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(button).toBeFocused();
+    });
+
+    if (place === "page")
+      for (const anchoring of [true, false])
+        test(`the top follows the offline banner, ${anchoring ? "with" : "without"} scroll anchoring`, async ({
+          fake,
+          page,
+        }) => {
+          if (!anchoring) await noAnchoring(page);
+          await page.clock.install();
+          await open(page, fake);
+          const header = page.locator(".px-header");
+          const banner = header.locator(".px-banner");
+          const gap = async () => (await y(top(page))) - (await end(header));
+          expect(await gap()).toBe(0);
+          const bar = await end(header);
+          await scroll(page, 900);
+          const was = await y(line(page, 45));
+          fake.down(true);
+          await expect
+            .poll(async () => {
+              await page.clock.runFor(1_000);
+              return banner.count();
+            })
+            .toBe(1);
+          expect(await end(header)).toBeGreaterThan(bar + 20);
+          await expect.poll(gap).toBe(0);
+          await expect.poll(() => y(line(page, 45))).toBe(was);
+          const now = await at(page);
+          await page.locator('.px-item h1[tabindex="-1"]').focus();
+          await tabs(page).getByRole("link", { name: "History" }).focus();
+          expect(await at(page)).toBe(now);
+          await scroll(page, 0);
+          await expect.poll(gap).toBe(0);
+          await scroll(page, 900);
+          fake.down(false);
+          await expect
+            .poll(async () => {
+              await page.clock.runFor(1_000);
+              return banner.count();
+            })
+            .toBe(0);
+          await expect.poll(gap).toBe(0);
+          expect(await end(header)).toBe(bar);
+        });
+  });
+}

@@ -589,6 +589,42 @@ export function Header({
       onFocus={prefetch}
     />
   );
+  // Not in the top: its layer lies under the app bar.
+  const layer = head.current?.closest(".px-item");
+  const over = (
+    <>
+      {mod && ask && (
+        <mod.ConfirmAction
+          kind={ask.kind}
+          view={v}
+          stage={ask.stage}
+          files={sealView(v)?.files ?? []}
+          busy={ask.busy}
+          error={ask.error}
+          onConfirm={sendAsk}
+          onClose={() => setAsk(null)}
+        />
+      )}
+      {ui && open && (
+        <ui.MoveTo
+          gesture={open.g}
+          to={open.to}
+          anchor={open.anchor}
+          mobile={mobile}
+          onDone={close}
+        />
+      )}
+      {ui && failed && (
+        <ui.FailedDialog
+          id={v.id}
+          to="planned"
+          report={failed.report}
+          item={failed.g.item}
+          onClose={() => setFailed(null)}
+        />
+      )}
+    </>
+  );
   return (
     <div class="px-ihead" ref={head}>
       <div class="px-ihead__row">
@@ -672,36 +708,7 @@ export function Header({
           }
         />
       )}
-      {mod && ask && (
-        <mod.ConfirmAction
-          kind={ask.kind}
-          view={v}
-          stage={ask.stage}
-          files={sealView(v)?.files ?? []}
-          busy={ask.busy}
-          error={ask.error}
-          onConfirm={sendAsk}
-          onClose={() => setAsk(null)}
-        />
-      )}
-      {ui && open && (
-        <ui.MoveTo
-          gesture={open.g}
-          to={open.to}
-          anchor={open.anchor}
-          mobile={mobile}
-          onDone={close}
-        />
-      )}
-      {ui && failed && (
-        <ui.FailedDialog
-          id={v.id}
-          to="planned"
-          report={failed.report}
-          item={failed.g.item}
-          onClose={() => setFailed(null)}
-        />
-      )}
+      {layer ? createPortal(over, layer) : over}
     </div>
   );
 }
