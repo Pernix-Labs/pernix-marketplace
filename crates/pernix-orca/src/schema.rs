@@ -498,7 +498,10 @@ const WORKER: Table = Table {
         opt("dispatchStatus", Ty::StrN(ID), 5),
         opt(
             "resource",
-            Ty::Obj(&[opt("worktreeId", Ty::Str(PATH), 6)]),
+            Ty::Obj(&[
+                opt("worktreeId", Ty::Str(PATH), 6),
+                opt("endpointIncarnation", Ty::StrN(PATH), 12),
+            ]),
             0,
         ),
         opt(
@@ -1345,6 +1348,10 @@ impl Walk<'_, '_> {
                 observed_at: num(r[9]),
                 outcome: o(r[10])?,
                 requires_action: flag(r[11]),
+                // `<ptyId>:<incarnationId>`; the ptyId holds a path and may hold `:` itself.
+                incarnation: o(r[12])?
+                    .and_then(|e| e.rsplit_once(':').map(|(_, i)| i.into()))
+                    .filter(|i: &Box<str>| !i.is_empty()),
             }),
             Kind::Run => out.runs.push(Run {
                 id: s(r[0])?,
@@ -2135,7 +2142,7 @@ mod tests {
 
     // ---- orchestration.workerList ----
 
-    const WORKERS: &str = r#"{"workers":[{"dispatchId":"ctx_1","taskId":"task_1","runId":"run_1","agentTerminalHandle":"term_1","terminalState":"active","dispatchStatus":"dispatched","taskTitle":"t","resource":{"worktreeId":"r1::/h/u/a","archive":{"x":{"y":1}}},"projection":{"liveness":{"verdict":"alive","source":"pty","observedAt":1700000000000},"outcome":"none","attention":{"requiresAction":true},"stage":{"a":[1]}}},{"dispatchId":"ctx_2","taskId":null,"resource":null}],"page":{"hasMore":false,"nextCursor":null},"scope":{"source":"all"}}"#;
+    const WORKERS: &str = r#"{"workers":[{"dispatchId":"ctx_1","taskId":"task_1","runId":"run_1","agentTerminalHandle":"term_1","terminalState":"active","dispatchStatus":"dispatched","taskTitle":"t","resource":{"worktreeId":"r1::/h/u/a","endpointIncarnation":"r1::/h/u/a@@9f:inc-1","archive":{"x":{"y":1}}},"projection":{"liveness":{"verdict":"alive","source":"pty","observedAt":1700000000000},"outcome":"none","attention":{"requiresAction":true},"stage":{"a":[1]}}},{"dispatchId":"ctx_2","taskId":null,"resource":null}],"page":{"hasMore":false,"nextCursor":null},"scope":{"source":"all"}}"#;
 
     #[test]
     fn worker_list_builds() {
@@ -2159,6 +2166,7 @@ mod tests {
                 observed_at: Some(1_700_000_000_000),
                 outcome: Some("none".into()),
                 requires_action: Some(true),
+                incarnation: Some("inc-1".into()),
             }
         );
         assert_eq!(

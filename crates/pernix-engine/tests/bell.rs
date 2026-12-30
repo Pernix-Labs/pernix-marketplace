@@ -957,6 +957,7 @@ fn doc_approved_by_foreman_rings_coordinator() {
         observed_at: None,
         outcome: Some("in_progress".into()),
         requires_action: None,
+        incarnation: None,
     };
     let p = published(
         true,
@@ -1571,6 +1572,7 @@ fn worker_a(status: &str) -> Worker {
         observed_at: None,
         outcome: None,
         requires_action: None,
+        incarnation: None,
     }
 }
 

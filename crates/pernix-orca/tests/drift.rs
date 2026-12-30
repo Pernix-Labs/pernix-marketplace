@@ -160,6 +160,7 @@ fn worker(w: &Value) -> Worker {
         observed_at: p["liveness"]["observedAt"].as_i64(),
         outcome: st(p, "outcome"),
         requires_action: p["attention"]["requiresAction"].as_bool(),
+        incarnation: None,
     }
 }
 

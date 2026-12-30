@@ -2510,6 +2510,7 @@ mod tests {
             observed_at: None,
             outcome: None,
             requires_action: None,
+            incarnation: None,
         };
         let slot = match field {
             0 => &mut w.dispatch_status,

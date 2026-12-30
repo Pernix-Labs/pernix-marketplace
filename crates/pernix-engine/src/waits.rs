@@ -397,6 +397,7 @@ mod tests {
             observed_at: None,
             outcome: None,
             requires_action: None,
+            incarnation: None,
         }
     }
 
@@ -497,6 +498,7 @@ mod tests {
             name: "PostgreSQL DBA",
             agent: &agent,
             waiting_since: Some(Millis(1000)),
+            incarnation: None,
         }];
         waits_of(
             item(),

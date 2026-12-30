@@ -389,6 +389,7 @@ pub(crate) mod tests {
             observed_at: None,
             outcome: None,
             requires_action: None,
+            incarnation: None,
         }
     }
 

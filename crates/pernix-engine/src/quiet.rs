@@ -106,20 +106,33 @@ pub fn agents(
         output.max(seen).max(Some(o.started.0)),
         now,
     );
-    let helper = |handle: Option<&str>, observed: Option<i64>, antigravity: bool| {
-        let t = handle.and_then(|h| p.terms.row(h));
+    // An Orca restart gives a terminal a new handle. `at` knows only agents that ran a `pernix`
+    // command, most helpers never do: their terminal process finds the row.
+    let helper = |handle: Option<&str>,
+                  incarnation: Option<&str>,
+                  observed: Option<i64>,
+                  antigravity: bool| {
+        let t = handle
+            .and_then(|h| p.terms.at(h))
+            .or_else(|| incarnation.and_then(|i| p.terms.incarnation_row(i)));
         let row = t.and_then(|t| agent_row(p, t));
         let antigravity =
             antigravity || row.is_some_and(|a| a.agent_type.as_deref() == Some(ANTIGRAVITY));
         let output = t.and_then(|t| t.last_output_at).max(observed);
         turn(row, antigravity, output, now)
     };
-    let workers = workers_of(p, o)
-        .into_iter()
-        .map(|w| helper(w.terminal_handle.as_deref(), w.observed_at, false));
+    let workers = workers_of(p, o).into_iter().map(|w| {
+        helper(
+            w.terminal_handle.as_deref(),
+            w.incarnation.as_deref(),
+            w.observed_at,
+            false,
+        )
+    });
     let experts = consults.open_turns().filter(|t| t.item == item).map(|t| {
         helper(
             Some(t.terminal.as_str()),
+            t.incarnation,
             None,
             t.agent.agent.as_str() == ANTIGRAVITY,
         )

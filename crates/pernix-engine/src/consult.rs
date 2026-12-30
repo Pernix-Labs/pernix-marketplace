@@ -38,6 +38,9 @@ struct Term {
     ended: Option<TurnOutcome>,
     /// Since when the open turn's row waits for a person (D6a 5a).
     waiting_since: Option<Millis>,
+    /// `incarnationId` of the terminal when last listed: it stays when an Orca restart gives the
+    /// terminal a new handle. Memory only.
+    incarnation: Option<Box<str>>,
     /// The item is sealed: never an open turn, its terminal is closed (review R2-1).
     sealed: bool,
 }
@@ -50,6 +53,7 @@ pub struct OpenTurn<'a> {
     pub name: &'a str,
     pub agent: &'a RoleAgent,
     pub waiting_since: Option<Millis>,
+    pub incarnation: Option<&'a str>,
 }
 
 /// What the watch asks the core to do.
@@ -227,6 +231,10 @@ impl Consults {
                 .iter()
                 .find(|t| (t.id, t.turn) == (id, turn) && ended.is_none())
                 .and_then(|t| t.waiting_since);
+            let incarnation = old
+                .iter()
+                .find(|t| t.terminal == *terminal)
+                .and_then(|t| t.incarnation.clone());
             let term = Term {
                 item: item.id,
                 id,
@@ -241,6 +249,7 @@ impl Consults {
                 sent_at,
                 ended,
                 waiting_since,
+                incarnation,
                 sealed,
             };
             // The latest turn of a session stands for it; the first `started` of a turn wins.
@@ -275,6 +284,7 @@ impl Consults {
                 name: &t.name,
                 agent: &t.agent,
                 waiting_since: t.waiting_since,
+                incarnation: t.incarnation.as_deref(),
             })
     }
 
@@ -304,6 +314,10 @@ impl Consults {
         }
         for t in &mut self.terms {
             let r = row(snap, t.terminal.as_str());
+            let mut rows = list.rows.iter();
+            if let Some(l) = rows.find(|l| *l.handle == *t.terminal.as_str()) {
+                t.incarnation.clone_from(&l.incarnation);
+            }
             if t.ended.is_none() && !t.sealed {
                 let end = r
                     .as_ref()
@@ -1288,5 +1302,94 @@ mod tests {
         let v = c.sessions(&lines, None, None, only, false, &global_fold(&[]));
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].id, ConsultId::from_raw([8; 5]));
+    }
+
+    /// An Orca restart gives the terminal of a working expert a new handle while another host is
+    /// not read, so his turn stays open: he still works. One whose terminal is gone does not.
+    #[test]
+    fn an_expert_with_a_new_handle_still_works() {
+        use crate::liveness::{LiveTracker, Open};
+        use crate::orca::Published;
+        use crate::verify::tests::{published, term};
+        use pernix_orca::{Agent, Path, Sections};
+
+        const NOW: Millis = Millis(10_000_000);
+        let item = ItemId::parse("it_0123456789").unwrap();
+        let shows = |expert: Option<&str>| -> Published {
+            let mut rows = vec![term("term_c", "pc", None, "w")];
+            rows.extend(expert.map(|h| pernix_orca::Terminal {
+                incarnation: Some("inc-e".into()),
+                ..term(h, "pe", None, "w")
+            }));
+            let mut p = published(rows, &[], &[], Path::Socket);
+            for (i, s) in [
+                (4, Sections::AGENTS),
+                (5, Sections::WORKERS),
+                (6, Sections::RUNS),
+            ] {
+                p.paths[i] = (s, Path::Socket);
+            }
+            p.fresh = Arc::new(std::array::from_fn(|_| 1.into()));
+            let agent = |pane: &str, state: &str| Agent {
+                worktree_id: "w".into(),
+                pane_key: pane.into(),
+                parent_pane_key: None,
+                state: state.into(),
+                agent_type: Some("claude".into()),
+                blocked: None,
+                blocked_source: None,
+                address: None,
+                state_started_at: Some(5),
+                last_assistant_message: None,
+                program_kind: None,
+                program_message: None,
+                wait_source: None,
+                wait_reason: None,
+                wait_since: None,
+            };
+            let snap = Arc::make_mut(&mut p.snap);
+            snap.agents.rows = vec![agent("pc", "done"), agent("pe", "working")].into();
+            snap.terminals.read_at = Some(1);
+            snap.terminals.partial = Some(pernix_orca::snapshot::Partial {
+                shown: 2,
+                total: None,
+                truncated: false,
+                omitted_hosts: 1,
+            });
+            p
+        };
+        let open = Open {
+            item,
+            dispatch: pernix_model::text::parse_dispatch_id("ctx_000000000001").unwrap(),
+            handle: parse_handle("term_c").unwrap(),
+            agent: pernix_model::text::parse_agent_name("claude").unwrap(),
+            model: None,
+            started: Millis(1),
+        };
+        let mut c = Consults::default();
+        c.terms.push(Term {
+            item,
+            id: ConsultId::from_raw(CS),
+            turn: 1,
+            terminal: parse_handle("term_e").unwrap(),
+            name: "DBA".into(),
+            agent: RoleAgent::builtin(),
+            asker: None,
+            sent_at: Some(Millis(4)),
+            ended: None,
+            waiting_since: None,
+            incarnation: None,
+            sealed: false,
+        });
+        let mut stopped = |expert| {
+            let p = shows(expert);
+            assert_eq!(c.observe(&p.snap, NOW), []);
+            let live = LiveTracker::default();
+            let a = crate::quiet::agents(Some(&p), item, Some(&open), &live, &c, NOW);
+            a.unwrap().0.stopped.is_some()
+        };
+        assert!(!stopped(Some("term_e")), "before the restart");
+        assert!(!stopped(Some("term_e2")), "new handle");
+        assert!(stopped(None), "gone");
     }
 }

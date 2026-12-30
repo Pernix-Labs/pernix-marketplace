@@ -281,6 +281,7 @@ fn worker() -> Worker {
         observed_at: None,
         outcome: None,
         requires_action: None,
+        incarnation: None,
     }
 }
 
@@ -555,6 +556,50 @@ fn who_counts_as_working() {
         // The foreman's line about a waiting agent is today's, not one of the quiet rule.
         assert_eq!(owed(&c, f), usize::from(!waits.is_null()), "{what}");
         assert_eq!(flag(&c, id, "waiting-human")["reason"], waits, "{what}");
+    }
+}
+
+/// An Orca restart gives a worker's terminal a new handle and the worker row keeps the old one. The
+/// worker never ran a `pernix` command. He still works, and one that is really gone does not.
+#[test]
+fn a_worker_with_a_new_handle_still_works() {
+    const W2: &str = "term_00000000-0000-4000-8000-0000000000b2";
+    let stop = T0 + MIN;
+    for (listed, want) in [
+        (Some("inc-w"), &[][..]),
+        (Some("inc-other"), &["quiet"][..]),
+        (None, &["quiet"][..]),
+    ] {
+        let rig = Rig::new();
+        let mut c = rig.core();
+        let id = started(&mut c, "claude");
+        orca(&mut c, &works());
+        let mut w = worker();
+        w.incarnation = Some("inc-w".into());
+        let agents = vec![agent(A, "done", stop), agent(W2, "working", T0)];
+        let mut p = shows(row(A, Some(stop)), agents, vec![w]);
+        let mut snap = (*p.snap).clone();
+        let mut rows = vec![row(A, Some(stop)), row(F, None)];
+        rows.extend(listed.map(|i| Terminal {
+            incarnation: Some(i.into()),
+            ..row(W2, None)
+        }));
+        snap.terminals.rows = Arc::from(rows);
+        p.terms = Arc::new(TermIndex::build(
+            &snap.terminals.rows,
+            &snap.runs.rows,
+            &snap.workers.rows,
+        ));
+        p.snap = Arc::new(snap);
+        rig.at(stop);
+        orca(&mut c, &p);
+        rig.run(&mut c, stop + 29 * MIN);
+        assert_eq!(nudges(&mut c, id), want, "{listed:?}");
+        assert_eq!(
+            standing(&mut c, id).is_null(),
+            want.is_empty(),
+            "{listed:?}"
+        );
     }
 }
 
