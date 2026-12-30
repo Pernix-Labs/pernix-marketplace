@@ -2387,7 +2387,6 @@ fn item_expert_stand_in_id_and_rerun() {
 
 /// Dana in `KEY` with git on, then beta's repo closed (Orca lists another repo) and a restart:
 /// pernixd can't read beta's experts. Returns Dana's id.
-#[cfg(unix)]
 fn beta_unread(tag: &str) -> (Daemon, PathBuf, String) {
     let beta = common::SECOND_PROJECT;
     let (mut d, fakes, _main) = two_world(tag);
@@ -2440,7 +2439,6 @@ fn beta_unread(tag: &str) -> (Daemon, PathBuf, String) {
 
 /// R4.5 over the daemon: a whole removal names the project whose experts can't be read, once, in
 /// one sentence after the result, and exits 0 when the result is complete.
-#[cfg(unix)]
 #[test]
 fn rm_all_projects_names_a_project_that_cannot_be_read() {
     let (d, fakes, id) = beta_unread("expert-rm-unread");
@@ -2463,7 +2461,6 @@ fn rm_all_projects_names_a_project_that_cannot_be_read() {
 }
 
 /// R4.5, `--json` as today: the body alone on stdout, no sentence.
-#[cfg(unix)]
 #[test]
 fn rm_all_projects_with_json_names_no_unreadable_project() {
     let (d, fakes, id) = beta_unread("expert-rm-unread-json");
@@ -2559,7 +2556,6 @@ fn rm_all_projects_denied_project_gets_no_sentence() {
     assert!(out.contains("beta"), "{out}");
 }
 
-#[cfg(unix)]
 #[test]
 fn rm_all_projects_with_every_project_readable_says_nothing_of_reads() {
     let (d, fakes, _orca, _main) = start_world_with("expert-rm-readable", |d, _| {
@@ -2603,7 +2599,6 @@ fn rm_all_projects_with_every_project_readable_says_nothing_of_reads() {
 /// with git on or off. Its text comes back under the same id, and it is one expert. An unknown id
 /// with `--add-project` is exit 16 with the unknown-expert line; a removed id without it too; a
 /// lone `--model` names `--agent` (exit 2).
-#[cfg(unix)]
 fn readded_by_id(tag: &str, git: bool) {
     let (d, fakes, _orca, _main) = start_world_with(tag, |d, _| in_project(d));
     served(&d, &fakes);
@@ -2695,13 +2690,11 @@ fn readded_by_id(tag: &str, git: bool) {
     assert_eq!(shown["description"], "a", "{shown}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_removed_expert_is_added_again_by_id_with_git_on() {
     readded_by_id("expert-readd-git", true);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_removed_expert_is_added_again_by_id_with_git_off() {
     readded_by_id("expert-readd-local", false);
@@ -2709,7 +2702,6 @@ fn a_removed_expert_is_added_again_by_id_with_git_off() {
 
 /// R13.4 over the daemon: `assign` and `change --to` take an expert's id. A name that is another
 /// expert's id is still found by its name first.
-#[cfg(unix)]
 #[test]
 fn assign_and_change_take_an_id_over_the_daemon() {
     let (d, fakes, _orca, _main) = start_world_with("expert-assign-id", |d, _| in_project(d));
@@ -3427,7 +3419,6 @@ fn partial_add_over_the_daemon_finishes_with_the_same_key() {
 }
 
 /// Two projects, both with a repo open here: `KEY` and `beta`.
-#[cfg(unix)]
 fn two_world(tag: &str) -> (Daemon, PathBuf, PathBuf) {
     let beta = common::SECOND_PROJECT;
     let (d, fakes, _orca, main) = common::start_world_two(tag, |d, _| {
@@ -3451,7 +3442,6 @@ fn two_world(tag: &str) -> (Daemon, PathBuf, PathBuf) {
 }
 
 /// The run must fail with `code`; returns its stdout and stderr.
-#[cfg(unix)]
 fn refused_both(
     d: &Daemon,
     fakes: &Path,
@@ -3474,7 +3464,6 @@ fn refused_both(
 }
 
 /// The one JSON body of a `--json` refusal on stdout: one line feed at its end, no other.
-#[cfg(unix)]
 fn json_body(stdout: &str) -> Value {
     let body = stdout.strip_suffix('\n').expect("a line feed at the end");
     assert!(!body.contains('\n'), "one line: {stdout}");
@@ -4027,7 +4016,6 @@ fn assign_of_a_local_expert_prints_the_r2_9_text() {
 
 /// F1: `--json` on an id no expert has prints pernixd's error body on stdout, one line, and the
 /// unknown-expert line on stderr with exit 16. Without `--json` stdout stays empty.
-#[cfg(unix)]
 #[test]
 fn unknown_id_with_json_prints_the_body() {
     let beta = common::SECOND_PROJECT;
@@ -4060,7 +4048,6 @@ fn unknown_id_with_json_prints_the_body() {
 
 /// F2: `--json` on a refused `edit --global` prints the daemon's error body on stdout, once; the
 /// text stays on stderr and the exit is as before. Without `--json` stdout stays empty.
-#[cfg(unix)]
 #[test]
 fn global_edit_refusal_prints_the_body_with_json() {
     let (d, fakes, _orca, _main) = start_world_with("expert-global-json", |d, _| in_project(d));

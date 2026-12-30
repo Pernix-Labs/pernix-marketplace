@@ -4623,6 +4623,7 @@ fn history_hides_reason_of_place_line_with_older_text() {
 
 // ---- a global expert goes into projects (expert-projects D7, task 14) ----
 
+#[cfg(unix)]
 fn global(core: &mut Core, k: &str, c: &ProjectCommand) -> Result<ProjectEventId, CoreError> {
     let k = parse_idem_key(k).unwrap();
     core.global_expert_command(c, k, &Actor::Human, Channel::Ui)
@@ -4630,6 +4631,7 @@ fn global(core: &mut Core, k: &str, c: &ProjectCommand) -> Result<ProjectEventId
 }
 
 /// Instructions of the live global expert `x` in the stored settings, None when it is not live.
+#[cfg(unix)]
 fn global_persona(env: &Env, x: ProjectEventId) -> Option<String> {
     use pernix_engine::settings;
     let s = settings::load(&DataDir(env.s.root.join("data")), Millis(0));
@@ -4641,6 +4643,7 @@ fn global_persona(env: &Env, x: ProjectEventId) -> Option<String> {
 
 /// Projects `alpha`, `beta` and `gamma` with a repo each, expert "Seed" in git in all of them, and
 /// the global expert "DBA".
+#[cfg(unix)]
 fn global_world(env: &Env) -> (Vec<PathBuf>, Core, ProjectEventId) {
     let mains: Vec<PathBuf> = ["alpha", "beta", "gamma"].map(|n| env.s.repo(n)).into();
     let mut core = global_core(env, &mains);
@@ -4657,6 +4660,7 @@ fn global_world(env: &Env) -> (Vec<PathBuf>, Core, ProjectEventId) {
     (mains, core, x)
 }
 
+#[cfg(unix)]
 fn global_core(env: &Env, mains: &[PathBuf]) -> Core {
     let names = ["alpha", "beta", "gamma"];
     let repos: Vec<(&str, &Path)> = names.into_iter().zip(mains.iter().map(|m| &**m)).collect();
@@ -4669,6 +4673,7 @@ fn global_core(env: &Env, mains: &[PathBuf]) -> Core {
     core
 }
 
+#[cfg(unix)]
 fn remove(x: ProjectEventId, project: Option<&str>) -> ExpertSave {
     ExpertSave::Remove {
         expert: x,
