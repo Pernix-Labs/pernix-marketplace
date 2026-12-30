@@ -3,13 +3,14 @@
 //! Called on the item's home computer only.
 
 use pernix_model::{
-    Assignee, CaseOutcome, Ci, Command, CommandKind, DocGate, DocKind, Event, Flag, FlagKind,
-    FlagReason, GitSha, Item, ItemType, Millis, Nudge, NudgeTo, NudgeWhy, Op, OpenStep, Pre,
-    Status, Verdict, WaitEnd, text::parse_idem_key,
+    Action, Assignee, CaseOutcome, Ci, Command, CommandKind, DocGate, DocKind, Event, Flag,
+    FlagKind, FlagReason, GitSha, Item, ItemType, Millis, Nudge, NudgeTo, NudgeWhy, Op, OpenStep,
+    Pre, Status, Verdict, WaitEnd, text::parse_idem_key,
 };
 
 use crate::board::Board;
 use crate::deps::{first_open_doc, merge_ready, stopped_by_dependency};
+use crate::docs::allowed;
 use crate::idem::Fnv;
 use crate::table::{linked_pr, open_assignment};
 use crate::wait::{self, Wait};
@@ -465,8 +466,10 @@ fn command(item: &Item, from: Millis, kind: CommandKind) -> Command {
     Command { key, kind }
 }
 
+/// Open decisions on docs the item holds, as `docs::check_decisions` counts them.
 fn decisions(item: &Item) -> impl Iterator<Item = DocKind> + '_ {
-    DocKind::ALL.into_iter().filter(|d| {
+    let held = |d: &DocKind| allowed(item, *d, Action::DecideDoc).is_ok();
+    DocKind::ALL.into_iter().filter(held).filter(|d| {
         item.docs
             .as_deref()
             .and_then(|s| s.get(*d as usize))

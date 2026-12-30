@@ -1004,6 +1004,23 @@ fn open_steps() {
         at: Millis(1),
     });
     assert_eq!(step(&item), "decide whether design still fits");
+    // A doc the item no longer holds: `pernix doc decide` would refuse it.
+    let docs = item.docs.as_mut().unwrap();
+    docs[DocKind::TestCases as usize].outdated = docs[DocKind::Design as usize].outdated.take();
+    assert_eq!(step(&item), "decide whether test-cases still fits");
+    item.skips = item.skips.with(Stage::Qa);
+    assert_eq!(step(&item), "finish the implementation");
+    let facts = Facts {
+        stopped: None,
+        coordinator: None,
+        orca_ok: true,
+        foreman_runs: false,
+        can_wake: true,
+        first: true,
+    };
+    let board = VecBoard::of(&[&item]);
+    let j = judge(&item, &board, &[], &facts, Timers::default(), Millis(2));
+    assert_eq!(j.standing.decisions, []);
     let mut item = spec(Status::CodeReview);
     changes_requested(&mut item);
     assert_eq!(step(&item), "fix the review findings");
