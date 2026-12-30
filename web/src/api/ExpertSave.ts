@@ -8,6 +8,6 @@ import type { RoleAgent } from "./RoleAgent";
  */
 export type ExpertSave = { "kind": "save", expert: string | null, name?: string, description?: string, instructions?: string, agent?: RoleAgent, 
 /**
- * None keeps the reason.
+ * None: the change has no reason. The other fields keep their value.
  */
 reason: string | null, projects: Array<ProjectChange>, } | { "kind": "remove", expert: string, project: string | null, reason: string | null, };

@@ -2470,3 +2470,45 @@ impl ProcInfo for Gone {
         self.inner.start(pid)
     }
 }
+
+/// R13.4: `ask <id>` takes the expert of its id and sends the same question as `ask <name>` does
+/// (the same expert, the same terminal send, the same answer).
+#[cfg(unix)]
+#[test]
+fn ask_by_id_reaches_the_same_expert_as_by_name() {
+    let w = world("ask-by-id");
+    let fm = fm_env(&w.d, None);
+    let listed: Value = serde_json::from_str(&expect(
+        &w.d,
+        &w.fakes,
+        &env_ref(&fm),
+        &["--json", "expert", "list", "--project", KEY],
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+    w.script(&turn(
+        &w,
+        &[
+            ps("working", SENT + 5, ""),
+            ps("done", SENT + 900, "Use a partial index."),
+        ],
+        &[list(true)],
+    ));
+    let o = w.run(
+        &w.asker(),
+        &["expert", "ask", &id, "--item", &w.item, "Which index?"],
+    );
+    assert_eq!(code(&o), Some(0), "{}", dump(&o));
+    let v = advice(&o);
+    assert_eq!(v["source"], format!("expert {NAME}"), "{v}");
+    assert_eq!(v["answer"], "Use a partial index.", "{v}");
+    let calls = w.calls();
+    assert_eq!(
+        calls[2],
+        format!(
+            "terminal send --terminal {} --text Which index? --enter --json",
+            exp()
+        )
+    );
+}

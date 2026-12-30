@@ -225,10 +225,19 @@ fn named_with<'a, 'b>(
     project: Option<&str>,
     err: &mut dyn Write,
 ) -> Result<&'a ExpertView<'b>, u8> {
-    let hits: Vec<&ExpertLookup<'b>> = rows
+    let by_name: Vec<&ExpertLookup<'b>> = rows
         .iter()
         .filter(|r| pernix_model::same_name(row_name(r), name))
         .collect();
+    // R13.4: a name that matches wins; else an id picks its row among these rows, so two experts
+    // of one name are each reachable by id. An expert only on another computer has no id here.
+    let hits = match (by_name.is_empty(), expert_id(name)) {
+        (true, Some(id)) => rows
+            .iter()
+            .filter(|r| matches!(r, ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e) if e.id == id))
+            .collect(),
+        _ => by_name,
+    };
     match hits.as_slice() {
         [ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e)] => Ok(e),
         [ExpertLookup::Elsewhere(x)] => {
@@ -1145,7 +1154,8 @@ pub(crate) const ALL_PROJECTS_HELP: &str = "Remove the expert from every project
 
 /// What a save's texts and refusals name: the expert's name and id, and what the command did.
 struct Saving<'a> {
-    name: &'a str,
+    /// None when the expert's name is not known here (an id no list holds, edited with a project).
+    name: Option<&'a str>,
     id: Option<String>,
     /// A new expert: `no-project` then asks for a project, not for the removal of the last one.
     new: bool,
@@ -1153,6 +1163,10 @@ struct Saving<'a> {
     whole: bool,
     /// `edit --global --add-project`: R10.7 is printed.
     global_into: bool,
+    /// An id no list held: pernixd's not-found answer is the unknown-expert line (exit 16).
+    unknown: bool,
+    /// `rm --all-projects` without `--json`: the projects whose experts can't be read (R4.5).
+    unreadable: Vec<String>,
 }
 
 /// One expert a write changes: its id and the fields its agent unit keeps (`edit`).
@@ -1438,14 +1452,23 @@ fn refused_save(
         .collect();
     let listed: Vec<&str> = projects.iter().map(String::as_str).collect();
     match r.code {
-        ExpertSaveCode::NameTaken => {
-            let _ = writeln!(
-                err,
-                "Another expert is already named \"{}\" in {}. Nothing was saved.",
-                plain(s.name),
-                names(&listed)
-            );
-        }
+        ExpertSaveCode::NameTaken => match s.name {
+            Some(name) => {
+                let _ = writeln!(
+                    err,
+                    "Another expert is already named \"{}\" in {}. Nothing was saved.",
+                    plain(name),
+                    names(&listed)
+                );
+            }
+            None => {
+                let _ = writeln!(
+                    err,
+                    "Another expert already has this expert's name in {}. Nothing was saved.",
+                    names(&listed)
+                );
+            }
+        },
         ExpertSaveCode::NotWritable => {
             for p in &r.projects {
                 let mut line = String::new();
@@ -1513,6 +1536,12 @@ fn post_save(
     // shortcut: a save body is plain JSON, its serialize has no failing path.
     let json = serde_json::to_vec(body).unwrap_or_default();
     let (head, reply) = d.reply(Method::Post, SAVE_PATH, &json, Some(&*k), err)?;
+    if head.status != 200 && s.unknown && is_not_found(&reply) {
+        return Err(no_id(s.id.as_deref().unwrap_or_default(), err));
+    }
+    if head.status != 200 && global.json {
+        error_body(out, &reply)?;
+    }
     if head.status != 200
         && let Ok(v) = serde_json::from_slice::<Value>(&reply)
         && let Ok(e) = Error::deserialize(&v)
@@ -1523,6 +1552,43 @@ fn post_save(
     let answer = d.ok_body(SAVE_PATH, &head, reply, err)?;
     let saved: ExpertSaved = serde_json::from_slice(&answer).map_err(|_| project::internal(err))?;
     print_saved(&saved, &answer, s, &k, global.json, out, err)
+}
+
+/// The projects whose experts can't be read now (`GET /api/experts/all`), each once, in its order.
+fn unreadable_of(d: &Daemon, err: &mut dyn Write) -> Result<Vec<String>, u8> {
+    let v = all_value(d, err)?;
+    let all = all_of(&v, err)?;
+    let mut keys: Vec<String> = Vec::new();
+    for u in &all.unreadable {
+        let k = u.project.as_str();
+        if !keys.iter().any(|x| x == k) {
+            keys.push(k.to_owned());
+        }
+    }
+    Ok(keys)
+}
+
+/// R4.5: the sentence of a whole removal about the projects whose experts can't be read. A project
+/// the save's result names already is left out.
+fn unread_note(unreadable: &[String], saved: &ExpertSaved) -> Option<String> {
+    let left: Vec<String> = unreadable
+        .iter()
+        .filter(|k| {
+            !saved
+                .projects
+                .iter()
+                .any(|p| p.project.as_str() == k.as_str())
+        })
+        .map(|k| plain(k))
+        .collect();
+    if left.is_empty() {
+        return None;
+    }
+    let list: Vec<&str> = left.iter().map(String::as_str).collect();
+    Some(format!(
+        "Can't read the experts of {} now. If the expert is there, it stays there.",
+        names(&list)
+    ))
 }
 
 /// Prints a save's answer (D10): the results, then the texts. `--json` prints the body alone on stdout.
@@ -1550,6 +1616,9 @@ fn print_saved(
             line(out, &result_line(p))?;
         }
         for n in notes(saved, s) {
+            line(out, &n)?;
+        }
+        if let Some(n) = unread_note(&s.unreadable, saved) {
             line(out, &n)?;
         }
     }
@@ -1761,35 +1830,40 @@ fn add(
         err,
     )?;
     let s = Saving {
-        name: &w.name,
+        name: Some(&w.name),
         id: None,
         new: true,
         whole: false,
         global_into: false,
+        unknown: false,
+        unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
 }
 
 /// The expert of `GET /api/experts/all` with id `text`: its name, agent unit and whether it is
-/// only global here. No project is needed; a missing id is the unknown-expert exit (16).
-fn cur_by_id(d: &Daemon, text: &str, err: &mut dyn Write) -> Result<Cur, u8> {
+/// only global here. None when no expert has the id.
+fn find_by_id(d: &Daemon, text: &str, err: &mut dyn Write) -> Result<Option<Cur>, u8> {
     let body = d.answer(Method::Get, ALL_PATH, &[], None, err)?;
     let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
     let all = ExpertsAll::deserialize(&v).map_err(|_| project::internal(err))?;
     let id = expert_id(text).ok_or_else(|| project::internal(err))?;
-    let x = all
-        .experts
-        .iter()
-        .find(|x| x.expert.id == id)
-        .ok_or_else(|| no_id(text, err))?;
-    Ok(Cur {
+    Ok(all.experts.iter().find(|x| x.expert.id == id).map(|x| Cur {
         id,
         name: x.expert.name.to_owned(),
         agent: x.expert.agent.to_owned(),
         model: x.expert.model.map(str::to_owned),
         effort: x.expert.effort,
         global_only: x.global && !x.copies.iter().any(|c| c.here),
-    })
+    }))
+}
+
+/// [`find_by_id`] where the expert must exist: the unknown-expert line and exit 16 otherwise.
+fn cur_by_id(d: &Daemon, text: &str, err: &mut dyn Write) -> Result<Cur, u8> {
+    match find_by_id(d, text, err)? {
+        Some(c) => Ok(c),
+        None => Err(no_id(text, err)),
+    }
 }
 
 fn edit(
@@ -1814,37 +1888,60 @@ fn edit(
         Some(Scope::Project(k)) => Some(k.clone()),
         _ => None,
     };
-    let cur = match (&s, id_form) {
-        (_, true) => cur_by_id(d, &w.name, err)?,
-        (Some(s), false) => {
-            let v = lookup_value(d, &s.query(), err)?;
-            let rows = rows_of(&v, err)?;
-            let hint = git_hint(&w.git, scope_key.as_deref());
-            Cur::of(expert_to_change(&rows, s, &w.name, hint.as_deref(), err)?)
-        }
-        (None, false) => return Err(project::internal(err)),
-    };
     let adds: Vec<String> = w
         .add_project
         .iter()
         .map(|k| k.as_str().to_owned())
         .collect();
+    // An id the list does not hold goes on to pernixd when it adds a project: pernixd decides (R4.1).
+    let cur = match (&s, id_form) {
+        (_, true) => match find_by_id(d, &w.name, err)? {
+            Some(c) => Some(c),
+            None if adds.is_empty() => return Err(no_id(&w.name, err)),
+            None => None,
+        },
+        (Some(s), false) => {
+            let v = lookup_value(d, &s.query(), err)?;
+            let rows = rows_of(&v, err)?;
+            let hint = git_hint(&w.git, scope_key.as_deref());
+            Some(Cur::of(expert_to_change(
+                &rows,
+                s,
+                &w.name,
+                hint.as_deref(),
+                err,
+            )?))
+        }
+        (None, false) => return Err(project::internal(err)),
+    };
     // An id of an expert only global here is taken for all projects, as its name would be.
-    let global_path = w.global || (id_form && cur.global_only);
-    if id_form && cur.global_only && !w.global && !w.git.is_empty() && adds.is_empty() {
+    let global_only = cur.as_ref().is_some_and(|c| c.global_only);
+    let global_path = w.global || (id_form && global_only);
+    if let Some(c) = &cur
+        && id_form
+        && c.global_only
+        && !w.global
+        && !w.git.is_empty()
+        && adds.is_empty()
+    {
         let k = git_hint(&w.git, scope_key.as_deref()).unwrap_or_default();
         return Err(project::usage(
             err,
             &format!(
                 "\"{}\" is for all projects on this computer. Run: pernix expert edit --global \"{}\" --add-project {k} --git {k}=on",
-                cur.name, cur.name
+                c.name, c.name
             ),
         ));
     }
-    let agent = edited_agent(w, Some(&cur), err)?;
-    if global_path && adds.is_empty() && e.rm_project.is_empty() && w.git.is_empty() {
+    let agent = edited_agent(w, cur.as_ref(), err)?;
+    if let Some(c) = &cur
+        && global_path
+        && adds.is_empty()
+        && e.rm_project.is_empty()
+        && w.git.is_empty()
+    {
         let cmd = ProjectCommand::EditExpert {
-            expert: cur.id,
+            expert: c.id,
             name: e.rename.as_deref().map(Into::into),
             description: w.about.as_deref().map(Into::into),
             instructions: persona.map(Into::into),
@@ -1868,21 +1965,31 @@ fn edit(
             err,
         )?;
     }
+    let id = cur
+        .as_ref()
+        .map(|c| c.id)
+        .or_else(|| expert_id(&w.name))
+        .ok_or_else(|| project::internal(err))?;
     let body = edit_body(
         e,
         global_path,
-        cur.id,
+        id,
         persona.as_deref(),
         agent.as_ref(),
         scope_key.as_deref(),
         err,
     )?;
     let s = Saving {
-        name: e.rename.as_deref().unwrap_or(&cur.name),
-        id: Some(cur.id.to_string()),
+        name: e
+            .rename
+            .as_deref()
+            .or_else(|| cur.as_ref().map(|c| c.name.as_str())),
+        id: Some(id.to_string()),
         new: false,
         whole: false,
         global_into: global_path && !adds.is_empty(),
+        unknown: cur.is_none(),
+        unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -1965,7 +2072,12 @@ fn edited_agent(
     let agent = match w.agent {
         Some(a) => stored_agent(a),
         None => {
-            let c = cur.ok_or_else(|| project::internal(err))?;
+            let c = cur.ok_or_else(|| {
+                project::usage(
+                    err,
+                    "Give --agent with --model or --effort: this expert is in no project here, so its agent is not known.",
+                )
+            })?;
             AgentName::new(&c.agent).ok_or_else(|| project::internal(err))?
         }
     };
@@ -2037,12 +2149,19 @@ fn rm(
         }
     };
     let body = remove_body(id, project.as_deref(), reason);
+    // The read comes before the save: a failed read ends the command as the other reads do.
+    let unreadable = match (r.all_projects, global.json) {
+        (true, false) => unreadable_of(d, err)?,
+        _ => Vec::new(),
+    };
     let s = Saving {
-        name: &name,
+        name: Some(&name),
         id: Some(id.to_string()),
         new: false,
         whole: r.all_projects,
         global_into: false,
+        unknown: false,
+        unreadable,
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -2060,9 +2179,17 @@ fn copy(
 ) -> Result<(), u8> {
     let v = lookup_value(d, &Scope::Global.query(), err)?;
     let rows = rows_of(&v, err)?;
-    let found = rows.iter().find_map(|r| match r {
+    // R13.4: a global expert's name wins, else its id picks it among the same rows.
+    let by_name = rows.iter().find_map(|r| match r {
         ExpertLookup::Global(e) if pernix_model::same_name(e.name, &c.name) => Some(e),
         _ => None,
+    });
+    let found = by_name.or_else(|| {
+        let id = expert_id(&c.name)?;
+        rows.iter().find_map(|r| match r {
+            ExpertLookup::Global(e) if e.id == id => Some(e),
+            _ => None,
+        })
     });
     let Some(e) = found else {
         // The item's record may name it on another computer: say where it lives (R5.6).
@@ -2104,11 +2231,13 @@ fn copy(
         "projects": [{"op": "add", "project": project, "git": true}],
     });
     let s = Saving {
-        name: e.name,
+        name: Some(e.name),
         id: None,
         new: true,
         whole: false,
         global_into: false,
+        unknown: false,
+        unreadable: Vec::new(),
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -2253,6 +2382,9 @@ fn send(
         && let ErrorDetail::ExpertSave(r) = &e.detail
         && r.code == ExpertSaveCode::NoNewGlobal
     {
+        if global.json {
+            error_body(out, &reply)?;
+        }
         let _ = writeln!(err, "{NEW_GLOBAL}");
         return Err(exit::of_error(&e));
     }
@@ -2385,6 +2517,23 @@ pub(crate) fn to_json<T: serde::Serialize>(v: &T) -> String {
 
 pub(crate) fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     writeln!(out, "{s}").map_err(|_| Local::Local.code())
+}
+
+/// Whether a daemon error body is a not-found answer.
+fn is_not_found(body: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    Error::deserialize(&v).is_ok_and(|e| e.kind == ErrorKind::NotFound)
+}
+
+/// A refusal's JSON error body on stdout with `--json` (R12.3, R13.3): one line, the body as it
+/// came. A body that is no JSON prints nothing.
+fn error_body(out: &mut dyn Write, body: &[u8]) -> Result<(), u8> {
+    match serde_json::from_slice::<Value>(body) {
+        Ok(_) => line(out, String::from_utf8_lossy(body).trim_end_matches('\n')),
+        Err(_) => Ok(()),
+    }
 }
 
 pub(crate) fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
@@ -2881,11 +3030,13 @@ mod save_tests {
 
     fn saving(name: &str) -> Saving<'_> {
         Saving {
-            name,
+            name: Some(name),
             id: None,
             new: true,
             whole: false,
             global_into: false,
+            unknown: false,
+            unreadable: Vec::new(),
         }
     }
 
@@ -3094,11 +3245,13 @@ mod save_tests {
             ("Choose at least one project.\n".into(), 10)
         );
         let last = Saving {
-            name: "Dana",
+            name: Some("Dana"),
             id: Some("pe_0000000001".into()),
             new: false,
             whole: false,
             global_into: false,
+            unknown: false,
+            unreadable: Vec::new(),
         };
         assert_eq!(
             refused_text(&refusal(ExpertSaveCode::NoProject, vec![]), &last),
@@ -3510,6 +3663,60 @@ mod body_tests {
         );
     }
 
+    /// R13.4: an id picks its one of two experts of one name; the name still clashes, and an id
+    /// that no row has is the unknown-name refusal of the command (exit 2).
+    #[test]
+    fn an_id_picks_one_of_two_experts_of_one_name() {
+        let row = |n: u8| {
+            let i = ProjectEventId::from_raw([n, 0, 0, 0, 0]);
+            json!({
+                "scope": "project", "id": i, "rev": i, "name": "Dana",
+                "description": "d", "instructions": null, "instructionsHidden": false,
+                "agent": "claude", "model": null, "effort": null,
+                "by": "human", "at": 1, "added": {"by": "human", "at": 1}, "copies": []
+            })
+        };
+        let v = json!([row(1), row(2)]);
+        let rows = Vec::<ExpertLookup<'_>>::deserialize(&v).expect("rows");
+        let mut err = Vec::new();
+        let second = ProjectEventId::from_raw([2, 0, 0, 0, 0]);
+        let picked = named(&rows, &second.to_string(), &mut err).expect("by id");
+        assert_eq!(picked.id, second);
+        assert!(named(&rows, "Dana", &mut err).is_err());
+        let other = ProjectEventId::from_raw([9, 0, 0, 0, 0]);
+        let mut unknown = Vec::new();
+        assert_eq!(
+            named(&rows, &other.to_string(), &mut unknown).err(),
+            Some(2)
+        );
+        assert!(
+            String::from_utf8(unknown)
+                .expect("utf8")
+                .starts_with(&format!("No expert named \"{other}\" in this project."))
+        );
+    }
+
+    /// R13.4: a name that matches wins over an id; an expert named like another's id is found by
+    /// that name.
+    #[test]
+    fn a_name_that_looks_like_an_id_wins() {
+        let id = ProjectEventId::from_raw([1, 0, 0, 0, 0]).to_string();
+        let row = |n: u8, name: &str| {
+            let i = ProjectEventId::from_raw([n, 0, 0, 0, 0]);
+            json!({
+                "scope": "project", "id": i, "rev": i, "name": name,
+                "description": "d", "instructions": null, "instructionsHidden": false,
+                "agent": "claude", "model": null, "effort": null,
+                "by": "human", "at": 1, "added": {"by": "human", "at": 1}, "copies": []
+            })
+        };
+        let v = json!([row(1, "Dana"), row(2, &id)]);
+        let rows = Vec::<ExpertLookup<'_>>::deserialize(&v).expect("rows");
+        let mut err = Vec::new();
+        let by_name = named(&rows, &id, &mut err).expect("by name");
+        assert_eq!(by_name.id, ProjectEventId::from_raw([2, 0, 0, 0, 0]));
+    }
+
     /// D10: each result line; a reason that is absent is never printed empty.
     #[test]
     fn result_lines() {
@@ -3578,11 +3785,13 @@ mod body_tests {
         };
         let name = "Dana";
         let s = Saving {
-            name,
+            name: Some(name),
             id: None,
             new: true,
             whole: false,
             global_into: false,
+            unknown: false,
+            unreadable: Vec::new(),
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(
