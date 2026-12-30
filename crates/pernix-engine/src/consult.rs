@@ -1376,8 +1376,8 @@ mod tests {
             model: None,
             started: Millis(1),
         };
-        // Label and stopped, after `term_e` was listed once.
-        let after = |expert, state, process, typed| {
+        // The watch after `term_e` was listed once.
+        let watch = |process| {
             let mut c = Consults::default();
             c.terms.push(Term {
                 item,
@@ -1395,6 +1395,24 @@ mod tests {
             });
             let first = shows(Some("term_e"), "working", process, true);
             c.observe(&first.snap, &first.terms, NOW);
+            c
+        };
+        // A read of all hosts ends the turn only when the terminal is gone.
+        for (expert, process, ends) in [
+            (Some("term_e2"), true, false),
+            (Some("term_e2"), false, true),
+            (None, true, true),
+        ] {
+            let mut p = shows(expert, "working", process, true);
+            let list = &mut Arc::make_mut(&mut p.snap).terminals;
+            (list.partial, list.read_at) = (None, Some(2));
+            let acts = watch(process).observe(&p.snap, &p.terms, NOW);
+            let end = acts.iter().any(|a| matches!(a, Act::End(..)));
+            assert_eq!(end, ends, "{expert:?} process={process}");
+        }
+        // Label and stopped.
+        let after = |expert, state, process, typed| {
+            let mut c = watch(process);
             let p = shows(expert, state, process, typed);
             c.observe(&p.snap, &p.terms, NOW);
             let live = LiveTracker::default();
