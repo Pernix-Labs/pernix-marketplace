@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::text::{DispatchId, GitSha, TaskId};
+use crate::item::Item;
+use crate::text::{DispatchId, GitSha, MachineName, TaskId};
 use crate::time::Millis;
 
 /// Append-only; only `end`, `last_pushed`, `pause` and `worktree_fate` change (R12.5).
@@ -20,6 +21,21 @@ pub struct AssignmentRecord {
     pub last_pushed: Option<GitSha>,
     pub pause: Option<Pause>,
     pub worktree_fate: Option<WorktreeFate>,
+    /// The computer that started the agent (`pernix.machine`); left out when unknown (R12.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub machine: Option<MachineName>,
+}
+
+impl Item {
+    /// True when this computer judges the item: the newest record names `here`, names no
+    /// computer, or the item has no record (R12.1, R12.5).
+    pub fn home(&self, here: Option<&MachineName>) -> bool {
+        match self.assignments.last().and_then(|r| r.machine.as_ref()) {
+            None => true,
+            Some(m) => here == Some(m),
+        }
+    }
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

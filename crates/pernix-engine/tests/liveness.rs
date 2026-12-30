@@ -77,6 +77,7 @@ fn worker(dispatch: &DispatchId, handle: Option<&str>) -> Worker {
         observed_at: None,
         outcome: None,
         requires_action: None,
+        incarnation: None,
     }
 }
 

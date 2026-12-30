@@ -7,6 +7,7 @@ import type {
   Flag,
   FlagKind,
   LivenessState,
+  Standing,
   StartAgent,
   WaitKind,
   WaitRole,
@@ -14,6 +15,7 @@ import type {
 import { Link } from "../router";
 import {
   agentLabel,
+  cap,
   categoryLabel,
   docLabel,
   flagLabel,
@@ -22,12 +24,13 @@ import {
   modelLabel,
   priorityLabel,
   quietLabel,
+  reasonLabel,
   sizeLabel,
   statusText,
   typeLabel,
 } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
-import { age } from "../time";
+import { age, hhmm } from "../time";
 import { type AgentState, AgentTag, type Who as AgentWho } from "../ui/Assignee";
 import { Copyable } from "../ui/Copyable";
 import { FlagChip, waitHref } from "../ui/FlagChip";
@@ -60,23 +63,54 @@ const EDGE: readonly FlagKind[] = ["tampered", "attention", "waiting-human"];
 export type CardProps = {
   entry: BoardEntry;
   sig: string;
-  /** 0 for cards without flags so they skip the minute tick. */
   now: number;
 };
 
-/** A flag as shown: `look` is its chip class, `quiet` when no red is due (`quietLabel`). */
+/** A flag as shown: `look` is its chip class: `quiet` when no red is due (`quietLabel`), `attention` for a late foreman. */
 export type ShownFlag = Flag & { look: FlagKind | "quiet"; label: string };
-// A quiet `attention` flag ranks after the human's waits: the loud ones come first.
+// A quiet `attention` flag ranks after the human's waits, a late foreman before them: the loud ones come first.
 const rank = (f: ShownFlag) =>
-  f.look === "quiet" ? SEVERITY.indexOf("waiting-human") + 0.5 : SEVERITY.indexOf(f.kind);
+  f.look === "quiet"
+    ? SEVERITY.indexOf("waiting-human") + 0.5
+    : SEVERITY.indexOf(f.look) + (f.look === f.kind ? 0 : 0.5);
 
-export const sortedFlags = (flags: readonly Flag[], assigned: boolean): ShownFlag[] =>
+export const sortedFlags = (
+  flags: readonly Flag[],
+  assigned: boolean,
+  late?: boolean,
+): ShownFlag[] =>
   flags
     .map((f): ShownFlag => {
       const quiet = quietLabel(f, assigned);
-      return { ...f, look: quiet === null ? f.kind : "quiet", label: quiet ?? flagLabel(f.kind) };
+      const look = late && f.kind === "waiting-foreman" ? "attention" : f.kind;
+      return {
+        ...f,
+        look: quiet === null ? look : "quiet",
+        label: quiet ?? reasonLabel(f.reason) ?? flagLabel(f.kind),
+      };
     })
     .sort((a, b) => rank(a) - rank(b));
+
+const QUIET_SHOWN = 5 * 60_000;
+/** The grey chip of an item nobody works on: since when, or until when its agent waits. */
+export function standingChip(s: Standing | undefined, now: number) {
+  const w = s?.wait;
+  if (w)
+    return w.what === "foreman"
+      ? null
+      : { label: "Waits until", age: hhmm(w.until), info: cap(w.what) };
+  return s?.quietSince !== undefined && now - s.quietSince >= QUIET_SHOWN
+    ? { label: "Inactive for", age: age(s.quietSince, now) }
+    : null;
+}
+
+export function stoppedInfo({ reason: r }: Flag, agent?: string | null): string | undefined {
+  if (typeof r !== "object" || !("agent-stopped" in r)) return undefined;
+  const { woken } = r["agent-stopped"];
+  return woken === undefined
+    ? `Never woken: Pernix can't wake ${agent ? agentLabel(agent) : "this agent"}.`
+    : `Woken at ${hhmm(woken)}, without a result.`;
+}
 
 type Tip = { text: string; tip: string };
 // The spoken name keeps the word ("Size Large"); the tooltip shows only the value.
@@ -176,7 +210,11 @@ function marksOf(e: BoardEntry): Mark[] {
 function view(e: BoardEntry, now: number) {
   const terminal = !open(e);
   const replaced = isReplaced(e.status, e.outcome);
-  const flags = sortedFlags(e.flags, entryAssigned(e));
+  const assigned = entryAssigned(e);
+  const red = e.standing?.red;
+  // The card has one place for `attention`: a grey reason gives way to the red one.
+  const raised = red ? e.flags.map((f) => (quietLabel(f, assigned) === null ? f : red)) : e.flags;
+  const flags = sortedFlags(raised, assigned, e.standing?.foremanLate);
   const priority = e.priority ? valueTip("Priority", priorityLabel(e.priority)) : null;
   const size = e.size ? valueTip("Size", sizeLabel(e.size)) : null;
   const category = e.category ? valueTip("Category", categoryLabel(e.category)) : null;
@@ -196,7 +234,9 @@ function view(e: BoardEntry, now: number) {
       age: age(f.raisedAt, now),
       href: f.kind === "waiting-human" ? waitHref(e.id, e.flags) : null,
       tip: f.kind === "waiting-human" && e.wait ? waitText(e.wait) : undefined,
+      info: stoppedInfo(f, e.startAgent?.agent ?? e.agent),
     })),
+    still: standingChip(e.standing, now),
     priority,
     size,
     category,
@@ -220,7 +260,9 @@ export function cardName(e: BoardEntry, now: number): string {
     v.size?.text,
     v.category?.text,
     e.title,
-    ...v.flags.map((f) => `${f.label} ${f.age}`),
+    ...v.flags.flatMap((f) => [`${f.label} ${f.age}`, f.info]),
+    v.still && `${v.still.label} ${v.still.age}`,
+    v.still?.info,
     v.replaced && "Replaced",
     who?.short,
     bare,
@@ -322,18 +364,23 @@ function CardView({ entry: e, now }: CardProps) {
         <span class="px-card__title">{e.title}</span>
       </Link>
       {/* Outside the card link so the chip can be a link of its own; the card link's name already says all of this. */}
-      {(v.flags.length > 0 || v.replaced) && (
+      {(v.flags.length > 0 || v.still || v.replaced) && (
         <span class="px-card__flags">
           {v.flags.map((f) =>
             f.href ? (
-              <span key={f.kind} data-tip={f.tip}>
+              <span key={f.label} data-tip={f.tip}>
                 <FlagChip kind={f.kind} label={f.label} age={f.age} href={f.href} />
               </span>
             ) : (
-              <span key={f.kind} aria-hidden="true" data-tip={f.tip}>
-                <FlagChip kind={f.kind} label={f.label} age={f.age} />
+              <span key={f.label} aria-hidden={f.info ? undefined : "true"} data-tip={f.tip}>
+                <FlagChip kind={f.kind} label={f.label} age={f.age} info={f.info} />
               </span>
             ),
+          )}
+          {v.still && (
+            <span aria-hidden={v.still.info ? undefined : "true"}>
+              <FlagChip kind="quiet" {...v.still} />
+            </span>
           )}
           {v.replaced && (
             <span aria-hidden="true">

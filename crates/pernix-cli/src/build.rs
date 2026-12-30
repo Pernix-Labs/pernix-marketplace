@@ -817,6 +817,13 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 vec![],
             ));
         }
+        I::Wait(w) => {
+            let kind = CommandKind::Wait {
+                what: w.for_.as_str().into(),
+                until: w.until,
+            };
+            p.steps.push(command(w.id, &kind, vec![]));
+        }
         I::Override(o) => {
             let reason = check("--reason", check_reason, &o.reason)?.into();
             p.steps
@@ -1329,6 +1336,14 @@ fn doc(p: &mut Plan, d: &cli::Doc) -> Result<(), Usage> {
             ));
             p.shape = Shape::Submit;
         }
+        D::Decide(d) => {
+            let kind = CommandKind::DecideDoc {
+                doc: d.doc,
+                fits: d.fits,
+                reason: d.reason.clone().unwrap_or_default().into(),
+            };
+            p.steps.push(command(d.id, &kind, vec![]));
+        }
         D::Approve(a) => {
             // P5 `Via` consistency: claim-less callers approve as `cli` (R6.3).
             let via = match (&p.terminal, a.via) {
@@ -1586,6 +1601,10 @@ mod tests {
             (["doc", "upload"], _) => vec![ID, "design", "design.md"],
             (["doc", "submit"], _) => vec![ID, "tasks"],
             (["doc", "approve"], _) => vec![ID, "requirements", "--hash", &hash],
+            (["doc", "decide"], _) => vec![ID, "design", "--fits", "--reason", "r"],
+            (["item", "wait"], _) => {
+                vec![ID, "--for", "foreman", "--until", "2026-12-30T15:00:00Z"]
+            }
             (["item", "note"], Some("lines")) => {
                 vec![ID, "design.md", "--lines", "3-4", "--body-file", "b.md"]
             }

@@ -61,6 +61,36 @@
 .px-flag--attention .px-flag__age {
   opacity: 0.75;
 }
+/* The "i" at the end of a chip. The invisible edge makes it 24 px to hit, 44 px on touch, and the chip keeps its height. */
+.px-info {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  background: none;
+  color: inherit;
+  cursor: help;
+}
+.px-info::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.px-info:focus-visible {
+  outline-color: currentColor;
+}
+.px-info .px-icon {
+  width: 12px;
+  height: 12px;
+}
+@media (pointer: coarse) {
+  .px-info::after {
+    inset: -16px;
+  }
+}
 
 .px-pips {
   display: inline-flex;

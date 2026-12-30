@@ -29,6 +29,7 @@ pub mod orca;
 pub mod pause;
 pub mod project;
 pub mod prompt;
+pub mod quiet;
 pub mod reads;
 pub mod roots;
 pub mod sched;
