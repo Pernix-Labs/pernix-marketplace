@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:13:48Z
-updatedAt: 2026-12-30T20:23:38Z
-approvedAt: 2026-12-30T20:23:38Z
+updatedAt: 2026-12-30T22:37:05Z
+approvedAt: 2026-12-30T22:37:05Z
 ---
 
 <!--
@@ -88,7 +88,7 @@ Z1 control, new key "place"                   old: unreadable=["pernix"] rulings
 
 In A1 to B4 the old code kept the ruling of the repo and reported nothing unreadable. Not tested: two physical computers, the released binary, Windows, local copies.
 
-**Known limits.** Accepted by the foreman: L1 to L4 with the line format, L8 (msg_9c4cea176cf1), L9 and L10 (msg_b118210f4bc9), L11 (msg_0028cefe9a9f), L12 (msg_64e4675d0f14), L13 (msg_fbdab0b53ca0), L14 and the new text of L3 and L11 (code review round 2).
+**Known limits.** Accepted by the foreman: L1 to L4 with the line format, L8 (msg_9c4cea176cf1), L9 and L10 (msg_b118210f4bc9), L11 (msg_0028cefe9a9f), L12 (msg_64e4675d0f14), L13 (msg_fbdab0b53ca0), L14 and the new text of L3 and L11 (code review round 2), L15 (msg_09fb6e0bfdc0).
 
 | No. | What must happen | What the person sees | How to put it right |
 |---|---|---|---|
@@ -106,6 +106,7 @@ In A1 to B4 the old code kept the ruling of the repo and reported nothing unread
 | L12 | One save takes an expert out of its last project and adds it to another, and the add fails | The expert is in no list until the same command is repeated with the printed key. Its text is still in the stored data | Repeat the same command with the printed `--key`, and the id in place of the name |
 | L13 | A whole removal runs with `--json` while a listed project can't be read | The output does not name the projects that can't be read. An expert that is there stays there | See them with `pernix expert list --all --json` |
 | L14 | A save reaches only some projects. In another project it had nothing to change, and a repo of that project closes before the command is repeated with its key | The whole repeat can be refused with the reason of the closed repo, because nothing records that this project was done. The projects that are not finished wait too | Open the repo, then repeat the same command with the printed `--key`, and the id in place of the name |
+| L15 | The newest text of an expert is only in repos that this computer can't read now. Then git is switched on for a copy that is behind, the expert is added with git on, or an edit does not name every field. For example: one save renames and edits the expert and adds alpha with git on, while a repo of gamma is closed, so gamma waits. Then the repo of alpha closes, the repo of gamma opens, and git is switched on for gamma | Pernix does not know the newer text. It writes the older one into the project's repo and answers `done`. That text can't be taken back. When the closed repo opens, the newest text follows, unless its name is taken in the project. An edit keeps the older text in the fields it does not name, and wins as a whole: these fields then go to every copy, in git too, and the newer ones stay only in the history | Before any of the three, open the repos of all projects that `pernix expert list --all` names under "Can't read the experts of", and check the text with `pernix expert show <id>` |
 
 ## D2. Fold
 
@@ -233,15 +234,15 @@ pub const DEFAULT_GIT: bool = false; // R2.2, the only place
 - **Closed repo.** An existing expert, a project that Orca lists, and this computer does not see the expert in git there: it is absent, or there is only a local copy. Then a removal, a git off or an add with git off needs all repos of that project to be readable (D4, condition 1), with or without an edit. Else a closed repo may hold a newer `on` line, and the save is refused before the first write: `not-writable` with the reason of that repo. One closed repo of several is enough. Not concerned:
   - A new expert: no repo can know its id. An add with git off needs one open repo.
   - An open repo shows the expert in git: an add with git off counts as already there, `git` ignored (a held copy: see below). A git off or a removal follows the rules for a copy in git.
-  - An edit without a place choice for that project, projects that are not here (R5.8), whole removal (its answer: see "Removing everywhere"), and a project where a first try with the same key stored its place line. Exception: a project where nothing had to change, see "Same key again".
+  - An edit without a place choice for that project, projects that are not here (R5.8), whole removal (R5.2, see "Removing everywhere"), and a project where a first try with the same key stored its place line. Exception: a project where nothing had to change, see "Same key again".
 - Adding where the expert already is, or removing where it is not: `done`, nothing written, `git` ignored. For a removal, and for an add with git off where only a local copy is seen, "Closed repo" goes first.
 - `Git` with the value the project already has: `done`, no place line, no text about git, no check that the project can be written. For git off, "Closed repo" goes first. `did` is `unchanged`, or `edited` when the save also has an edit.
-- **Git on** always writes the newest text, never the older one of a copy that is behind (R3.1).
+- **Git on** writes the newest text this computer can see, not the older one of a copy that is behind (R3.1). The same for an add with git on (R4.1). A newer text that is only in repos this computer can't read now is not known here (L15).
   - The names of the project can't be read: it writes all the same, like an add with git on.
   - The name of the newest text is taken there, also by a second expert of the same name (R8.5): `name-taken`, nothing is written, until one of the two is renamed. The refusal names the other expert with its id (D6).
 - `Git` where the expert is not live here: `not-in-project`, for `true` and `false`. For git off, "Closed repo" goes first. This holds too when the place is off because another computer has the copy. `Add` is the way: with git on it puts the expert in git, and the other computer's local copy becomes the copy in git. With git off it makes a local copy here beside the other one and writes nothing to the repo.
 - Git off needs `Slot::machine()` of the project's first repo, because the `off` line names it. None (unset or not valid): `not-writable` with reason `computer-name-missing`, nothing is written (R3.11). A git off that changes nothing needs no name.
-- Removing everywhere: known projects must be writable (R5.2). Copies of projects that are not here (R5.8) are only local, so they go without that check. A project that Orca lists, where only a local copy was seen and not all repos can be read (D4, condition 1), is not refused. Its result keeps `removed` and `done`, and has the reason of that repo, because the expert may be in git there. `complete` does not change.
+- Removing everywhere: known projects must be writable (R5.2). Copies of projects that are not here (R5.8) are only local, so they go without that check. A project that Orca lists, where only a local copy was seen and not all repos can be read (D4, condition 1), is not refused while another repo of the project takes writes. With no such repo the whole removal is refused as `not-writable` (R5.2). When it is not refused, its result keeps `removed` and `done`, and has the reason of that repo, because the expert may be in git there. `complete` does not change.
 - An expert without a live copy can be added again by its id.
 - A copy that is held (D4) looks as if it is in git, but a closed repo may say otherwise. So a place choice for it is always written, never `unchanged`: add with git on, or git on, writes an `on` line. Add with git off is a git off.
 - An edit of a copy that is held (D4) goes to the local store, not to a repo: `later`, with the reason of the repo that can't be read. When all repos can be read, it is the text of the local copy, or sync brings it to git.
@@ -527,8 +528,8 @@ No change needed: `ExpertAssign.tsx`, `ExpertChats.tsx`, `MissingNote.tsx`, `pro
 | Git off here, then a repo of the project can't be read | its text is held back from the other repos until all can be read, state `later` with the reason (D4) |
 | No valid Pernix name on this computer | git off refused before the first write: `not-writable`, `computer-name-missing` (D5, D6) |
 | Clock far ahead on one computer | later lines are 1 ms newer each. Order stays right |
-| Only a local copy seen, a repo of the project closed | edit without a place choice there: `done`, unless it changes the name (R5.3). Git off, add with git off or removal there: `not-writable`, nothing written. Whole removal: `done` with the reason of that repo (D5) |
-| Git on for a copy that is behind | the newest text is written, or `name-taken` and nothing (D5) |
+| Only a local copy seen, a repo of the project closed | edit without a place choice there: `done`, unless it changes the name (R5.3). Git off, add with git off or removal there: `not-writable`, nothing written. Whole removal: `done` with the reason of that repo while another repo of the project takes writes, else `not-writable` (D5) |
+| Git on for a copy that is behind | the newest text this computer can see is written (L15), or `name-taken` and nothing (D5) |
 | Git off while another computer edits | off holds. The text reaches the local copy by sync |
 | pernixd stops during a save | D5. Edits that are stored finish by sync, all else by the same key |
 
@@ -608,3 +609,4 @@ No requirement costs a lot for a rare case. The two largest rare parts: a global
 - 2026-12-30: brought in line with the build of tasks 1 to 19: hold and incomplete repo list (D4), reason, `computer`, unknown fields, same key (D5), two reason codes, `ExpertSaveCode` and errors of the old routes (D6), global end and old route (D7), protocol 17 (D9), CLI output, ids, and the sentence of a whole removal (D10), limits L1 to L13 as one table (D1).
 - 2026-12-30: code review round 1, F1 and F2: where this computer does not see an existing expert in git, a removal, a git off or an add with git off needs all repos of the project to be readable. Else `not-writable` (D5, error handling, one test).
 - 2026-12-30: code review round 2: git on writes the newest text or is refused as `name-taken` with the id of the other expert, a repeat by name needs the id, a project without a change leaves no trace of the key, whole removal gives the reason of a repo that can't be read (D5, D6, D10, error handling, three tests). Limits L3 and L11 replaced, L14 new, L12 names the id.
+- 2026-12-30: check of the round 2 fixes: git on and an add with git on write the newest text this computer can see, limit L15 new (foreman, msg_09fb6e0bfdc0). A whole removal is not refused for a repo that can't be read only while another repo of the project takes writes (D1, D5, error handling).
