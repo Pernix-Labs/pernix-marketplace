@@ -1386,7 +1386,6 @@ fn names(v: &[&str]) -> String {
     }
 }
 
-/// One project's result line (D10). A reason that is absent is left out, never printed empty.
 /// The other experts of a name-taken reason (`another expert is already named "<name>" (id <id>)`,
 /// joined by ` and `), by name and id. None for another text.
 fn holders(text: &str) -> Option<Vec<(&str, &str)>> {
@@ -1403,6 +1402,7 @@ fn holders(text: &str) -> Option<Vec<(&str, &str)>> {
     }
 }
 
+/// One project's result line (D10). A reason that is absent is left out, never printed empty.
 fn result_line(p: &ProjectSaved, whole: bool) -> String {
     let name = plain(p.project.as_str());
     let reason = p.reason.as_ref().and_then(reason_text);
@@ -1433,7 +1433,16 @@ fn result_line(p: &ProjectSaved, whole: bool) -> String {
         (SaveCode::Done, Some(r)) if partial && p.did == Did::Removed => {
             format!("{name}: removed in {counted}: {r}.")
         }
-        (SaveCode::Done, Some(r)) if whole && p.did == Did::Removed => {
+        // M2: only a local copy has no repo (`repos` 0 for RemoveLocal rows), and its store
+        // reason is not about a repo.
+        (SaveCode::Done, Some(r))
+            if whole
+                && p.did == Did::Removed
+                && p.repos == 0
+                && p.reason
+                    .as_ref()
+                    .is_some_and(|c| c.code != ExpertReason::LocalStore) =>
+        {
             format!(
                 "{name}: removed on this computer. {r}. If the expert is in git there, it comes back."
             )
@@ -3973,6 +3982,19 @@ mod body_tests {
         assert_eq!(
             result_line(&line(Did::Removed, SaveCode::Done, Some(r), 0, 0), false),
             format!("alpha: removed. Not finished: {r}.")
+        );
+        // M2: a whole removal that also took a git copy from a repo keeps the plain line.
+        assert_eq!(
+            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 2, 2), true),
+            format!("alpha: removed. Not finished: {r}.")
+        );
+        // M2: a local copy that can't be saved is not a repo's reason: the plain line too.
+        let store = "Pernix can't save on this computer. Check settings.json in its data folder";
+        let mut local = line(Did::Removed, SaveCode::Done, Some(store), 0, 0);
+        local.reason.as_mut().expect("reason").code = ExpertReason::LocalStore;
+        assert_eq!(
+            result_line(&local, true),
+            format!("alpha: removed. Not finished: {store}.")
         );
         assert_eq!(
             result_line(&line(Did::Edited, SaveCode::Later, None, 0, 1), false),
