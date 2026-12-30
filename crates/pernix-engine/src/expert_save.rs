@@ -250,9 +250,29 @@ fn write_failed(repo: Option<&str>) -> ReasonView {
     reason(ExpertReason::WriteFailed, repo, text)
 }
 
-fn name_reason(code: ExpertReason, name: &str) -> ReasonView {
+/// Why `name` can't be used (R8.1, R5.3). `name-taken` names the other experts of `fold` that
+/// have it, by name and id (expert-projects D6).
+fn name_reason(
+    code: ExpertReason,
+    fold: &Fold<'_>,
+    own: Option<ProjectEventId>,
+    name: &str,
+) -> ReasonView {
+    let holders: Vec<String> = fold
+        .live_experts()
+        .filter(|e| Some(e.id()) != own)
+        .filter_map(|e| {
+            let d = e.def().filter(|d| d.name.same(name))?;
+            Some(format!("\"{}\" (id {})", d.name.as_str(), e.id()))
+        })
+        .collect();
     let text = match code {
-        ExpertReason::NameTaken => format!("another expert there is already named \"{name}\""),
+        ExpertReason::NameTaken if holders.is_empty() => {
+            format!("another expert is already named \"{name}\"")
+        }
+        ExpertReason::NameTaken => {
+            format!("another expert is already named {}", holders.join(" and "))
+        }
         _ => "the names of the other experts in the project can't be read now".into(),
     };
     reason(code, None, text)
@@ -845,7 +865,7 @@ impl Core {
             return self.repo_block(key, Need::Read);
         }
         if let Some(code) = self.name_block(fold, key, copy, name) {
-            return Some(name_reason(code, name));
+            return Some(name_reason(code, fold, Some(x), name));
         }
         if copy.place == Place::Local {
             return Some(local_store());
@@ -1009,8 +1029,7 @@ impl Core {
         let renamed = def.is_some() && base.is_none_or(|b| b.def.name != *name);
         let taken = rows.iter().filter(|r| match r.act {
             Act::AddGit | Act::AddLocal | Act::GitOn if r.found.is_some() => false,
-            Act::AddGit | Act::AddLocal => true,
-            Act::GitOn => def.is_some(),
+            Act::AddGit | Act::AddLocal | Act::GitOn => true,
             Act::Edit | Act::EditHeld | Act::GitOff => renamed,
             Act::Keep | Act::RemoveGit | Act::RemoveLocal => false,
         });
@@ -1018,7 +1037,12 @@ impl Core {
             taken.filter(|r| rules::name_free(&self.fold_of(&r.project), name, expert).is_err());
         let hits = taken.map(|r| ProjectRefusal {
             project: r.project,
-            reason: Some(name_reason(ExpertReason::NameTaken, name.as_str())),
+            reason: Some(name_reason(
+                ExpertReason::NameTaken,
+                &self.fold_of(&r.project),
+                expert,
+                name.as_str(),
+            )),
         });
         check(ExpertSaveCode::NameTaken, hits.collect())
     }
@@ -1214,10 +1238,11 @@ impl Core {
         // A place line. The first line of the project is an add line, so that an older pernixd
         // sees the expert (R11.2).
         let on = |git: bool| {
-            // A copy whose name blocks the newest text keeps its own (R8.3).
+            // A local copy whose name blocks the newest text keeps its own (R8.3). Git gets the
+            // newest text or none (R3.1): its name is checked in `check_names`.
             let own = copy.and_then(|c| Text::of(c.def_ev));
             let text = match text {
-                Some(t) if t.rev != stamp.id && block(t).is_some() => own.as_ref(),
+                Some(t) if !git && t.rev != stamp.id && block(t).is_some() => own.as_ref(),
                 t => t,
             };
             let adds = |e: &ProjectEvent| {
@@ -1273,7 +1298,7 @@ impl Core {
                 if let Some((code, name)) = text.and_then(block)
                     && !(row.git && code == ExpertReason::NamesUnreadable)
                 {
-                    return Err(name_reason(code, &name));
+                    return Err(name_reason(code, &fold, Some(x), &name));
                 }
                 if row.git {
                     (None, Some(edit()))

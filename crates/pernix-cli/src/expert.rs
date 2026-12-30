@@ -1170,9 +1170,7 @@ pub(crate) const GLOBAL_HELP: &str = "The expert for all projects on this comput
 pub(crate) const ALL_PROJECTS_HELP: &str = "Remove the expert from every project on this computer. A project that is not on this computer keeps its copy.";
 
 /// What a save's texts and refusals name: the expert's name and id, and what the command did.
-struct Saving<'a> {
-    /// None when the expert's name is not known here (an id no list holds, edited with a project).
-    name: Option<&'a str>,
+struct Saving {
     id: Option<String>,
     /// A new expert: `no-project` then asks for a project, not for the removal of the last one.
     new: bool,
@@ -1423,7 +1421,7 @@ fn result_line(p: &ProjectSaved) -> String {
 }
 
 /// The texts a save's answer prints after its results (D10), from `did`, `git` and `text_in_repo`.
-fn notes(saved: &ExpertSaved, s: &Saving<'_>) -> Vec<String> {
+fn notes(saved: &ExpertSaved, s: &Saving) -> Vec<String> {
     let mut v = Vec::new();
     for p in saved.projects.iter().filter(|p| p.code != SaveCode::Failed) {
         let proj = plain(p.project.as_str());
@@ -1457,7 +1455,7 @@ fn notes(saved: &ExpertSaved, s: &Saving<'_>) -> Vec<String> {
 fn refused_save(
     e: &Error<'_>,
     r: &ExpertSaveRefusal,
-    s: &Saving<'_>,
+    s: &Saving,
     key: &str,
     err: &mut dyn Write,
 ) -> u8 {
@@ -1467,25 +1465,15 @@ fn refused_save(
         .iter()
         .map(|p| plain(p.project.as_str()))
         .collect();
-    let listed: Vec<&str> = projects.iter().map(String::as_str).collect();
     match r.code {
-        ExpertSaveCode::NameTaken => match s.name {
-            Some(name) => {
-                let _ = writeln!(
-                    err,
-                    "Another expert is already named \"{}\" in {}. Nothing was saved.",
-                    plain(name),
-                    names(&listed)
-                );
+        // The reason names the other expert, by name and id, whatever the change named (D6).
+        ExpertSaveCode::NameTaken => {
+            for p in &r.projects {
+                let mut line = String::new();
+                push_reason(&mut line, &plain(p.project.as_str()), reason(p));
+                let _ = writeln!(err, "{line}. Nothing was saved.");
             }
-            None => {
-                let _ = writeln!(
-                    err,
-                    "Another expert already has this expert's name in {}. Nothing was saved.",
-                    names(&listed)
-                );
-            }
-        },
+        }
         ExpertSaveCode::NotWritable => {
             for p in &r.projects {
                 let mut line = String::new();
@@ -1541,7 +1529,7 @@ fn refused_save(
 fn post_save(
     d: &Daemon,
     body: &Value,
-    s: &Saving<'_>,
+    s: &Saving,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -1613,7 +1601,7 @@ fn unread_note(unreadable: &[String], saved: &ExpertSaved) -> Option<String> {
 fn print_saved(
     saved: &ExpertSaved,
     body: &[u8],
-    s: &Saving<'_>,
+    s: &Saving,
     key: &str,
     json: bool,
     out: &mut dyn Write,
@@ -1847,7 +1835,6 @@ fn add(
         err,
     )?;
     let s = Saving {
-        name: Some(&w.name),
         id: None,
         new: true,
         whole: false,
@@ -1997,10 +1984,6 @@ fn edit(
         err,
     )?;
     let s = Saving {
-        name: e
-            .rename
-            .as_deref()
-            .or_else(|| cur.as_ref().map(|c| c.name.as_str())),
         id: Some(id.to_string()),
         new: false,
         whole: false,
@@ -2128,7 +2111,7 @@ fn rm(
         return send(d, &Scope::Global, global, &cmd, out, err);
     }
     let reason = r.reason.as_deref();
-    let (id, name, project) = match expert_id(&r.name) {
+    let (id, project) = match expert_id(&r.name) {
         Some(_) => {
             let cur = cur_by_id(d, &r.name, err)?;
             if cur.global_only {
@@ -2151,7 +2134,7 @@ fn rm(
                 true => None,
                 false => Some(key_of(scope(err)?)),
             };
-            (cur.id, cur.name, project)
+            (cur.id, project)
         }
         None => {
             let s = scope(err)?;
@@ -2162,7 +2145,7 @@ fn rm(
                 true => None,
                 false => Some(key_of(s)),
             };
-            (cur.id, cur.name.to_owned(), project)
+            (cur.id, project)
         }
     };
     let body = remove_body(id, project.as_deref(), reason);
@@ -2172,7 +2155,6 @@ fn rm(
         _ => Vec::new(),
     };
     let s = Saving {
-        name: Some(&name),
         id: Some(id.to_string()),
         new: false,
         whole: r.all_projects,
@@ -2248,7 +2230,6 @@ fn copy(
         "projects": [{"op": "add", "project": project, "git": true}],
     });
     let s = Saving {
-        name: Some(e.name),
         id: None,
         new: true,
         whole: false,
@@ -3089,9 +3070,8 @@ mod save_tests {
         }
     }
 
-    fn saving(name: &str) -> Saving<'_> {
+    fn saving() -> Saving {
         Saving {
-            name: Some(name),
             id: None,
             new: true,
             whole: false,
@@ -3142,7 +3122,7 @@ mod save_tests {
             ],
         );
         assert_eq!(
-            notes(&saved, &saving("Dana")),
+            notes(&saved, &saving()),
             [
                 "Everyone who can read the repo of alpha can read this expert. You can turn this off later, but text that was committed can't be fully taken back.",
                 "New changes stay on this computer. The repo of beta now names it: m-7f3a. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in beta. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of beta.",
@@ -3167,7 +3147,7 @@ mod save_tests {
                 true,
             )],
         );
-        let n = notes(&saved, &saving("Dana"));
+        let n = notes(&saved, &saving());
         assert!(n[0].starts_with("New changes stay on this computer. The text saved so far"));
         assert!(!n[0].contains("names it"));
     }
@@ -3184,15 +3164,7 @@ mod save_tests {
             ],
         );
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = print_saved(
-            &saved,
-            b"{}",
-            &saving("Dana"),
-            "k1",
-            false,
-            &mut out,
-            &mut err,
-        );
+        let code = print_saved(&saved, b"{}", &saving(), "k1", false, &mut out, &mut err);
         assert_eq!(code, Err(54));
         assert_eq!(
             String::from_utf8(err).expect("utf8"),
@@ -3204,15 +3176,7 @@ mod save_tests {
         );
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(
-            print_saved(
-                &saved,
-                b"{}",
-                &saving("Dana"),
-                "k1",
-                true,
-                &mut out,
-                &mut err
-            ),
+            print_saved(&saved, b"{}", &saving(), "k1", true, &mut out, &mut err),
             Err(54)
         );
         assert_eq!(
@@ -3241,15 +3205,7 @@ mod save_tests {
         );
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(
-            print_saved(
-                &saved,
-                b"{}",
-                &saving("Dana"),
-                "k1",
-                false,
-                &mut out,
-                &mut err
-            ),
+            print_saved(&saved, b"{}", &saving(), "k1", false, &mut out, &mut err),
             Ok(())
         );
         assert!(err.is_empty());
@@ -3260,7 +3216,7 @@ mod save_tests {
         ExpertSaveRefusal { code, projects }
     }
 
-    fn refused_text(r: &ExpertSaveRefusal, s: &Saving<'_>) -> (String, u8) {
+    fn refused_text(r: &ExpertSaveRefusal, s: &Saving) -> (String, u8) {
         let e = pernix_model::wire::Error {
             kind: ErrorKind::ExpertSave,
             detail: pernix_model::wire::ErrorDetail::ExpertSave(r.clone()),
@@ -3283,11 +3239,16 @@ mod save_tests {
             repo: Some("r1".into()),
             text: "the repo is closed".into(),
         };
-        let s = saving("Dana");
+        let s = saving();
+        let taken = ReasonView {
+            code: ExpertReason::NameTaken,
+            repo: None,
+            text: "another expert is already named \"Dana\" (id pe_0000000002)".into(),
+        };
         assert_eq!(
-            refused_text(&refusal(ExpertSaveCode::NameTaken, vec![alpha(None)]), &s),
+            refused_text(&refusal(ExpertSaveCode::NameTaken, vec![alpha(Some(taken))]), &s),
             (
-                "Another expert is already named \"Dana\" in alpha. Nothing was saved.\n".into(),
+                "alpha: another expert is already named \"Dana\" (id pe_0000000002). Nothing was saved.\n".into(),
                 10
             )
         );
@@ -3306,7 +3267,6 @@ mod save_tests {
             ("Choose at least one project.\n".into(), 10)
         );
         let last = Saving {
-            name: Some("Dana"),
             id: Some("pe_0000000001".into()),
             new: false,
             whole: false,
@@ -3408,11 +3368,10 @@ mod save_tests {
         );
     }
 
-    /// D6: a name clash of a save whose expert's name is not known names no name.
+    /// D6: a name clash of a save whose change names no name still names the other expert.
     #[test]
     fn name_taken_without_the_expert_name() {
         let s = Saving {
-            name: None,
             id: None,
             new: false,
             whole: false,
@@ -3420,17 +3379,22 @@ mod save_tests {
             unknown: false,
             unreadable: Vec::new(),
         };
+        let taken = ReasonView {
+            code: ExpertReason::NameTaken,
+            repo: None,
+            text: "another expert is already named \"Dana\" (id pe_0000000002)".into(),
+        };
         let r = refusal(
             ExpertSaveCode::NameTaken,
             vec![ProjectRefusal {
                 project: key("alpha"),
-                reason: None,
+                reason: Some(taken),
             }],
         );
         assert_eq!(
             refused_text(&r, &s),
             (
-                "Another expert already has this expert's name in alpha. Nothing was saved.\n"
+                "alpha: another expert is already named \"Dana\" (id pe_0000000002). Nothing was saved.\n"
                     .into(),
                 10
             )
@@ -3488,7 +3452,7 @@ mod save_tests {
                 false,
             )],
         );
-        let s = saving("Dana");
+        let s = saving();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(
             print_saved(&saved, b"{\"x\":1}", &s, "k1", true, &mut out, &mut err),
@@ -3937,9 +3901,7 @@ mod body_tests {
             edit_saved: Some(false),
             projects: vec![],
         };
-        let name = "Dana";
         let s = Saving {
-            name: Some(name),
             id: None,
             new: true,
             whole: false,
