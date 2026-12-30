@@ -1,6 +1,7 @@
 //! The doorbell lane (watch-doorbell DB1, DB9, DB10, DA2): one due ring at a time from
 //! `Core::bell_job`, sent on the `pernix-bell` thread off the core lock, folded back with
 //! `Core::fold_bell`. The only caller of `bell_job` and of `pernix_orca::bell::ring` (C4).
+//! `bell_job` also runs the due checks of the quiet rule (quiet-items C2), not only the sends.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::Sender;
@@ -304,7 +305,7 @@ mod quiet_tests {
     use pernix_engine::orca::{Published, Shared};
     use pernix_engine::roots::Root;
     use pernix_engine::verify::TermIndex;
-    use pernix_engine::watch::{CHANNEL, KeyRef, SLICE, WatchArgs};
+    use pernix_engine::watch::{BoardArg, CHANNEL, KeyRef, SLICE, WatchArgs};
     use pernix_engine::{Config, DataDir, Entropy};
     use pernix_model::text::{
         parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_project_key,
@@ -315,6 +316,7 @@ mod quiet_tests {
         Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
         ItemType, StartArgs, StartAssignee, Status,
     };
+    use pernix_orca::snapshot::Run;
     use pernix_orca::{Agent, OrcaState, Path as ReadPath, Sections, Snapshot, Terminal};
     use tokio::sync::Notify;
     use tokio::time::Instant;
@@ -328,6 +330,7 @@ mod quiet_tests {
     /// Soon after the start: a longer silence changes the heartbeat flag, which wakes the lane.
     const STOP: i64 = T0 + MIN;
     const A: &str = "term_00000000-0000-4000-8000-00000000000a";
+    const F: &str = "term_00000000-0000-4000-8000-00000000000f";
 
     /// tokio's clock as wall time; counts its readers, the lane is one on every turn.
     struct Virtual(Instant, AtomicUsize);
@@ -370,6 +373,14 @@ mod quiet_tests {
             agent: parse_agent_name("claude").unwrap(),
             model: None,
             foreman: false,
+        }
+    }
+
+    fn foreman() -> AgentActor {
+        AgentActor {
+            handle: parse_handle(F).unwrap(),
+            foreman: true,
+            ..coordinator()
         }
     }
 
@@ -446,17 +457,24 @@ mod quiet_tests {
         (c, id)
     }
 
-    /// The coordinator read the news of his start: with unread news his `done` wakes the lane.
-    fn drain(c: &mut Core, p: &Published) {
-        let who = Actor::Agent(coordinator());
+    /// `who` read the news of the start: with unread news the coordinator's `done` wakes the lane.
+    /// The foreman watches the board.
+    fn drain(c: &mut Core, p: &Published, who: AgentActor) {
+        let (pane, pty, board) = if who.foreman {
+            ("panef", "ptyf", BoardArg::Set(Default::default()))
+        } else {
+            ("pane", "pty", BoardArg::Keep)
+        };
+        let who = Actor::Agent(who);
         let k = KeyRef {
             actor: &who,
-            pane: Some("pane"),
-            pty: Some("pty"),
+            pane: Some(pane),
+            pty: Some(pty),
             wt: Some("wt1"),
         };
         let a = WatchArgs {
             drain: true,
+            board,
             ..WatchArgs::default()
         };
         let (tx, _rx) = tokio::sync::mpsc::channel(CHANNEL);
@@ -550,13 +568,81 @@ mod quiet_tests {
         }
     }
 
-    /// The lane and the Orca task run as in pernixd. At `STOP` `change` happens; then nothing:
-    /// no command, no drain, no other wake. Returns when Pernix woke the coordinator.
+    /// `p` with an idle foreman on terminal `F`, coordinator of his own run.
+    fn with_foreman(p: Published) -> Published {
+        let mut snap = (*p.snap).clone();
+        let t = Terminal {
+            handle: F.into(),
+            tab_id: "tabf".into(),
+            leaf_id: "leaff".into(),
+            pane_key: "panef".into(),
+            pty_id: Some("ptyf".into()),
+            last_output_at: Some(T0),
+            ..snap.terminals.rows[0].clone()
+        };
+        let a = Agent {
+            pane_key: "panef".into(),
+            state: "done".into(),
+            state_started_at: Some(T0),
+            ..snap.agents.rows[0].clone()
+        };
+        snap.terminals.rows = snap.terminals.rows.iter().cloned().chain([t]).collect();
+        snap.agents.rows = snap.agents.rows.iter().cloned().chain([a]).collect();
+        let run = Run {
+            id: "run_00000000000f".into(),
+            coordinator_handle: Some(F.into()),
+        };
+        snap.runs.rows = [run].into_iter().collect();
+        let (t, r, w) = (&snap.terminals.rows, &snap.runs.rows, &snap.workers.rows);
+        let terms = Arc::new(TermIndex::build(t, r, w));
+        Published {
+            snap: Arc::new(snap),
+            terms,
+            ..p
+        }
+    }
+
+    /// Lets the clock run to `end`, a second at a time. The ring thread runs in real time: with
+    /// one long sleep tokio would move the clock to `end` while a ring is in flight.
+    async fn run_to(core: &Mutex<Core>, end: Instant) {
+        let rings = || {
+            let c = core.lock().unwrap();
+            c.watch().state().keys.values().any(|k| k.bell.inflight)
+        };
+        while Instant::now() < end {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            while rings() {
+                tokio::task::yield_now().await;
+            }
+        }
+    }
+
+    /// When Pernix woke the coordinator, up to 17 minutes after `STOP`.
     async fn woken(first: Published, change: impl FnOnce(&Shared)) -> Vec<i64> {
+        let (got, _) = nudges(first, change, 17 * MIN).await;
+        times(&got, "coordinator", "quiet")
+    }
+
+    fn times(got: &[(serde_json::Value, i64)], to: &str, why: &str) -> Vec<i64> {
+        let of = got.iter().filter(|(n, _)| n["to"] == to && n["why"] == why);
+        of.map(|(_, at)| *at).collect()
+    }
+
+    /// The lane and the Orca task run as in pernixd. At `STOP` `change` happens; then nothing:
+    /// no command, no drain, no other wake. Returns every wake-up and message with its time, and
+    /// the mailboxes rung, both up to `end` after `STOP`.
+    async fn nudges(
+        first: Published,
+        change: impl FnOnce(&Shared),
+        end: i64,
+    ) -> (Vec<(serde_json::Value, i64)>, Vec<Box<str>>) {
         let s = Scratch::new();
         let clock = Arc::new(Virtual(Instant::now(), AtomicUsize::new(0)));
         let (mut core, id) = world(&s, Arc::clone(&clock) as Arc<dyn Clock>);
-        drain(&mut core, &first);
+        drain(&mut core, &first, coordinator());
+        if first.terms.is_foreman(F) {
+            drain(&mut core, &first, foreman());
+        }
         let core = Arc::new(Mutex::new(core));
         let shared = Arc::new(Shared {
             cur: RwLock::new(Arc::new(first)),
@@ -570,19 +656,25 @@ mod quiet_tests {
         });
         let task = crate::watch::orca_changes(Arc::clone(&core), Arc::clone(&shared));
         let orca = tokio::spawn(task);
-        let ring = |_: &Ring, _: &[&str]| Outcome::Accepted;
+        let rung = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&rung);
+        let ring = move |r: &Ring, _: &[&str]| {
+            log.lock().unwrap().push(r.to.as_str().into());
+            Outcome::Accepted
+        };
         let lane = tokio::spawn(lane(
             Arc::clone(&core),
             Arc::clone(&clock) as Arc<dyn Clock>,
             ring,
         ));
         let until = |t: i64| Duration::from_millis(u64::try_from(t - T0).unwrap());
-        tokio::time::sleep_until(clock.0 + until(STOP)).await;
+        run_to(&core, clock.0 + until(STOP)).await;
         change(&shared);
-        tokio::time::sleep_until(clock.0 + until(STOP + 17 * MIN)).await;
+        run_to(&core, clock.0 + until(STOP + end)).await;
         // Two readings a turn, a turn or two a check, a check every 30 s: no busy loop.
         let turns = clock.1.load(Ordering::Relaxed);
-        assert!(turns < 600, "the lane spins: {turns}");
+        let max = until(STOP + end).as_secs() / 2;
+        assert!((turns as u64) < max, "the lane spins: {turns}");
         orca.abort();
         lane.abort();
         let mut out = Vec::new();
@@ -592,9 +684,12 @@ mod quiet_tests {
             .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
         let h = v["history"].as_array().unwrap().iter();
-        h.filter(|e| e["op"]["nudge"]["why"] == "quiet")
-            .map(|e| e["at"].as_i64().unwrap() - STOP)
-            .collect()
+        let got = h
+            .filter(|e| e["op"]["nudge"].is_object())
+            .map(|e| (e["op"]["nudge"].clone(), e["at"].as_i64().unwrap() - STOP))
+            .collect();
+        let rung = std::mem::take(&mut *rung.lock().unwrap());
+        (got, rung)
     }
 
     fn publish(p: Published) -> impl FnOnce(&Shared) {
@@ -618,6 +713,19 @@ mod quiet_tests {
         let done = shows(STOP, Some(("done", STOP)));
         let got = woken(shows(T0, Some(("working", T0))), publish(done)).await;
         one_at(&got, 15 * MIN);
+    }
+
+    /// The woken coordinator does nothing: the foreman gets one message, and then it is quiet.
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_alone_reaches_the_foreman() {
+        let works = with_foreman(shows(T0, Some(("working", T0))));
+        let done = with_foreman(shows(STOP, Some(("done", STOP))));
+        let (got, rung) = nudges(works, publish(done), 60 * MIN).await;
+        one_at(&times(&got, "coordinator", "quiet"), 15 * MIN);
+        one_at(&times(&got, "foreman", "agent-stopped"), 30 * MIN);
+        assert_eq!(got.len(), 2, "nothing more: {got:?}");
+        // Later rings repeat an unread one.
+        assert_eq!(rung[..2], [A.into(), "run:run_00000000000f".into()]);
     }
 
     /// His agent row goes: he counts as working until 60 s after his last output, then he stopped.
