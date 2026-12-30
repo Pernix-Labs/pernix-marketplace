@@ -225,10 +225,19 @@ fn named_with<'a, 'b>(
     project: Option<&str>,
     err: &mut dyn Write,
 ) -> Result<&'a ExpertView<'b>, u8> {
-    let hits: Vec<&ExpertLookup<'b>> = rows
+    let by_name: Vec<&ExpertLookup<'b>> = rows
         .iter()
         .filter(|r| pernix_model::same_name(row_name(r), name))
         .collect();
+    // R13.4: a name that matches wins; else an id picks its row among these rows, so two experts
+    // of one name are each reachable by id. An expert only on another computer has no id here.
+    let hits = match (by_name.is_empty(), expert_id(name)) {
+        (true, Some(id)) => rows
+            .iter()
+            .filter(|r| matches!(r, ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e) if e.id == id))
+            .collect(),
+        _ => by_name,
+    };
     match hits.as_slice() {
         [ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e)] => Ok(e),
         [ExpertLookup::Elsewhere(x)] => {
@@ -3523,6 +3532,60 @@ mod body_tests {
                 ids[0], ids[1]
             )
         );
+    }
+
+    /// R13.4: an id picks its one of two experts of one name; the name still clashes, and an id
+    /// that no row has is the unknown-name refusal of the command (exit 2).
+    #[test]
+    fn an_id_picks_one_of_two_experts_of_one_name() {
+        let row = |n: u8| {
+            let i = ProjectEventId::from_raw([n, 0, 0, 0, 0]);
+            json!({
+                "scope": "project", "id": i, "rev": i, "name": "Dana",
+                "description": "d", "instructions": null, "instructionsHidden": false,
+                "agent": "claude", "model": null, "effort": null,
+                "by": "human", "at": 1, "added": {"by": "human", "at": 1}, "copies": []
+            })
+        };
+        let v = json!([row(1), row(2)]);
+        let rows = Vec::<ExpertLookup<'_>>::deserialize(&v).expect("rows");
+        let mut err = Vec::new();
+        let second = ProjectEventId::from_raw([2, 0, 0, 0, 0]);
+        let picked = named(&rows, &second.to_string(), &mut err).expect("by id");
+        assert_eq!(picked.id, second);
+        assert!(named(&rows, "Dana", &mut err).is_err());
+        let other = ProjectEventId::from_raw([9, 0, 0, 0, 0]);
+        let mut unknown = Vec::new();
+        assert_eq!(
+            named(&rows, &other.to_string(), &mut unknown).err(),
+            Some(2)
+        );
+        assert!(
+            String::from_utf8(unknown)
+                .expect("utf8")
+                .starts_with(&format!("No expert named \"{other}\" in this project."))
+        );
+    }
+
+    /// R13.4: a name that matches wins over an id; an expert named like another's id is found by
+    /// that name.
+    #[test]
+    fn a_name_that_looks_like_an_id_wins() {
+        let id = ProjectEventId::from_raw([1, 0, 0, 0, 0]).to_string();
+        let row = |n: u8, name: &str| {
+            let i = ProjectEventId::from_raw([n, 0, 0, 0, 0]);
+            json!({
+                "scope": "project", "id": i, "rev": i, "name": name,
+                "description": "d", "instructions": null, "instructionsHidden": false,
+                "agent": "claude", "model": null, "effort": null,
+                "by": "human", "at": 1, "added": {"by": "human", "at": 1}, "copies": []
+            })
+        };
+        let v = json!([row(1, "Dana"), row(2, &id)]);
+        let rows = Vec::<ExpertLookup<'_>>::deserialize(&v).expect("rows");
+        let mut err = Vec::new();
+        let by_name = named(&rows, &id, &mut err).expect("by name");
+        assert_eq!(by_name.id, ProjectEventId::from_raw([2, 0, 0, 0, 0]));
     }
 
     /// D10: each result line; a reason that is absent is never printed empty.

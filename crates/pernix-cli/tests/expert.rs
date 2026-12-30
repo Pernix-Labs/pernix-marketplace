@@ -2288,6 +2288,122 @@ fn item_expert_stand_in_id_and_rerun() {
     assert_eq!(expect(&d, &fakes, &env, &un, 0), first);
 }
 
+/// R13.4 over the daemon: `assign` and `change --to` take an expert's id. A name that is another
+/// expert's id is still found by its name first.
+#[cfg(unix)]
+#[test]
+fn assign_and_change_take_an_id_over_the_daemon() {
+    let (d, fakes, _orca, _main) = start_world_with("expert-assign-id", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "add", "Dana", "--about", "a", "--persona", "b"]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "add", "Eli", "--about", "a", "--persona", "b"]),
+        0,
+    );
+    let id_of = |name: &str| -> String {
+        let v: Value = serde_json::from_str(&expect(
+            &d,
+            &fakes,
+            &env,
+            &ex(&["--json", "expert", "list"]),
+            0,
+        ))
+        .expect("json");
+        let rows = v.as_array().expect("rows");
+        rows.iter().find(|r| r["name"] == name).expect("row")["id"]
+            .as_str()
+            .expect("id")
+            .to_owned()
+    };
+    let (dana, eli) = (id_of("Dana"), id_of("Eli"));
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "assign", &dana, "--item", &item, "--key", "id-1"],
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert", "change", "Dana", "--item", &item, "--to", &eli, "--key", "id-2",
+        ],
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let held: Vec<&Value> = listed
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|r| r.get("assignment").is_some())
+        .collect();
+    assert_eq!(held.len(), 1, "{listed}");
+    assert_eq!(held[0]["name"], "Eli", "{listed}");
+
+    // An expert named like Dana's id: `assign <that id>` finds it by name, not Dana.
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "add", &dana, "--about", "a", "--persona", "b"]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "assign", &dana, "--item", &item, "--key", "id-3"],
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--item", &item],
+        0,
+    ))
+    .expect("json");
+    let named: Vec<&Value> = listed
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|r| r["name"] == dana.as_str() && r.get("assignment").is_some())
+        .collect();
+    assert_eq!(named.len(), 1, "{listed}");
+    assert_ne!(named[0]["id"], dana.as_str(), "{listed}");
+}
+
 /// expert-projects D10, R3.3, R3.6, R3.7 and R10.7 over the daemon (task 15 follow-up): one expert
 /// in two projects, one git on and one off, read back; a removal from one; the last project refused;
 /// a global expert into a project keeps its id.
