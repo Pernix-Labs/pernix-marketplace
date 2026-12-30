@@ -12,6 +12,9 @@ import type {
   Stage,
   Status,
 } from "../api";
+import { itemAssigned } from "../assign/model";
+import { sortedFlags } from "../board/Card";
+import { hhmm } from "../time";
 
 vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
@@ -21,6 +24,8 @@ vi.mock("../live", async (orig) => ({
 const { Header } = await import("./Header");
 const { Notice } = await import("./Notice");
 const { Details } = await import("./Details");
+const { chipInfo, topLabel } = await import("./chips");
+const { mainAction } = await import("./mainAction");
 
 /** `merged` stays on an item moved back; `skipped`: the stage the reason is about is skipped. */
 type Cond = "" | "merged" | "skipped";
@@ -681,5 +686,131 @@ describe("agent waits: the notice rows (wait-permission D19)", () => {
     expect(b).toBeGreaterThan(a);
     expect(count(got.notice, END)).toBe(1);
     expect(got.offered).not.toContain("Open assignments");
+  });
+});
+
+const TIP_DONE = "The foreman has to move the item to Done.";
+const TIP_RESOLVE = "The agent has to resolve it.";
+const SPIKE_NOW = "You or the foreman can accept the report on the Overview tab.";
+const SPIKE_LATER = "The Spike report can be accepted once the Spike is In Progress.";
+const FOREMAN = "Waiting on foreman";
+const HUMAN = "Waiting on you";
+const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
+  "dependency start": () => ({ chip: "Blocked by", tip: "Start waits until it is Done." }),
+  "dependency start abandoned": () => ({
+    chip: "Blocked by",
+    tip: "It was abandoned. Remove or replace this dependency.",
+  }),
+  "dependency implement": () => ({
+    chip: "Blocked by",
+    tip: "In Progress waits until it is Done.",
+  }),
+  "dependency implement abandoned": () => ({
+    chip: "Blocked by",
+    tip: "It was abandoned. Remove or replace this dependency.",
+  }),
+  "dependency merge": (c) => ({
+    chip: "Blocked by",
+    tip: idleMerge(c) ? "It is not Done." : "Merge waits until it is Done.",
+  }),
+  "dependency merge abandoned": (c) => ({
+    chip: "Blocked by",
+    tip:
+      c.cond === "merged"
+        ? "It was abandoned."
+        : "It was abandoned. Remove or replace this dependency.",
+  }),
+  capacity: () => ({ chip: "Item limit reached", tip: "3 of 3 items are in progress." }),
+  "doc-approval design": () => ({ chip: HUMAN }),
+  "doc-approval test-cases": () => ({ chip: HUMAN }),
+  "thread-turn": () => ({ chip: HUMAN }),
+  "merge-permission": (c) => ({ chip: closed(c) ? "Merged" : HUMAN }),
+  proposal: () => ({ chip: HUMAN }),
+  "agent-blocked": () => ({ chip: HUMAN }),
+  "pr-verdict": (c) => ({
+    chip: FOREMAN,
+    tip: closed(c) ? TIP_DONE : "The foreman has to review the pull request.",
+  }),
+  "round-cap code-review": (c) => ({
+    chip: "Review limit reached",
+    tip:
+      closed(c) || c.cond === "skipped" ? undefined : "The foreman has to decide how it continues.",
+  }),
+  "round-cap qa": (c) => ({
+    chip: "QA limit reached",
+    tip:
+      closed(c) || c.cond === "skipped" ? undefined : "The foreman has to decide how it continues.",
+  }),
+  "qa-env": () => ({
+    chip: FOREMAN,
+    tip: "The QA environment is not ready. The foreman has to fix it.",
+  }),
+  "dispatch-failed": () => ({ chip: "Run failed" }),
+  "dispatch-lost": () => ({ chip: "Run lost" }),
+  "terminal-gone": (c) => ({
+    chip: "Terminal gone",
+    tip: c.type === "spike" ? undefined : "The branch and its pushed commits stay.",
+  }),
+  "no-heartbeat": () => ({ chip: "No sign of life" }),
+  paused: () => ({
+    chip: "Paused",
+    tip: "Ask the foreman to resume it. Last pushed: 4e1b9c0.",
+  }),
+  "seal-mismatch": () => ({
+    chip: "Tampered",
+    tip: "The files no longer match the sealed version.",
+  }),
+  "start-requested": () => ({ chip: FOREMAN, tip: "The foreman has to start the agent." }),
+  "dag-cap": () => ({
+    chip: "Task limit reached",
+    tip: "Task 2 was reworked too often. The foreman has to decide how it continues.",
+  }),
+  "pr-conflict": () => ({ chip: "Merge conflict", tip: TIP_RESOLVE }),
+  "merge-refused": () => ({ chip: "Merge refused" }),
+  "spike-review": (c) => ({
+    chip: FOREMAN,
+    tip: c.status === "in-progress" ? SPIKE_NOW : SPIKE_LATER,
+  }),
+  "ci-auth": () => ({
+    chip: "GitHub sign-in fails",
+    tip: "Test results of the pull request are not read.",
+  }),
+  "ci-stalled": () => ({
+    chip: "CI not read",
+    tip: "GitHub did not answer in time. Pernix tries again by itself.",
+  }),
+  "agent-unreachable": () => ({
+    chip: "Agent not reachable",
+    tip: "Messages do not arrive. Check the agent's terminal.",
+  }),
+  "expert-waiting": () => ({ chip: HUMAN }),
+  "agent-stopped": () => ({ chip: "Agent stopped", tip: `Woken at ${hhmm(0)}, without a result.` }),
+  "no-agent": () => ({ chip: "No agent" }),
+  asked: (c) => ({
+    chip: FOREMAN,
+    tip: closed(c)
+      ? `The coordinator asked the foreman. ${TIP_DONE}`
+      : "The coordinator asked the foreman.",
+  }),
+  close: () => ({ chip: FOREMAN, tip: TIP_DONE }),
+};
+
+describe("chip list: the chip text and tooltip of every reason and state", () => {
+  test.each(cells.map((c) => [label(c), c] as const))("%s", (_, c) => {
+    const v = viewOf(c);
+    const f = v.flags[0];
+    if (!f) throw new Error("no flag");
+    const want = CHIP[c.name](c);
+    const main = mainAction(v, {
+      canMove: v.writable,
+      planned: false,
+      held: undefined,
+      offline: undefined,
+    }).main;
+    const chip = topLabel(f.reason, v) ?? sortedFlags([f], itemAssigned(v))[0]?.label;
+    expect(chip).toBe(want.chip);
+    expect(chipInfo(f, v, { inProgress: { count: 3, limit: 3 }, main: main?.id ?? null })).toBe(
+      want.tip,
+    );
   });
 });
