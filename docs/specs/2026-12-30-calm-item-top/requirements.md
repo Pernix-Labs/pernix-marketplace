@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-30T09:27:39Z
-updatedAt: 2026-12-30T09:31:04Z
-approvedAt: 2026-12-30T09:31:04Z
+updatedAt: 2026-12-30T09:47:01Z
+approvedAt: 2026-12-30T09:47:01Z
 ---
 
 <!--
@@ -107,9 +107,10 @@ New states without a flag reason: "Inactive for 20m" (no own fact), "Waits until
 
 ## Non-goals
 
-- **NG1.** Board cards, content under tabs, wire, CLI, when a flag is raised. Item is about the top. Exception: button texts of whole item page (R3).
+- **NG1.** Board cards, content under tabs, wire, CLI, when a flag is raised. Item is about the top. Exceptions: button texts of whole item page (R3), and texts of the red chips on board cards. A red chip shows the same text on the board card and on the item page.
 - **NG2.** Words and meaning of labels from it_885cf49669, R10.1. Approved there.
 - **NG3.** Saving reading position in dialog. Not there today (F14).
+- **NG4.** Red reasons that the item view does not hold when they lose the one place per flag kind (F8): `dispatch-failed`, `dispatch-lost`, `no-heartbeat`, `ci-auth`, `ci-stalled`, `agent-unreachable`. Such a reason shows only while it holds that place, as today, and shows when the reason before it is solved. A new field in the item view is a different feature.
 
 ## Requirements
 
@@ -120,7 +121,7 @@ New states without a flag reason: "Inactive for 20m" (no own fact), "Waits until
 3. A test SHALL fail when a flag reason has no place, or when its own fact is missing on the item page. `web/src/item/flag-matrix.test.tsx` is extended for this, no second matrix.
 4. Every own fact SHALL be reachable by mouse, touch, keyboard and screen reader. Hover alone or colour alone is not enough.
 5. WHEN a dependency is shown THEN its item id SHALL be readable without a visible gap in the text (F4), and the item SHALL stay reachable from it, as today.
-6. WHILE several reasons hold at once THEN each own fact SHALL stay reachable.
+6. WHILE several reasons hold at once THEN every own fact that the item view holds SHALL stay reachable. This includes all waiting docs and threads (R2.2) and the second red chip of it_885cf49669. Limit: NG4.
 
 ### Requirement 2: At most one main call to action
 
@@ -212,3 +213,4 @@ Not open questions. The design decides them, human approves with the picture.
 
 - 2026-12-30: first draft.
 - 2026-12-30: review: F8 names the real order of flags, R5.1 says what half is measured against.
+- 2026-12-30: foreman's decision: R1.6 covers every own fact that the item view holds, NG4 names the red reasons it does not hold. `qa-env`, one of the seven the foreman named, is left out: it is a "Waiting on foreman" reason, not red, and the item view holds its fact (`qa.runs`), so R1.6 covers it. Foreman's ruling: NG1 lets red chip texts change on board cards too, so that one fault has one name.
