@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:13:48Z
-updatedAt: 2026-12-30T13:21:34Z
-approvedAt: 2026-12-30T13:23:52Z
+updatedAt: 2026-12-30T15:31:46Z
+approvedAt: 2026-12-30T15:31:46Z
 ---
 
 <!--
@@ -229,10 +229,14 @@ pub const DEFAULT_GIT: bool = false; // R2.2, the only place
 
 **Checks, all before the first write:** rights, fields, agent, names in every project concerned, writability of every project added, removed or switched, a valid Pernix name of this computer for each git off, then `no-project` and `not-in-project`. Names count live copies in git and local ones, never a global expert. A refusal lists every project concerned.
 
-- Adding where the expert already is, or removing where it is not: `done`, nothing written, `git` ignored.
-- `Git` with the value the project already has: `done`, no place line, no text about git, no check that the project can be written. `did` is `unchanged`, or `edited` when the save also has an edit.
-- `Git` where the expert is not live here: `not-in-project`, for `true` and `false`. This holds too when the place is off because another computer has the copy. `Add` is the way: with git on it puts the expert in git, and the other computer's local copy becomes the copy in git. With git off it makes a local copy here beside the other one and writes nothing to the repo.
-- Git off needs `Slot::machine()` of the project's first repo, because the `off` line names it. None (unset or not valid): `not-writable` with reason `computer-name-missing`, nothing is written (R3.11). A git off that changes nothing is not checked.
+- **Closed repo.** An existing expert, a project that Orca lists, and this computer does not see the expert in git there: it is absent, or there is only a local copy. Then a removal, a git off or an add with git off needs all repos of that project to be readable (D4, condition 1), with or without an edit. Else a closed repo may hold a newer `on` line, and the save is refused before the first write: `not-writable` with the reason of that repo. One closed repo of several is enough. Not concerned:
+  - A new expert: no repo can know its id. An add with git off needs one open repo.
+  - An open repo shows the expert in git: an add with git off counts as already there, `git` ignored (a held copy: see below). A git off or a removal follows the rules for a copy in git.
+  - An edit without a place choice for that project, projects that are not here (R5.8), whole removal, and a retry with the same key, which finishes its first try.
+- Adding where the expert already is, or removing where it is not: `done`, nothing written, `git` ignored. For a removal, and for an add with git off where only a local copy is seen, "Closed repo" goes first.
+- `Git` with the value the project already has: `done`, no place line, no text about git, no check that the project can be written. For git off, "Closed repo" goes first. `did` is `unchanged`, or `edited` when the save also has an edit.
+- `Git` where the expert is not live here: `not-in-project`, for `true` and `false`. For git off, "Closed repo" goes first. This holds too when the place is off because another computer has the copy. `Add` is the way: with git on it puts the expert in git, and the other computer's local copy becomes the copy in git. With git off it makes a local copy here beside the other one and writes nothing to the repo.
+- Git off needs `Slot::machine()` of the project's first repo, because the `off` line names it. None (unset or not valid): `not-writable` with reason `computer-name-missing`, nothing is written (R3.11). A git off that changes nothing needs no name.
 - Removing everywhere: known projects must be writable (R5.2). Copies of projects that are not here (R5.8) are only local, so they go without that check.
 - An expert without a live copy can be added again by its id.
 - A copy that is held (D4) looks as if it is in git, but a closed repo may say otherwise. So a place choice for it is always written, never `unchanged`: add with git on, or git on, writes an `on` line. Add with git off is a git off.
@@ -516,7 +520,7 @@ No change needed: `ExpertAssign.tsx`, `ExpertChats.tsx`, `MissingNote.tsx`, `pro
 | Git off here, then a repo of the project can't be read | its text is held back from the other repos until all can be read, state `later` with the reason (D4) |
 | No valid Pernix name on this computer | git off refused before the first write: `not-writable`, `computer-name-missing` (D5, D6) |
 | Clock far ahead on one computer | later lines are 1 ms newer each. Order stays right |
-| Local copy, project's repo closed | edit `done`, unless it changes the name (R5.3) |
+| Only a local copy seen, a repo of the project closed | edit without a place choice there: `done`, unless it changes the name (R5.3). Git off, add with git off or removal there: `not-writable`, nothing written (D5) |
 | Git off while another computer edits | off holds. The text reaches the local copy by sync |
 | pernixd stops during a save | D5. Edits that are stored finish by sync, all else by the same key |
 
@@ -533,8 +537,9 @@ No clock, sleep or timeout: `TestClock` is set by the test. Existing tests are e
 | R2.5, R3.4, R5.5, R7.7 (hold, D4), rework of task 7 | same file, `text_stays_out_of_git_while_a_repo_cannot_be_read`, red before the change. Repos `ra`, `rb` in `proj`: experts X (text v1) and Y added through the core. By hand: a local "here" line for X (`on` mark of v1, later than the add line), then a local edit v2, later still. A third, empty repo `rc` joins `proj`. Two runs. **Run 1:** `ra` also has the `off` line, same id and time as the "here" line. Restart with the checkout of `ra` moved away, so its slot is closed. This restart uses `Core::open` itself, because `env.core` asserts that every slot is open. **Run 2:** no `off` line anywhere, `ra` has a broken line in `experts.jsonl`, so it is open and `unreadable`. **Expect in both, while `ra` can't be read:** `rb` has v1 and no v2 (sync), `rc` has no line with text of X (repair), `rc` has Y, a new ruling reaches `rb` and `rc`. **Then `ra` is repaired and the core opened again:** run 1: no repo has v2, `rb` and `rc` have the `off` line, `rc` has no text of X. Run 2: all three repos have v2 at once. Files: `crates/pernix-engine/src/expert_sync.rs`, `src/project.rs` (`repair`), `tests/project.rs` |
 | R2.7, R11.6, R5.8 | `crates/pernix-engine/tests/settings.rs`: a bad entry survives a write and the others are served, an unknown project keeps its copy |
 | R2.5, R4.4 (removal and hold), task 9 | same file, `removal_in_one_repo_keeps_text_out_of_the_other`: X in git in `proj` (`ra`, `rb`) and local in `other`. Removal from `proj` with the write to `rb` denied: `done`, `held: 1`, `repos: 2`. Allow the write, restart with `ra` closed (as in the row above), edit X in `other`: `rb` does not get the new text. Two ends. **1:** `ra` back: removed in `proj`, `rb` has the removal line and no new text, the history has one removal row. **2:** add X to `proj` with git on while `ra` is closed, then `ra` back: in git, both repos have the newest text |
+| R2.5, R3.4, R5.1 (closed repo, D5) | `crates/pernix-engine/tests/project.rs`: one table test, F1 and F2 of code review round 1 red before the change. X is in git in the project by an `on` line that only the closed repo has, and this computer sees X as absent or only local. Rows: removal, git off, add with git off, a second closed repo, a repo that is still opening (`repo-opening`), each with and without an edit. Expect `not-writable` with the reason of that repo, nothing written. After the repo opens, the new text is in no repo of the project |
 | R12.7-12.9, R3.9 | `crates/pernix-engine/tests/project.rs`: a write is denied at each step (`deny`, as in `partial_fan_out_held_count_then_repair`), reopen, old or new state, same key finishes without a second line. One more, `edit_waits_for_git_off_and_removal`: alpha in git, beta local, git off for alpha with an edit, the `off` write denied. The same for a removal of alpha with an edit (one table, two rows; at the end alpha is removed instead of local). `nothing-saved`, no repo file and no `settings.json` has the new text, also after a reopen with writing still denied. Writing allowed, same key: alpha local, every live copy has the new text, still no repo file has it |
-| R12.1-12.6, R5.1-5.4, R8.1, R14 | `crates/pernix-daemon/tests/project.rs`: one table of saves with codes and projects, a git choice that changes nothing and one for a copy on another computer included, one read of `/all` as human and as agent |
+| R12.1-12.6, R5.1-5.4, R8.1, R14 | `crates/pernix-daemon/tests/project.rs`: one table of saves with codes and projects, a git choice that changes nothing (all repos can be read) and one for a copy on another computer included, one read of `/all` as human and as agent |
 | R10.5, R10.6 | same file: global into two projects, one denied, then finished. Chat goes on, assignment stays |
 | R9 | `crates/pernix-daemon/tests/item_experts.rs`: rows and refusal for a local expert, seen from another computer, before and after git off and on. R9.4: start lines there do not name it. R9.5: its old chat is readable in full and says from which computer it is |
 | R13, texts | `crates/pernix-cli/tests/expert.rs`: flags to body, exit 54, each text once, list lines. Existing `add --global` tests change to the refusal |
@@ -590,3 +595,4 @@ No requirement costs a lot for a rare case. The two largest rare parts: a global
 - 2026-12-29: foreman (msg_730cec8dd991): text is held back while a repo can't be read and a newer local line exists (D4, D5, D9, red test for the rework of task 7). A removal holds the edit back like a git off, reason code `place-first` (D5, D6, D10).
 - 2026-12-29: foreman (msg_b9fc9d9a7b4f): a removal from git also stores its line locally, so that the hold covers it (D4, D5, one test). A place choice for a held copy is always written (D5). Limit L7.
 - 2026-12-30: brought in line with the build of tasks 1 to 19: hold and incomplete repo list (D4), reason, `computer`, unknown fields, same key (D5), two reason codes, `ExpertSaveCode` and errors of the old routes (D6), global end and old route (D7), protocol 17 (D9), CLI output, ids, and the sentence of a whole removal (D10), limits L1 to L13 as one table (D1).
+- 2026-12-30: code review round 1, F1 and F2: where this computer does not see an existing expert in git, a removal, a git off or an add with git off needs all repos of the project to be readable. Else `not-writable` (D5, error handling, one test).

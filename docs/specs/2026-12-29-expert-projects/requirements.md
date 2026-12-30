@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T15:56:26Z
-updatedAt: 2026-12-30T13:22:31Z
-approvedAt: 2026-12-30T13:23:52Z
+updatedAt: 2026-12-30T15:31:46Z
+approvedAt: 2026-12-30T15:31:46Z
 ---
 
 <!--
@@ -114,7 +114,7 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 
 ### Requirement 5: A project that can't be written
 
-1. IF a person adds or removes a project, or switches its git choice, and the project can't be written THEN system SHALL refuse the whole request before writing, and name the project and the reason (F6). This SHALL hold for local copies too. In a save with an edit, a git off or a removal in git needs every git repo of the project to be writable.
+1. IF a person adds or removes a project, or switches its git choice, and the project can't be written THEN system SHALL refuse the whole request before writing, and name the project and the reason (F6). This SHALL hold for local copies too. In a save with an edit, a git off or a removal in git needs every git repo of the project to be writable. IF this computer does not see an existing expert in git in a project it knows, THEN removing that project, switching git off or adding it with git off needs all its repos to be readable, with or without an edit. Else the save SHALL be refused in the same way, because a repo that can't be read may still have the expert in git. Whole removal follows R5.2 instead.
 2. IF whole removal (R4.5) meets a project this computer knows that has the expert and can't be written THEN R5.1 SHALL apply. The person can remove the other projects one by one.
 3. WHEN an expert is edited THEN each copy SHALL be handled by where it is stored:
    - in git, and the project can't be written: the copy gets the edit later, reported as `later` with the known reason.
@@ -200,12 +200,12 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 2. A save SHALL carry only what the person changed. Projects and git choices it does not name SHALL stay as they are at that moment, so a change made elsewhere meanwhile is not undone. A field it does not name SHALL keep its newest text.
 3. System SHALL check rights, fields, names and whether projects can be written, for the whole save before the first write. A refusal SHALL carry a stable code, every project concerned and the reason:
    - `name-taken`: the name is taken in a project (R8.1).
-   - `not-writable`: a project that is added, removed or gets another git choice can't be written (R5.1), or git is switched off and this computer has no valid Pernix name (R3.11).
+   - `not-writable`: a project that is added, removed or gets another git choice can't be written, or not all its repos can be read where R5.1 needs it, or git is switched off and this computer has no valid Pernix name (R3.11).
    - `no-project`: a new expert names no project, or a save would take away the last one (R4.7).
    - `nothing-saved`: no project is done and no edit was saved, whatever the save changes (R5.4). This one can also come after the first try to write.
    - `no-new-global`: a new global expert was asked for (R10.8).
-   - `not-in-project`: a git choice was sent for a project the expert is no longer in. The save SHALL NOT add it there again.
-4. Adding a project that already has the expert, or removing one that no longer has it, SHALL count as done and change nothing. Exception: while R2.5 holds text back, a place choice SHALL be written even if it seems to change nothing.
+   - `not-in-project`: a git choice was sent for a project the expert is no longer in. The save SHALL NOT add it there again. For git off, the check of R5.1 goes first.
+4. Adding a project that already has the expert, or removing one that no longer has it, SHALL count as done and change nothing, but only after the check of R5.1. Exception: while R2.5 holds text back, a place choice SHALL be written even if it seems to change nothing.
 5. WHEN a save was started and is not refused by R5.4 THEN the answer SHALL give one result for each project, with a stable code, the project and, unless done, the reason:
    - `done`. A git off or a removal that is done also carries a reason when the edit waits for it.
    - `later`: an edit that Pernix will finish by itself (R5.5).
@@ -293,3 +293,4 @@ Foreman, msg_85f60a203222 (1-5) and msg_a7ee05191600 (6-8). Human: 9. Foreman ag
 - 2026-12-29: human's "yes to both" (ruling 9), and foreman's answers msg_f3b4d1223b9c, msg_49573eacb3da, msg_9633cf25b17c, msg_598788b6a80d: git off text and computer name (R3.5, R3.6, R3.11), `nothing-saved` for every kind of change (R3.9, R5.4, R12.3, R12.5, R12.6, R12.11), last project removed (R3.10, R6.10), reason codes (R12.13, R14.1, R14.2, R14.4), limits L2 and L5 (R9.7, R11.2).
 - 2026-12-29: ruling 10: text held back while a repo can't be read (R2.5, R5.5, R7.4, R7.7, R12.4), git off and removal go before an edit of the same save (R3.4, R5.1, R5.3, R12.5-R12.9), R3.9, R5.4, R12.3, R12.11 and R12.13 fitted to it.
 - 2026-12-30: R4.5: a whole removal names the listed projects that can't be read (foreman, msg_fbdab0b53ca0).
+- 2026-12-30: code review round 1, F1 and F2: no `done` for a project whose repo can't be read and may still have the expert in git (R5.1, R12.3, R12.4).
