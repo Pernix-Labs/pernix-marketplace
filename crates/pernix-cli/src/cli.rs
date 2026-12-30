@@ -289,6 +289,7 @@ pub enum Expert {
     /// Fill in an expert from a description
     Draft(ExpertDraftArgs),
     /// Remove an expert. Past chats stay
+    #[command(long_about = crate::expert::REMOVE_HELP)]
     Rm(ExpertRm),
     /// Copy an expert for all projects into one project
     Copy(ExpertCopy),
@@ -420,7 +421,7 @@ pub struct ExpertEdit {
     #[arg(long = "name", value_name = "new")]
     pub rename: Option<String>,
     /// A project the expert leaves (repeatable)
-    #[arg(long = "rm-project", value_name = "key", value_parser = de::<ProjectKey>)]
+    #[arg(long = "rm-project", value_name = "key", value_parser = de::<ProjectKey>, help = crate::expert::REMOVE_PROJECT_HELP)]
     pub rm_project: Vec<ProjectKey>,
 }
 

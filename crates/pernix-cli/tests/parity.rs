@@ -45,7 +45,7 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
 /// Routes whose CLI command comes later, with the reason (expert-projects D10). Task 15 gives
 /// each a form and takes it out of this list: `routes_waiting_for_a_command_have_no_form` fails
 /// until it does.
-const WAITING: [(&str, &str, &str); 1] = [("GET", "/api/experts/all", "task 16")];
+const WAITING: [(&str, &str, &str); 0] = [];
 
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [

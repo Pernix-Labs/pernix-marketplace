@@ -11,10 +11,11 @@ use std::io::{self, Read, Write};
 use pernix_model::wire::{
     AgentMatrixView, ConsultSessionView, Did, Error, ErrorDetail, ErrorKind, ExpertAvailability,
     ExpertDraft, ExpertElsewhere, ExpertLookup, ExpertReason, ExpertSaveCode, ExpertSaveRefusal,
-    ExpertSaved, ExpertView, ProjectCommand, ProjectRefusal, ProjectSaved, ReasonView, SaveCode,
+    ExpertSaved, ExpertView, ExpertsAll, ProjectCommand, ProjectRefusal, ProjectSaved, ReasonView,
+    SaveCode,
 };
 use pernix_model::{
-    AgentName, ConsultId, EXPERT_AGENTS, ItemId, ModelName, PERSONA_MAX, ProjectEventId,
+    AgentName, ConsultId, EXPERT_AGENTS, Effort, ItemId, ModelName, PERSONA_MAX, ProjectEventId,
     ProjectKey, RoleAgent, own_model,
 };
 use serde::{Deserialize, Serialize};
@@ -845,10 +846,14 @@ const PARTIAL_HEAD: &str = "Saved only in some projects.";
 const PART_HEAD: &str = "Saved only in part. The edit was not saved.";
 const NOTHING_SAVED: &str = "Nothing was saved.";
 const SAVE_PATH: &str = "/api/experts/save";
+const ALL_PATH: &str = "/api/experts/all";
 
-/// Help of `--add-project`, `--git` and `--all-projects`: the texts their result prints.
+/// Help of `--add-project`, `--git`, `--rm-project` and `--all-projects`, and of `rm`: the texts
+/// their results print (R2.9, R3.3, R3.6, R3.7, R4.5, R10.7).
 pub(crate) const ADD_PROJECT_HELP: &str = "A project the expert joins (repeatable). With --global, projects you did not choose can no longer use this expert.";
-pub(crate) const GIT_HELP: &str = "Git choice of a project (repeatable). on: everyone who can read the repo of the project can read this expert; you can turn this off later, but text that was committed can't be fully taken back. off: new changes stay on this computer, the repo of the project names this computer, and the text saved so far stays in the repo.";
+pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
+pub(crate) const REMOVE_PROJECT_HELP: &str = "A project the expert leaves (repeatable). The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
+pub(crate) const REMOVE_HELP: &str = "Remove an expert from the project, or from every project with --all-projects. The expert is removed from <project>. Its saved text stays in the repo and in its git history. A project that is not on this computer keeps its copy.";
 pub(crate) const ALL_PROJECTS_HELP: &str = "Remove the expert from every project on this computer. A project that is not on this computer keeps its copy.";
 
 /// What a save's texts and refusals name: the expert's name and id, and what the command did.
@@ -861,6 +866,30 @@ struct Saving<'a> {
     whole: bool,
     /// `edit --global --add-project`: R10.7 is printed.
     global_into: bool,
+}
+
+/// One expert a write changes: its id and the fields its agent unit keeps (`edit`).
+struct Cur {
+    id: ProjectEventId,
+    name: String,
+    agent: String,
+    model: Option<String>,
+    effort: Option<Effort>,
+    /// Live for all projects here and in no project here (an id's read of `/api/experts/all`).
+    global_only: bool,
+}
+
+impl Cur {
+    fn of(e: &ExpertView<'_>) -> Cur {
+        Cur {
+            id: e.id,
+            name: e.name.to_owned(),
+            agent: e.agent.to_owned(),
+            model: e.model.map(str::to_owned),
+            effort: e.effort,
+            global_only: false,
+        }
+    }
 }
 
 /// `Scope::Project`'s key; a global scope has none (a project add never has one).
@@ -928,24 +957,48 @@ fn git_choices(
     Ok(out)
 }
 
-/// The projects an `add` names: `--project` (or the current directory's when none is given and
-/// no `--add-project` is), then the `--add-project` ones.
+/// The project an unkeyed `--git` of `words` is for, when the command names it: the key of the
+/// first keyed word, else the scope's project.
+fn git_hint(words: &[String], scope_key: Option<&str>) -> Option<String> {
+    match words.first() {
+        Some(w) => match w.rsplit_once('=') {
+            Some((k, _)) => Some(k.to_owned()),
+            None => scope_key.map(str::to_owned),
+        },
+        None => None,
+    }
+}
+
+/// The projects an `add` names, and the project an unkeyed `--git` is for: `--project` when
+/// given, else the scope's when no `--add-project` is, then the `--add-project` ones.
 fn add_targets(
     explicit: &Option<Option<ProjectKey>>,
     extra: &[ProjectKey],
-    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
+    scope_key: Option<&str>,
     err: &mut dyn Write,
-) -> Result<Vec<String>, u8> {
-    let mut v: Vec<String> = Vec::new();
-    match explicit {
-        Some(Some(k)) => v.push(k.as_str().to_owned()),
-        Some(None) => v.push(key_of(scope(err)?)),
-        None if extra.is_empty() => v.push(key_of(scope(err)?)),
-        None => {}
-    }
-    v.extend(extra.iter().map(|k| k.as_str().to_owned()));
-    once(&v, err)?;
-    Ok(v)
+) -> Result<(Vec<String>, Option<String>), u8> {
+    let primary: Option<String> = match explicit {
+        Some(Some(k)) => Some(k.as_str().to_owned()),
+        Some(None) => Some(
+            scope_key
+                .map(str::to_owned)
+                .ok_or_else(|| project::internal(err))?,
+        ),
+        None if extra.is_empty() => Some(
+            scope_key
+                .map(str::to_owned)
+                .ok_or_else(|| project::internal(err))?,
+        ),
+        None => None,
+    };
+    let mut targets: Vec<String> = primary.iter().cloned().collect();
+    targets.extend(extra.iter().map(|k| k.as_str().to_owned()));
+    once(&targets, err)?;
+    let unkeyed = primary.or_else(|| match targets.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    });
+    Ok((targets, unkeyed))
 }
 
 /// The text of a reason code, with its repo; `repo-closed` and the other texts the daemon gives
@@ -996,10 +1049,10 @@ fn names(v: &[&str]) -> String {
     }
 }
 
-/// One project's result line (D10).
+/// One project's result line (D10). A reason that is absent is left out, never printed empty.
 fn result_line(p: &ProjectSaved) -> String {
     let name = plain(p.project.as_str());
-    let reason = p.reason.as_ref().map(reason_text).unwrap_or_default();
+    let reason = p.reason.as_ref().map(reason_text);
     let done = match p.did {
         Did::Edited => "saved",
         Did::Added => "added",
@@ -1008,27 +1061,37 @@ fn result_line(p: &ProjectSaved) -> String {
         Did::GitOff => "only on this computer now",
         Did::Unchanged => "unchanged",
     };
-    match p.code {
-        SaveCode::Later => {
-            format!("{name}: gets it later: {reason}. Pernix finishes this by itself.")
+    let partial = p.held < p.repos;
+    let counted = format!("{} of {} repos", p.held, p.repos);
+    match (p.code, reason) {
+        (SaveCode::Later, Some(r)) => {
+            format!("{name}: gets it later: {r}. Pernix finishes this by itself.")
         }
-        SaveCode::Done if p.reason.is_none() && p.held < p.repos && p.repos > 1 => format!(
-            "{name}: {done} in {} of {} repos; the rest get it at the next sync",
-            p.held, p.repos
-        ),
-        SaveCode::Done if p.reason.is_none() => format!("{name}: {done}"),
-        SaveCode::Done => format!(
-            "{name}: {done} in {} of {} repos: {reason}.",
-            p.held, p.repos
-        ),
-        SaveCode::Failed => {
+        (SaveCode::Later, None) => {
+            format!("{name}: gets it later. Pernix finishes this by itself.")
+        }
+        (SaveCode::Done, None) if partial && p.repos > 1 => {
+            format!("{name}: {done} in {counted}; the rest get it at the next sync")
+        }
+        (SaveCode::Done, None) => format!("{name}: {done}"),
+        (SaveCode::Done, Some(r)) if partial && p.did == Did::GitOff => {
+            format!("{name}: only on this computer now, saved in {counted}: {r}.")
+        }
+        (SaveCode::Done, Some(r)) if partial && p.did == Did::Removed => {
+            format!("{name}: removed in {counted}: {r}.")
+        }
+        (SaveCode::Done, Some(r)) => format!("{name}: {done}. Not finished: {r}."),
+        (SaveCode::Failed, r) => {
             let verb = match p.did {
                 Did::Removed => "not removed",
                 Did::GitOff => "still in git",
                 Did::Added | Did::GitOn => "not saved",
                 Did::Edited | Did::Unchanged => "not changed",
             };
-            format!("{name}: {verb}: {reason}.")
+            match r {
+                Some(r) => format!("{name}: {verb}: {r}."),
+                None => format!("{name}: {verb}."),
+            }
         }
     }
 }
@@ -1204,6 +1267,130 @@ fn print_saved(
     }
 }
 
+/// The body of `add` (D10): the projects named, each with its git choice only when named. An
+/// unkeyed `--git` is for `--project`, or for the one project named.
+fn add_body(
+    explicit: &Option<Option<ProjectKey>>,
+    w: &ExpertWrite,
+    about: &str,
+    persona: &str,
+    role: Option<&RoleAgent>,
+    scope_key: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<Value, u8> {
+    let (targets, unkeyed) = add_targets(explicit, &w.add_project, scope_key, err)?;
+    let gits = git_choices(&w.git, unkeyed.as_deref(), err)?;
+    if let Some((k, _)) = gits.iter().find(|(k, _)| !targets.contains(k)) {
+        return Err(project::usage(
+            err,
+            &format!(
+                "Project {k} is not one of the projects of this add. Name it with --project or --add-project {k}."
+            ),
+        ));
+    }
+    let projects: Vec<Value> = targets
+        .iter()
+        .map(|t| {
+            let mut op = json!({"op": "add", "project": t});
+            if let Some((_, on)) = gits.iter().find(|(k, _)| k == t) {
+                op["git"] = json!(on);
+            }
+            op
+        })
+        .collect();
+    let mut body = json!({
+        "kind": "save",
+        "name": w.name,
+        "description": about,
+        "instructions": persona,
+        "projects": projects,
+    });
+    if let Some(a) = role {
+        body["agent"] = json!(a);
+    }
+    if let Some(r) = &w.reason {
+        body["reason"] = json!(r);
+    }
+    Ok(body)
+}
+
+/// The body of `edit` of expert `id`: only the fields and projects named. `global` says the expert
+/// is taken for all projects, so an unkeyed `--git` is for the one `--add-project`.
+fn edit_body(
+    e: &ExpertEdit,
+    global: bool,
+    id: ProjectEventId,
+    persona: Option<&str>,
+    agent: Option<&RoleAgent>,
+    scope_key: Option<&str>,
+    err: &mut dyn Write,
+) -> Result<Value, u8> {
+    let w = &e.write;
+    let adds: Vec<String> = w
+        .add_project
+        .iter()
+        .map(|k| k.as_str().to_owned())
+        .collect();
+    let rms: Vec<String> = e.rm_project.iter().map(|k| k.as_str().to_owned()).collect();
+    let unkeyed = match global {
+        true => match adds.as_slice() {
+            [only] => Some(only.clone()),
+            _ => None,
+        },
+        false => scope_key.map(str::to_owned),
+    };
+    let gits = git_choices(&w.git, unkeyed.as_deref(), err)?;
+    let named: Vec<String> = adds.iter().chain(&rms).cloned().collect();
+    once(&named, err)?;
+    if let Some((k, _)) = gits.iter().find(|(g, _)| rms.contains(g)) {
+        return Err(project::usage(
+            err,
+            &format!("Project {k} is both left and given a git choice."),
+        ));
+    }
+    let mut projects: Vec<Value> = Vec::new();
+    for k in &adds {
+        let mut op = json!({"op": "add", "project": k});
+        if let Some((_, on)) = gits.iter().find(|(g, _)| g == k) {
+            op["git"] = json!(on);
+        }
+        projects.push(op);
+    }
+    projects.extend(rms.iter().map(|k| json!({"op": "remove", "project": k})));
+    for (k, on) in gits.iter().filter(|(g, _)| !adds.contains(g)) {
+        projects.push(json!({"op": "git", "project": k, "git": on}));
+    }
+    let mut body = json!({"kind": "save", "expert": id, "projects": projects});
+    if let Some(n) = &e.rename {
+        body["name"] = json!(n);
+    }
+    if let Some(a) = &w.about {
+        body["description"] = json!(a);
+    }
+    if let Some(p) = persona {
+        body["instructions"] = json!(p);
+    }
+    if let Some(a) = agent {
+        body["agent"] = json!(a);
+    }
+    if let Some(r) = &w.reason {
+        body["reason"] = json!(r);
+    }
+    Ok(body)
+}
+
+/// The body of `rm` (D5): the whole expert with `project` none, else its copy in that project.
+fn remove_body(id: ProjectEventId, project: Option<&str>, reason: Option<&str>) -> Value {
+    let mut body = json!({"kind": "remove", "expert": id});
+    if let Some(p) = project {
+        body["project"] = json!(p);
+    }
+    if let Some(r) = reason {
+        body["reason"] = json!(r);
+    }
+    body
+}
+
 fn add(
     d: &Daemon,
     scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
@@ -1256,35 +1443,25 @@ fn add(
         };
         return send(d, &Scope::Global, global, &cmd, out, err);
     }
-    let targets = add_targets(explicit, &w.add_project, scope, err)?;
-    let unkeyed = match targets.as_slice() {
-        [only] => Some(only.as_str()),
-        _ => None,
+    // The scope's project is named only when no explicit project and no `--add-project` is.
+    let needs_scope = match explicit {
+        Some(Some(_)) => false,
+        Some(None) => true,
+        None => w.add_project.is_empty(),
     };
-    let gits = git_choices(&w.git, unkeyed, err)?;
-    let projects: Vec<Value> = targets
-        .iter()
-        .map(|t| {
-            let mut op = json!({"op": "add", "project": t});
-            if let Some((_, on)) = gits.iter().find(|(k, _)| k == t) {
-                op["git"] = json!(on);
-            }
-            op
-        })
-        .collect();
-    let mut body = json!({
-        "kind": "save",
-        "name": w.name,
-        "description": about,
-        "instructions": persona,
-        "projects": projects,
-    });
-    if let Some(a) = &role {
-        body["agent"] = json!(a);
-    }
-    if let Some(r) = &w.reason {
-        body["reason"] = json!(r);
-    }
+    let scope_key = match needs_scope {
+        true => Some(key_of(scope(err)?)),
+        false => None,
+    };
+    let body = add_body(
+        explicit,
+        w,
+        about,
+        &persona,
+        role.as_ref(),
+        scope_key.as_deref(),
+        err,
+    )?;
     let s = Saving {
         name: &w.name,
         id: None,
@@ -1293,6 +1470,31 @@ fn add(
         global_into: false,
     };
     post_save(d, &body, &s, global, out, err)
+}
+
+/// The expert of `GET /api/experts/all` with id `text`: its name, agent unit and whether it is
+/// only global here. No project is needed; a missing id is the unknown-expert exit (16).
+fn cur_by_id(d: &Daemon, text: &str, err: &mut dyn Write) -> Result<Cur, u8> {
+    let body = d.answer(Method::Get, ALL_PATH, &[], None, err)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
+    let all = ExpertsAll::deserialize(&v).map_err(|_| project::internal(err))?;
+    let id = expert_id(text).ok_or_else(|| project::internal(err))?;
+    let x = all
+        .experts
+        .iter()
+        .find(|x| x.expert.id == id)
+        .ok_or_else(|| {
+            let _ = writeln!(err, "No expert with id {text} on this computer.");
+            exit::code(ErrorKind::NotFound)
+        })?;
+    Ok(Cur {
+        id,
+        name: x.expert.name.to_owned(),
+        agent: x.expert.agent.to_owned(),
+        model: x.expert.model.map(str::to_owned),
+        effort: x.expert.effort,
+        global_only: x.global && !x.copies.iter().any(|c| c.here),
+    })
 }
 
 fn edit(
@@ -1306,54 +1508,48 @@ fn edit(
     let w = &e.write;
     let persona = persona(w, err)?;
     let id_form = expert_id(&w.name).is_some();
-    // An id needs no lookup, unless an agent model or effort is set without `--agent`.
-    let need_cur = id_form && w.agent.is_none() && (w.model.is_some() || w.effort.is_some());
-    let unkeyed = w.git.iter().any(|g| !g.contains('='));
-    let s = match id_form && !need_cur && !unkeyed {
-        true => None,
-        false => Some(scope(err)?),
+    // An unkeyed `--git` is for the scope's project, or for the one `--add-project` of `--global`.
+    let keyless = w.git.iter().any(|g| !g.contains('='));
+    let scope_needed = !id_form || (keyless && !(w.global && w.add_project.len() == 1));
+    let s = match scope_needed {
+        true => Some(scope(err)?),
+        false => None,
     };
-    let unkeyed_key = match &s {
+    let scope_key = match &s {
         Some(Scope::Project(k)) => Some(k.clone()),
         _ => None,
     };
-    let gits = git_choices(&w.git, unkeyed_key.as_deref(), err)?;
+    let cur = match (&s, id_form) {
+        (_, true) => cur_by_id(d, &w.name, err)?,
+        (Some(s), false) => {
+            let v = lookup_value(d, &s.query(), err)?;
+            let rows = rows_of(&v, err)?;
+            let hint = git_hint(&w.git, scope_key.as_deref());
+            Cur::of(expert_to_change(&rows, s, &w.name, hint.as_deref(), err)?)
+        }
+        (None, false) => return Err(project::internal(err)),
+    };
     let adds: Vec<String> = w
         .add_project
         .iter()
         .map(|k| k.as_str().to_owned())
         .collect();
-    let rms: Vec<String> = e.rm_project.iter().map(|k| k.as_str().to_owned()).collect();
-    let all: Vec<String> = adds.iter().chain(&rms).cloned().collect();
-    once(&all, err)?;
-    if let Some(k) = rms.iter().find(|k| gits.iter().any(|(g, _)| g == *k)) {
+    // An id of an expert only global here is taken for all projects, as its name would be.
+    let global_path = w.global || (id_form && cur.global_only);
+    if id_form && cur.global_only && !w.global && !w.git.is_empty() && adds.is_empty() {
+        let k = git_hint(&w.git, scope_key.as_deref()).unwrap_or_default();
         return Err(project::usage(
             err,
-            &format!("Project {k} is both left and given a git choice."),
+            &format!(
+                "\"{}\" is for all projects on this computer. Run: pernix expert edit --global \"{}\" --add-project {k} --git {k}=on",
+                cur.name, cur.name
+            ),
         ));
     }
-    let lookup = match (&s, id_form && !need_cur) {
-        (Some(s), false) => Some(lookup_value(d, &s.query(), err)?),
-        _ => None,
-    };
-    let rows = match &lookup {
-        Some(v) => Some(rows_of(v, err)?),
-        None => None,
-    };
-    let hint = gits.first().map(|(k, _)| k.as_str());
-    let cur = match (&rows, &s) {
-        (Some(rows), Some(s)) => Some(expert_to_change(rows, s, &w.name, hint, err)?),
-        _ => None,
-    };
-    let id = match cur {
-        Some(c) => c.id,
-        None => expert_id(&w.name).ok_or_else(|| project::internal(err))?,
-    };
-    // Plain fields with no project named: a global expert's edit stays on its route.
-    if w.global && adds.is_empty() && rms.is_empty() && gits.is_empty() {
-        let agent = edited_agent(w, cur, err)?;
+    let agent = edited_agent(w, Some(&cur), err)?;
+    if global_path && adds.is_empty() && e.rm_project.is_empty() && w.git.is_empty() {
         let cmd = ProjectCommand::EditExpert {
-            expert: id,
+            expert: cur.id,
             name: e.rename.as_deref().map(Into::into),
             description: w.about.as_deref().map(Into::into),
             instructions: persona.map(Into::into),
@@ -1362,7 +1558,6 @@ fn edit(
         };
         return send(d, &Scope::Global, global, &cmd, out, err);
     }
-    let agent = edited_agent(w, cur, err)?;
     if let Some(a) = &agent {
         let av = agents_value(d, err)?;
         check_agent(
@@ -1378,40 +1573,21 @@ fn edit(
             err,
         )?;
     }
-    let mut projects: Vec<Value> = Vec::new();
-    for k in &adds {
-        let mut op = json!({"op": "add", "project": k});
-        if let Some((_, on)) = gits.iter().find(|(g, _)| g == k) {
-            op["git"] = json!(on);
-        }
-        projects.push(op);
-    }
-    projects.extend(rms.iter().map(|k| json!({"op": "remove", "project": k})));
-    for (k, on) in gits.iter().filter(|(g, _)| !adds.contains(g)) {
-        projects.push(json!({"op": "git", "project": k, "git": on}));
-    }
-    let mut body = json!({"kind": "save", "expert": id, "projects": projects});
-    if let Some(n) = &e.rename {
-        body["name"] = json!(n);
-    }
-    if let Some(a) = &w.about {
-        body["description"] = json!(a);
-    }
-    if let Some(p) = &persona {
-        body["instructions"] = json!(p);
-    }
-    if let Some(a) = &agent {
-        body["agent"] = json!(a);
-    }
-    if let Some(r) = &w.reason {
-        body["reason"] = json!(r);
-    }
+    let body = edit_body(
+        e,
+        global_path,
+        cur.id,
+        persona.as_deref(),
+        agent.as_ref(),
+        scope_key.as_deref(),
+        err,
+    )?;
     let s = Saving {
-        name: e.rename.as_deref().unwrap_or(&w.name),
-        id: Some(id.to_string()),
+        name: e.rename.as_deref().unwrap_or(&cur.name),
+        id: Some(cur.id.to_string()),
         new: false,
         whole: false,
-        global_into: w.global && !adds.is_empty(),
+        global_into: global_path && !adds.is_empty(),
     };
     post_save(d, &body, &s, global, out, err)
 }
@@ -1419,6 +1595,7 @@ fn edit(
 /// The one expert `scope` changes under `name` (an id, or a name): this project's own, or the one
 /// for all projects. A name that only the other scope holds is refused with the flag that changes
 /// it (R6.3). `git` is the project of a git choice: its refusal names the form that takes it.
+/// Two experts of one name are refused with both ids (exit 10).
 fn expert_to_change<'a, 'b>(
     rows: &'a [ExpertLookup<'b>],
     scope: &Scope,
@@ -1484,7 +1661,7 @@ fn expert_to_change<'a, 'b>(
 /// the old model and effort only when `--agent` is absent.
 fn edited_agent(
     w: &ExpertWrite,
-    cur: Option<&ExpertView<'_>>,
+    cur: Option<&Cur>,
     err: &mut dyn Write,
 ) -> Result<Option<RoleAgent>, u8> {
     if w.agent.is_none() && w.model.is_none() && w.effort.is_none() {
@@ -1494,11 +1671,11 @@ fn edited_agent(
         Some(a) => stored_agent(a),
         None => {
             let c = cur.ok_or_else(|| project::internal(err))?;
-            AgentName::new(c.agent).ok_or_else(|| project::internal(err))?
+            AgentName::new(&c.agent).ok_or_else(|| project::internal(err))?
         }
     };
     let (old_model, old_effort) = match (w.agent, cur) {
-        (None, Some(c)) => (c.model.and_then(ModelName::new), c.effort),
+        (None, Some(c)) => (c.model.as_deref().and_then(ModelName::new), c.effort),
         _ => (None, None),
     };
     Ok(Some(RoleAgent {
@@ -1526,30 +1703,47 @@ fn rm(
         };
         return send(d, &Scope::Global, global, &cmd, out, err);
     }
-    // An id with `--all-projects` needs no project: no lookup.
-    let (id, project) = match expert_id(&r.name) {
-        Some(id) if r.all_projects => (id, None),
-        _ => {
+    let reason = r.reason.as_deref();
+    let (id, name, project) = match expert_id(&r.name) {
+        Some(_) => {
+            let cur = cur_by_id(d, &r.name, err)?;
+            if cur.global_only {
+                if !r.all_projects {
+                    return Err(project::usage(
+                        err,
+                        &format!(
+                            "\"{}\" is for all projects on this computer. Add --global to change it.",
+                            cur.name
+                        ),
+                    ));
+                }
+                let cmd = ProjectCommand::RmExpert {
+                    expert: cur.id,
+                    reason: reason.map(Into::into),
+                };
+                return send(d, &Scope::Global, global, &cmd, out, err);
+            }
+            let project = match r.all_projects {
+                true => None,
+                false => Some(key_of(scope(err)?)),
+            };
+            (cur.id, cur.name, project)
+        }
+        None => {
             let s = scope(err)?;
             let v = lookup_value(d, &s.query(), err)?;
             let rows = rows_of(&v, err)?;
             let cur = expert_to_change(&rows, &s, &r.name, None, err)?;
-            let key = match (r.all_projects, s) {
-                (true, _) => None,
-                (false, s) => Some(key_of(s)),
+            let project = match r.all_projects {
+                true => None,
+                false => Some(key_of(s)),
             };
-            (cur.id, key)
+            (cur.id, cur.name.to_owned(), project)
         }
     };
-    let mut body = json!({"kind": "remove", "expert": id});
-    if let Some(p) = &project {
-        body["project"] = json!(p);
-    }
-    if let Some(reason) = &r.reason {
-        body["reason"] = json!(reason);
-    }
+    let body = remove_body(id, project.as_deref(), reason);
     let s = Saving {
-        name: &r.name,
+        name: &name,
         id: Some(id.to_string()),
         new: false,
         whole: r.all_projects,
@@ -2176,7 +2370,7 @@ mod save_tests {
         );
         assert_eq!(
             String::from_utf8(out).expect("utf8"),
-            "alpha: saved\nbeta: not saved: .\n"
+            "alpha: saved\nbeta: not saved.\n"
         );
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(
@@ -2370,5 +2564,404 @@ mod save_tests {
             git_choices(&words(&["alpha=maybe"]), None, &mut err),
             Err(2)
         );
+    }
+}
+
+#[cfg(test)]
+mod body_tests {
+    use clap::Parser;
+    use pernix_model::ProjectEventId;
+    use pernix_model::wire::ExpertLookup;
+    use serde_json::json;
+
+    use super::*;
+    use crate::cli::{Cli, Cmd};
+
+    /// The project flag and the verb of a parsed `pernix expert` line.
+    fn parsed(argv: &[&str]) -> (Option<Option<ProjectKey>>, Expert) {
+        let cli = Cli::try_parse_from(std::iter::once("pernix").chain(argv.iter().copied()))
+            .expect("parses");
+        match cli.cmd {
+            Cmd::Expert(a) => (a.project, a.verb),
+            _ => panic!("not an expert line"),
+        }
+    }
+
+    fn id() -> ProjectEventId {
+        ProjectEventId::from_raw([1, 2, 3, 4, 5])
+    }
+
+    /// The body of an `add` line, with `default` as the current directory's project.
+    fn add_of(argv: &[&str]) -> Result<Value, u8> {
+        let (explicit, verb) = parsed(argv);
+        let Expert::Add(w) = verb else {
+            panic!("not an add")
+        };
+        let about = w.about.clone().unwrap_or_default();
+        add_body(
+            &explicit,
+            &w,
+            &about,
+            "p",
+            None,
+            Some("default"),
+            &mut Vec::new(),
+        )
+    }
+
+    /// The body of an `edit` line of expert `id()`, `default` as the scope's project. The read of
+    /// the expert is agent `claude` with model `sonnet`, as an `edit` of an id gets it.
+    fn edit_of(argv: &[&str]) -> Result<Value, u8> {
+        let (_, verb) = parsed(argv);
+        let Expert::Edit(e) = verb else {
+            panic!("not an edit")
+        };
+        let cur = Cur {
+            id: id(),
+            name: "Dana".into(),
+            agent: "claude".into(),
+            model: Some("sonnet".into()),
+            effort: None,
+            global_only: false,
+        };
+        let agent = edited_agent(&e.write, Some(&cur), &mut Vec::new())?;
+        let persona = e.write.persona.clone();
+        let global = e.write.global;
+        edit_body(
+            &e,
+            global,
+            id(),
+            persona.as_deref(),
+            agent.as_ref(),
+            Some("default"),
+            &mut Vec::new(),
+        )
+    }
+
+    /// D10 `add`: only the named fields and projects; a git choice only when named (R2.2).
+    #[test]
+    fn add_bodies_name_only_what_the_line_names() {
+        let base = |projects: Value| json!({"kind": "save", "name": "Dana", "description": "a", "instructions": "p", "projects": projects});
+        let args = |extra: &[&'static str]| {
+            let mut v = vec!["expert", "add", "Dana", "--about", "a", "--persona", "p"];
+            v.extend_from_slice(extra);
+            v
+        };
+        // No project named: the current directory's project, git not named.
+        assert_eq!(
+            add_of(&args(&[])),
+            Ok(base(json!([{"op": "add", "project": "default"}])))
+        );
+        assert_eq!(
+            add_of(&args(&["--project", "alpha"])),
+            Ok(base(json!([{"op": "add", "project": "alpha"}])))
+        );
+        // `--git on` without a key is for the `--project` when given (point 3).
+        assert_eq!(
+            add_of(&args(&[
+                "--project",
+                "alpha",
+                "--add-project",
+                "beta",
+                "--git",
+                "on"
+            ])),
+            Ok(base(json!([
+                {"op": "add", "project": "alpha", "git": true},
+                {"op": "add", "project": "beta"}
+            ])))
+        );
+        // Keyed choices for named projects only; the reason goes when named.
+        let mut reasoned = args(&[
+            "--add-project",
+            "beta",
+            "--add-project",
+            "gamma",
+            "--git",
+            "beta=off",
+        ]);
+        reasoned.extend(["--reason", "for the spec"]);
+        let mut want = base(json!([
+            {"op": "add", "project": "beta", "git": false},
+            {"op": "add", "project": "gamma"}
+        ]));
+        want["reason"] = json!("for the spec");
+        assert_eq!(add_of(&reasoned), Ok(want));
+        // Refusals before anything is sent (points 1 to 3, and a project named twice).
+        assert_eq!(
+            add_of(&args(&["--add-project", "alpha", "--git", "alhpa=on"])),
+            Err(2)
+        );
+        assert_eq!(
+            add_of(&args(&[
+                "--add-project",
+                "alpha",
+                "--add-project",
+                "beta",
+                "--git",
+                "on"
+            ])),
+            Err(2)
+        );
+        assert_eq!(
+            add_of(&args(&[
+                "--project",
+                "alpha",
+                "--add-project",
+                "beta",
+                "--git",
+                "gamma=on"
+            ])),
+            Err(2)
+        );
+        assert_eq!(
+            add_of(&args(&["--project", "alpha", "--add-project", "alpha"])),
+            Err(2)
+        );
+    }
+
+    /// D10 `edit <id>`: the id, the fields named, and the projects named by their flags.
+    #[test]
+    fn edit_bodies_name_only_what_the_line_names() {
+        let i = id().to_string();
+        let i = i.as_str();
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--about", "x"]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [], "description": "x"}))
+        );
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--persona", "p"]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [], "instructions": "p"}))
+        );
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--name", "new", "--persona", "p"]),
+            Ok(
+                json!({"kind": "save", "expert": i, "projects": [], "name": "new", "instructions": "p"})
+            )
+        );
+        // `--agent` with its model: the unit as the line names it.
+        let codex = RoleAgent {
+            agent: AgentName::new("codex").expect("agent"),
+            model: ModelName::new("m1"),
+            effort: None,
+        };
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--agent", "codex", "--model", "m1"]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [], "agent": codex}))
+        );
+        // `--effort` alone: the agent and model of the read are kept (as today).
+        let effort = match parsed(&["expert", "edit", i, "--effort", "high"]).1 {
+            Expert::Edit(e) => e.write.effort,
+            _ => None,
+        };
+        let kept = RoleAgent {
+            agent: AgentName::new("claude").expect("agent"),
+            model: ModelName::new("sonnet"),
+            effort,
+        };
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--effort", "high"]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [], "agent": kept}))
+        );
+        assert_eq!(
+            edit_of(&[
+                "expert",
+                "edit",
+                i,
+                "--add-project",
+                "beta",
+                "--rm-project",
+                "gamma",
+                "--git",
+                "beta=on"
+            ]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [
+                {"op": "add", "project": "beta", "git": true},
+                {"op": "remove", "project": "gamma"}
+            ]}))
+        );
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--git", "beta=off"]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [
+                {"op": "git", "project": "beta", "git": false}
+            ]}))
+        );
+        // An unkeyed `--git` is for the scope's project.
+        assert_eq!(
+            edit_of(&["expert", "edit", i, "--git", "on"]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [
+                {"op": "git", "project": "default", "git": true}
+            ]}))
+        );
+        // `--global` with one `--add-project`: the unkeyed `--git on` is for it (point 2).
+        assert_eq!(
+            edit_of(&[
+                "expert",
+                "edit",
+                i,
+                "--global",
+                "--add-project",
+                "alpha",
+                "--git",
+                "on"
+            ]),
+            Ok(json!({"kind": "save", "expert": i, "projects": [
+                {"op": "add", "project": "alpha", "git": true}
+            ]}))
+        );
+        assert_eq!(
+            edit_of(&[
+                "expert",
+                "edit",
+                i,
+                "--global",
+                "--add-project",
+                "alpha",
+                "--add-project",
+                "beta",
+                "--git",
+                "on"
+            ]),
+            Err(2)
+        );
+        assert_eq!(
+            edit_of(&[
+                "expert",
+                "edit",
+                i,
+                "--rm-project",
+                "alpha",
+                "--git",
+                "alpha=on"
+            ]),
+            Err(2)
+        );
+    }
+
+    /// D5 `rm`: the whole expert without a project, else its copy in one project.
+    #[test]
+    fn remove_bodies() {
+        let i = id().to_string();
+        assert_eq!(
+            remove_body(id(), None, None),
+            json!({"kind": "remove", "expert": i})
+        );
+        assert_eq!(
+            remove_body(id(), Some("alpha"), Some("why")),
+            json!({"kind": "remove", "expert": i, "project": "alpha", "reason": "why"})
+        );
+    }
+
+    /// Two experts of one name are refused with both ids (exit 10, R8.6).
+    #[test]
+    fn two_experts_of_one_name_list_both_ids() {
+        let row = |n: u8| {
+            let i = ProjectEventId::from_raw([n, 0, 0, 0, 0]);
+            json!({
+                "scope": "project", "id": i, "rev": i, "name": "Dana",
+                "description": "d", "instructions": null, "instructionsHidden": false,
+                "agent": "claude", "model": null, "effort": null,
+                "by": "human", "at": 1, "added": {"by": "human", "at": 1}, "copies": []
+            })
+        };
+        let v = json!([row(1), row(2)]);
+        let rows = Vec::<ExpertLookup<'_>>::deserialize(&v).expect("rows");
+        let mut err = Vec::new();
+        let scope = Scope::Project("alpha".into());
+        assert!(matches!(
+            expert_to_change(&rows, &scope, "Dana", None, &mut err),
+            Err(10)
+        ));
+        let ids = [1u8, 2].map(|n| ProjectEventId::from_raw([n, 0, 0, 0, 0]).to_string());
+        assert_eq!(
+            String::from_utf8(err).expect("utf8"),
+            format!(
+                "Two experts are named \"Dana\". Use one of them by its id: {}, {}.\n",
+                ids[0], ids[1]
+            )
+        );
+    }
+
+    /// D10: each result line; a reason that is absent is never printed empty.
+    #[test]
+    fn result_lines() {
+        let line = |did, code, reason: Option<&str>, held, repos| ProjectSaved {
+            project: pernix_model::text::parse_project_key("alpha").expect("key"),
+            did,
+            code,
+            reason: reason.map(|r| ReasonView {
+                code: ExpertReason::RepoOpening,
+                repo: Some("r1".into()),
+                text: r.into(),
+            }),
+            git: None,
+            text_in_repo: false,
+            held,
+            repos,
+            computer: None,
+        };
+        let r = "repo r1 is still opening. Try again in a moment";
+        assert_eq!(
+            result_line(&line(Did::GitOff, SaveCode::Done, Some(r), 1, 2)),
+            format!("alpha: only on this computer now, saved in 1 of 2 repos: {r}.")
+        );
+        assert_eq!(
+            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 1, 2)),
+            format!("alpha: removed in 1 of 2 repos: {r}.")
+        );
+        assert_eq!(
+            result_line(&line(Did::Added, SaveCode::Done, Some(r), 1, 1)),
+            format!("alpha: added. Not finished: {r}.")
+        );
+        assert_eq!(
+            result_line(&line(Did::Edited, SaveCode::Failed, None, 0, 1)),
+            "alpha: not changed."
+        );
+        assert_eq!(
+            result_line(&line(Did::Edited, SaveCode::Later, None, 0, 1)),
+            "alpha: gets it later. Pernix finishes this by itself."
+        );
+    }
+
+    /// R2.9 and R3.7 in the help of `--git`, `--rm-project` and `rm`, in the words of the consts.
+    #[test]
+    fn help_holds_the_texts() {
+        let item_use = "When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
+        let removed = "The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
+        // R3.3, R3.6 (without its computer sentence) and the second sentence of R2.9.
+        for text in [GIT_ON_NOTE, GIT_OFF_HEAD, GIT_OFF_TAIL, item_use] {
+            assert!(GIT_HELP.contains(text), "{text}");
+        }
+        assert!(REMOVE_PROJECT_HELP.contains(removed));
+        assert!(REMOVE_HELP.contains(removed));
+    }
+
+    /// `print_saved`, an answer saved with `edit_saved: false`: the other first line (D10).
+    #[test]
+    fn partial_edit_not_saved_has_its_first_line() {
+        let saved = ExpertSaved {
+            expert: ProjectEventId::from_raw([1, 2, 3, 4, 5]),
+            complete: false,
+            edit_saved: Some(false),
+            projects: vec![],
+        };
+        let name = "Dana";
+        let s = Saving {
+            name,
+            id: None,
+            new: true,
+            whole: false,
+            global_into: false,
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(
+            print_saved(&saved, b"{}", &s, "k1", false, &mut out, &mut err),
+            Err(54)
+        );
+        assert_eq!(
+            String::from_utf8(err).expect("utf8"),
+            "Saved only in part. The edit was not saved.\nRun the same command again with --key k1.\n"
+        );
+        assert!(out.is_empty());
     }
 }

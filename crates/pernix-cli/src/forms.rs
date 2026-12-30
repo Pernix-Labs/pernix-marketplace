@@ -83,6 +83,7 @@ pub const ITEM_EXPERTS_POST: (&str, &str) = ("POST", "/api/items/{id}/experts");
 pub const EXPERTS: (&str, &str) = ("GET", "/api/experts");
 pub const EXPERT_COMMANDS: (&str, &str) = ("POST", "/api/experts/commands");
 pub const EXPERT_SAVE: (&str, &str) = ("POST", "/api/experts/save");
+pub const EXPERTS_ALL: (&str, &str) = ("GET", "/api/experts/all");
 pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
 pub const PAUSES_RESUME: (&str, &str) = ("POST", "/api/pauses/resume");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
@@ -313,6 +314,9 @@ pub const FORMS: &[Form] = &[
     f(&["expert", "edit"], EXPERT_SAVE),
     f(&["expert", "rm"], EXPERT_SAVE),
     f(&["expert", "copy"], EXPERT_SAVE),
+    // expert-projects D10: an id of `edit` and `rm` is read from the list of all experts.
+    f(&["expert", "edit"], EXPERTS_ALL),
+    f(&["expert", "rm"], EXPERTS_ALL),
     // global-experts D4, D9: `--global` writes take the global route.
     ge(&["expert", "add"], "add-expert"),
     ge(&["expert", "edit"], "edit-expert"),
