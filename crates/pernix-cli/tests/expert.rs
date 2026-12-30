@@ -1578,7 +1578,9 @@ fn list_and_show_mark_a_signed_out_expert() {
     fake_claude(&d, false);
     let list = expect(&d, &fakes, &[], &ex(&["expert", "list"]), 0);
     assert!(
-        list.ends_with("  PostgreSQL DBA (can't run: claude is signed out): Schema design\n"),
+        list.ends_with(
+            "  PostgreSQL DBA (can't run: claude is signed out): Schema design\n    project-1: only on this computer\n"
+        ),
         "{list}"
     );
     let show = expect(
@@ -2446,6 +2448,182 @@ fn one_expert_in_two_projects_over_the_daemon() {
         .find(|r| r["name"] == "Ops")
         .expect("Ops is listed");
     assert_eq!(kept["id"], ops_id, "{after}");
+}
+
+/// expert-projects D10, R13.2-R13.4, R7.5 over the daemon: `list --all` gives one expert with a line
+/// per copy, `--json` keeps the daemon's field order, `show` adds the author and time of each copy,
+/// an id works with no project, and a git off or a removal leaves its line. `show --global` finds
+/// a global expert with no `--project`.
+#[test]
+fn list_and_show_name_each_copy_over_the_daemon() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _orca, _main) = common::start_world_two("expert-lines", |d, _| {
+        let mut p = fixture("project.list.json");
+        p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+        p["projects"][1]["displayName"] = json!(beta);
+        p["projects"][1]["sourceRepoIds"] = json!([common::SECOND_REPO]);
+        std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    });
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    until("beta served", || {
+        pernix(&d, &fakes, &["project", "show", "--project", beta], &[])
+            .status
+            .code()
+            == Some(0)
+    });
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git = format!("{KEY}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+            "--add-project",
+            beta,
+            "--git",
+            &git,
+        ],
+        0,
+    );
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "show", "Dana"]),
+        0,
+    ))
+    .expect("json");
+    let id = shown["id"].as_str().expect("id").to_owned();
+
+    // The copies come in project order; the projects Orca lists with a closed repo follow.
+    let all = expect(&d, &fakes, &env, &["expert", "list", "--all"], 0);
+    let (experts, unread) = all
+        .split_once("Can't read the experts of:\n")
+        .expect("unread");
+    assert_eq!(
+        experts,
+        format!(
+            "Experts. Ask with: pernix expert ask \"<name>\" --item <id> \"<question>\"\nOthers:\n  Dana ({id}): a\n    {beta}: only on this computer\n    {KEY}: in git\n"
+        )
+    );
+    assert!(
+        unread.contains("  project-3: repo repo-id-4: is not open\n"),
+        "{all}"
+    );
+    let json_all = expect(&d, &fakes, &env, &["--json", "expert", "list", "--all"], 0);
+    assert!(json_all.starts_with("{\"experts\":[{"), "{json_all}");
+    let v: Value = serde_json::from_str(&json_all).expect("json");
+    let dana = &v["experts"][0];
+    assert_eq!(dana["global"], json!(false), "{v}");
+    assert_eq!(dana["left"], json!([]), "{v}");
+    let copies = dana["copies"].as_array().expect("copies");
+    let copy = |k: &str| copies.iter().find(|c| c["project"] == k).expect("copy");
+    assert_eq!(copy(KEY)["git"], json!(true), "{v}");
+    assert_eq!(copy(beta)["git"], json!(false), "{v}");
+    assert_eq!(copy(KEY)["state"], json!("in-step"), "{v}");
+
+    let text = expect(&d, &fakes, &env, &ex(&["expert", "list"]), 0);
+    assert!(
+        text.ends_with(&format!(
+            ": a\n    {beta}: only on this computer\n    {KEY}: in git\n"
+        )),
+        "{text}"
+    );
+    let show = expect(&d, &fakes, &env, &ex(&["expert", "show", "Dana"]), 0);
+    assert!(
+        show.contains(&format!(
+            "Projects:\n  {beta}: only on this computer, changed by "
+        )),
+        "{show}"
+    );
+    assert!(
+        show.contains(&format!("\n  {KEY}: in git, changed by ")),
+        "{show}"
+    );
+    let by_id = expect(&d, &fakes, &env, &["expert", "show", &id], 0);
+    assert!(by_id.contains("For: its projects\n"), "{by_id}");
+    assert!(
+        by_id.contains(&format!(
+            "Projects:\n  {beta}: only on this computer, changed by "
+        )),
+        "{by_id}"
+    );
+
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "edit", "Dana", "--git", "off"]),
+        0,
+    );
+    let off = expect(&d, &fakes, &env, &["expert", "list", "--all"], 0);
+    let off = off.split("Can't read").next().expect("experts");
+    assert!(
+        off.ends_with(&format!(
+            "    {beta}: only on this computer\n    {KEY}: only on this computer\n    text still in the repo of {KEY}\n"
+        )),
+        "{off}"
+    );
+
+    // Git on for beta first, so that its text is in a repo when it is removed.
+    let beta_git = format!("{beta}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "edit", "Dana", "--git", &beta_git]),
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "edit", "Dana", "--rm-project", beta]),
+        0,
+    );
+    let removed = expect(&d, &fakes, &env, &["expert", "list", "--all"], 0);
+    let removed = removed.split("Can't read").next().expect("experts");
+    assert!(
+        removed.ends_with(&format!(
+            "    {KEY}: only on this computer\n    text still in the repo of {KEY}\n    text still in the repo of {beta}\n"
+        )),
+        "{removed}"
+    );
+    assert!(!removed.contains(&format!("{beta}: ")), "{removed}");
+
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Ops",
+            "--global",
+            "--about",
+            "Ops.",
+            "--persona",
+            "You know ops.",
+            "--reason",
+            "first one",
+        ],
+        0,
+    );
+    let global_list = expect(&d, &fakes, &env, &["expert", "list", "--global"], 0);
+    assert!(global_list.contains("Ops"), "{global_list}");
+    let global_show = expect(&d, &fakes, &env, &["expert", "show", "Ops", "--global"], 0);
+    assert!(global_show.starts_with("Ops"), "{global_show}");
 }
 
 /// The `experts.jsonl` under `root`, outside `.git`, as the daemon's project tests find it.
