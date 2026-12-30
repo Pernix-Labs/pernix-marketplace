@@ -4480,7 +4480,7 @@ fn experts_all_name_taken_copy_reads_name_taken() {
         Some("persona y"),
         vec![put("beta", true)],
     );
-    let rename_to = save(&mut core, "s2", &other).unwrap().expert;
+    save(&mut core, "s2", &other).unwrap();
     env.tick();
     // Another computer renames X to the name beta already has: a line of alpha's repo.
     let rename = sync_line(
@@ -4504,8 +4504,10 @@ fn experts_all_name_taken_copy_reads_name_taken() {
         "{all}"
     );
     assert_eq!(row["copies"][1]["reason"]["code"], "name-taken", "{all}");
-    let text = format!("another expert is already named \"Rename\" (id {rename_to})");
-    assert_eq!(row["copies"][1]["reason"]["text"], text, "{all}");
+    assert_eq!(
+        row["copies"][1]["reason"]["text"], "another expert there is already named \"Rename\"",
+        "{all}"
+    );
 }
 
 /// expert-projects D9, R5.7, R5.8: a local copy of a project Orca does not list is here false,

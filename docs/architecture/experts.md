@@ -167,7 +167,7 @@ Reason codes, one list for refusals, results and `list`:
 | `repo-list-incomplete` | Orca's list of repos is incomplete, so a removal or git off waits for the full list |
 | `computer-name-missing` | this computer has no valid Pernix name for a git off (`pernix.machine`) |
 | `names-unreadable` | a local copy waits with a new name, and the names of the other experts can't be read |
-| `name-taken` | another expert in the project already has the name. The reason names that expert and its id: `another expert is already named "<name>" (id <id>)` |
+| `name-taken` | the text's name is taken there: `another expert there is already named "<name>"`. In a refusal also the id of that expert |
 | `local-store` | `settings.json` can't be read or written |
 | `place-first` | an edit, add or git on waits for a git off or removal of the same save |
 | `write-failed` | a repo refused the write |
@@ -189,7 +189,7 @@ pernix expert show <expert> [--project <key> | --global | --item <id>]
 - `edit --rm-project` may not take the expert's last project: it is refused with `no-project`. `rm` may.
 - `add --global` is refused with `no-new-global` (exit 10): `New experts belong to projects. Choose them with --add-project <project>.`
 - `list --all` prints each expert once, with its id and its projects. `list` and `show` print the id.
-- Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert is already named "DBA" (id <id>)`, `old-app: only on this computer, the project is not here now`, `epsilon: only on mac-7f3a` (git off in its repo, named by another computer), `text still in the repo of zeta`. `show` adds the author and time of each copy.
+- Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `epsilon: only on mac-7f3a` (git off in its repo, named by another computer), `text still in the repo of zeta`. `show` adds the author and time of each copy.
 - **Refusals with `--json`.** A refusal from pernixd prints its error body on stdout, one line, unchanged, for every save (`add`, `edit`, `rm`, `copy`), for `edit --global` and `rm --global` too, and for an unknown id that `edit --add-project` sends. Its text stays on stderr. A refusal the CLI decides itself, before any request, prints nothing on stdout.
 - **Exit.** 0 when the save is `complete`. 54 when it reached only some projects: `Saved only in some projects.` on stderr, then the command to run again with the printed `--key`. When `edit` or `rm` named the expert by its name, the printed line gives its id, to use in place of the name. With `--json` that head is not printed: stderr holds the key line alone, and stdout the body. 18 when nothing was saved. 10 for the refusals of the table above. 16 for an unknown expert id in `show`, `edit` and `rm`.
 - **Adding by id.** `edit <id> --add-project <p>` also adds an expert that a removal left in no project: pernixd decides, and an unknown id is 16 with `No expert with id <id> on this computer.` A lone `--model` or `--effort` needs `--agent`, because the expert's agent is not known here.

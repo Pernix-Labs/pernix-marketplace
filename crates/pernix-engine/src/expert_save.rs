@@ -251,12 +251,14 @@ fn write_failed(repo: Option<&str>) -> ReasonView {
 }
 
 /// Why `name` can't be used (R8.1, R5.3). `name-taken` names the other experts of `fold` that
-/// have it, by name and id (expert-projects D6).
+/// have it. A refusal also gives their ids (D6): `with_id`. A copy's text (`list`, `show` and a
+/// later result) names the expert only.
 fn name_reason(
     code: ExpertReason,
     fold: &Fold<'_>,
     own: Option<ProjectEventId>,
     name: &str,
+    with_id: bool,
 ) -> ReasonView {
     let holders: Vec<String> = fold
         .live_experts()
@@ -267,12 +269,10 @@ fn name_reason(
         })
         .collect();
     let text = match code {
-        ExpertReason::NameTaken if holders.is_empty() => {
-            format!("another expert is already named \"{name}\"")
-        }
-        ExpertReason::NameTaken => {
+        ExpertReason::NameTaken if with_id && !holders.is_empty() => {
             format!("another expert is already named {}", holders.join(" and "))
         }
+        ExpertReason::NameTaken => format!("another expert there is already named \"{name}\""),
         _ => "the names of the other experts in the project can't be read now".into(),
     };
     reason(code, None, text)
@@ -871,7 +871,7 @@ impl Core {
             return self.repo_block(key, Need::Read);
         }
         if let Some(code) = self.name_block(fold, key, copy, name) {
-            return Some(name_reason(code, fold, Some(x), name));
+            return Some(name_reason(code, fold, Some(x), name, false));
         }
         if copy.place == Place::Local {
             return Some(local_store());
@@ -1048,6 +1048,7 @@ impl Core {
                 &self.fold_of(&r.project),
                 expert,
                 name.as_str(),
+                true,
             )),
         });
         check(ExpertSaveCode::NameTaken, hits.collect())
@@ -1295,7 +1296,7 @@ impl Core {
                 if let Some((code, name)) = text.and_then(block)
                     && !(row.git && code == ExpertReason::NamesUnreadable)
                 {
-                    return Err(name_reason(code, &fold, Some(x), &name));
+                    return Err(name_reason(code, &fold, Some(x), &name, false));
                 }
                 if row.git {
                     (None, Some(edit()))

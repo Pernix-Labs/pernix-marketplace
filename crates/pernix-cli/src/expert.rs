@@ -1387,7 +1387,23 @@ fn names(v: &[&str]) -> String {
 }
 
 /// One project's result line (D10). A reason that is absent is left out, never printed empty.
-fn result_line(p: &ProjectSaved) -> String {
+/// The other experts of a name-taken reason (`another expert is already named "<name>" (id <id>)`,
+/// joined by ` and `), by name and id. None for another text.
+fn holders(text: &str) -> Option<Vec<(&str, &str)>> {
+    let mut rest = text.strip_prefix("another expert is already named ")?;
+    let mut out = Vec::new();
+    loop {
+        let (who, after) = rest.strip_prefix('"')?.split_once("\" (id ")?;
+        let (id, tail) = after.split_once(')')?;
+        out.push((who, id));
+        match tail.strip_prefix(" and ") {
+            Some(next) => rest = next,
+            None => return tail.is_empty().then_some(out),
+        }
+    }
+}
+
+fn result_line(p: &ProjectSaved, whole: bool) -> String {
     let name = plain(p.project.as_str());
     let reason = p.reason.as_ref().and_then(reason_text);
     let done = match p.did {
@@ -1417,7 +1433,7 @@ fn result_line(p: &ProjectSaved) -> String {
         (SaveCode::Done, Some(r)) if partial && p.did == Did::Removed => {
             format!("{name}: removed in {counted}: {r}.")
         }
-        (SaveCode::Done, Some(r)) if p.did == Did::Removed => {
+        (SaveCode::Done, Some(r)) if whole && p.did == Did::Removed => {
             format!(
                 "{name}: removed on this computer. {r}. If the expert is in git there, it comes back."
             )
@@ -1485,11 +1501,34 @@ fn refused_save(
         .collect();
     match r.code {
         // The reason names the other expert, by name and id, whatever the change named (D6).
+        // D6: one sentence, the name, then each project with the id of its other expert.
         ExpertSaveCode::NameTaken => {
+            let mut name = None;
+            let mut places = Vec::new();
             for p in &r.projects {
-                let mut line = String::new();
-                push_reason(&mut line, &plain(p.project.as_str()), reason(p));
-                let _ = writeln!(err, "{line}. Nothing was saved.");
+                let Some(holders) = p.reason.as_ref().and_then(|r| holders(&r.text)) else {
+                    continue;
+                };
+                for (who, id) in holders {
+                    name.get_or_insert(who);
+                    places.push(format!("{} (id {id})", plain(p.project.as_str())));
+                }
+            }
+            match name {
+                Some(name) => {
+                    let _ = writeln!(
+                        err,
+                        "Another expert is already named \"{}\" in {}. Nothing was saved.",
+                        plain(name),
+                        names(&places.iter().map(String::as_str).collect::<Vec<_>>())
+                    );
+                }
+                None => {
+                    let _ = writeln!(
+                        err,
+                        "Another expert already has this name. Nothing was saved."
+                    );
+                }
             }
         }
         ExpertSaveCode::NotWritable => {
@@ -1636,7 +1675,7 @@ fn print_saved(
             line(err, first)?;
         }
         for p in &saved.projects {
-            line(out, &result_line(p))?;
+            line(out, &result_line(p, s.whole))?;
         }
         for n in notes(saved, s) {
             line(out, &n)?;
@@ -2839,7 +2878,7 @@ mod tests {
     /// Every state and place of a copy gives its line (D10), with the text after it.
     #[test]
     fn project_lines_name_each_state_and_place() {
-        let taken = "another expert is already named \"DBA\" (id pe_0000000002)";
+        let taken = "another expert there is already named \"DBA\"";
         let cases = [
             (
                 copy("alpha", true, true, CopyState::InStep, None, false),
@@ -2871,9 +2910,7 @@ mod tests {
                     why(ExpertReason::NameTaken, None, taken),
                     false,
                 ),
-                vec![
-                    "delta: in git, not updated: another expert is already named \"DBA\" (id pe_0000000002)",
-                ],
+                vec!["delta: in git, not updated: another expert there is already named \"DBA\""],
             ),
             (
                 copy(
@@ -3270,7 +3307,7 @@ mod save_tests {
         assert_eq!(
             refused_text(&refusal(ExpertSaveCode::NameTaken, vec![alpha(Some(taken))]), &s),
             (
-                "alpha: another expert is already named \"Dana\" (id pe_0000000002). Nothing was saved.\n".into(),
+                "Another expert is already named \"Dana\" in alpha (id pe_0000000002). Nothing was saved.\n".into(),
                 10
             )
         );
@@ -3418,8 +3455,39 @@ mod save_tests {
         assert_eq!(
             refused_text(&r, &s),
             (
-                "alpha: another expert is already named \"Dana\" (id pe_0000000002). Nothing was saved.\n"
+                "Another expert is already named \"Dana\" in alpha (id pe_0000000002). Nothing was saved.\n"
                     .into(),
+                10
+            )
+        );
+    }
+
+    /// D6: two projects, each with the id of its other expert; one sentence, "Nothing was saved." once.
+    #[test]
+    fn name_taken_in_two_projects_names_each_id_once() {
+        let s = saving();
+        let holder = |id: &str| ReasonView {
+            code: ExpertReason::NameTaken,
+            repo: None,
+            text: format!("another expert is already named \"Dana\" (id {id})").into(),
+        };
+        let r = refusal(
+            ExpertSaveCode::NameTaken,
+            vec![
+                ProjectRefusal {
+                    project: key("alpha"),
+                    reason: Some(holder("pe_0000000001")),
+                },
+                ProjectRefusal {
+                    project: key("beta"),
+                    reason: Some(holder("pe_0000000002")),
+                },
+            ],
+        );
+        assert_eq!(
+            refused_text(&r, &s),
+            (
+                "Another expert is already named \"Dana\" in alpha (id pe_0000000001) and beta (id pe_0000000002). Nothing was saved.\n".into(),
                 10
             )
         );
@@ -3879,30 +3947,35 @@ mod body_tests {
         };
         let r = "repo r1 is still opening. Try again in a moment";
         assert_eq!(
-            result_line(&line(Did::GitOff, SaveCode::Done, Some(r), 1, 2)),
+            result_line(&line(Did::GitOff, SaveCode::Done, Some(r), 1, 2), false),
             format!("alpha: only on this computer now, saved in 1 of 2 repos: {r}.")
         );
         assert_eq!(
-            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 1, 2)),
+            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 1, 2), false),
             format!("alpha: removed in 1 of 2 repos: {r}.")
         );
         assert_eq!(
-            result_line(&line(Did::Added, SaveCode::Done, Some(r), 1, 1)),
+            result_line(&line(Did::Added, SaveCode::Done, Some(r), 1, 1), false),
             format!("alpha: added. Not finished: {r}.")
         );
         assert_eq!(
-            result_line(&line(Did::Edited, SaveCode::Failed, None, 0, 1)),
+            result_line(&line(Did::Edited, SaveCode::Failed, None, 0, 1), false),
             "alpha: not changed."
         );
         // Review 2 N5: a whole removal of a local copy whose repo can't be read names the repo.
         assert_eq!(
-            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 0, 0)),
+            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 0, 0), true),
             format!(
                 "alpha: removed on this computer. {r}. If the expert is in git there, it comes back."
             )
         );
+        // The same result of a removal that is not a whole one waits for its edit: not that line.
         assert_eq!(
-            result_line(&line(Did::Edited, SaveCode::Later, None, 0, 1)),
+            result_line(&line(Did::Removed, SaveCode::Done, Some(r), 0, 0), false),
+            format!("alpha: removed. Not finished: {r}.")
+        );
+        assert_eq!(
+            result_line(&line(Did::Edited, SaveCode::Later, None, 0, 1), false),
             "alpha: gets it later. Pernix finishes this by itself."
         );
     }

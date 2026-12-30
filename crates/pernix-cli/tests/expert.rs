@@ -365,7 +365,7 @@ fn refusals_name_the_reason() {
     );
     let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
     let want = format!(
-        "project-1: another expert is already named \"PostgreSQL DBA\" (id {id}). Nothing was saved.\n"
+        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
     );
     assert!(clash.ends_with(&want), "{clash}");
 
@@ -1936,7 +1936,7 @@ fn copy_refused_for_a_taken_name() {
     );
     let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
     let want = format!(
-        "project-1: another expert is already named \"PostgreSQL DBA\" (id {id}). Nothing was saved.\n"
+        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
     );
     assert!(err.ends_with(&want), "{err}");
     let rows: Value = serde_json::from_str(&expect(
@@ -2010,7 +2010,7 @@ fn copy_takes_an_id_over_the_daemon() {
     );
     let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
     let want = format!(
-        "project-1: another expert is already named \"PostgreSQL DBA\" (id {id}). Nothing was saved.\n"
+        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
     );
     assert!(taken.ends_with(&want), "{taken}");
 
@@ -3404,7 +3404,7 @@ fn partial_add_over_the_daemon_finishes_with_the_same_key() {
     let clash = refused(&d, &fakes, &env, &add, 10);
     let id = id_in_key(&d, &fakes, &env, "Dana");
     let want = format!(
-        "project-1: another expert is already named \"Dana\" (id {id}). Nothing was saved.\n"
+        "Another expert is already named \"Dana\" in project-1 (id {id}). Nothing was saved.\n"
     );
     assert_eq!(clash, want);
 
@@ -3535,7 +3535,7 @@ fn refused_saves_print_the_body_with_json() {
     );
     let id = id_in_key(&d, &fakes, &env, "Dana");
     let want = format!(
-        "project-1: another expert is already named \"Dana\" (id {id}). Nothing was saved.\n"
+        "Another expert is already named \"Dana\" in project-1 (id {id}). Nothing was saved.\n"
     );
     assert_eq!(err, want);
     let (plain_out, _) = refused_both(

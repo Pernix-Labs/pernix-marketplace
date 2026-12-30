@@ -13,14 +13,14 @@ use pernix_rules::project::{
 };
 
 use crate::core::Core;
+use crate::project::line_key;
+use crate::settings;
 
 /// The order of a text line: its version, the unmarked line at an equal version, then its id.
 /// The list (`expert_all`) and the sync take the newest text by it.
 pub(crate) fn text_rank(e: &ProjectEvent) -> ((Millis, ProjectEventId), bool, ProjectEventId) {
     (text_version(e), mark_of(e).is_none(), e.id)
 }
-use crate::project::line_key;
-use crate::settings;
 
 /// The line that carries the text of `src` to project `key` (D4 step 3). A marked line has
 /// the text but not the edit: the line is built from its mark, so every computer writes the
