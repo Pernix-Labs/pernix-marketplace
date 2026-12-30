@@ -2447,3 +2447,164 @@ fn one_expert_in_two_projects_over_the_daemon() {
         .expect("Ops is listed");
     assert_eq!(kept["id"], ops_id, "{after}");
 }
+
+/// The `experts.jsonl` under `root`, outside `.git`, as the daemon's project tests find it.
+#[cfg(unix)]
+fn experts_file(root: &Path) -> Option<PathBuf> {
+    for e in std::fs::read_dir(root).ok()?.flatten() {
+        let p = e.path();
+        if p.file_name().is_some_and(|n| n == ".git") {
+            continue;
+        }
+        if p.is_dir() {
+            if let Some(f) = experts_file(&p) {
+                return Some(f);
+            }
+        } else if p.file_name().is_some_and(|n| n == "experts.jsonl") {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Makes the expert lines under `root` read-only with `on`, so a write to them fails.
+#[cfg(unix)]
+fn deny_experts(root: &Path, on: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = experts_file(root).expect("experts.jsonl");
+    let set = |p: &Path, mode| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    set(&f, if on { 0o400 } else { 0o644 });
+    set(
+        f.parent().expect("project dir"),
+        if on { 0o500 } else { 0o755 },
+    );
+}
+
+/// D10, R10.5: an edit for two projects, one denied. The save prints each project and the key on
+/// stderr, exits 54 and keeps the change in the other project. The same command with its key then
+/// finishes it, exit 0, and the expert is still one.
+#[cfg(unix)]
+#[test]
+fn partial_edit_over_the_daemon_finishes_with_the_same_key() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _orca, _main) = common::start_world_two("expert-partial", |d, _| {
+        let mut p = fixture("project.list.json");
+        p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+        p["projects"][1]["displayName"] = json!(beta);
+        p["projects"][1]["sourceRepoIds"] = json!([common::SECOND_REPO]);
+        std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    });
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    until("beta served", || {
+        pernix(&d, &fakes, &["project", "show", "--project", beta], &[])
+            .status
+            .code()
+            == Some(0)
+    });
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git = format!("{beta}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+            "--add-project",
+            beta,
+            "--git",
+            &git,
+        ],
+        0,
+    );
+    let second = d.scratch.root.join("second");
+    deny_experts(&second, true);
+    let o = pernix(
+        &d,
+        &fakes,
+        &ex(&[
+            "--key",
+            "partial-1",
+            "expert",
+            "edit",
+            "Dana",
+            "--persona",
+            "p2",
+        ]),
+        &env,
+    );
+    deny_experts(&second, false);
+    assert_eq!(
+        o.status.code(),
+        Some(54),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(o.stderr).expect("utf-8 stderr"),
+        "Saved only in some projects.\nRun the same command again with --key partial-1.\n"
+    );
+    assert_eq!(
+        String::from_utf8(o.stdout).expect("utf-8 stdout"),
+        "beta: gets it later: repo repo-1 could not be written. Pernix's log has the details. Pernix finishes this by itself.\nproject-1: saved\n"
+    );
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "show", "Dana"]),
+        0,
+    ))
+    .expect("json");
+    let id = shown["id"].as_str().expect("id").to_owned();
+    assert_eq!(shown["instructions"], json!("p2"));
+
+    let done = expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "--key",
+            "partial-1",
+            "expert",
+            "edit",
+            "Dana",
+            "--persona",
+            "p2",
+        ]),
+        0,
+    );
+    assert_eq!(done, format!("beta: saved\n{KEY}: saved\n"));
+    let after: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "show", "Dana"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(after["id"], json!(id));
+    let other: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "Dana", "--project", beta],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(
+        (other["id"].clone(), other["instructions"].clone()),
+        (json!(id), json!("p2"))
+    );
+}
