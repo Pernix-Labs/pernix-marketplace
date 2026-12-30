@@ -859,6 +859,7 @@ fn add(
             },
         ),
         reason: w.reason.as_deref().map(Into::into),
+        git: Some(true),
     };
     send(d, scope, global, &cmd, out, err)
 }
@@ -1038,6 +1039,7 @@ fn copy(
             effort: e.effort,
         }),
         reason: None,
+        git: Some(true),
     };
     send(
         d,

@@ -255,6 +255,7 @@ fn setup_as(core: &mut Core, status: Status) -> (ItemId, ProjectEventId) {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let pe = core
         .project_command(
@@ -1077,6 +1078,7 @@ fn follow_up_into_the_live_terminal_keeps_the_rev() {
         instructions: "You know Mongo.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let other = core
         .project_command(
@@ -1232,6 +1234,7 @@ fn ask_global_then_sync(env: &Env, a: &mut Core, b: &mut Core) -> (ItemId, Consu
         instructions: "You are a Mongo DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     a.global_expert_command(
         &add,

@@ -704,6 +704,7 @@ pub fn check(
             instructions,
             agent,
             reason,
+            ..
         } => {
             let def = expert_shape(
                 name,

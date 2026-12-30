@@ -127,6 +127,7 @@ function CopyWindow({
     setErr(null);
     const cmd: ProjectCommand = {
       kind: "add-expert",
+      git: true,
       name: e.name,
       description: e.description,
       instructions: e.instructions ?? "",

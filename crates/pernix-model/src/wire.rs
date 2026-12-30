@@ -3878,7 +3878,8 @@ pub enum ProjectCommand {
         #[cfg_attr(feature = "ts", ts(optional))]
         quote: Option<Box<str>>,
     },
-    /// Human or foreman (experts D7). `agent` null = the built-in unit (D12).
+    /// Human or foreman (experts D7). `agent` null = the built-in unit (D12). `git` none =
+    /// `DEFAULT_GIT` (expert-projects D11).
     AddExpert {
         name: Box<str>,
         description: Box<str>,
@@ -3889,6 +3890,9 @@ pub enum ProjectCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         reason: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        git: Option<bool>,
     },
     /// Changes the fields given; the others keep their value.
     EditExpert {

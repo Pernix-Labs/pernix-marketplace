@@ -48,7 +48,7 @@ async fn served(d: &Daemon, session: &str) {
 /// A project expert; returns its id.
 async fn add_expert(h: &Client, k: &str, name: &str, about: &str) -> String {
     let body = json!({"kind": "add-expert", "name": name, "description": about,
-        "instructions": "Secret persona text."});
+        "instructions": "Secret persona text.", "git": true});
     let r = idem(h, k)
         .post_json(&format!("/api/project/commands?project={KEY}"), &body)
         .await;

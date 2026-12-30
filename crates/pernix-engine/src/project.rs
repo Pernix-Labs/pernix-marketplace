@@ -9,9 +9,9 @@ use std::sync::Arc;
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
     ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertReason,
-    ExpertView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind,
-    ProjectEventView, ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
-    ProjectWriteResult, RulingView,
+    ExpertSaveCode, ExpertView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
+    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
     Actor, Channel, ContextTarget, ExpertMark, IdemKey, ItemId, Millis, ProjectEvent,
@@ -220,7 +220,7 @@ pub fn expert_view<'a>(
 }
 
 /// Plain-words fan-out result (D5 step 6).
-fn summary(held: u32, repos: u32) -> Box<str> {
+pub(crate) fn summary(held: u32, repos: u32) -> Box<str> {
     match (held, repos) {
         (1, 1) => "Saved.".into(),
         (2, 2) => "Saved in both repos of the project.".into(),
@@ -308,6 +308,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 instructions,
                 agent,
                 reason,
+                ..
             },
             O::Expert {
                 expert: None,
@@ -742,6 +743,33 @@ impl Core {
         // Role, then state: a refused actor writes nothing, repair included, and gets no
         // retry answer (D7).
         rules::authorize(cmd, actor).map_err(refused)?;
+        // Experts of a project are one save (expert-projects D5, D11).
+        if let Some(save) = crate::expert_save::expert_save_of(key, cmd) {
+            // Edit or rm of an expert this project does not list: today's answer (not found).
+            let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
+            let target = match cmd {
+                ProjectCommand::EditExpert { expert, .. }
+                | ProjectCommand::RmExpert { expert, .. } => Some(*expert),
+                _ => None,
+            };
+            if let Some(x) = target
+                && !fold.keys.contains_key(&k)
+                && !fold.live_experts().any(|e| e.id() == x)
+            {
+                return Err(self.old_error(key, CoreError::NoEntry("expert")));
+            }
+            let saved = self
+                .expert_save(&save, k, actor, channel)
+                .map_err(|e| self.old_error(key, e))?;
+            // The id of the text just written: its line, as an edit or an add has (R12.8 retry).
+            let id = match cmd {
+                ProjectCommand::RmExpert { .. } => saved.expert,
+                _ => self
+                    .newest_text(saved.expert)
+                    .map_or(saved.expert, |e| crate::expert_sync::version(e).1),
+            };
+            return Ok(crate::expert_save::write_of(&saved, key, id));
+        }
         let members = self.write_members(key).map_err(|(e, _)| e)?;
         self.repair(key, &members);
         let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
@@ -751,6 +779,40 @@ impl Core {
         };
         self.fan_out(&members, &ev)?;
         Ok(self.write_result(&members, *key, ev.id))
+    }
+
+    /// The answer of the old route (`POST /api/project/commands`) for an expert save refused as
+    /// `e`: today's error of the project's repo first, then today's error of the refusal, where
+    /// it has one. Any other refusal stays the save's (expert-projects D6, R2.3).
+    fn old_error(&self, key: &ProjectKey, e: CoreError) -> CoreError {
+        let mapped = match &e {
+            CoreError::ExpertSave(r) => matches!(
+                r.code,
+                ExpertSaveCode::NameTaken
+                    | ExpertSaveCode::NotWritable
+                    | ExpertSaveCode::NothingSaved
+                    | ExpertSaveCode::NotInProject
+            ),
+            CoreError::NoEntry("expert") => true,
+            _ => false,
+        };
+        if !mapped {
+            return e;
+        }
+        if let Err((today, _)) = self.write_members(key) {
+            return today;
+        }
+        match e {
+            CoreError::ExpertSave(r) => match r.code {
+                ExpertSaveCode::NameTaken => CoreError::BadValue {
+                    field: "name",
+                    reason: rules::NAME_TAKEN,
+                },
+                ExpertSaveCode::NotInProject => CoreError::NoEntry("expert"),
+                _ => CoreError::ExpertSave(r),
+            },
+            other => other,
+        }
     }
 
     /// Check-to-event part of a write to `fold`, project or global (global experts D4): a repeat
@@ -926,6 +988,7 @@ impl Core {
         // The view shows the current charter and its conflicts only (F6).
         let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
         let snap = &self.orca_projects;
+        let ix = self.line_index();
         let view = ProjectView {
             project: key.as_str(),
             pause: self.pause_view(key.as_str()),
@@ -967,7 +1030,9 @@ impl Core {
                 .collect(),
             experts: Some(
                 fold.live_experts()
-                    .filter_map(|x| expert_view_of(x.id(), x.added, x.def_ev, x.rev(), reveal))
+                    .filter_map(|x| {
+                        self.expert_text_view(&ix, x.id(), x.added, x.def_ev, x.rev(), reveal)
+                    })
                     .collect(),
             ),
         };

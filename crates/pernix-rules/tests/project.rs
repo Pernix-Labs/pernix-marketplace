@@ -716,6 +716,7 @@ fn add_expert(name: &str) -> ProjectCommand {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     }
 }
 
@@ -845,6 +846,7 @@ fn experts_who_may_write() {
             instructions: "p".into(),
             agent: None,
             reason: None,
+            git: Some(true),
         };
         assert_eq!(
             run(&f, &cmd, &H),
@@ -865,6 +867,7 @@ fn experts_who_may_write() {
             effort: None,
         }),
         reason: None,
+        git: Some(true),
     };
     assert_eq!(run(&f, &other, &H), Err(Refusal::BadRequest("agent")));
 }
