@@ -4389,7 +4389,7 @@ impl Core {
         self.restart_seen(false);
     }
 
-    /// Notified when a doorbell may be due earlier (DB9).
+    /// Notified when a doorbell or a quiet check may be due earlier (DB9, quiet-items C2).
     pub fn bell_wake(&self) -> Arc<tokio::sync::Notify> {
         self.watch.bell_wake()
     }

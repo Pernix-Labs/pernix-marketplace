@@ -217,7 +217,7 @@ pub struct Watch {
     snap: Option<Arc<Snapshot>>,
     /// Orca was up at the last `orca` (else `NoMail::OrcaDown`).
     up: bool,
-    /// Notified when a key's next doorbell due time may have moved earlier (DB9).
+    /// Notified when the next doorbell or quiet check may have moved earlier (DB9).
     bell_wake: Arc<Notify>,
     /// Unknown worker state values already logged this boot (DA1).
     logged: Vec<Box<str>>,
@@ -995,7 +995,7 @@ impl Watch {
         &self.state
     }
 
-    /// Notified when a doorbell may be due earlier than the lane last read (DB9).
+    /// Notified when a doorbell or a quiet check may be due earlier than the lane last read (DB9).
     pub fn bell_wake(&self) -> Arc<Notify> {
         Arc::clone(&self.bell_wake)
     }

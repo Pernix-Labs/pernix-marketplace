@@ -1,6 +1,6 @@
 //! Doc gates (R8): the four Spec docs and a Task's test cases (R3).
 //!
-//! Commands: UploadDoc, SubmitDoc, ApproveDoc.
+//! Commands: UploadDoc, SubmitDoc, ApproveDoc, DecideDoc.
 
 use pernix_model::{
     Action, ActorRef, Approval, Approver, AttachmentId, AttachmentKind, Channel, CommandKind,
