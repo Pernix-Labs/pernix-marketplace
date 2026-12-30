@@ -761,9 +761,12 @@ const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
     tip: "The files no longer match the sealed version.",
   }),
   "start-requested": () => ({ chip: FOREMAN, tip: "The foreman has to start the agent." }),
-  "dag-cap": () => ({
+  "dag-cap": (c) => ({
     chip: "Task limit reached",
-    tip: "Task 2 was reworked too often. The foreman has to decide how it continues.",
+    tip:
+      c.type === "spec"
+        ? "Task 2 was reworked too often. The foreman has to decide how it continues."
+        : undefined,
   }),
   "pr-conflict": () => ({ chip: "Merge conflict", tip: TIP_RESOLVE }),
   "merge-refused": () => ({ chip: "Merge refused" }),
@@ -857,6 +860,15 @@ describe("chip list: states beside the one flag", () => {
     expect(tip(cell(name), {}, { main: "thread" })).toBe(text);
     expect(tip(cell(name), {}, { main: "restart" })).toBeUndefined();
     expect(tip(cell(name, { status: "code-review" }), {}, { main: "thread" })).toBeUndefined();
+  });
+
+  test("a task limit that no longer holds has no tooltip, one that waits for In Progress has", () => {
+    const text = "Task 2 was reworked too often. The foreman has to decide how it continues.";
+    expect(tip(cell("dag-cap", { type: "task" }))).toBeUndefined();
+    expect(tip(cell("dag-cap", { type: "spike" }))).toBeUndefined();
+    expect(tip(cell("dag-cap", { status: "planned" }))).toBe(text);
+    const review = { ...item("it_0123456789").review, rejections: 3, heldSince: 0 };
+    expect(tip(cell("dag-cap"), { review })).toBe(text);
   });
 
   test("a dependency says the other item's title", () => {

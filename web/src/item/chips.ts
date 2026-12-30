@@ -149,6 +149,8 @@ function agentOf(v: ItemView): string | null {
 }
 
 function taskInfo(v: ItemView): string | undefined {
+  // Only a Spec is held by its tasks; elsewhere the notice says that the limit no longer holds.
+  if (v.type !== "spec") return undefined;
   const tasks = (v.dag?.coords ?? [])
     .filter((d) => d.escalatedAt !== null && !d.removed)
     .map((d) => d.coord);

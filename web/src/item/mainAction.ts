@@ -64,6 +64,8 @@ const missingFor = (v: ItemView): readonly Pre[] => {
 };
 
 function waitingOf(v: ItemView, merge: boolean): Waiting[] {
+  // An item can be abandoned with open threads and docs: nothing waits on it any more.
+  if (terminal(v)) return [];
   const out: Waiting[] = [];
   for (const t of v.threads) {
     const p = asks(t);

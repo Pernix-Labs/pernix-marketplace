@@ -252,6 +252,26 @@ describe("mainAction: what waits, the main action, the menu", () => {
     expect(r.main).toBeNull();
     expect(r.menu).toEqual({ steps: [], item: [], rare: [] });
   });
+
+  test.each(["done", "abandoned"] as const)(
+    "nothing waits on a closed item, whatever is left open on it: %s",
+    (status) => {
+      const wait: AgentWait = {
+        role: "architect",
+        agent: "claude",
+        kind: "permission",
+        since: 2,
+        terminal: "term_3f1c9a2e-0000-4000-8000-000000000001",
+      };
+      const none = { main: null, waiting: [], menu: { steps: [], item: [], rare: [] } };
+      const left: Partial<ItemView>[] = [
+        { docs: pending({ design: 5 }) },
+        { threads: [asking("t1", 3)] },
+        { docs: pending({ design: 5 }), threads: [asking("t1", 3)], waits: [wait] },
+      ];
+      for (const o of left) expect(mainAction(base({ status, ...o }), NO_OPTS)).toEqual(none);
+    },
+  );
 });
 
 const F6: [string, () => { v: ItemView; o?: Partial<MainOpts> }][] = [
