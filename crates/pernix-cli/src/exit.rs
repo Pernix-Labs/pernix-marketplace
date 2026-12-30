@@ -49,6 +49,8 @@ pub enum Expert {
     ChangedFiles,
     /// The expert's agent, terminal or turn is gone: no answer.
     Unavailable,
+    /// An expert save reached only some projects (expert-projects D10).
+    Partial,
 }
 
 impl Expert {
@@ -58,6 +60,7 @@ impl Expert {
             Expert::Waiting => 51,
             Expert::ChangedFiles => 52,
             Expert::Unavailable => 53,
+            Expert::Partial => 54,
         }
     }
 }
@@ -73,7 +76,8 @@ pub const EXPERT_HELP: &str = "Exit codes:
   51  waiting: a person must answer in the expert's terminal
   52  expert-changed-files: the expert changed files without --allow-changes
   53  expert-unavailable: the expert's agent or terminal is gone, the send failed, or the chat
-      stopped";
+      stopped
+  54  partial: the save reached only some projects; run the same command with --key";
 
 /// `pernix item start` outcomes after the check phase (D8), and the limit refusal (D17).
 #[allow(clippy::enum_variant_names, reason = "design names (D8)")]
@@ -307,6 +311,7 @@ mod tests {
             (Expert::Waiting, 51),
             (Expert::ChangedFiles, 52),
             (Expert::Unavailable, 53),
+            (Expert::Partial, 54),
         ] {
             assert_eq!(e.code(), want, "{e:?}");
             assert!(EXPERT_HELP.contains(&format!("\n  {want}  ")), "{e:?}");

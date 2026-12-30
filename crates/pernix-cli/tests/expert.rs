@@ -232,7 +232,10 @@ fn foreman_round_trip_survives_a_restart() {
         ]),
         0,
     );
-    assert_eq!(added, "Saved.\n");
+    assert_eq!(
+        added,
+        "project-1: added\nThe expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of project-1.\n"
+    );
     // The default unit: no agent flag, so claude, opus, medium (D12).
     expect(
         &d,
@@ -357,10 +360,12 @@ fn refusals_name_the_reason() {
             "--persona",
             "b",
         ]),
-        15,
+        10,
     );
     assert!(
-        clash.ends_with("Another expert already has this name.\n"),
+        clash.ends_with(
+            "Another expert is already named \"postgresql dba\" in project-1. Nothing was saved.\n"
+        ),
         "{clash}"
     );
 
@@ -1328,7 +1333,7 @@ fn edit_renames_and_keeps_the_creator() {
             ]),
             0,
         ),
-        "Saved.\n"
+        "project-1: saved\n"
     );
     let after: Value = serde_json::from_str(&expect(
         &d,
@@ -1827,7 +1832,7 @@ fn copy_adds_the_expert_to_the_project() {
             &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
             0,
         ),
-        "Saved.\n"
+        "project-1: added\nEveryone who can read the repo of project-1 can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\n"
     );
     let rows: Value = serde_json::from_str(&expect(
         &d,
@@ -1897,10 +1902,12 @@ fn copy_refused_for_a_taken_name() {
         &fakes,
         &env,
         &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
-        15,
+        10,
     );
     assert!(
-        err.ends_with("Another expert already has this name.\n"),
+        err.ends_with(
+            "Another expert is already named \"PostgreSQL DBA\" in project-1. Nothing was saved.\n"
+        ),
         "{err}"
     );
     let rows: Value = serde_json::from_str(&expect(
