@@ -13,11 +13,11 @@ use pernix_model::wire::{
     InProgressView, ItemPath, ItemView, ListenState, ListenView, LoginBound, MatrixSource,
     MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
     RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken,
-    Staged, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
+    Staged, Standing, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
 };
 use pernix_model::{
-    AgentName, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
-    RoleAgentChange, RuleError, Status, own_model,
+    AgentName, Channel, DocKind, Effort, Flag, FlagKind, FlagReason, FlagSet, ItemId, Millis,
+    MissingExperts, Op, Outcome, RoleAgentChange, RuleError, Status, own_model,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -742,12 +742,96 @@ fn assignee(a: &AssigneeView<'_>) -> String {
     }
 }
 
-fn flags(f: &FlagSet, now: i64) -> String {
-    let mut s = String::new();
-    for f in f.iter() {
-        let _ = write!(s, "  {} {}", name(&f.kind), since(now, f.raised_at));
+/// Quiet time shows its label from this long (quiet-items R10.2).
+const INACTIVE_MS: i64 = 5 * 60_000;
+
+/// Who has to act, in the board's words (quiet-items R10.1, R10.9): one label per state, the
+/// tooltip text after a colon, and no label for the rest.
+fn states(s: Option<&Standing>, flags: &FlagSet, now: i64) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(s) = s {
+        match &s.red {
+            Some(Flag {
+                reason: FlagReason::AgentStopped { woken },
+                raised_at,
+                ..
+            }) => {
+                let how = match woken {
+                    Some(t) => format!("woken at {}, without a result", clock(*t)),
+                    None => "never woken, Pernix can not wake this agent".into(),
+                };
+                out.push(format!("Agent stopped {}: {how}", since(now, *raised_at)));
+            }
+            Some(Flag {
+                reason: FlagReason::NoAgent,
+                raised_at,
+                ..
+            }) => out.push(format!("No agent {}", since(now, *raised_at))),
+            _ => {}
+        }
+        if let Some(q) = s.quiet_since.filter(|_| s.red.is_none())
+            && now - q.0 >= INACTIVE_MS
+        {
+            out.push(format!("Inactive for {}", age(now - q.0)));
+        }
+        match &s.wait {
+            // A wait for the foreman is a foreman step (flag below); here only the sentence (R10.10).
+            Some(w) if &*w.what == "foreman" => out.push(format!(
+                "The coordinator asked the foreman and waits until {}",
+                clock(w.until)
+            )),
+            Some(w) => out.push(format!("Waits until {}: {}", clock(w.until), w.what)),
+            None => {}
+        }
     }
-    s
+    for f in flags.iter() {
+        let label = match (f.kind, f.reason) {
+            // Shown above as the red label.
+            (_, FlagReason::AgentStopped { .. } | FlagReason::NoAgent) => continue,
+            (FlagKind::WaitingForeman, _) => {
+                format!("Waiting on foreman {}", since(now, f.raised_at))
+            }
+            (FlagKind::WaitingHuman, _) => format!("Waiting on you {}", since(now, f.raised_at)),
+            (FlagKind::Blocked, _) => format!("Blocked {}", since(now, f.raised_at)),
+            (kind, _) => format!("{} {}", name(&kind), since(now, f.raised_at)),
+        };
+        out.push(label);
+    }
+    out
+}
+
+/// `states` on one line, each label after two spaces, as the board's card prints it.
+fn states_text(s: Option<&Standing>, flags: &FlagSet, now: i64) -> String {
+    let mut out = String::new();
+    for l in states(s, flags, now) {
+        let _ = write!(out, "  {l}");
+    }
+    out
+}
+
+/// `HH:MM` of `secs` on this computer's clock (quiet-items R10.7).
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn local_hm(secs: i64) -> Option<(i64, i64)> {
+    let t = libc::time_t::try_from(secs).ok()?;
+    // SAFETY: `localtime_r` writes only into `tm`, which this function owns.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let p = unsafe { libc::localtime_r(&raw const t, &raw mut tm) };
+    (!p.is_null()).then(|| (i64::from(tm.tm_hour), i64::from(tm.tm_min)))
+}
+
+/// Windows has no local clock here (`windows-sys` lacks the time feature): UTC, as `utc`.
+#[cfg(not(unix))]
+fn local_hm(_: i64) -> Option<(i64, i64)> {
+    None
+}
+
+/// `HH:MM` of `t`, on the local clock when it can be read.
+fn clock(t: Millis) -> String {
+    let secs = t.0.div_euclid(1000);
+    let (h, m) = local_hm(secs)
+        .unwrap_or_else(|| (secs.rem_euclid(86_400) / 3600, secs.rem_euclid(3600) / 60));
+    format!("{h:02}:{m:02}")
 }
 
 /// CI and why it has no checks: "no checks" apart from "checks passed" (it_80e0f27af1).
@@ -788,6 +872,7 @@ fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
         let model = e.model.unwrap_or("-");
         let ro = if e.writable { "" } else { "  [ro]" };
         let err = e.error.map(|x| format!("  ! {x}")).unwrap_or_default();
+        let st = states_text(e.standing.as_ref(), &e.flags, b.at.0);
         let pss = format!(
             "{}/{}/{}",
             named(e.priority.as_ref()),
@@ -796,14 +881,13 @@ fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
         );
         w(writeln!(
             out,
-            "{}  {}  {}  {}  {pss}  {}  [{} · {model}]{}{ro}{err}",
+            "{}  {}  {}  {}  {pss}  {}  [{} · {model}]{st}{ro}{err}",
             e.id,
             name(&e.ty),
             status_text(e.status, e.outcome),
             since(b.at.0, e.status_since),
             e.title,
             assignee(&e.assignee),
-            flags(&e.flags, b.at.0),
         ))?;
     }
     Ok(())
@@ -1018,8 +1102,12 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         }
         s.push('\n');
     }
-    if !v.flags.is_empty() {
-        let _ = writeln!(s, "\nFlags{}", flags(&v.flags, n));
+    let st = states(v.standing.as_ref(), &v.flags, n);
+    if !st.is_empty() {
+        s.push_str("\nFlags\n");
+        for l in st {
+            let _ = writeln!(s, "{l}");
+        }
     }
     waiting(&mut s, v.waits.as_deref().unwrap_or_default());
     if let Some(t) = v.tampered.as_deref().filter(|t| !t.is_empty()) {
@@ -1737,6 +1825,91 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pernix_model::wire::StandingWait;
+
+    fn flag(kind: FlagKind, reason: FlagReason, at: i64) -> Flag {
+        Flag {
+            kind,
+            reason,
+            raised_at: Millis(at),
+        }
+    }
+
+    /// The words of quiet-items R10.1, with the tooltip text after a colon (R10.9).
+    #[test]
+    fn states_say_the_board_words() {
+        let now = 3_600_000 * 20;
+        let at = |min: i64| now - min * 60_000;
+        let mut flags = FlagSet::EMPTY;
+        flags.insert(flag(FlagKind::Blocked, FlagReason::Capacity, at(180)));
+        let stopped = Standing {
+            red: Some(flag(
+                FlagKind::Attention,
+                FlagReason::AgentStopped {
+                    woken: Some(Millis(at(35 - 15))),
+                },
+                at(35),
+            )),
+            ..Standing::default()
+        };
+        let got = states(Some(&stopped), &flags, now);
+        assert_eq!(
+            got,
+            [
+                format!(
+                    "Agent stopped 35m: woken at {}, without a result",
+                    clock(Millis(at(20)))
+                ),
+                "Blocked 3h".to_owned(),
+            ]
+        );
+        // A running wait holds the quiet timer, so the two never come together.
+        let waits = Standing {
+            wait: Some(StandingWait {
+                until: Millis(at(-300)),
+                what: "load test".into(),
+            }),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(Some(&waits), &FlagSet::EMPTY, now),
+            [format!(
+                "Waits until {}: load test",
+                clock(Millis(at(-300)))
+            )]
+        );
+        let idle = Standing {
+            quiet_since: Some(Millis(at(20))),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(Some(&idle), &FlagSet::EMPTY, now),
+            ["Inactive for 20m"]
+        );
+        let short = Standing {
+            quiet_since: Some(Millis(at(4))),
+            ..Standing::default()
+        };
+        assert!(states(Some(&short), &FlagSet::EMPTY, now).is_empty());
+        let no_agent = Standing {
+            red: Some(flag(FlagKind::Attention, FlagReason::NoAgent, at(480))),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(Some(&no_agent), &FlagSet::EMPTY, now),
+            ["No agent 8h"]
+        );
+        let mut foreman = FlagSet::EMPTY;
+        foreman.insert(flag(FlagKind::WaitingForeman, FlagReason::Asked, at(42)));
+        assert_eq!(states(None, &foreman, now), ["Waiting on foreman 42m"]);
+    }
+
+    #[test]
+    fn clock_is_hours_and_minutes() {
+        let c = clock(Millis(1_798_000_000_000));
+        assert_eq!(c.len(), 5);
+        assert_eq!(c.as_bytes()[2], b':');
+    }
 
     /// stdout whose reader is gone (`pernix item create … | head -c0`).
     struct Closed;

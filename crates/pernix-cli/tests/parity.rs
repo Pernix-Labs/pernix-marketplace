@@ -182,12 +182,10 @@ fn daemon_verbs_are_svc_forms() {
 }
 
 /// Tags only the CI loop writes (it_a420aa4cb8): no command names them, so no form.
-const NO_FORM: [CmdTag; 4] = [
+const NO_FORM: [CmdTag; 3] = [
     CmdTag::RecordClosed,
     CmdTag::RecordNudge,
     CmdTag::RecordWaitEnd,
-    // quiet-items: `item wait` comes with the CLI task.
-    CmdTag::Wait,
 ];
 
 #[test]

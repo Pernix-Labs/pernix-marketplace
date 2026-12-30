@@ -525,9 +525,12 @@ fn every_form_happy_path_and_rejection() {
         // is system.rs::grant_merge_and_approve_after_recorded_green (CI green through fake-gh).
         // `doc decide` needs an open decision, which this walk never makes: its happy path is
         // doc_decide_exit_codes (its rejection is below).
+        // `item wait` needs a coordinator on an active item: its happy path is
+        // item_wait_exit_codes (its refusals are there too).
         if f.tag == Some(pernix_model::wire::CmdTag::Dag)
             || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
             || f.tag == Some(pernix_model::wire::CmdTag::DecideDoc)
+            || f.tag == Some(pernix_model::wire::CmdTag::Wait)
         {
             continue;
         }
@@ -1925,4 +1928,110 @@ fn doc_decide_exit_codes() {
         &["doc", "decide", &x, "design", "--fits", "--reason", "r"],
         10,
     );
+}
+
+/// quiet-items R5.1, R5.2: the coordinator records a wait while the item is active. Refusals
+/// name the rule and exit 10; a time that is not `YYYY-MM-DDTHH:MM:SSZ` is a usage error (2).
+/// The daemon's clock is `T0`, 2026-01-01T00:00:00Z (`TestClock`).
+#[test]
+fn item_wait_exit_codes() {
+    let (d, fakes) = world("cli-wait", &[A]);
+    let mut w = walk(&d, &fakes);
+    let e = claim_env(A);
+    let e = env_ref(&e);
+    let x = w.create("spec", "Wait for a test");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000c",
+            "--task",
+            "task_00000000000c",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let (soon, far, past) = (
+        "2026-01-01T01:00:00Z",
+        "2026-01-01T05:00:00Z",
+        "2025-12-31T23:00:00Z",
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "", "--until", soon],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "a\nb", "--until", soon],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "foreman", "--until", past],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "foreman", "--until", far],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "foreman", "--until", "15:00"],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["item", "wait", &x, "--for", "foreman", "--until", soon],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "load test", "--until", soon],
+        0,
+    );
+    let json: Value =
+        serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "show", &x], 0))
+            .expect("json");
+    let history = json["history"].to_string();
+    assert!(history.contains("\"waits\""), "{json}");
+    assert!(history.contains("load test"), "{json}");
+    let board: Value =
+        serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0))
+            .expect("json");
+    assert!(board["entries"].to_string().contains(&x), "{board}");
 }

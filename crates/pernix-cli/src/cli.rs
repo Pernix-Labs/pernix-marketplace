@@ -8,9 +8,9 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, AgentRole, Coord, DagVerdict, LineRange, RoleAgent, parse_coord};
 use pernix_model::{
     AttachmentId, Category, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason,
-    GitSha, Handle, ItemId, ItemPart, ItemType, MessageId, ModelName, NewDependency, NoteId,
-    PostId, PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status,
-    TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
+    GitSha, Handle, ItemId, ItemPart, ItemType, MessageId, Millis, ModelName, NewDependency,
+    NoteId, PostId, PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage,
+    Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -952,6 +952,8 @@ pub enum Item {
     List(List),
     /// GET /api/items/{id}
     Show(Show),
+    /// Record what the coordinator waits for, until a time. POST /api/items/{id}/commands
+    Wait(ItemWait),
     /// Show what changed in a tampered sealed item. GET /api/items/{id}/seal
     Seal(IdOnly),
     /// Restore a tampered sealed item (human only). POST /api/items/{id}/seal/restore
@@ -1139,6 +1141,25 @@ pub struct Show {
     /// Print the daemon's description HTML instead of the source.
     #[arg(long)]
     pub html: bool,
+}
+
+/// `pernix item wait <id> --for <foreman|text> --until <utc>` (quiet-items R5).
+#[derive(Debug, Args)]
+pub struct ItemWait {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// `foreman`, or one line of words (at most 120 bytes) for what you wait for.
+    #[arg(long = "for", value_name = "foreman|text")]
+    pub for_: String,
+    /// When the wait ends, `YYYY-MM-DDTHH:MM:SSZ`, at most 4 hours ahead.
+    #[arg(long, value_name = "utc", value_parser = utc_millis)]
+    pub until: Millis,
+}
+
+/// `--until`: the one UTC form the store reads (`YYYY-MM-DDTHH:MM:SSZ`).
+fn utc_millis(s: &str) -> Result<Millis, String> {
+    crate::migrate::specs::parse_utc_seconds(s)
+        .ok_or_else(|| "expected YYYY-MM-DDTHH:MM:SSZ".to_owned())
 }
 
 #[derive(Debug, Args)]

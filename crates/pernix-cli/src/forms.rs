@@ -387,6 +387,7 @@ pub const FORMS: &[Form] = &[
     c(&["item", "request-start"], CmdTag::RequestStart),
     c(&["item", "cancel-start"], CmdTag::CancelStartRequest),
     c(&["item", "override"], CmdTag::Override),
+    c(&["item", "wait"], CmdTag::Wait),
     g(&["item", "edit"], "title", CmdTag::EditTitle),
     g(&["item", "edit"], "description", CmdTag::EditDescription),
     g(&["item", "edit"], "agent-model", CmdTag::EditAgentModel),

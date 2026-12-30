@@ -817,6 +817,13 @@ fn item(p: &mut Plan, i: &cli::Item, global: &Global) -> Result<(), Usage> {
                 vec![],
             ));
         }
+        I::Wait(w) => {
+            let kind = CommandKind::Wait {
+                what: w.for_.as_str().into(),
+                until: w.until,
+            };
+            p.steps.push(command(w.id, &kind, vec![]));
+        }
         I::Override(o) => {
             let reason = check("--reason", check_reason, &o.reason)?.into();
             p.steps
@@ -1595,6 +1602,9 @@ mod tests {
             (["doc", "submit"], _) => vec![ID, "tasks"],
             (["doc", "approve"], _) => vec![ID, "requirements", "--hash", &hash],
             (["doc", "decide"], _) => vec![ID, "design", "--fits", "--reason", "r"],
+            (["item", "wait"], _) => {
+                vec![ID, "--for", "foreman", "--until", "2026-12-30T15:00:00Z"]
+            }
             (["item", "note"], Some("lines")) => {
                 vec![ID, "design.md", "--lines", "3-4", "--body-file", "b.md"]
             }
