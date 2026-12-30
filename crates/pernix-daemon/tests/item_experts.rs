@@ -55,6 +55,23 @@ async fn add_expert(h: &Client, k: &str, name: &str, about: &str) -> String {
     ok(&r)["id"].as_str().expect("id").to_owned()
 }
 
+/// A project expert kept on this computer only (git off); returns its id.
+async fn add_local_expert(h: &Client, k: &str, name: &str, about: &str) -> String {
+    let body = json!({"kind": "add-expert", "name": name, "description": about,
+        "instructions": "Secret persona text.", "git": false});
+    let r = idem(h, k)
+        .post_json(&format!("/api/project/commands?project={KEY}"), &body)
+        .await;
+    ok(&r)["id"].as_str().expect("id").to_owned()
+}
+
+/// Switches git of `expert` in `KEY` to `git`.
+async fn switch_git(h: &Client, k: &str, expert: &str, git: bool) {
+    let body = json!({"kind": "save", "expert": expert,
+        "projects": [{"op": "git", "project": KEY, "git": git}]});
+    ok(&idem(h, k).post_json("/api/experts/save", &body).await);
+}
+
 /// A Spec item of project `KEY`; returns its id.
 async fn spec(h: &Client, k: &str, title: &str) -> String {
     let mut body = new_item("spec", title);
@@ -720,4 +737,137 @@ async fn git_off_elsewhere_then_on_again() {
     assert_eq!(v["assigned"][0]["state"], "here", "{v}");
     assert!(v["assigned"][0].get("computer").is_none(), "{v}");
     assert_eq!(history(&h, &id).await.len(), 1, "no new assignment");
+}
+
+/// The same repo seen from another computer: its own data dir, no copy of a local expert, and
+/// its own machine name (`pernix.machine` of the clone).
+async fn other_computer(tag: &str, main: &std::path::Path) -> (Daemon, String) {
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    d.scratch
+        .ok(main, &["config", "--local", "pernix.machine", "mac-b2"]);
+    orca_world(
+        &d,
+        &["a1"],
+        &[RepoRow {
+            id: REPO,
+            path: main,
+            kind: "git",
+        }],
+    );
+    let mut p = fixture("project.list.json");
+    p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+    std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    let session = seed_session(&d);
+    d.start();
+    served(&d, &session).await;
+    (d, session)
+}
+
+/// The text of every file under `dir`, one string.
+fn all_text(dir: &std::path::Path) -> String {
+    let mut out = String::new();
+    for e in std::fs::read_dir(dir).expect("dir") {
+        let p = e.expect("entry").path();
+        if p.is_dir() {
+            out.push_str(&all_text(&p));
+        } else if let Ok(t) = std::fs::read_to_string(&p) {
+            out.push_str(&t);
+        }
+    }
+    out
+}
+
+/// expert-projects R2.6, R9.1, R9.2 (task 20): an assignment of a local expert stores the computer
+/// of this clone and no text of the expert. Seen from another computer that has no copy, the row is
+/// `only-on` with that computer. An expert in git stores no computer.
+#[tokio::test(flavor = "current_thread")]
+async fn local_expert_assignment_names_its_computer() {
+    let (mut d, session, main) = world_at("ie-local").await;
+    let h = human(&d, &session);
+    let local = add_local_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    let in_git = add_expert(&h, "e2", "Mongo DBA", "Documents").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let v = ok(&post(
+        &h,
+        &id,
+        "a1",
+        &json!({"op": "assign", "expert": local, "part": "whole"}),
+    )
+    .await);
+    assert_eq!(v["assigned"][0]["state"], "here", "{v}");
+    ok(&post(
+        &h,
+        &id,
+        "a2",
+        &json!({"op": "assign", "expert": in_git, "part": "whole"}),
+    )
+    .await);
+    d.stop();
+
+    let dir = find_dir(&main, &id).expect("item dir");
+    let text = std::fs::read_to_string(dir.join("experts.jsonl")).expect("experts.jsonl");
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("json"))
+        .collect();
+    let computer = lines[0]["computer"].as_str().expect("computer").to_owned();
+    assert!(lines[1].get("computer").is_none(), "{}", lines[1]);
+
+    let (o, os) = other_computer("ie-local-other", &main).await;
+    let oh = human(&o, &os);
+    let v = view(&oh, &id).await;
+    let row = v["assigned"]
+        .as_array()
+        .expect("assigned")
+        .iter()
+        .find(|r| r["expert"] == json!(local))
+        .cloned()
+        .expect("local row");
+    assert_eq!(row["state"], "only-on", "{v}");
+    assert_eq!(row["computer"], json!(computer), "{v}");
+    assert_eq!(row["name"], "PostgreSQL DBA", "{v}");
+    let stored = all_text(&dir);
+    assert!(!stored.contains("Secret persona text."), "{stored}");
+    assert!(!stored.contains("Schema design"), "{stored}");
+    assert!(!stored.contains("Ask it about"), "{stored}");
+}
+
+/// expert-projects R2.6 (task 20): the computer follows the place of the expert when it is
+/// assigned. Git off first, then assigned: the line names this computer. Assigned while local,
+/// then git on: the line is kept and the row is `here` with no new assignment.
+#[tokio::test(flavor = "current_thread")]
+async fn computer_follows_the_place_at_assignment() {
+    let (mut d, session, main) = world_at("ie-place").await;
+    let h = human(&d, &session);
+    let off_first = add_expert(&h, "e1", "PostgreSQL DBA", "Schema design").await;
+    switch_git(&h, "g1", &off_first, false).await;
+    let later_on = add_local_expert(&h, "e2", "Mongo DBA", "Documents").await;
+    let id = spec(&h, "i1", "Plan").await;
+    let assign = |e: &str| json!({"op": "assign", "expert": e, "part": "whole"});
+    ok(&post(&h, &id, "a1", &assign(&off_first)).await);
+    ok(&post(&h, &id, "a2", &assign(&later_on)).await);
+    switch_git(&h, "g2", &later_on, true).await;
+    let v = view(&h, &id).await;
+    assert_eq!(v["assigned"].as_array().map(Vec::len), Some(2), "{v}");
+    let row = v["assigned"]
+        .as_array()
+        .expect("assigned")
+        .iter()
+        .find(|r| r["expert"] == json!(later_on))
+        .cloned()
+        .expect("row");
+    assert_eq!(row["state"], "here", "{v}");
+    assert!(row.get("computer").is_none(), "{v}");
+    d.stop();
+
+    let dir = find_dir(&main, &id).expect("item dir");
+    let text = std::fs::read_to_string(dir.join("experts.jsonl")).expect("experts.jsonl");
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("json"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0]["computer"].as_str().is_some(), "{}", lines[0]);
+    assert!(lines[1]["computer"].as_str().is_some(), "{}", lines[1]);
 }

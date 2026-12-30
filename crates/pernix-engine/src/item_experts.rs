@@ -15,7 +15,7 @@ use pernix_model::{
 };
 use pernix_rules::expert::{self, Found, row_state};
 use pernix_rules::expert_assign::{Candidate, Row, check, fold, missing, parts_of, suggest};
-use pernix_rules::project::{ExpertState, Fold};
+use pernix_rules::project::{ExpertState, Fold, Place};
 
 use crate::core::{Core, CoreError, Slot, open_repo_mut, save_error};
 use crate::project::{SlotProject, global_fold};
@@ -370,10 +370,12 @@ fn line_of(
     // an `only-on` row to itself) as its row stored them (D4).
     let unit = |id: ProjectEventId| {
         if let Some(d) = live_def(project, global, id) {
-            let computer = global
+            // A global or a local expert names this computer (R2.6, D8); an expert in git names none.
+            let local = project
                 .experts
                 .iter()
-                .any(|x| x.id() == id)
+                .any(|x| x.id() == id && matches!(x.place, Place::Local));
+            let computer = (local || global.experts.iter().any(|x| x.id() == id))
                 .then_some(here)
                 .flatten();
             return Ok((

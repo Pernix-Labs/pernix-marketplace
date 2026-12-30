@@ -578,12 +578,14 @@ fn list(
         ),
     }
     if rows.is_empty() {
-        s.push_str(match &read {
+        let empty = match &read {
             Source::Scope(Scope::Global) => {
-                "No experts for all projects on this computer. Only the human or the foreman can add one.\n"
+                format!("No experts for all projects on this computer. {NEW_GLOBAL}\n")
             }
-            _ => "No experts in this project. Only the human or the foreman can add one.\n",
-        });
+            _ => "No experts in this project. Only the human or the foreman can add one.\n"
+                .to_owned(),
+        };
+        s.push_str(&empty);
     } else {
         s.push_str("Others:\n");
         for r in &rows {
@@ -1115,8 +1117,8 @@ fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
 
 /// The texts of expert-projects D10 (R2.9, R3.3, R3.6, R3.7, R4.5, R10.7). `<project>` and
 /// `<computer>` are filled in; each is printed after the results, once per project it names.
-const LOCAL_FIRST: &str = "The expert itself is stored only on this computer.";
-const ITEM_USE: &str = "When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
+pub(crate) const LOCAL_FIRST: &str = "The expert itself is stored only on this computer.";
+pub(crate) const ITEM_USE: &str = "When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
 const GIT_ON_NOTE: &str = "Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back.";
 const GIT_OFF_HEAD: &str = "New changes stay on this computer.";
 const GIT_OFF_NAME: &str = "The repo of <project> now names it: <computer>.";
@@ -1327,7 +1329,7 @@ fn reason_text(r: &ReasonView) -> Option<String> {
 }
 
 /// Control characters of a daemon text or name, as `line::clean` leaves them.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     let mut b = Vec::new();
     crate::line::clean(&mut b, s, usize::MAX);
     String::from_utf8_lossy(&b).into_owned()

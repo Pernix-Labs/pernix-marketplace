@@ -24,7 +24,7 @@ pub enum ItemPart {
 }
 
 /// One line of `items/<id>/experts.jsonl` (D2). Name and agent unit are kept beside the id, plus
-/// the computer of a global expert, so another computer can show the row without a lookup (D4).
+/// the computer of a global or local expert, so another computer can show the row without a lookup (D4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "line",
@@ -44,7 +44,7 @@ pub enum ExpertAssignLine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<ModelName>,
         part: ItemPart,
-        /// The computer of a global expert; absent for a project expert.
+        /// The computer of a global or a local expert; absent for an expert in git.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         computer: Option<MachineName>,
         /// Absent: not required (required-consult D1).
@@ -66,7 +66,7 @@ pub enum ExpertAssignLine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<ModelName>,
         part: ItemPart,
-        /// The computer of a global expert; absent for a project expert.
+        /// The computer of a global or a local expert; absent for an expert in git.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         computer: Option<MachineName>,
         /// Absent: not required (required-consult D1).
