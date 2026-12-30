@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T06:53:29Z
+updatedAt: 2026-12-30T09:50:31Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -263,7 +263,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `crates/pernix-daemon/tests/project.rs`: global into two projects, one denied, then finished with the same key. Chat goes on, assignment stays.
   - Gate: Rust gate, `pernix-engine` (`--lib --test project`), `pernix-daemon` (`--test project --test item_experts`).
 
-- [ ] 15 CLI: add, edit, rm, copy
+- [x] 15 CLI: add, edit, rm, copy
   - Deps: 14
   - Files: crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/src/http.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/alloc.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/tests/parity.rs
   - Agent: claude:claude-haiku-5-5:high
