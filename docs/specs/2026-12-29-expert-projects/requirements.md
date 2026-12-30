@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T15:56:26Z
-updatedAt: 2026-12-29T18:41:13Z
-approvedAt: 2026-12-29T18:41:13Z
+updatedAt: 2026-12-30T13:22:31Z
+approvedAt: 2026-12-30T13:23:52Z
 ---
 
 <!--
@@ -108,7 +108,7 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 2. WHEN a person removes a project THEN the expert SHALL leave that project only. Copies in other projects SHALL stay. Removing a project where git is off SHALL write nothing to its repo.
 3. WHEN an expert is removed from a project THEN its chats and assignments there SHALL stay readable, and assigned rows SHALL show "Removed from the project", as today.
 4. System SHALL NOT carry a removal from one project to another, and SHALL NOT add an expert to a project while bringing copies up to date.
-5. WHEN a person removes the whole expert THEN system SHALL remove it from every project this computer knows it in, kept copies of R5.8 included. CLI SHALL say that a project which is not on this computer keeps its copy, without naming one.
+5. WHEN a person removes the whole expert THEN system SHALL remove it from every project this computer knows it in, kept copies of R5.8 included. CLI SHALL say that a project which is not on this computer keeps its copy, without naming one. IF a project that this computer does list can't be read, and the result does not already name it, THEN CLI SHALL also say, in one sentence that names all such projects, that their experts can't be read now and that the expert stays there if it is there (not with `--json`: design L13).
 6. WHEN a remove command takes away an expert's last project here THEN it SHALL be gone from lists on this computer. Its chats and assignments SHALL stay readable.
 7. IF a save (R12.1) would take away the expert's last project here THEN system SHALL refuse it before writing, and point to removing the expert.
 
@@ -292,3 +292,4 @@ Foreman, msg_85f60a203222 (1-5) and msg_a7ee05191600 (6-8). Human: 9. Foreman ag
 - 2026-12-29: foreman's answers msg_a7ee05191600 folded (place choices win over unaware edits, two points wait for the human), local copies when a repo can't be written (R5.3), refusal codes, git choice of `copy`, Open questions removed.
 - 2026-12-29: human's "yes to both" (ruling 9), and foreman's answers msg_f3b4d1223b9c, msg_49573eacb3da, msg_9633cf25b17c, msg_598788b6a80d: git off text and computer name (R3.5, R3.6, R3.11), `nothing-saved` for every kind of change (R3.9, R5.4, R12.3, R12.5, R12.6, R12.11), last project removed (R3.10, R6.10), reason codes (R12.13, R14.1, R14.2, R14.4), limits L2 and L5 (R9.7, R11.2).
 - 2026-12-29: ruling 10: text held back while a repo can't be read (R2.5, R5.5, R7.4, R7.7, R12.4), git off and removal go before an edit of the same save (R3.4, R5.1, R5.3, R12.5-R12.9), R3.9, R5.4, R12.3, R12.11 and R12.13 fitted to it.
+- 2026-12-30: R4.5: a whole removal names the listed projects that can't be read (foreman, msg_fbdab0b53ca0).
