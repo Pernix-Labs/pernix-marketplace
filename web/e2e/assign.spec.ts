@@ -3,11 +3,13 @@ import type { ItemView } from "../src/api";
 import {
   ASSIGN,
   board,
+  dagCapped,
   event,
   prMerged,
   SYS_NOW,
   startRefusal,
   systemHealthy,
+  WAIT_SETS,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { choose, entry, expectEntry, openMenu } from "./menu";
@@ -618,4 +620,65 @@ test("Last push with age present and absent, current and history", async ({
   await open(page, fake, ASSIGN.pushed, isMobile);
   await expect(last()).toContainText(/Last push\s*4e1b9c0 · 5m ago$/);
   await expect(rows()).toHaveText(["4e1b9c0 · 5m ago", "2f8e7aa · 20h ago"]);
+});
+
+const twoLimits: ItemView = {
+  ...dagCapped,
+  descriptionHtml: Array.from({ length: 80 }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+  review: { ...dagCapped.review, rejections: 3, heldSince: 1 },
+};
+
+test("a waiting agent and two limits: three banners that do not touch", async ({ fake, page }) => {
+  fake.setItem({ ...twoLimits, ...WAIT_SETS.one });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${twoLimits.id}`);
+  await expect(banner(page)).toHaveCount(3);
+  await expect(banner(page).first()).toContainText("An agent waits for you");
+  const gaps = () =>
+    banner(page).evaluateAll((els) => {
+      const box = els.map((el) => el.getBoundingClientRect());
+      return box.slice(1).map((b, i) => Math.round(b.top - box[i].bottom));
+    });
+  // As far apart as the other blocks of the page.
+  const gap = await page
+    .locator(".px-item")
+    .evaluate((el) => Math.round(Number.parseFloat(getComputedStyle(el).rowGap)));
+  expect(gap).toBeGreaterThan(0);
+  await expect.poll(gaps).toEqual([gap, gap]);
+});
+
+test("limits that come and go keep the line in place without scroll anchoring", async ({
+  fake,
+  page,
+}) => {
+  // As Safari: no `overflow-anchor`.
+  await page.addInitScript(() => {
+    const real = CSS.supports.bind(CSS) as (...a: string[]) => boolean;
+    CSS.supports = (...a: string[]) => a[0] !== "overflow-anchor" && real(...a);
+    addEventListener("DOMContentLoaded", () => {
+      const s = new CSSStyleSheet();
+      s.replaceSync("* { overflow-anchor: none !important }");
+      document.adoptedStyleSheets = [s];
+    });
+  });
+  const none = { ...twoLimits, flags: [], dag: undefined, review: dagCapped.review };
+  fake.setItem(none);
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${none.id}`);
+  const line = page.getByText("Line 45", { exact: true });
+  const y = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await expect(line).toBeVisible();
+  await expect.poll(() => fake.streams()).toBe(1);
+  await page.evaluate(() => document.documentElement.scrollTo({ top: 900, behavior: "instant" }));
+  const was = await y();
+  for (const [v, count] of [
+    [twoLimits, 2],
+    [{ ...twoLimits, ...WAIT_SETS.one }, 3],
+    [twoLimits, 2],
+    [none, 0],
+  ] as const) {
+    push(fake, v, `limits-${count}`);
+    await expect(banner(page)).toHaveCount(count);
+    await expect.poll(y).toBe(was);
+  }
 });

@@ -14,7 +14,6 @@ import type {
 import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { waitText } from "../board/Card";
 import { ResumeAction } from "../board/PausedBanner";
-import { prefetchForm } from "../form/lazy";
 import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
@@ -134,12 +133,11 @@ function waitsNotice(waits: AgentWait[], now: number): NoticeData {
   };
 }
 
-/** The first notice that holds, in order: tampered, gone, paused, waits, limits, start request, then the rest. */
-export function noticeFor(
+/** More urgent than a limit, in order: tampered, gone, paused, waits. */
+function urgentNotice(
   v: ItemView,
-  replacedTitle?: string,
-  board?: Board | null,
-  now = 0,
+  board: Board | null | undefined,
+  now: number,
 ): NoticeData | null {
   const seal = sealView(v);
   if (seal)
@@ -166,7 +164,18 @@ export function noticeFor(
       resume: true,
     };
   }
-  if (v.waits?.length) return waitsNotice(v.waits, now);
+  return v.waits?.length ? waitsNotice(v.waits, now) : null;
+}
+
+/** The first notice that holds, in order: urgent ones, limits, start request, then the rest. */
+export function noticeFor(
+  v: ItemView,
+  replacedTitle?: string,
+  board?: Board | null,
+  now = 0,
+): NoticeData | null {
+  const urgent = urgentNotice(v, board, now);
+  if (urgent) return urgent;
   const limit = limitsOf(v).reasons[0];
   if (limit) return limitNotice(v, limit);
   const req = v.startRequest;
@@ -258,33 +267,28 @@ export function noticeFor(
   return null;
 }
 
+/** The first notice, and one banner per limit below it. */
 export function noticesFor(
   v: ItemView,
   replacedTitle?: string,
   board?: Board | null,
   now = 0,
 ): NoticeData[] {
-  const limits = limitsOf(v).reasons;
-  const earlier =
-    !!sealView(v) ||
-    isGone(v) ||
-    !!board?.pauses?.some((p) => p.project === v.project) ||
-    !!v.waits?.length;
-  if (limits.length && !earlier) return limits.map((r) => limitNotice(v, r));
-  const n = noticeFor(v, replacedTitle, board, now);
-  return n ? [n] : [];
+  const limits = limitsOf(v).reasons.map((r) => limitNotice(v, r));
+  const first = limits.length
+    ? urgentNotice(v, board, now)
+    : noticeFor(v, replacedTitle, board, now);
+  return first ? [first, ...limits] : limits;
 }
 
 function ActionLink({ a, size }: { a: LinkAction; size: "sm" | "touch" }) {
   const cls = `px-btn px-btn--secondary px-btn--${size}`;
-  // DS1: only the follow-up action leads to the form chunk.
-  const pf = a.href.startsWith("/items/new") ? prefetchForm : undefined;
   const link = a.external ? (
     <a class={cls} href={a.href} target="_blank" rel="noopener noreferrer">
       {a.label}
     </a>
   ) : (
-    <Link class={cls} href={a.href} onPointerEnter={pf} onFocus={pf}>
+    <Link class={cls} href={a.href}>
       {a.label}
     </Link>
   );
@@ -313,10 +317,10 @@ export function Notice({
   const now = useNow();
   const ns = noticesFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now);
   const n = ns[0];
-  // D20: a wait that comes or goes keeps the line the reader reads in place.
+  // D20: a wait or a banner that comes or goes keeps the line the reader reads in place.
   const slot = useRef<HTMLDivElement>(null);
   const seen = useRef<{ key: string; h: number; sc?: HTMLElement } | null>(null);
-  const key = view.waits?.map((w) => w.terminal).join(" ") ?? "";
+  const key = [...(view.waits?.map((w) => w.terminal) ?? []), ...ns.map((b) => b.title)].join();
   useLayoutEffect(() => {
     const el = slot.current;
     const gap = el?.parentElement
@@ -374,7 +378,8 @@ export function Notice({
           const w = i === 0 && withdraw;
           return (
             <Banner
-              key={i}
+              // From the end: a notice that comes first does not mount the limits below it again.
+              key={i - ns.length}
               tone={b.tone}
               title={b.title}
               size={size}

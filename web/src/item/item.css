@@ -217,6 +217,12 @@ button.px-ihead__wait:focus-visible {
   background: var(--fill-hover);
 }
 
+/* The gap of the page, as between all other banners. */
+.px-item__notice {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
 .px-item__notice > .px-banner .px-banner__action {
   flex-wrap: wrap;
   gap: var(--space-2);

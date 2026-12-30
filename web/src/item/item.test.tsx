@@ -50,7 +50,7 @@ vi.mock("../client/routes", async (orig) => ({
   }),
 }));
 
-const { Notice, noticeFor } = await import("./Notice");
+const { Notice, noticeFor, noticesFor } = await import("./Notice");
 const { actionsFor, Header } = await import("./Header");
 const { HistoryList, dayText } = await import("./HistoryList");
 const { dayTimeText } = await import("../assign/model");
@@ -275,6 +275,59 @@ describe("notice: only what no chip says (calm top R1.1, C6)", () => {
       />,
     );
     expect(shown.match(/class="px-banner /g)).toHaveLength(2);
+  });
+
+  const WAITS = [
+    { role: "architect", agent: "claude", kind: "permission", since: 0, terminal: "term_1" },
+  ] as ItemView["waits"];
+  const capped = (o: Partial<ItemView> = {}) =>
+    v({
+      type: "spec",
+      status: "in-progress",
+      review: { ...v().review, rejections: 3, heldSince: 0 },
+      dag: dagCapped.dag,
+      ...o,
+    });
+  const titles = (x: ItemView, b?: Board) =>
+    noticesFor(x, undefined, b).map((n) => text(n.title).replace(/^.* rejection/, "rejection"));
+  const REVIEW = "rejection from Code Review";
+  const TASK = "DAG task 2 hit its rework cap.";
+  const pauses = [{ project: "pernix", name: "Pernix", reason: "", by: "human", at: 0 }];
+  test.each<[string, ItemView, Board | undefined, string]>([
+    ["a waiting agent", capped({ waits: WAITS }), undefined, "An agent waits for you"],
+    ["a tampered item", capped({ seal: "mismatch" }), undefined, "Tampered after sealing"],
+    [
+      "a terminal that is gone",
+      capped({ flags: [flag("attention", "terminal-gone")], agent: "claude" }),
+      undefined,
+      "Claude's terminal is gone",
+    ],
+    [
+      "a paused project",
+      capped({ project: "pernix" }),
+      { ...board, pauses, restart: [] } as unknown as Board,
+      "Agents paused in Pernix",
+    ],
+  ])("%s goes first, both limits stay below it", (_, x, b, first) =>
+    expect(titles(x, b)).toEqual([first, REVIEW, TASK]),
+  );
+  test("a limit that no longer holds is said beside a waiting agent", () => {
+    const ns = noticesFor(capped({ waits: WAITS, skips: ["code-review"], dag: undefined }));
+    expect(ns.map((n) => n.body).slice(1)).toEqual(["This limit no longer holds the item."]);
+  });
+  test("a closed item shows no limit", () =>
+    expect(titles(capped({ status: "done", seal: "mismatch" }))).toEqual([
+      "Tampered after sealing",
+    ]));
+  test("a start request behind a waiting agent and two limits: one Cancel request, in the first banner", () => {
+    const shown = html(
+      <Notice
+        view={capped({ waits: WAITS, startRequest: { by: "human", at: 0, restart: false } })}
+        mobile={false}
+      />,
+    );
+    expect(shown.match(/Cancel request/g)).toHaveLength(1);
+    expect(shown.indexOf("Cancel request")).toBeLessThan(shown.indexOf(REVIEW));
   });
 });
 

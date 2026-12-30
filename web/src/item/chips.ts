@@ -1,7 +1,7 @@
-import type { Flag, FlagReason, InProgressView, ItemView, Pre, Stage, Until } from "../api";
+import type { Flag, FlagReason, InProgressView, ItemView, Pre, Until } from "../api";
 import { itemAssigned, openAssignment } from "../assign/model";
 import { KINDS, stoppedInfo, waitText } from "../board/Card";
-import { canRestart, closing, docNeeded } from "../text/flags";
+import { canRestart, capHolds, closing, docNeeded } from "../text/flags";
 import { docName } from "../text/labels";
 import { assertNever } from "../text/never";
 import { hhmm } from "../time";
@@ -17,8 +17,6 @@ export type ChipCtx = {
 
 const GATE: Record<Until, string> = { start: "Start", implement: "In Progress", merge: "Merge" };
 const DONE = "The foreman has to move the item to Done.";
-
-const capHolds = (v: ItemView, s: Stage) => !closing(v) && !v.skips.includes(s);
 
 export function topLabel(r: FlagReason, v: ItemView): string | null {
   if (typeof r === "object") {
@@ -170,7 +168,7 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
     if ("expert-waiting" in r) return waitInfo(f, v, ctx);
     if ("agent-stopped" in r) return stoppedInfo(f, agentOf(v));
     if ("round-cap" in r)
-      return capHolds(v, r["round-cap"])
+      return capHolds(r["round-cap"], v)
         ? "The foreman has to decide how it continues."
         : undefined;
     return assertNever(r, "") || undefined;
