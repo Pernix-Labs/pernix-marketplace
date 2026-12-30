@@ -1453,7 +1453,8 @@ fn gone_lines(env: &mut Env, core: &mut Core, id: ItemId) -> Vec<Value> {
 }
 
 /// F18 (R12.2, R12.3): `mac-a` starts an agent, and `mac-b`'s Orca has no such terminal. `mac-b`
-/// keeps the record open, ends nothing, raises no flag and sends no dead-worker line.
+/// keeps the record open, ends nothing, raises no flag and sends no dead-worker line. In 40 more
+/// minutes it does not judge the item either: no line, no `standing`, no red.
 #[test]
 fn second_computer_keeps_the_agent_it_cannot_see() {
     let mut env = Env::new();
@@ -1462,7 +1463,13 @@ fn second_computer_keeps_the_agent_it_cannot_see() {
     sync(&env, &mut a, &mut b);
     let lines = gone_lines(&mut env, &mut b, id);
     assert!(lines.is_empty(), "{lines:?}");
+    for _ in 0..80 {
+        env.clock.0.fetch_add(30_000, Ordering::Relaxed);
+        b.bell_job(env.clock.now());
+    }
     let v = item_json(&mut b, id);
+    assert!(v["standing"].is_null(), "{v}");
+    assert_eq!(v["flags"], serde_json::json!([]));
     assert!(v["assignments"][0]["end"].is_null(), "{v}");
     assert!(
         v["history"]

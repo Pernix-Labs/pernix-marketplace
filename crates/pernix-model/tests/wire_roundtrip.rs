@@ -154,6 +154,7 @@ fn item_view<'a>(
         size: None,
         category: None,
         waits: None,
+        standing: None,
         missing_experts: None,
         id: item(),
         ty: ItemType::Spec,
@@ -652,8 +653,29 @@ fn item_board_events() {
             effort: Effort::parse("high"),
         }),
         wait: None,
+        standing: None,
     };
-    assert!(serde_json::to_value(&entry).unwrap().get("wait").is_none());
+    let json = serde_json::to_value(&entry).unwrap();
+    assert!(json.get("wait").is_none() && json.get("standing").is_none());
+    let entry = BoardEntry {
+        standing: Some(Standing {
+            quiet_since: Some(Millis(3)),
+            wait: Some(StandingWait {
+                until: Millis(4),
+                what: TRICKY.into(),
+            }),
+            foreman_late: Some(true),
+            red: Some(Flag {
+                kind: FlagKind::Attention,
+                reason: FlagReason::AgentStopped {
+                    woken: Some(Millis(5)),
+                },
+                raised_at: Millis(6),
+            }),
+            decisions: Some(vec![DocKind::Design]),
+        }),
+        ..entry
+    };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
         Board,
@@ -665,6 +687,7 @@ fn item_board_events() {
                     size: None,
                     category: None,
                     moves: Some(moves),
+                    standing: Some(Standing::default()),
                     start_agent: Some(StartAgent {
                         state: StartAgentState::Missing,
                         agent: None,

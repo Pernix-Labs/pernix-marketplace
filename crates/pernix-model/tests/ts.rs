@@ -608,7 +608,7 @@ fn generated_types_additive() {
     // p119 P1 appends `needsQa?` and `spike?` after it, it_59e90fcbf6 `roleAgents?`.
     assert!(
         item.iter().any(|l| l.ends_with(
-            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, waits?: Array<AgentWait>, "
+            " autoMergeSetting?: AutoMergeSetting, autoApproveSetting?: AutoApproveSetting, needsQa?: boolean, spike?: SpikeState, roleAgents?: Array<RoleAgentView>, priority?: Priority, size?: Size, category?: Category, waits?: Array<AgentWait>, standing?: Standing, "
         ) && l.contains(" autoApprove: Array<DocKind>, ")),
         "{item:?}"
     );
@@ -689,6 +689,10 @@ fn generated_types_additive() {
         "StartBlockedLine.ts",
         "StartPhase.ts",
     ] {
+        assert!(new.contains_key(name), "{name} missing");
+    }
+    // quiet-items C6: `standing?` of a card and an item, and its two new types.
+    for name in ["Standing.ts", "StandingWait.ts"] {
         assert!(new.contains_key(name), "{name} missing");
     }
     // pause-agents: the six new files of the project pause types.

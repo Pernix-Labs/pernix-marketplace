@@ -473,6 +473,8 @@ pub struct Core {
     pub(crate) consults: crate::consult::Consults,
     /// Agents of each item that wait for the person (wait-permission D8), memory only.
     waits: crate::waits::Waits,
+    /// Who has to act when nobody works (quiet-items C2).
+    quiet: crate::quiet::Quiet,
     /// A join without workers, runs or agents read changed waits: the next read join hands the
     /// foreman's set every wait (review round 2 DATA-1).
     waits_skipped: bool,
@@ -847,6 +849,7 @@ impl Core {
             scans: Arc::new(AtomicU32::new(0)),
             consults: crate::consult::Consults::default(),
             waits: crate::waits::Waits::default(),
+            quiet: crate::quiet::Quiet::default(),
             waits_skipped: false,
             closer: None,
             pid_alive: Arc::new(|_| true),
@@ -893,6 +896,8 @@ impl Core {
         self.note_pause_audience();
         self.watch.pause(&self.settings.pauses, from, now);
         self.restart_seen(false);
+        // A paused project excuses its items.
+        self.mark_active(now);
     }
 
     /// Reruns the restart view (C9); `publish` = on an Orca publish, which also moves the
@@ -1220,6 +1225,7 @@ impl Core {
                 self.creates.insert(ev.key, id);
             }
             self.derived.insert(id, d);
+            self.mark(id, now);
             // Rescans (startup, roots change) spread first polls over 30 s (R4.6).
             self.note_ci(&item, seen_too);
         }
@@ -1786,6 +1792,8 @@ impl Core {
             render,
             out,
         );
+        // The pages read the item again for the command's own event.
+        self.judge_due(now, Some(id));
         Ok(())
     }
 
@@ -1855,6 +1863,7 @@ impl Core {
         });
         let d = derive(item, &board, &e.unwrap_or_default(), self.limit(), now);
         self.derived.insert(item.id, d);
+        self.mark(item.id, now);
         self.note_ci(item, false);
         if item.status == status && counted == counts_toward_cap(item) {
             return;
@@ -2272,6 +2281,7 @@ impl Core {
             outcome: d.and_then(|d| d.outcome),
             start_agent: self.start_agent(e, d),
             wait: self.waits.of(e.id).first().map(|w| w.wait.clone()),
+            standing: self.standing(e.id),
         }
     }
 
@@ -2660,6 +2670,7 @@ impl Core {
             }
         }
         self.note_merges(self.cfg.clock.now());
+        self.mark_active(self.cfg.clock.now());
         self.log.resync();
         Ok(d)
     }
@@ -2730,6 +2741,7 @@ impl Core {
                 std::mem::swap(a, b);
             }
         }
+        self.mark_active(self.cfg.clock.now());
         self.log.resync();
         Ok(d)
     }
@@ -2841,8 +2853,8 @@ impl Core {
                 _ if matches!(h[i].op, Op::Waits { .. } | Op::WaitEnded { .. }) => true,
                 crate::events::Audience::All => true,
                 crate::events::Audience::Author(k) => Some(k) == me,
-                // Only the watch keeps a message to the foreman from other agents.
-                crate::events::Audience::Foreman => true,
+                // Only the watch keeps a message to one agent from the others.
+                crate::events::Audience::Only(_) | crate::events::Audience::Foreman => true,
             })
             .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)
@@ -2853,6 +2865,7 @@ impl Core {
             waits: Some(self.waits.of(item.id))
                 .filter(|v| !v.is_empty())
                 .map(|v| v.iter().map(|w| w.wait.clone()).collect()),
+            standing: self.standing(item.id),
             id: item.id,
             ty: item.ty,
             status: item.status,
@@ -4335,16 +4348,22 @@ impl Core {
 
     /// Earliest doorbell due time; `None` = no cycle can send now. O(keys), no allocation.
     pub fn bell_due(&self) -> Option<Millis> {
-        self.watch.bell_due()
+        self.watch
+            .bell_due()
+            .into_iter()
+            .chain(self.quiet.due())
+            .min()
     }
 
-    /// The doorbell due by `now`, marked in flight; only the bell lane calls it (C4).
+    /// The doorbell due by `now`, marked in flight; only the bell lane calls it (C4). Due items
+    /// are checked first: a wake-up is a history line, which the doorbell then owes.
     pub fn bell_job(&mut self, now: Millis) -> Option<BellJob> {
         #[cfg(feature = "seams")]
         assert!(
             !std::mem::take(&mut self.bell_panic),
             "seam: bell_job panic"
         );
+        self.judge_due(now, None);
         let index = &self.index;
         self.watch.drop_answered(|id| index.index(id).is_some());
         let (w, since, ring, snap) = self.watch.bell_job(now)?;
@@ -4415,6 +4434,13 @@ impl Core {
         let Ok((_, item)) = self.load(id) else {
             return;
         };
+        self.set_flags(&item, now);
+        self.mark(id, now);
+    }
+
+    /// Recomputes the flags of `item`.
+    fn set_flags(&mut self, item: &Item, now: Millis) {
+        let id = item.id;
         let Some(ix) = self.index.index(id) else {
             return;
         };
@@ -4422,7 +4448,7 @@ impl Core {
             self.index.get(ix),
             &self.live,
             &self.ci,
-            &item,
+            item,
             &self.consults,
             &self.waits,
             self.here_of(id).as_ref(),
@@ -4441,7 +4467,7 @@ impl Core {
         };
         let cap = self.limit();
         if let Some(d) = self.derived.get_mut(&id) {
-            let f = crate::derived::flag_sets(&item, &board, &o, cap, now);
+            let f = crate::derived::flag_sets(item, &board, &o, cap, now);
             (d.flags, d.other, d.other_approve, d.other_both) = f;
         }
     }
@@ -4552,6 +4578,150 @@ impl Core {
                 eprintln!("pernixd: end {id} {d} refused: {e:?}");
             }
         }
+        // Who works changed: check those items.
+        for ix in 0..self.index.len() {
+            let e = self.index.get(ix);
+            let id = e.id;
+            if e.status.is_active() && e.error.is_none() {
+                let seen = self.agents_of(id, now).map(|a| a.0);
+                if !self.quiet.saw(id, seen) {
+                    self.quiet.mark(id, now);
+                }
+            }
+        }
+        self.judge_due(now, None);
+    }
+
+    /// Who works on `id` now (quiet-items R2). None: Orca can not be read.
+    fn agents_of(&self, id: ItemId, now: Millis) -> Option<(crate::quiet::Agents, Option<Millis>)> {
+        let open = self.open.iter().find(|o| o.item == id);
+        let p = self.orca_pub.as_ref();
+        crate::quiet::agents(p, id, open, &self.live, &self.consults, now)
+    }
+
+    /// `id` changed: the quiet rule checks it next, by the bell lane if nothing does before.
+    fn mark(&mut self, id: ItemId, now: Millis) {
+        let active = self
+            .index
+            .index(id)
+            .is_some_and(|ix| self.index.get(ix).status.is_active());
+        if active || self.quiet.tracks(id) {
+            self.quiet.mark(id, now);
+            self.watch.bell_wake().notify_one();
+        }
+    }
+
+    /// `mark` of every active item.
+    fn mark_active(&mut self, now: Millis) {
+        let ids: Vec<ItemId> = (0..self.index.len())
+            .map(|ix| self.index.get(ix).id)
+            .collect();
+        for id in ids {
+            self.mark(id, now);
+        }
+    }
+
+    /// Checks every item whose check is due. `told`: the item whose change the pages know already.
+    fn judge_due(&mut self, now: Millis, told: Option<ItemId>) {
+        while let Some(id) = self.quiet.take_due(now) {
+            self.judge(id, now, told == Some(id));
+        }
+    }
+
+    /// One check of the quiet rule (quiet-items C1, C2). The timers are kept before a line is
+    /// written: its command checks the item again.
+    fn judge(&mut self, id: ItemId, now: Millis, told: bool) {
+        let e = self.index.index(id).map(|ix| self.index.get(ix));
+        let Some(e) = e.filter(|e| e.status.is_active() && e.error.is_none()) else {
+            self.quiet.forget(id);
+            return;
+        };
+        let project = self.index.project(e);
+        let paused = self.project_pause(project.as_str()).map(|c| c.at);
+        let seen = self.agents_of(id, now);
+        let (agents, until) = seen.map_or((None, None), |(a, until)| (Some(a), until));
+        let Ok((_, item)) = self.load(id) else {
+            self.quiet.retry(id, now);
+            return;
+        };
+        let here = self.here_of(id);
+        if !item.home(here.as_ref()) {
+            self.quiet.away(id, agents);
+            return;
+        }
+        let Some(ix) = self.index.index(id) else {
+            return;
+        };
+        let o = obs(
+            self.index.get(ix),
+            &self.live,
+            &self.ci,
+            &item,
+            &self.consults,
+            &self.waits,
+            here.as_ref(),
+        );
+        let board = IndexBoard {
+            in_progress: self.in_progress_for(Some(id)),
+            auto_merge_default: self.auto_merge_default(),
+            auto_approve_default: self.auto_approve_default(),
+            ..self.role_board()
+        };
+        let mut flags = Vec::new();
+        let mut set = FlagSet::EMPTY;
+        pernix_rules::each_flag(&item, &board, &o, self.limit(), now, |f| {
+            flags.push(f);
+            set.insert(f);
+        });
+        flags.extend(paused.map(|raised_at| pernix_model::Flag {
+            kind: pernix_model::FlagKind::Paused,
+            reason: pernix_model::FlagReason::Paused,
+            raised_at,
+        }));
+        let open = self.open.iter().find(|o| o.item == id);
+        let (timers, seen) = self.quiet.timers(id);
+        let facts = pernix_rules::quiet::Facts {
+            stopped: agents.and_then(|a| a.stopped),
+            coordinator: agents.and_then(|a| a.coordinator),
+            orca_ok: agents.is_some(),
+            foreman_runs: self.watch.foreman_wakes(),
+            can_wake: open.is_some_and(|o| crate::quiet::can_wake(&o.agent)),
+            first: agents.is_some() && !seen,
+        };
+        let j = pernix_rules::quiet::judge(&item, &board, &flags, &facts, timers, now);
+        // A flag that ends by time alone, as `asked` does, has no other change to end it.
+        let stale = self.derived.get(&id).is_some_and(|d| d.flags != set);
+        if stale {
+            self.set_flags(&item, now);
+        }
+        let line = j.line.clone();
+        if (self.quiet.put(id, j, agents, until, now) || stale) && !told {
+            self.log.item_waits(id, now);
+        }
+        if let Some(c) = line {
+            self.system(id, c.key, c.kind);
+        }
+    }
+
+    /// `standing` of a card and an item page (quiet-items C6); None when there is nothing to show.
+    fn standing(&self, id: ItemId) -> Option<wire::Standing> {
+        use pernix_model::{Flag, FlagKind};
+        let s = self.quiet.standing(id)?;
+        let w = wire::Standing {
+            quiet_since: s.quiet_since,
+            wait: s.wait.as_ref().map(|(until, what)| wire::StandingWait {
+                until: *until,
+                what: what.clone(),
+            }),
+            foreman_late: s.foreman_late.then_some(true),
+            red: s.red.map(|(reason, raised_at)| Flag {
+                kind: FlagKind::Attention,
+                reason,
+                raised_at,
+            }),
+            decisions: Some(s.decisions.clone()).filter(|d| !d.is_empty()),
+        };
+        (w != wire::Standing::default()).then_some(w)
     }
 
     /// Wait-permission D13: a dispatch that turns `failed` while still waiting, or right after
@@ -4721,7 +4891,37 @@ impl Core {
                 });
             }
         }
-        f
+        self.age_flags(id, f)
+    }
+
+    /// `f` with the red reason of the quiet rule, and the foreman's steps with the age that the
+    /// limits use (quiet-items C6).
+    fn age_flags(&self, id: ItemId, f: FlagSet) -> FlagSet {
+        use pernix_model::{Flag, FlagKind as K};
+        let steps = self.quiet.steps(id);
+        let late = f.get(K::WaitingForeman);
+        let aged = late.is_some_and(|l| steps.iter().any(|s| s.reason == l.reason));
+        let mut out = FlagSet::EMPTY;
+        f.iter()
+            .filter(|x| !aged || x.kind != K::WaitingForeman)
+            .for_each(|x| out.insert(x));
+        if aged {
+            for s in steps {
+                out.insert(Flag {
+                    kind: K::WaitingForeman,
+                    reason: s.reason,
+                    raised_at: s.timer.since,
+                });
+            }
+        }
+        if let Some((reason, raised_at)) = self.quiet.standing(id).and_then(|s| s.red) {
+            out.insert(Flag {
+                kind: K::Attention,
+                reason,
+                raised_at,
+            });
+        }
+        out
     }
 
     /// The agent matrix the rules check against (D14).
@@ -5250,7 +5450,7 @@ impl Core {
             &mut render,
             &mut Vec::new(),
         ) {
-            eprintln!("pernixd: merge {id} record refused: {e:?}");
+            eprintln!("pernixd: {id} record refused: {e:?}");
         }
     }
 

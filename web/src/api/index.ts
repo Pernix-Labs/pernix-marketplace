@@ -253,6 +253,8 @@ export type * from "./SpikeAccept";
 export type * from "./SpikeState";
 export type * from "./Stage";
 export type * from "./Staged";
+export type * from "./Standing";
+export type * from "./StandingWait";
 export type * from "./StartAgent";
 export type * from "./StartAgentState";
 export type * from "./StartArgs";

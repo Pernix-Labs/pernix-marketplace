@@ -39,6 +39,16 @@ pub enum Audience {
     All,
     Author(ActorKey),
     Foreman,
+    /// One agent and the human's pages (quiet-items C3).
+    Only(To),
+}
+
+/// The agent of [`Audience::Only`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum To {
+    /// The coordinator, by the handle of his assignment.
+    Coordinator(Handle),
+    Foreman,
 }
 
 /// What a watch filter needs of one appended event, built without allocation (P7).
@@ -171,14 +181,24 @@ pub fn audience(item: &Item, ix: usize) -> Audience {
         Op::NoteAdded(id) | Op::NoteEdited { note: id, .. } => draft(*id),
         // Only drafts can be deleted.
         Op::NoteDeleted(n) => Some(Audience::Author(actor_key(item, n.author))),
-        // quiet-items C3, C4: a message to the foreman wakes no other agent. A first wait and an
-        // early end wake nobody: only the human's pages read them.
-        Op::Nudge(n) if n.to == NudgeTo::Foreman => Some(Audience::Foreman),
-        Op::Waits { again: true, .. } => Some(Audience::Foreman),
+        // quiet-items C3, C4: a message to one agent wakes no other. A first wait and an early
+        // end wake nobody: only the human's pages read them.
+        Op::Nudge(n) if n.to == NudgeTo::Coordinator => Some(coordinator_at(item, ev.at)),
+        Op::Nudge(_) | Op::Waits { again: true, .. } => Some(Audience::Only(To::Foreman)),
         Op::Waits { .. } | Op::WaitEnded { .. } => Some(Audience::Author(ActorKey::Human)),
         _ => None,
     }
     .unwrap_or(Audience::All)
+}
+
+/// The coordinator of `item` at `at`, by its newest assignment then.
+fn coordinator_at(item: &Item, at: Millis) -> Audience {
+    let then = item.assignments.iter().filter(|r| r.started <= at);
+    let rec = then.max_by_key(|r| r.started);
+    match rec.map(|r| actor_key(item, ActorRef::Agent(r.actor))) {
+        Some(ActorKey::Agent(h)) => Audience::Only(To::Coordinator(h)),
+        _ => Audience::Author(ActorKey::Human),
+    }
 }
 
 /// View of history event `ix` of `item`; `parts` holds the texts it borrows.

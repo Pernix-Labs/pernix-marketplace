@@ -27,7 +27,7 @@ use tokio::sync::{Notify, mpsc};
 use crate::Entropy;
 use crate::board;
 use crate::core::CoreError;
-use crate::events::{self, ActorKey, Audience, Meta, Parts};
+use crate::events::{self, ActorKey, Audience, Meta, Parts, To};
 use crate::journal::{Bell, Damage, Delivered, Journal, Key, Op, Out, RETRIES, State};
 use crate::liveness;
 use crate::pause::LineBell;
@@ -282,7 +282,12 @@ pub fn meta(item: &Item, ix: usize, group: u16) -> Meta {
 fn for_key(k: &Key, m: &Meta, terms: &TermIndex) -> bool {
     let audience = match m.audience {
         Audience::All => true,
-        Audience::Foreman => foreman(k, terms),
+        Audience::Foreman | Audience::Only(To::Foreman) => foreman(k, terms),
+        Audience::Only(To::Coordinator(h)) => {
+            // Stored under his first handle; Orca may have given him a new one since.
+            let now = terms.ids().handles(h.as_str(), terms);
+            k.owned(h, m.at) || k.handles.iter().any(|x| now.contains(x))
+        }
         Audience::Author(_) => false,
     };
     audience
@@ -2180,6 +2185,22 @@ impl Watch {
         } else {
             ForemanState::None
         }
+    }
+
+    /// Whether a foreman runs that a message can wake (quiet-items R6.6, R9.3).
+    pub fn foreman_wakes(&self) -> bool {
+        let Some(snap) = self.snap.as_ref().filter(|_| self.up) else {
+            return false;
+        };
+        let reads = |k: &Key| {
+            k.handles
+                .iter()
+                .filter_map(|h| self.terms.at(h.as_str()))
+                .filter_map(|r| snap.agents.rows.iter().find(|a| a.pane_key == r.pane_key))
+                .all(crate::quiet::row_wakes)
+        };
+        let mut keys = self.state.keys.values();
+        keys.any(|k| foreman(k, &self.terms) && reads(k))
     }
 
     /// Board matches, live stream or not, journaled as hits (R3.5: match at event time); the
