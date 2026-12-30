@@ -83,7 +83,8 @@ pub fn role_file(data: &Path, item: ItemId, terminal: &str) -> WaitRole {
 
 /// Waits of `item`, oldest first: its coordinator, its run workers, its experts (D5). Anything
 /// else (D6) is not shown. `first_seen(agent id)`: since of a wait Orca gives no time for.
-/// `role_of(dispatch, recorded terminal)`: called for a waiting run worker.
+/// `role_of(dispatch, recorded terminal)`: called for a waiting run worker. The second value is
+/// since when a run worker waits whose agent Orca does not name.
 #[allow(clippy::too_many_arguments)]
 pub fn waits_of(
     item: ItemId,
@@ -94,8 +95,9 @@ pub fn waits_of(
     p: &Published,
     first_seen: &mut impl FnMut(&str) -> Millis,
     role_of: &mut impl FnMut(&str, &str) -> WaitRole,
-) -> Vec<Wait> {
+) -> (Vec<Wait>, Option<Millis>) {
     let mut out = Vec::new();
+    let mut unnamed: Option<Millis> = None;
     // A waiting row on `t`: kind, since, handle.
     let mut waiting = |t: &Terminal, id: &str, fallback: Option<Millis>| {
         let a = agent_row(p, t).filter(|a| a.blocked == Some(true))?;
@@ -125,18 +127,20 @@ pub fn waits_of(
         let Some(h) = w.terminal_handle.as_deref() else {
             continue;
         };
-        let Some(t) = p.terms.row(h) else {
+        let Some(t) = p.terms.find(h, w.incarnation.as_deref()) else {
             continue;
         };
         let Some((a, kind, since, terminal)) = waiting(t, &w.dispatch_id, None) else {
             continue;
         };
-        // shortcut: a row without a parseable agentType is left out (coordinator ruling), never guessed.
+        // shortcut: a row without a parseable agentType is left out of the list (coordinator
+        // ruling), never guessed. It still raises the flag: list it once `AgentWait.agent` is optional.
         let Some(agent) = a
             .agent_type
             .as_deref()
             .and_then(|s| parse_agent_name(s).ok())
         else {
+            unnamed = unnamed.into_iter().chain([since]).min();
             continue;
         };
         out.push(Wait {
@@ -158,7 +162,7 @@ pub fn waits_of(
         let Some(first) = c.waiting_since else {
             continue;
         };
-        let Some(t) = p.terms.row(c.terminal.as_str()) else {
+        let Some(t) = p.terms.find(c.terminal.as_str(), c.incarnation) else {
             continue;
         };
         let id = c.id.to_string();
@@ -180,13 +184,15 @@ pub fn waits_of(
         });
     }
     out.sort_by_key(|w| w.wait.since);
-    out
+    (out, unnamed)
 }
 
 /// Waits per item, refreshed on each liveness join (D8). Memory only.
 #[derive(Debug, Default)]
 pub struct Waits {
     by_item: HashMap<ItemId, Vec<Wait>>,
+    /// Since when a run worker waits whose agent Orca does not name: flag only, not in the list.
+    unnamed: HashMap<ItemId, Millis>,
     /// First-seen time per waiting agent id (D3, last case).
     first: HashMap<Box<str>, Millis>,
     /// Role per waiting run-worker dispatch, read once when it starts to wait (D7).
@@ -212,6 +218,7 @@ impl Waits {
             .iter()
             .filter(|w| w.wait.role != WaitRole::Expert)
             .map(|w| w.wait.since)
+            .chain(self.unnamed.get(&id).copied())
             .min()
     }
 
@@ -221,8 +228,9 @@ impl Waits {
     /// dropped.
     pub fn prune(&mut self, id: ItemId, open: Option<DispatchId>, consults: &Consults) -> bool {
         let same = open.is_some() && open == self.computed_for.get(&id).copied();
+        let unnamed = !same && self.unnamed.remove(&id).is_some();
         let Some(v) = self.by_item.get_mut(&id) else {
-            return false;
+            return unnamed;
         };
         let n = v.len();
         v.retain(|w| match w.wait.role {
@@ -231,7 +239,7 @@ impl Waits {
                 .any(|t| t.item == id && key(id, &t.id.to_string(), w.wait.since) == w.key),
             _ => same,
         });
-        let dropped = v.len() != n;
+        let dropped = unnamed || v.len() != n;
         if v.is_empty() {
             self.by_item.remove(&id);
         }
@@ -266,6 +274,7 @@ impl Waits {
         let (first, roles) = (&mut self.first, &mut self.roles);
         let mut used: HashSet<Box<str>> = HashSet::new();
         let mut next = HashMap::new();
+        let mut unnamed = HashMap::new();
         for id in items {
             let o = open.iter().find(|o| o.item == id);
             let workers = o
@@ -280,7 +289,7 @@ impl Waits {
                     .entry(d.into())
                     .or_insert_with(|| role_file(data, id, t))
             };
-            let mut v = waits_of(
+            let (mut v, since) = waits_of(
                 id,
                 o,
                 live,
@@ -317,6 +326,7 @@ impl Waits {
             if !v.is_empty() {
                 next.insert(id, v);
             }
+            unnamed.extend(since.map(|s| (id, s)));
         }
         self.computed_for = open.iter().map(|o| (o.item, o.dispatch)).collect();
         first.retain(|k, _| used.contains(k));
@@ -331,9 +341,18 @@ impl Waits {
                     .filter(|id| !next.contains_key(id))
                     .copied(),
             )
+            .chain(
+                unnamed
+                    .keys()
+                    .chain(self.unnamed.keys())
+                    .filter(|id| unnamed.get(id) != self.unnamed.get(id))
+                    .copied(),
+            )
             .collect();
         changed.sort_unstable();
+        changed.dedup();
         self.by_item = next;
+        self.unnamed = unnamed;
         changed
     }
 }
@@ -397,6 +416,7 @@ mod tests {
             observed_at: None,
             outcome: None,
             requires_action: None,
+            incarnation: None,
         }
     }
 
@@ -497,6 +517,7 @@ mod tests {
             name: "PostgreSQL DBA",
             agent: &agent,
             waiting_since: Some(Millis(1000)),
+            incarnation: None,
         }];
         waits_of(
             item(),
@@ -508,6 +529,7 @@ mod tests {
             &mut |_| Millis(5000),
             &mut |_, t| role_file(data, item(), t),
         )
+        .0
     }
 
     #[test]

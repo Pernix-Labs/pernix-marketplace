@@ -8,6 +8,7 @@ use crate::assignment::{EndReason, WorktreeFate};
 use crate::attachment::MediaType;
 use crate::dag::DagCommand;
 use crate::docs::{DocKind, DocSet, Via};
+use crate::history::{Nudge, WaitEnd};
 use crate::id::{AttachmentId, ItemId, NoteId, ThreadId};
 use crate::item::{Effort, Until};
 use crate::note::LineRange;
@@ -19,6 +20,7 @@ use crate::status::{Category, ItemType, Priority, Size, Skips, Status};
 use crate::text::{
     AgentName, ContentHash, DispatchId, GitSha, IdemKey, ModelName, ProjectKey, RepoKey, TaskId,
 };
+use crate::time::Millis;
 
 /// A command on an existing item. Every command carries an idempotency key (R19.3).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -351,6 +353,25 @@ pub enum CommandKind {
     /// Written by the CI loop when the linked PR closes unmerged (`true`) or opens again (`false`).
     RecordClosed {
         closed: bool,
+    },
+    /// The coordinator records what he waits for (quiet-items R5.1). `what` `foreman` is the
+    /// foreman, anything else is his own words.
+    Wait {
+        what: Box<str>,
+        until: Millis,
+    },
+    /// Pernix only: a wake-up or a message to the foreman (quiet-items C3).
+    RecordNudge(Nudge),
+    /// Pernix only: a wait ended before its time (quiet-items R5.13).
+    RecordWaitEnd {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        why: WaitEnd,
+    },
+    /// The coordinator answers an open doc decision (R7.4). `fits` false is "it matters".
+    DecideDoc {
+        doc: DocKind,
+        fits: bool,
+        reason: Box<str>,
     },
 }
 

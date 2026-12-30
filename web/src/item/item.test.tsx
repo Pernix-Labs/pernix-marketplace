@@ -497,6 +497,98 @@ describe("header actions per status", () => {
   });
 });
 
+describe("who has to act (quiet-items R10)", () => {
+  const NOW = new Date(2026, 11, 29, 14, 20).getTime();
+  const until = new Date(2026, 11, 29, 15, 0).getTime();
+  const at = (kind: Flag["kind"], reason: FlagReason, minsAgo: number): Flag => ({
+    kind,
+    reason,
+    raisedAt: NOW - minsAgo * 60_000,
+  });
+  const stopped = at("attention", { "agent-stopped": { woken: NOW - 20 * 60_000 } }, 35);
+  const never = at("attention", { "agent-stopped": {} }, 35);
+  const none = at("attention", "no-agent", 480);
+  const failed = at("attention", "dispatch-failed", 50);
+  const design = at("waiting-foreman", { "doc-approval": "design" }, 42);
+  test.each<[string, Partial<ItemView>, string[], string[], string | null]>([
+    ["quiet for 4 minutes", { standing: { quietSince: NOW - 4 * 60_000 } }, [], [], null],
+    ["quiet for 5", { standing: { quietSince: NOW - 5 * 60_000 } }, ["Inactive for 5m"], [], null],
+    [
+      "a wait: its reason starts with a capital",
+      { standing: { quietSince: NOW, wait: { until, what: "load test" } } },
+      ["Waits until 15:00"],
+      ["Load test"],
+      null,
+    ],
+    [
+      "a late foreman the coordinator waits for",
+      { flags: [design], standing: { foremanLate: true, wait: { until, what: "foreman" } } },
+      ["Waiting on foreman 42m"],
+      ["The coordinator asked the foreman and waits until 15:00."],
+      null,
+    ],
+    [
+      "the coordinator asked the foreman: only the tooltip says it",
+      {
+        flags: [at("waiting-foreman", "asked", 10)],
+        standing: { wait: { until, what: "foreman" } },
+      },
+      ["Waiting on foreman 10m"],
+      ["The coordinator asked the foreman and waits until 15:00."],
+      null,
+    ],
+    [
+      "stopped after a wake-up: no notice repeats it",
+      { flags: [stopped], standing: { red: stopped } },
+      ["Agent stopped 35m"],
+      ["Woken at 14:00, without a result."],
+      null,
+    ],
+    [
+      "stopped, never woken",
+      { agent: "codex", flags: [never], standing: { red: never } },
+      ["Agent stopped 35m"],
+      ["Never woken: Pernix can't wake Codex."],
+      null,
+    ],
+    ["no agent", { flags: [none], standing: { red: none } }, ["No agent 8h"], [], null],
+    [
+      "an older red reason: both chips",
+      { flags: [failed], standing: { red: stopped } },
+      ["Needs attention 50m", "Agent stopped 35m"],
+      ["Woken at 14:00, without a result."],
+      "Needs attention",
+    ],
+  ])("%s", (_, o, chips, tips, title) => {
+    const view = v({ status: "in-progress", type: "spec", flags: [], deps: [], ...o });
+    const h = html(
+      <Header
+        view={view}
+        mobile={false}
+        canMove
+        system={null}
+        now={NOW}
+        set={() => {}}
+        fresh={async () => null}
+      />,
+    );
+    const shown = h.split('<span class="px-flag px-flag--').slice(1);
+    const texts = shown.map((c) =>
+      c
+        .slice(c.indexOf(">") + 1)
+        .split(/<button|<\/span><\/span>/)[0]
+        .replace(/<[^>]*>/g, " ")
+        .trim()
+        .replace(/\s+/g, " "),
+    );
+    expect(texts).toEqual(chips);
+    expect([...h.matchAll(/data-tip="([^"]*)"/g)].map((m) => m[1])).toEqual(tips);
+    expect([...h.matchAll(/aria-label="Reason: ([^"]*)"/g)].map((m) => m[1])).toEqual(tips);
+    expect(noticeFor(view)?.title ?? null).toBe(title);
+    expect(h).not.toContain("The coordinator asked the foreman.");
+  });
+});
+
 describe("history", () => {
   const view = v({
     history: [

@@ -20,9 +20,8 @@ Write threads, descriptions, docs, notes and reports in markdown: links as `[tex
 ## Claim
 
 - In an Orca terminal the CLI claims for you from `ORCA_TERMINAL_HANDLE`, `ORCA_PANE_KEY` and `ORCA_WORKTREE_ID`.
-- Never set, change or unset them.
 - When your start prompt gives `PERNIX_AGENT` and `PERNIX_MODEL`, prefix every `pernix` call with them: `PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix item show <id>`.
-- An Orca restart can give your terminal a new handle while your environment keeps the old one. Pernix still knows you: go on and change nothing.
+- An Orca restart can give your terminal a new handle. Pernix still knows you: change nothing.
 - Exit 13 (not verified) means stop and report, except `agent-state-unknown` and `orca-unavailable`: retry once, then stop and report. Never retry as another identity. Worker or coordinator: tell whoever started you (`orca orchestration send`). Foreman: tell the human. A new session needs a new terminal, the old one keeps the old handle.
 
 ## Items
@@ -44,6 +43,7 @@ An item id is `it_` plus 10 hex characters.
 - Dependencies: `pernix item dep add <id> <target>` (`--until <start|implement|merge>` when needed) and `pernix item dep rm <id> <target>`.
 - Attach a local file: `pernix item attach <id> <path>`.
 - Notes on an attachment: `pernix item notes <id> <attachment>` (attachment id or stored file name). Notes on the description: `pernix item notes <id> --description`.
+- Coordinator only: `pernix item wait <id> --for <foreman|text> --until <utc>` (one line, at most 4 hours ahead) and `pernix doc decide <id> <doc> --fits|--matters --reason <text>` (`--matters`: the doc goes back to draft). Exit 10 names the reason.
 
 ## Spike
 
@@ -75,11 +75,11 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
 - Every agent may read the project's charter, standing rulings, context and notes. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the repo's project at the current directory.
 - Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>` (paths, links and note titles, one line each; `--full` adds note texts; `pernix project context show --project <key> <id>` one entry), `pernix project history --project <key>` (who changed what; not an event feed).
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
-- No charter, ruling or context yet: an empty view, exit 0, with `repos` at least 1 and no `unreadable`. Go on with the item's description and its rulings, read no other file for them, never ask the human to migrate.
+- No charter, ruling or context yet: an empty view, exit 0 (`repos` at least 1, no `unreadable`). Go on with the item's description and rulings; read no other file for them, never ask the human to migrate.
 - A read of a known project exits 0. `repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty. `pernix project rulings --project <key> --json` exit 16: no such project; check `<key>` against the item.
 - Write, foreman or human only, each with `--key <k>`: `pernix project ruling add --project <key> --quote "<verbatim>"` (`--quote-file <file>` for long text, `--item <id>` when given on that item's thread, `--given <utc>`), `pernix project context add --project <key> --path <path> --why "<line>"` (or `--link <url>`), `pernix project context note --project <key> --title "<line>" --text "<text>"` (`--machine <label>` when it holds for one machine only, `--replaces <id>` to change a note), `pernix project context rm --project <key> <id>`. Exit 18: retry at the next wake with the same `--key`. Exit 16: fix `<key>`.
 - `pernix project charter edit` and `pernix project ruling retire` are human only.
-- Notes: practical knowledge every agent may read. Title one line of at most 120 B, text at most 2048 B, at most 30 notes per project: `pernix project context note` exit 15 with `the project holds 30 notes` -> merge or remove notes, never a log. `--machine` is a short label you choose, at most 64 B, never the host name.
+- Notes: title one line, at most 120 B; text at most 2048 B; at most 30 per project (`pernix project context note` exit 15, `the project holds 30 notes`): merge or remove, never a log. `--machine` is a short label, at most 64 B, never the host name.
 - A note never holds a secret or private data (token, password, user name, home path, private repo name). A note never overrides a ruling.
 
 ## Role agents
@@ -164,7 +164,6 @@ Before you ask an expert or quote an expert answer, read `experts.md` beside thi
 - Never edit files under `.pernix/` by hand. Use `pernix` commands.
 - Never run git commands in `.pernix/`.
 - Never set, change or unset the claim variables.
-- Never approve, review or QA your own work.
 - Never start a Monitor or a background watch.
 - Never run `gh pr merge`: the daemon merges.
 - The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.

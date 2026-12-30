@@ -6,14 +6,14 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::support::Daemon;
 use common::support::world::{handle, human, ok, one_repo, seed_session};
-use common::{claim_env, env_ref, expect, pernix, world};
+use common::support::{Daemon, T0};
+use common::{claim_env, env_ref, expect, pernix, world, world_with};
 use pernix_model::wire::{
     Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
     Rendered, RepoSynced, Revoked, SessionToken, Staged, SystemStatus,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const A: &str = "a1"; // implementer
 const B: &str = "b2"; // reviewer
@@ -523,8 +523,14 @@ fn every_form_happy_path_and_rejection() {
         // spec_event.rs::third_reject_exits_escalated (rejection below still runs).
         // `pr grant-merge` needs CI green, which only `System` records (R2-12): its happy path
         // is system.rs::grant_merge_and_approve_after_recorded_green (CI green through fake-gh).
+        // `doc decide` needs an open decision, which this walk never makes: its happy path is
+        // doc_decide_exit_codes (its rejection is below).
+        // `item wait` needs a coordinator on an active item: its happy path is
+        // item_wait_exit_codes (its refusals are there too).
         if f.tag == Some(pernix_model::wire::CmdTag::Dag)
             || f.tag == Some(pernix_model::wire::CmdTag::GrantMerge)
+            || f.tag == Some(pernix_model::wire::CmdTag::DecideDoc)
+            || f.tag == Some(pernix_model::wire::CmdTag::Wait)
         {
             continue;
         }
@@ -582,6 +588,24 @@ fn every_form_happy_path_and_rejection() {
         "override",
         "--coord",
         "1",
+        "--reason",
+        "r",
+    ];
+    let o = pernix(&d, &fakes, &a, &[]);
+    assert_eq!(
+        o.status.code(),
+        Some(10),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(o.stdout.is_empty());
+    // The skipped `doc decide` form's rejection: an Abandoned item has no open decision.
+    let a = [
+        "doc",
+        "decide",
+        z.as_str(),
+        "design",
+        "--fits",
         "--reason",
         "r",
     ];
@@ -933,7 +957,7 @@ fn stalled_body_through_the_binary() {
                         buf.drain(..i + 4);
                         n += 1;
                         let reply = if n == 1 {
-                            let b = br#"{"app":"pernix","version":"0","protocol":16,"pid":1,"boot":"7","ui":"ok"}"#;
+                            let b = br#"{"app":"pernix","version":"0","protocol":17,"pid":1,"boot":"7","ui":"ok"}"#;
                             [format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n", b.len()).into_bytes(), b.to_vec()].concat()
                         } else {
                             [b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4096\r\n\r\n".to_vec(), vec![b'x'; 2048]].concat()
@@ -1788,4 +1812,288 @@ fn item_show_json_pushed_at() {
     let v = shown();
     assert_eq!(v["lastPushed"], sha(1), "{v}");
     assert!(v["pushedAt"].as_i64().is_some_and(|t| t > 0), "{v}");
+}
+
+/// R7.4, R7.5, C5: `doc decide` answers an open decision through the command route. Exit 2 for
+/// a wrong answer flag, exit 10 for the human, a blank reason and a second answer.
+#[test]
+fn doc_decide_exit_codes() {
+    let (d, fakes) = world("cli-decide", &[A]);
+    let mut w = walk(&d, &fakes);
+    let (a, e) = (Some(A), claim_env(A));
+    let e = env_ref(&e);
+    let x = w.create("spec", "Decide docs");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000b",
+            "--task",
+            "task_00000000000b",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let upload = |w: &mut Walk<'_>, doc: &str, text: &str| {
+        let f = w.file(&format!("{doc}-{}.md", text.len()), text.as_bytes());
+        w.ok(a, &["doc", "upload", &x, doc, &f]);
+        w.ok(a, &["doc", "submit", &x, doc]);
+    };
+    upload(&mut w, "requirements", "# R\n");
+    w.ok(None, &["doc", "approve", &x, "requirements"]);
+    upload(&mut w, "design", "# D\n");
+    w.ok(None, &["doc", "approve", &x, "design"]);
+    // New requirements: the approved design asks for one decision.
+    upload(&mut w, "requirements", "# R2\n");
+    let (show, list) = printed(&d, &fakes, &x);
+    let label = "Design may be outdated";
+    let line = format!(
+        "{label}: decide with `pernix doc decide {x} design --fits|--matters --reason <text>`"
+    );
+    assert!(show.lines().any(|l| l == line), "{show}");
+    assert!(list.contains(label), "{list}");
+    for standing in standings(&d, &fakes, &x) {
+        assert_eq!(standing["decisions"], json!(["design"]));
+    }
+
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &[
+            "doc",
+            "decide",
+            &x,
+            "design",
+            "--fits",
+            "--matters",
+            "--reason",
+            "r",
+        ],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--reason", "r"],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--fits", "--reason", " "],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--fits"],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["doc", "decide", &x, "design", "--fits", "--reason", "r"],
+        10,
+    );
+    w.ok(
+        a,
+        &[
+            "doc",
+            "decide",
+            &x,
+            "design",
+            "--fits",
+            "--reason",
+            "still fits",
+        ],
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["doc", "decide", &x, "design", "--fits", "--reason", "r"],
+        10,
+    );
+}
+
+/// quiet-items R5.1, R5.2: the coordinator records a wait while the item is active. Refusals
+/// name the rule and exit 10; a time that is not `YYYY-MM-DDTHH:MM:SSZ` is a usage error (2).
+/// The daemon's clock is `T0`, 2026-01-01T00:00:00Z (`TestClock`).
+#[test]
+fn item_wait_exit_codes() {
+    let (d, fakes) = world_with("cli-wait", &[A], |d| {
+        // The recorded output time is long after `T0`: the agent would work for ever.
+        let p = d.fixtures.join("terminal.list.json");
+        let text = std::fs::read_to_string(&p).expect("terminals");
+        let mut v: Value = serde_json::from_str(&text).expect("json");
+        for t in v["terminals"].as_array_mut().expect("rows") {
+            t["lastOutputAt"] = json!(T0);
+        }
+        std::fs::write(&p, v.to_string()).expect("terminals");
+    });
+    let mut w = walk(&d, &fakes);
+    let e = claim_env(A);
+    let e = env_ref(&e);
+    let x = w.create("spec", "Wait for a test");
+    let desc = w.file("desc.md", b"d");
+    w.ok(None, &["item", "edit", &x, "--description-file", &desc]);
+    w.ok(
+        None,
+        &[
+            "item", "edit", &x, "--agent", "claude", "--model", "opus-5.5",
+        ],
+    );
+    w.ok(None, &["item", "move", &x, "--to", "planned"]);
+    let ha = handle(A);
+    w.ok(
+        None,
+        &[
+            "item",
+            "start",
+            &x,
+            "--dispatch",
+            "ctx_00000000000c",
+            "--task",
+            "task_00000000000c",
+            "--worktree",
+            "/wt/a1",
+            "--handle",
+            &ha,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+        ],
+    );
+    let (soon, far, past) = (
+        "2026-01-01T01:00:00Z",
+        "2026-01-01T05:00:00Z",
+        "2025-12-31T23:00:00Z",
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "", "--until", soon],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "a\nb", "--until", soon],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "foreman", "--until", past],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "foreman", "--until", far],
+        10,
+    );
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "foreman", "--until", "15:00"],
+        2,
+    );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["item", "wait", &x, "--for", "foreman", "--until", soon],
+        10,
+    );
+    // The label of a wait needs a coordinator that stands still: 60 s without a sign of life.
+    d.clock.advance(120_000);
+    expect(
+        &d,
+        &fakes,
+        &e,
+        &["item", "wait", &x, "--for", "load test", "--until", soon],
+        0,
+    );
+    let json: Value =
+        serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "show", &x], 0))
+            .expect("json");
+    let history = json["history"].to_string();
+    assert!(history.contains("\"waits\""), "{json}");
+    assert!(history.contains("load test"), "{json}");
+    let board: Value =
+        serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0))
+            .expect("json");
+    assert!(board["entries"].to_string().contains(&x), "{board}");
+    for standing in standings(&d, &fakes, &x) {
+        let wait = json!({"until": T0 + 3_600_000, "what": "load test"});
+        assert_eq!(standing["wait"], wait);
+    }
+    let (show, list) = printed(&d, &fakes, &x);
+    // Windows reads no `TZ`: there only the form is checked, not the hour.
+    let label = if cfg!(windows) {
+        ": load test"
+    } else {
+        "Waits until 06:30: load test"
+    };
+    for text in [show, list] {
+        assert!(text.contains("Waits until "), "{text}");
+        assert!(text.contains(label), "{text}");
+        assert!(!text.contains(" UTC"), "{text}");
+    }
+}
+
+/// `item show <x>` and the line of `x` in `item list`, as text, 5.5 hours east of UTC.
+fn printed(d: &Daemon, fakes: &Path, x: &str) -> (String, String) {
+    let tz = [("TZ", "XXX-05:30")];
+    let list = expect(d, fakes, &tz, &["item", "list"], 0);
+    let line = list.lines().find(|l| l.starts_with(x)).expect("list line");
+    (
+        expect(d, fakes, &tz, &["item", "show", x], 0),
+        line.to_owned(),
+    )
+}
+
+/// The `standing` field of `x` in `--json item show` and `--json item list`.
+fn standings(d: &Daemon, fakes: &Path, x: &str) -> [Value; 2] {
+    let json = |args: &[&str]| -> Value {
+        serde_json::from_str(&expect(d, fakes, &[], args, 0)).expect("json")
+    };
+    let show = json(&["--json", "item", "show", x]);
+    let list = json(&["--json", "item", "list"]);
+    let entry = list["entries"]
+        .as_array()
+        .and_then(|es| es.iter().find(|e| e["id"] == x))
+        .expect("board entry");
+    [show["standing"].clone(), entry["standing"].clone()]
 }

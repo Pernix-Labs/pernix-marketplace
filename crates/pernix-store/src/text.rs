@@ -7,8 +7,9 @@ use pernix_model::Op;
 pub(crate) use pernix_model::line_text::{ActorText, TimeText, parse_actor, parse_time};
 use pernix_model::{
     Approver, AttachmentKind, CaseOutcome, Category, Ci, DocGate, DocKind, Effort, EndReason,
-    FailClass, Field, ItemId, ItemType, MediaType, Millis, Outcome, OverrideOf, PrVerdict,
-    Priority, QaPhase, RedCause, Size, Skips, Stage, Status, Until, Verdict, Via,
+    FailClass, Field, ItemId, ItemType, MediaType, Millis, NudgeTo, NudgeWhy, OpenStep, Outcome,
+    OverrideOf, PrVerdict, Priority, QaPhase, RedCause, Size, Skips, Stage, Status, Until, Verdict,
+    Via, WaitEnd,
 };
 
 /// GitHub's `YYYY-MM-DDTHH:MM:SSZ` (exactly 20 bytes), with `parse_time`'s range checks.
@@ -76,6 +77,62 @@ names!(Stage, stage_name, parse_stage, STAGE {
     [Stage::CodeReview] "code-review",
     [Stage::Qa] "qa",
     [Stage::Pr] "pr",
+});
+names!(NudgeTo, nudge_to_name, parse_nudge_to, NUDGE_TO {
+    [NudgeTo::Coordinator] "coordinator",
+    [NudgeTo::Foreman] "foreman",
+});
+names!(NudgeWhy, nudge_why_name, parse_nudge_why, NUDGE_WHY {
+    [NudgeWhy::Quiet] "quiet",
+    [NudgeWhy::AgentStopped] "agent-stopped",
+    [NudgeWhy::CannotWake] "cannot-wake",
+    [NudgeWhy::Late] "late",
+});
+names!(WaitEnd, wait_end_name, parse_wait_end, WAIT_END {
+    [WaitEnd::LaterTurn] "later-turn",
+    [WaitEnd::NewCoordinator] "new-coordinator",
+});
+names!(OpenStep, open_step_name, parse_open_step, OPEN_STEP {
+    [OpenStep::DecideDoc(DocKind::Requirements)] "decide-requirements",
+    [OpenStep::DecideDoc(DocKind::Design)] "decide-design",
+    [OpenStep::DecideDoc(DocKind::TestCases)] "decide-test-cases",
+    [OpenStep::DecideDoc(DocKind::Tasks)] "decide-tasks",
+    [OpenStep::WriteDoc(DocKind::Requirements)] "write-requirements",
+    [OpenStep::WriteDoc(DocKind::Design)] "write-design",
+    [OpenStep::WriteDoc(DocKind::TestCases)] "write-test-cases",
+    [OpenStep::WriteDoc(DocKind::Tasks)] "write-tasks",
+    [OpenStep::SubmitDoc(DocKind::Requirements)] "submit-requirements",
+    [OpenStep::SubmitDoc(DocKind::Design)] "submit-design",
+    [OpenStep::SubmitDoc(DocKind::TestCases)] "submit-test-cases",
+    [OpenStep::SubmitDoc(DocKind::Tasks)] "submit-tasks",
+    [OpenStep::ReworkDoc(DocKind::Requirements)] "rework-requirements",
+    [OpenStep::ReworkDoc(DocKind::Design)] "rework-design",
+    [OpenStep::ReworkDoc(DocKind::TestCases)] "rework-test-cases",
+    [OpenStep::ReworkDoc(DocKind::Tasks)] "rework-tasks",
+    [OpenStep::ApproveDoc(DocKind::Requirements)] "approve-requirements",
+    [OpenStep::ApproveDoc(DocKind::Design)] "approve-design",
+    [OpenStep::ApproveDoc(DocKind::TestCases)] "approve-test-cases",
+    [OpenStep::ApproveDoc(DocKind::Tasks)] "approve-tasks",
+    [OpenStep::StartWork] "start-work",
+    [OpenStep::Implement] "implement",
+    [OpenStep::StartReview] "start-review",
+    [OpenStep::FixReview] "fix-review",
+    [OpenStep::StartQa] "start-qa",
+    [OpenStep::FixCases] "fix-cases",
+    [OpenStep::FixConflict] "fix-conflict",
+    [OpenStep::FixCi] "fix-ci",
+    [OpenStep::RequestMerge] "request-merge",
+    [OpenStep::WriteReport] "write-report",
+    [OpenStep::Verdict] "verdict",
+    [OpenStep::DagCap] "dag-cap",
+    [OpenStep::QaEnv] "qa-env",
+    [OpenStep::AcceptReport] "accept-report",
+    [OpenStep::StartAgent] "start-agent",
+    [OpenStep::Answer] "answer",
+    [OpenStep::Close] "close",
+    [OpenStep::RoundCap(Stage::CodeReview)] "round-cap-code-review",
+    [OpenStep::RoundCap(Stage::Qa)] "round-cap-qa",
+    [OpenStep::RoundCap(Stage::Pr)] "round-cap-pr",
 });
 names!(Priority, priority_name, parse_priority, PRIORITY {
     [Priority::Low] "low",
@@ -291,7 +348,7 @@ pub(crate) fn parse_attachment_kind(s: &str) -> Option<AttachmentKind> {
 
 /// Every `op` name, in `Op` declaration order; the serde tags in `lines` are checked against it.
 #[cfg(test)]
-pub(crate) const OP_NAMES: [&str; 63] = [
+pub(crate) const OP_NAMES: [&str; 68] = [
     "created",
     "status",
     "outcome",
@@ -355,6 +412,11 @@ pub(crate) const OP_NAMES: [&str; 63] = [
     "size",
     "category",
     "pr-closed",
+    "doc-outdated",
+    "doc-decided",
+    "nudge",
+    "waits",
+    "wait-ended",
 ];
 
 /// Kebab name of an `Op` variant; exhaustive, so a new P2 variant fails to compile here.
@@ -424,6 +486,11 @@ pub(crate) const fn op_name(op: &Op) -> &'static str {
         Op::Size { .. } => 60,
         Op::Category { .. } => 61,
         Op::PrClosed(_) => 62,
+        Op::DocOutdated { .. } => 63,
+        Op::DocDecided { .. } => 64,
+        Op::Nudge(_) => 65,
+        Op::Waits { .. } => 66,
+        Op::WaitEnded { .. } => 67,
         // Never in `history.jsonl` (the writer refuses them): their names are not in `OP_NAMES`.
         Op::ExpertAssigned { .. } => return "expert-assigned",
         Op::ExpertChanged { .. } => return "expert-changed",
@@ -546,6 +613,10 @@ mod tests {
             PRIORITY priority_name parse_priority,
             SIZE size_name parse_size,
             CATEGORY category_name parse_category,
+            NUDGE_TO nudge_to_name parse_nudge_to,
+            NUDGE_WHY nudge_why_name parse_nudge_why,
+            WAIT_END wait_end_name parse_wait_end,
+            OPEN_STEP open_step_name parse_open_step,
         );
         assert_eq!(STATUS.len(), Status::ALL.len());
         assert_eq!(Field::ALL.map(field_name), FIELD);

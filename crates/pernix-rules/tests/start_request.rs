@@ -111,6 +111,7 @@ fn request_refusals() {
         last_pushed: None,
         pause: None,
         worktree_fate: None,
+        machine: None,
     });
     assert_eq!(request(&mut open, "k1", &H), Err(RuleError::AssignmentOpen));
 

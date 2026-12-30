@@ -579,8 +579,10 @@ fn spike_review_flag() {
         (flag.reason, flag.raised_at),
         (FlagReason::SpikeReview, NOW)
     );
+    // Accepted: closing it is the foreman's step (quiet-items R6.4).
     try_apply(&mut i, accept(None), &H).unwrap();
-    assert_eq!(f(&i), None);
+    let flag = f(&i).unwrap();
+    assert_eq!((flag.reason, flag.raised_at), (FlagReason::Close, NOW));
 }
 
 /// Fingerprint tags 49-51 and `CreateItem.needs_qa` (absent keeps the old fingerprint).
