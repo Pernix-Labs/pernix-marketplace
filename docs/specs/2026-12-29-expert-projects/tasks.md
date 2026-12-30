@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T12:46:05Z
+updatedAt: 2026-12-30T13:41:22Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -333,7 +333,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: existing `add --global` tests change to the refusal. Tests that need a global expert add it over the web listener.
   - Gate: Rust gate, `pernix-engine` (`--lib`), `pernix-cli` (`--lib --test expert`), `pernix-daemon` (`--test project --test item_experts`). `node scripts/build.mjs --check`.
 
-- [ ] 20 Computer of a local expert in the item record (waits for th_938354be7d)
+- [x] 20 Computer of a local expert in the item record (waits for th_938354be7d)
   - Deps: 19
   - Files: crates/pernix-model/src/expert_assign.rs, crates/pernix-engine/src/item_experts.rs, crates/pernix-daemon/tests/item_experts.rs, crates/pernix-cli/src/expert_assign.rs, crates/pernix-cli/tests/expert.rs, docs/architecture/experts.md
   - Agent: claude:claude-haiku-5-5:high
