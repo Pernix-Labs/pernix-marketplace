@@ -119,6 +119,8 @@ After each repair and each expert save, `sync_experts` brings every live copy to
 - `remove`: `expert` and `project`. Absent `project` means everywhere this computer knows the expert.
 - Unknown fields are refused, and a project named twice is refused.
 
+A client sends only the fields the person changed, with the agent as one unit when agent, model or effort change, and pernixd fills every field it does not name from the newest text (R12.2): this holds for the web form and for `edit` in the CLI alike.
+
 Checks run before any write: rights, fields, the name in each project concerned, writability of each project added, removed or switched, a valid name of this computer for each git off, the last project, and a git choice for a project the expert is not in. A refusal lists every project concerned. A removal, a git off or an add with git off of an expert this computer does not see in git needs every repo of a listed project readable, with or without an edit, because a closed repo may hold a newer `on` line; else `not-writable` names that repo's reason (R5.1). A whole removal (`rm --all-projects`) is not refused for an unreadable repo while another repo of the project takes writes: its result says the reason instead (see Texts). With no such repo it is refused as `not-writable` (R5.2).
 
 Writes, in order:

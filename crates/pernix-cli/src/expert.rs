@@ -1982,6 +1982,13 @@ fn edit(
         }
         (None, false) => return Err(project::internal(err)),
     };
+    // A name may find a copy that is behind: the agent unit comes from the newest text (R12.2).
+    let cur = match cur {
+        Some(c) if !id_form && w.agent.is_none() && (w.model.is_some() || w.effort.is_some()) => {
+            Some(find_by_id(d, &c.id.to_string(), err)?.unwrap_or(c))
+        }
+        other => other,
+    };
     // An id of an expert only global here is taken for all projects, as its name would be.
     let global_only = cur.as_ref().is_some_and(|c| c.global_only);
     let global_path = w.global || (id_form && global_only);

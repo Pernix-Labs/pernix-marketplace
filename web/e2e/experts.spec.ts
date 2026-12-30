@@ -195,11 +195,61 @@ test("edit opens in Name with no prompt box, and saves a rename and model", asyn
     kind: "edit-expert",
     expert: settingsExperts()[0].id,
     name: "PostgreSQL Expert",
-    description: "Ask it about indexes and query plans",
-    instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
     agent: { agent: "claude", model: "sonnet", effort: null },
   });
   await expect(row(page, "PostgreSQL Expert")).toContainText("Sonnet");
+});
+
+test("an edit that changes only the description sends only the description", async ({
+  fake,
+  page,
+}) => {
+  seed(fake);
+  await open(page, fake);
+  await row(page, "PostgreSQL DBA").getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = dialogNamed(page, "Edit expert");
+  await dialog.getByLabel("Ask it about").fill("Ask it about index design");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent(fake)).toEqual([
+    {
+      kind: "edit-expert",
+      expert: settingsExperts()[0].id,
+      description: "Ask it about index design",
+    },
+  ]);
+});
+
+test("a list read again while the form is open does not make its fields changed", async ({
+  fake,
+  page,
+}) => {
+  seed(fake);
+  await open(page, fake);
+  await row(page, "PostgreSQL DBA").getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = dialogNamed(page, "Edit expert");
+  await dialog.getByLabel("Ask it about").fill("Ask it about index design");
+  const [expert] = settingsExperts();
+  fake.setProject(projectRow.name, projectView({ experts: [{ ...expert, model: "sonnet" }] }));
+  fake.resync();
+  await expect(row(page, "PostgreSQL DBA")).toContainText("Sonnet");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent(fake)).toEqual([
+    { kind: "edit-expert", expert: expert.id, description: "Ask it about index design" },
+  ]);
+});
+
+test("Save with nothing changed sends nothing and closes the form", async ({ fake, page }) => {
+  seed(fake);
+  await open(page, fake);
+  await row(page, "PostgreSQL DBA").getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = dialogNamed(page, "Edit expert");
+  await dialog.getByLabel("Name", { exact: true }).fill("PostgreSQL DBA!");
+  await dialog.getByLabel("Name", { exact: true }).fill("PostgreSQL DBA");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent(fake)).toEqual([]);
 });
 
 test.describe("refused by the server", () => {

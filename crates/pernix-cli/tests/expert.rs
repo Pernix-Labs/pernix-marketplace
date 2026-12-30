@@ -4306,3 +4306,126 @@ fn partial_edit_by_name_repeats_with_the_id_and_finishes() {
     ];
     expect(&d, &fakes, &env, &again, 0);
 }
+
+/// R12.2: `edit` by name with only `--effort` takes the agent unit from the newest text of the
+/// expert, not from the copy of the project named, which is behind (its rename was refused there).
+#[cfg(unix)]
+#[test]
+fn edit_by_name_of_a_copy_that_is_behind_keeps_the_newest_model() {
+    let beta = common::SECOND_PROJECT;
+    let (mut d, fakes, _m) = two_world("edit-name-behind");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let bon = format!("{beta}=on");
+    let kon = format!("{KEY}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Rita",
+            "--about",
+            "r",
+            "--persona",
+            "r",
+            "--project",
+            beta,
+            "--git",
+            &bon,
+        ],
+        0,
+    );
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+            "--add-project",
+            beta,
+            "--git",
+            &kon,
+            "--agent",
+            "claude",
+            "--model",
+            "opus-5.5",
+            "--effort",
+            "medium",
+        ],
+        0,
+    );
+    let id = id_in_key(&d, &fakes, &env, "Dana");
+    let second = d.scratch.root.join("second");
+    let away = d.scratch.root.join("second-away");
+    d.stop();
+    std::fs::rename(&second, &away).expect("away");
+    d.start();
+    served(&d, &fakes);
+    pernix(
+        &d,
+        &fakes,
+        &[
+            "expert",
+            "edit",
+            &id,
+            "--name",
+            "Rita",
+            "--model",
+            "sonnet-5.5",
+            "--effort",
+            "low",
+        ],
+        &env,
+    );
+    d.stop();
+    std::fs::rename(&away, &second).expect("back");
+    d.start();
+    served(&d, &fakes);
+    until("all readable", || {
+        let o = pernix(&d, &fakes, &["--json", "expert", "list", "--all"], &env);
+        serde_json::from_slice::<Value>(&o.stdout).is_ok_and(|v| v["unreadable"] == json!([]))
+    });
+    pernix(
+        &d,
+        &fakes,
+        &[
+            "expert",
+            "edit",
+            "Dana",
+            "--effort",
+            "high",
+            "--project",
+            beta,
+        ],
+        &env,
+    );
+    let v: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--all"],
+        0,
+    ))
+    .expect("json");
+    let e = v["experts"]
+        .as_array()
+        .expect("experts")
+        .iter()
+        .find(|e| e["id"] == id.as_str())
+        .expect("Dana");
+    assert_eq!(
+        (&e["model"], &e["effort"]),
+        (&json!("sonnet-5.5"), &json!("high")),
+        "{e}"
+    );
+}

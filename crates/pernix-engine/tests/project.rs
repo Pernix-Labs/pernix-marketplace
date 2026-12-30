@@ -5404,3 +5404,116 @@ fn whole_removal_of_a_local_copy_names_the_unread_repo() {
     assert_eq!(row("alpha").reason, None);
     assert!(removed.complete);
 }
+
+/// One round of sync of repo `ix` both ways: each computer commits, pushes and fetches it.
+fn sync_repo(env: &Env, a: &mut Core, b: &mut Core, ix: u16) {
+    env.tick();
+    let now = env.clock.now();
+    a.commit_due(now, true);
+    b.commit_due(now, true);
+    if let Some((job, key)) = a.push_job(ix) {
+        a.fold_push(&key, job.run(), now);
+    }
+    if let Some((job, key)) = b.fetch_job(ix) {
+        b.fold_fetch(&key, job.run(), now);
+    }
+    if let Some((job, key)) = b.push_job(ix) {
+        b.fold_push(&key, job.run(), now);
+    }
+    if let Some((job, key)) = a.fetch_job(ix) {
+        a.fold_fetch(&key, job.run(), now);
+    }
+}
+
+/// Two computers, no repo closed. B has gamma, where its copy of X is local and behind: its
+/// rename to Rita is refused there by B's own Rita. The form of gamma then edits only the
+/// description, so the clean text stays everywhere and nothing private reaches beta's repo.
+/// Sending all fields broke this: the copy's old name and private text went to every copy.
+#[test]
+fn two_computers_edit_of_a_copy_behind_keeps_the_clean_text() {
+    let env = Env::new();
+    let (ra, rb) = (env.s.bare("ra.git"), env.s.bare("rb.git"));
+    let (ma, mb) = (env.s.repo("a-ra"), env.s.repo("a-rb"));
+    for (m, bare) in [(&ma, &ra), (&mb, &rb)] {
+        env.s
+            .ok(m, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        env.s.ok(m, &["push", "-q", "origin", "main"]);
+    }
+    let (ba, bb) = (env.s.clone(&ra, "b-ra"), env.s.clone(&rb, "b-rb"));
+    let bg = env.s.repo("b-rg");
+    let mut a = env.core(&[("ra", &ma), ("rb", &mb)], "data-a", "alice");
+    let mut b = env.core(&[("ra", &ba), ("rb", &bb), ("rg", &bg)], "data-b", "alice");
+    for c in [&mut a, &mut b] {
+        assert!(c.set_push("ra", true).unwrap());
+        assert!(c.set_push("rb", true).unwrap());
+    }
+    a.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    b.observe_projects(&snap(&[
+        ("alpha", &["ra"]),
+        ("beta", &["rb"]),
+        ("gamma", &["rg"]),
+    ]));
+    save(
+        &mut b,
+        "k-r",
+        &change(None, Some("Rita"), Some("r"), vec![put("gamma", true)]),
+    )
+    .unwrap();
+    let x = save(
+        &mut b,
+        "k-a",
+        &change(
+            None,
+            Some("DBA"),
+            Some("TOKprivate"),
+            vec![put("alpha", true), put("gamma", false)],
+        ),
+    )
+    .unwrap()
+    .expert;
+    for ix in [0, 1] {
+        sync_repo(&env, &mut a, &mut b, ix);
+    }
+    save(
+        &mut a,
+        "k-b",
+        &change(
+            Some(x),
+            Some("Rita"),
+            Some("TOKclean"),
+            vec![put("beta", true)],
+        ),
+    )
+    .unwrap();
+    for ix in [0, 1] {
+        sync_repo(&env, &mut a, &mut b, ix);
+        sync_repo(&env, &mut a, &mut b, ix);
+    }
+    let edit = ProjectCommand::EditExpert {
+        expert: x,
+        name: None,
+        description: Some("fixed typo".into()),
+        instructions: None,
+        agent: None,
+        reason: None,
+    };
+    write(&mut b, "gamma", "k-w", edit, &Actor::Human, Channel::Ui).unwrap();
+    for ix in [0, 1] {
+        sync_repo(&env, &mut a, &mut b, ix);
+        sync_repo(&env, &mut a, &mut b, ix);
+    }
+    for c in [&mut a, &mut b] {
+        let mut out = Vec::new();
+        c.experts_all(true, &mut out);
+        let row = row_of(&serde_json::from_slice(&out).unwrap(), x);
+        assert_eq!(row["name"], "Rita", "{row}");
+        assert_eq!(row["instructions"], "TOKclean", "{row}");
+        assert_eq!(row["description"], "fixed typo", "{row}");
+    }
+    assert!(
+        !env.s
+            .ok(&rb, &["log", "--all", "-p"])
+            .contains("TOKprivate"),
+        "the private text is in the repo of beta"
+    );
+}
