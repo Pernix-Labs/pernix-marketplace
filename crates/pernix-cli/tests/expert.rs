@@ -2920,3 +2920,120 @@ fn partial_add_over_the_daemon_finishes_with_the_same_key() {
     let id_beta = dana_id(&["--json", "expert", "list", "--project", beta]);
     assert_eq!(id_kept, id_beta);
 }
+
+/// D10: `show` of an id no expert has is the unknown-expert line and exit 16, with a project or
+/// with none. An expert whose name has the form of an id is still found by its name.
+#[test]
+fn show_of_an_unknown_id_says_so_with_or_without_a_project() {
+    let (d, fakes) = world("expert-show-unknown-id");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let name = "pe_0123456789";
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            name,
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+        ],
+        0,
+    );
+    let missing = "pe_fedcba9876";
+    let want = format!("No expert with id {missing} on this computer.\n");
+    assert_eq!(
+        refused(&d, &fakes, &env, &["expert", "show", missing], 16),
+        want
+    );
+    assert_eq!(
+        refused(&d, &fakes, &env, &ex(&["expert", "show", missing]), 16),
+        want
+    );
+    let by_name = expect(&d, &fakes, &env, &ex(&["expert", "show", name]), 0);
+    assert!(by_name.starts_with(name), "{by_name}");
+}
+
+/// D10, R7.5 over the daemon: an edit that the repo of beta refuses leaves beta's copy behind.
+/// `list --all` and `show` name that copy with "gets the last change later" and the daemon's
+/// reason.
+#[cfg(unix)]
+#[test]
+fn a_copy_left_behind_names_its_reason_over_the_daemon() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _orca, _main) = common::start_world_two("expert-behind", |d, _| {
+        let mut p = fixture("project.list.json");
+        p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+        p["projects"][1]["displayName"] = json!(beta);
+        p["projects"][1]["sourceRepoIds"] = json!([common::SECOND_REPO]);
+        std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    });
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    until("beta served", || {
+        pernix(&d, &fakes, &["project", "show", "--project", beta], &[])
+            .status
+            .code()
+            == Some(0)
+    });
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git = format!("{KEY}=on");
+    let git_beta = format!("{beta}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+            "--add-project",
+            beta,
+            "--git",
+            &git,
+            "--git",
+            &git_beta,
+        ],
+        0,
+    );
+    let second = d.scratch.root.join("second");
+    deny_experts(&second, true);
+    let o = pernix(
+        &d,
+        &fakes,
+        &ex(&["expert", "edit", "Dana", "--about", "changed"]),
+        &env,
+    );
+    deny_experts(&second, false);
+    assert_eq!(
+        o.status.code(),
+        Some(54),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+
+    // The daemon names no repo for this write, so its whole sentence is the reason.
+    let behind = format!(
+        "{beta}: in git, gets the last change later: the repo could not be written. Pernix's log has the details"
+    );
+    let all = expect(&d, &fakes, &env, &["expert", "list", "--all"], 0);
+    assert!(all.contains(&format!("\n    {behind}\n")), "{all}");
+    let shown = expect(&d, &fakes, &env, &ex(&["expert", "show", "Dana"]), 0);
+    assert!(
+        shown.contains(&format!("\n  {behind}, changed by ")),
+        "{shown}"
+    );
+}

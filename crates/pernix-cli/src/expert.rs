@@ -305,6 +305,14 @@ fn show(
         if let Some(x) = all.experts.iter().find(|x| x.expert.id == id) {
             return show_by_id(x, &read_states(d), global, out);
         }
+        // No expert has this id; an expert named like an id is still found by its name below.
+        if !all
+            .experts
+            .iter()
+            .any(|x| pernix_model::same_name(x.expert.name, &n.name))
+        {
+            return Err(no_id(&n.name, err));
+        }
     }
     let read = source_of(n.item, scope, err)?;
     let v = lookup_value(d, &read.query(), err)?;
@@ -376,6 +384,12 @@ fn show(
             )
         }
     }
+}
+
+/// No expert on this computer has the id `text` (D10): the unknown-expert line and exit 16.
+fn no_id(text: &str, err: &mut dyn Write) -> u8 {
+    let _ = writeln!(err, "No expert with id {text} on this computer.");
+    exit::code(ErrorKind::NotFound)
 }
 
 /// `show` of an expert named by its id (expert-projects D10): its projects, from any place.
@@ -615,12 +629,10 @@ fn list_all(
     if !all.unreadable.is_empty() {
         s.push_str("Can't read the experts of:\n");
         for u in &all.unreadable {
-            let _ = writeln!(
-                s,
-                "  {}: {}",
-                plain(u.project.as_str()),
-                reason_text(&u.reason)
-            );
+            let mut line = String::new();
+            let head = format!("  {}", plain(u.project.as_str()));
+            push_reason(&mut line, &head, reason_text(&u.reason));
+            let _ = writeln!(s, "{line}");
         }
     }
     write_out(out, &s)
@@ -711,7 +723,7 @@ fn copy_line(c: &CopyView<'_>, by: bool) -> String {
     if !c.here {
         s.push_str(", the project is not here now");
     } else {
-        let why = c.reason.as_ref().map(reason_text);
+        let why = c.reason.as_ref().and_then(reason_text);
         match c.state {
             CopyState::InStep => {}
             CopyState::Later => push_reason(&mut s, ", gets the last change later", why),
@@ -1271,19 +1283,26 @@ fn add_targets(
     Ok((targets, unkeyed))
 }
 
-/// The text of a reason code, with its repo; `repo-closed` and the other texts the daemon gives
-/// with their details keep them.
-fn reason_text(r: &ReasonView) -> String {
-    let repo = r.repo.as_deref().unwrap_or("");
+/// The text of a reason code (D6), with its repo. A code whose sentence names the repo keeps the
+/// daemon's whole sentence when the daemon names no repo. `None` when there is no text at all.
+fn reason_text(r: &ReasonView) -> Option<String> {
+    let named = |f: fn(&str) -> String| match r.repo.as_deref() {
+        Some(repo) => f(repo),
+        None => r.text.to_string(),
+    };
     let text = match r.code {
         ExpertReason::ProjectNotHere => "the project is not on this computer".to_owned(),
         ExpertReason::NoRepo => "the project has no repo that Pernix can use here".to_owned(),
-        ExpertReason::RepoOpening => format!("repo {repo} is still opening. Try again in a moment"),
-        ExpertReason::RepoClosed => r.text.to_string(),
-        ExpertReason::RepoReadOnly => {
-            format!("repo {repo} was written by a newer Pernix. Update Pernix on this computer")
+        ExpertReason::RepoOpening => {
+            named(|repo| format!("repo {repo} is still opening. Try again in a moment"))
         }
-        ExpertReason::DataUnreadable => format!("the project data in repo {repo} can't be read"),
+        ExpertReason::RepoClosed => r.text.to_string(),
+        ExpertReason::RepoReadOnly => named(|repo| {
+            format!("repo {repo} was written by a newer Pernix. Update Pernix on this computer")
+        }),
+        ExpertReason::DataUnreadable => {
+            named(|repo| format!("the project data in repo {repo} can't be read"))
+        }
         ExpertReason::NamesUnreadable => {
             "the names of the other experts in the project can't be read now".to_owned()
         }
@@ -1293,14 +1312,15 @@ fn reason_text(r: &ReasonView) -> String {
         }
         ExpertReason::PlaceFirst => r.text.to_string(),
         ExpertReason::WriteFailed => {
-            format!("repo {repo} could not be written. Pernix's log has the details")
+            named(|repo| format!("repo {repo} could not be written. Pernix's log has the details"))
         }
         ExpertReason::RepoListIncomplete => {
             "Orca's list of repos is incomplete. Pernix waits for the full list".to_owned()
         }
         ExpertReason::ComputerNameMissing => r.text.to_string(),
     };
-    plain(&text)
+    let text = plain(&text);
+    (!text.is_empty()).then_some(text)
 }
 
 /// Control characters of a daemon text or name, as `line::clean` leaves them.
@@ -1322,7 +1342,7 @@ fn names(v: &[&str]) -> String {
 /// One project's result line (D10). A reason that is absent is left out, never printed empty.
 fn result_line(p: &ProjectSaved) -> String {
     let name = plain(p.project.as_str());
-    let reason = p.reason.as_ref().map(reason_text);
+    let reason = p.reason.as_ref().and_then(reason_text);
     let done = match p.did {
         Did::Edited => "saved",
         Did::Added => "added",
@@ -1405,7 +1425,7 @@ fn refused_save(
     key: &str,
     err: &mut dyn Write,
 ) -> u8 {
-    let reason = |p: &ProjectRefusal| p.reason.as_ref().map(reason_text).unwrap_or_default();
+    let reason = |p: &ProjectRefusal| p.reason.as_ref().and_then(reason_text);
     let projects: Vec<String> = r
         .projects
         .iter()
@@ -1423,12 +1443,10 @@ fn refused_save(
         }
         ExpertSaveCode::NotWritable => {
             for p in &r.projects {
-                let _ = writeln!(
-                    err,
-                    "{} can't be changed now: {}. Nothing was saved.",
-                    plain(p.project.as_str()),
-                    reason(p)
-                );
+                let mut line = String::new();
+                let head = format!("{} can't be changed now", plain(p.project.as_str()));
+                push_reason(&mut line, &head, reason(p));
+                let _ = writeln!(err, "{line}. Nothing was saved.");
             }
         }
         ExpertSaveCode::NoProject => match s.new {
@@ -1447,11 +1465,11 @@ fn refused_save(
             let _ = writeln!(err, "{NOTHING_SAVED}");
             for p in &r.projects {
                 let (name, why) = (plain(p.project.as_str()), reason(p));
-                match why.is_empty() {
-                    true => {
+                match why {
+                    None => {
                         let _ = writeln!(err, "{name}: not saved.");
                     }
-                    false => {
+                    Some(why) => {
                         let _ = writeln!(err, "{name}: {why}");
                     }
                 }
@@ -1761,10 +1779,7 @@ fn cur_by_id(d: &Daemon, text: &str, err: &mut dyn Write) -> Result<Cur, u8> {
         .experts
         .iter()
         .find(|x| x.expert.id == id)
-        .ok_or_else(|| {
-            let _ = writeln!(err, "No expert with id {text} on this computer.");
-            exit::code(ErrorKind::NotFound)
-        })?;
+        .ok_or_else(|| no_id(text, err))?;
     Ok(Cur {
         id,
         name: x.expert.name.to_owned(),
@@ -2764,6 +2779,56 @@ mod tests {
                 "{code:?}: {got:?}"
             );
         }
+        // With a repo the sentence names it (D6); with none, the daemon's whole sentence is shown.
+        let named = [
+            (
+                ExpertReason::RepoOpening,
+                "repo ra is still opening. Try again in a moment",
+            ),
+            (
+                ExpertReason::RepoReadOnly,
+                "repo ra was written by a newer Pernix. Update Pernix on this computer",
+            ),
+            (
+                ExpertReason::DataUnreadable,
+                "the project data in repo ra can't be read",
+            ),
+            (
+                ExpertReason::WriteFailed,
+                "repo ra could not be written. Pernix's log has the details",
+            ),
+        ];
+        let line = |code, repo, text| {
+            let c = copy(
+                "alpha",
+                true,
+                true,
+                CopyState::Later,
+                why(code, repo, text),
+                false,
+            );
+            project_lines(&everywhere(vec![c], vec![]), false).remove(0)
+        };
+        let prefix = "alpha: in git, gets the last change later";
+        for (code, sentence) in named {
+            assert_eq!(
+                line(code, Some("ra"), "daemon text"),
+                format!("{prefix}: {sentence}"),
+                "{code:?}"
+            );
+            let no_repo = "the daemon's whole sentence";
+            assert_eq!(
+                line(code, None, no_repo),
+                format!("{prefix}: {no_repo}"),
+                "{code:?}"
+            );
+        }
+        // A reason with no text leaves no colon behind.
+        assert_eq!(
+            line(ExpertReason::WriteFailed, None, ""),
+            prefix,
+            "empty text"
+        );
     }
 }
 
@@ -3080,7 +3145,7 @@ mod save_tests {
                 repo: Some("r1".into()),
                 text: "daemon text".into(),
             };
-            assert!(!reason_text(&r).is_empty(), "{code:?}");
+            assert!(reason_text(&r).is_some(), "{code:?}");
         }
         let opening = ReasonView {
             code: ExpertReason::RepoOpening,
@@ -3088,8 +3153,8 @@ mod save_tests {
             text: "".into(),
         };
         assert_eq!(
-            reason_text(&opening),
-            "repo r1 is still opening. Try again in a moment"
+            reason_text(&opening).as_deref(),
+            Some("repo r1 is still opening. Try again in a moment")
         );
     }
 
