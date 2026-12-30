@@ -850,7 +850,7 @@ const ALL_PATH: &str = "/api/experts/all";
 
 /// Help of `--add-project`, `--git`, `--rm-project` and `--all-projects`, and of `rm`: the texts
 /// their results print (R2.9, R3.3, R3.6, R3.7, R4.5, R10.7).
-pub(crate) const ADD_PROJECT_HELP: &str = "A project the expert joins (repeatable). With --global, projects you did not choose can no longer use this expert.";
+pub(crate) const ADD_PROJECT_HELP: &str = "A project the expert joins (repeatable). The expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>. With --global, projects you did not choose can no longer use this expert.";
 pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
 pub(crate) const REMOVE_PROJECT_HELP: &str = "A project the expert leaves (repeatable). The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
 pub(crate) const REMOVE_HELP: &str = "Remove an expert from the project, or from every project with --all-projects. The expert is removed from <project>. Its saved text stays in the repo and in its git history. A project that is not on this computer keeps its copy.";
@@ -1176,7 +1176,15 @@ fn refused_save(
         ExpertSaveCode::NothingSaved => {
             let _ = writeln!(err, "{NOTHING_SAVED}");
             for p in &r.projects {
-                let _ = writeln!(err, "{}: {}", plain(p.project.as_str()), reason(p));
+                let (name, why) = (plain(p.project.as_str()), reason(p));
+                match why.is_empty() {
+                    true => {
+                        let _ = writeln!(err, "{name}: not saved.");
+                    }
+                    false => {
+                        let _ = writeln!(err, "{name}: {why}");
+                    }
+                }
             }
             let _ = writeln!(err, "Run the same command again with --key {key}.");
         }
@@ -1227,7 +1235,7 @@ fn post_save(
     print_saved(&saved, &answer, s, &k, global.json, out, err)
 }
 
-/// Prints a save's answer (D10): the results, then the texts. `--json` prints the body only.
+/// Prints a save's answer (D10): the results, then the texts. `--json` prints the body alone on stdout.
 /// The exit is 0 when complete, 54 when only some projects took the save.
 fn print_saved(
     saved: &ExpertSaved,
@@ -1254,12 +1262,12 @@ fn print_saved(
         for n in notes(saved, s) {
             line(out, &n)?;
         }
-        if !saved.complete {
-            line(
-                err,
-                &format!("Run the same command again with --key {key}."),
-            )?;
-        }
+    }
+    if !saved.complete {
+        line(
+            err,
+            &format!("Run the same command again with --key {key}."),
+        )?;
     }
     match saved.complete {
         true => Ok(()),
@@ -2342,7 +2350,7 @@ mod save_tests {
         assert!(!n[0].contains("names it"));
     }
 
-    /// A partial save: head on stderr, one line per project, the key, exit 54; `--json` gives the body only.
+    /// A partial save: head on stderr, one line per project, the key, exit 54; `--json` keeps stdout to the body.
     #[test]
     fn partial_save_exits_54_with_head_and_key() {
         let saved = answer(
@@ -2385,7 +2393,13 @@ mod save_tests {
             ),
             Err(54)
         );
-        assert_eq!((out, err), (b"{}\n".to_vec(), Vec::new()));
+        assert_eq!(
+            (out, err),
+            (
+                b"{}\n".to_vec(),
+                b"Run the same command again with --key k1.\n".to_vec()
+            )
+        );
     }
 
     /// A complete save prints no head and exits 0.
@@ -2490,6 +2504,10 @@ mod save_tests {
                 &s
             ),
             ("Nothing was saved.\nalpha: the project is not on this computer\nRun the same command again with --key k1.\n".into(), 18)
+        );
+        assert_eq!(
+            refused_text(&refusal(ExpertSaveCode::NothingSaved, vec![alpha(None)]), &s),
+            ("Nothing was saved.\nalpha: not saved.\nRun the same command again with --key k1.\n".into(), 18)
         );
         assert_eq!(
             refused_text(&refusal(ExpertSaveCode::NoNewGlobal, vec![]), &s),
@@ -2934,6 +2952,9 @@ mod body_tests {
         }
         assert!(REMOVE_PROJECT_HELP.contains(removed));
         assert!(REMOVE_HELP.contains(removed));
+        // R2.9, the whole text, in the help of `--add-project`.
+        assert!(ADD_PROJECT_HELP.contains(LOCAL_FIRST));
+        assert!(ADD_PROJECT_HELP.contains(item_use));
     }
 
     /// `print_saved`, an answer saved with `edit_saved: false`: the other first line (D10).
