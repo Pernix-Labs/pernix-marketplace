@@ -24,7 +24,7 @@ use pernix_model::text::{
 use pernix_model::wire::{BoardQuery, EventIdent, WatchAck};
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
-    ItemType, Millis, StartArgs, StartAssignee, Status,
+    ItemType, Millis, MoveArgs, StartArgs, StartAssignee, Status,
 };
 use pernix_orca::bell::Outcome;
 use pernix_orca::{Agent, OrcaState, Path as ReadPath, Run, Sections, Snapshot, Terminal, Worker};
@@ -612,4 +612,64 @@ fn a_wait_for_the_foreman_ends_by_time() {
     assert_eq!(standing(&mut c, id)["quietSince"], end);
     wait(&mut c, "w2", end + 5 * MIN);
     assert_eq!((owed(&c, a), owed(&c, f)), (0, 1), "coordinator, foreman");
+}
+
+/// R4.1, R4.3: the coordinator's terminal goes and his record ends. Only the bell lane runs: red
+/// after 5 minutes, and nobody gets a line.
+#[test]
+fn an_item_without_an_agent_is_red_after_5_minutes() {
+    let rig = Rig::new();
+    let (mut c, id, a, f) = stopped(&rig, "claude");
+    let mut gone = shows(row(A, None), vec![], vec![]);
+    let mut snap = (*gone.snap).clone();
+    snap.terminals.rows = Arc::from(vec![row(W, None), row(F, None)]);
+    gone.terms = Arc::new(TermIndex::build(
+        &snap.terminals.rows,
+        &snap.runs.rows,
+        &snap.workers.rows,
+    ));
+    gone.snap = Arc::new(snap);
+    orca(&mut c, &gone);
+    let end = item(&mut c, id)["assignments"][0]["end"].clone();
+    assert!(end.is_object(), "{end}");
+
+    rig.run(&mut c, STOP + 5 * MIN - SEC);
+    assert_eq!(standing(&mut c, id), Value::Null, "before 5 minutes");
+    assert_eq!(flag(&c, id, "attention"), Value::Null);
+    let before = (owed(&c, a), owed(&c, f));
+    rig.run(&mut c, STOP + 5 * MIN + TICK);
+    let red = standing(&mut c, id)["red"].clone();
+    assert_eq!(
+        (&red["reason"], &red["raisedAt"]),
+        (&"no-agent".into(), &STOP.into())
+    );
+    assert_eq!(flag(&c, id, "attention"), red);
+    rig.run(&mut c, STOP + 60 * MIN);
+    assert_eq!(nudges(&mut c, id), [""; 0]);
+    assert_eq!((owed(&c, a), owed(&c, f)), before, "coordinator, foreman");
+}
+
+/// An item that leaves the active statuses while its timer runs takes the timer along: the bell
+/// lane has nothing of the quiet rule to wake for, and no line comes later.
+#[test]
+fn an_item_that_ends_takes_its_timer_along() {
+    let rig = Rig::new();
+    let (mut c, id, _, _) = stopped(&rig, "claude");
+    rig.run(&mut c, STOP + 10 * MIN);
+    assert_eq!(standing(&mut c, id)["quietSince"], STOP);
+    assert_ne!(c.bell_due(), c.watch().bell_due(), "the timer runs");
+    let abandon = CommandKind::Move(MoveArgs {
+        to: Status::Abandoned,
+        reason: Some("not needed".into()),
+        quote: None,
+        superseded_by: None,
+        pr: None,
+    });
+    command(&mut c, id, "mv", abandon, &Actor::Human);
+    rig.run(&mut c, STOP + 12 * MIN);
+    assert_eq!(c.bell_due(), c.watch().bell_due(), "no timer is left");
+    assert_eq!(standing(&mut c, id), Value::Null);
+    rig.run(&mut c, STOP + 80 * MIN);
+    assert_eq!(c.bell_due(), c.watch().bell_due(), "no timer is left");
+    assert_eq!(nudges(&mut c, id), [""; 0]);
 }
