@@ -373,6 +373,60 @@ test("arrows pressed right after Tab keep their tooltip while the board still sc
   await expect(tip(page)).toBeHidden();
 });
 
+test('the focus ring of the "i" is 3:1 on each chip after Escape closed the tooltip', async ({
+  fake,
+  page,
+}) => {
+  const id = "it_0000000001";
+  const at = Date.now() - 40 * 60_000;
+  const red = {
+    kind: "attention" as const,
+    reason: { "agent-stopped": { woken: at } },
+    raisedAt: at,
+  };
+  const chips = {
+    grey: { standing: { wait: { until: Date.now(), what: "load test" } } },
+    red: { flags: [red], standing: { red } },
+  };
+  const ratios: Record<string, number> = {};
+  for (const [name, chip] of Object.entries(chips)) {
+    const e = { ...entry(1), id, status: "in-progress" as const, ...chip };
+    await ready(page, fake, { ...boardOf(0), entries: [e] });
+    const info = page.locator(".px-card .px-info");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await info.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(info).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(tip(page)).toHaveCount(0);
+      await expect(info).toBeFocused();
+      ratios[`${name} ${colorScheme}`] = await info.evaluate((el) => {
+        const g = document.createElement("canvas").getContext("2d");
+        if (!g) throw new Error("no canvas");
+        const light = (color: string) => {
+          g.fillStyle = color;
+          g.fillRect(0, 0, 1, 1);
+          const [r = 0, gr = 0, b = 0] = [...g.getImageData(0, 0, 1, 1).data].map((v) => {
+            const c = v / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * gr + 0.0722 * b + 0.05;
+        };
+        const chipOf = el.closest(".px-flag");
+        if (!chipOf) throw new Error("no chip");
+        const a = light(getComputedStyle(el).outlineColor);
+        const b = light(getComputedStyle(chipOf).backgroundColor);
+        return Math.round((Math.max(a, b) / Math.min(a, b)) * 10) / 10;
+      });
+    }
+  }
+  expect(Object.keys(ratios)).toHaveLength(4);
+  for (const [chip, ratio] of Object.entries(ratios))
+    expect.soft(ratio, chip).toBeGreaterThanOrEqual(3);
+});
+
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
 
