@@ -2,6 +2,6 @@
 
 /**
  * Whether an assigned expert's row is live, or why not (D5): its project removed it, this
- * computer removed the global expert, or the global expert lives only on another computer.
+ * computer removed the global expert, or the expert lives only on another computer.
  */
 export type ExpertRowState = "here" | "removed-project" | "removed-computer" | "only-on";

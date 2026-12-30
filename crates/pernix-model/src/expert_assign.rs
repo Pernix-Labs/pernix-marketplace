@@ -145,7 +145,7 @@ pub enum ExpertAssignPost {
 }
 
 /// Whether an assigned expert's row is live, or why not (D5): its project removed it, this
-/// computer removed the global expert, or the global expert lives only on another computer.
+/// computer removed the global expert, or the expert lives only on another computer.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
