@@ -13,7 +13,6 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::expert_assign::{ItemExperts, MissingExperts};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
-use pernix_model::wire::ExpertLookup;
 use pernix_model::wire::{
     AddListenAddr, AgentMatrixView, AiHelpState, AiHelpView, AnswerMessage, Applied, AskMessage,
     AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag,
@@ -28,6 +27,7 @@ use pernix_model::wire::{
     SetLimit, SetRoleAgent, Staged, StartPhase, SubmitMessage, SystemStatus, TasksCheck, WatchAck,
     WatchHello, WatchLine,
 };
+use pernix_model::wire::{ExpertLookup, ExpertsAll};
 use ts_rs::{Config, TS};
 
 const API: &str = "web/src/api";
@@ -125,6 +125,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         OwnModelChange,
     );
     all!(ExpertLookup<'static>);
+    all!(ExpertsAll<'static>);
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
         .unwrap()

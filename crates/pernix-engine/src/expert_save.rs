@@ -10,7 +10,7 @@ use pernix_model::{
     Actor, Channel, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId,
     ProjectKey, ProjectOp, RoleAgent, RuleError, mark_of,
 };
-use pernix_rules::project::{self as rules, Place, expert_def, expert_shape, own_model_set};
+use pernix_rules::project::{self as rules, Fold, Place, expert_def, expert_shape, own_model_set};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
 use crate::expert_sync::{expert_of, held, is_place, order, version};
@@ -215,7 +215,7 @@ impl Stamp {
 
 /// Which repos of a project [`Core::repo_block`] asks about.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Need {
+pub(crate) enum Need {
     /// One repo that takes writes.
     Any,
     /// Every git repo takes writes: an edit follows a git off or a removal (D5).
@@ -224,7 +224,7 @@ enum Need {
     Read,
 }
 
-fn reason(code: ExpertReason, repo: Option<&str>, text: String) -> ReasonView {
+pub(crate) fn reason(code: ExpertReason, repo: Option<&str>, text: String) -> ReasonView {
     ReasonView {
         code,
         repo: repo.map(Into::into),
@@ -698,6 +698,20 @@ impl Core {
         edit: (Millis, ProjectEventId),
     ) -> Option<ReasonView> {
         let fold = self.fold_of(key);
+        let name = self.newest_text(x).and_then(expert_def)?.name.as_str();
+        self.behind_in(&fold, x, key, edit, name)
+    }
+
+    /// [`Self::behind`] over the fold of `key` the caller has, and the newest text's `name`
+    /// (expert-projects D4, D9): one rule for a save and for a read.
+    pub(crate) fn behind_in(
+        &self,
+        fold: &Fold<'_>,
+        x: ProjectEventId,
+        key: &ProjectKey,
+        edit: (Millis, ProjectEventId),
+        name: &str,
+    ) -> Option<ReasonView> {
         let copy = fold.live_experts().find(|e| e.id() == x)?;
         if version(copy.def_ev) >= edit {
             return None;
@@ -705,8 +719,7 @@ impl Core {
         if copy.place == Place::Git && held(self, key, x) {
             return self.repo_block(key, Need::Read);
         }
-        let name = self.newest_text(x).and_then(expert_def)?.name.as_str();
-        if let Some(code) = self.name_block(&fold, key, copy, name) {
+        if let Some(code) = self.name_block(fold, key, copy, name) {
             return Some(name_reason(code, name));
         }
         if copy.place == Place::Local {
@@ -939,7 +952,7 @@ impl Core {
     /// Why the repos of `key` don't meet `need`. A repo still opening goes first, a folder that
     /// is not git last (as `write_members`). [`Need::Any`] asks the repos the project writes to,
     /// the others every listed repo, as `all_readable` does.
-    fn repo_block(&self, key: &ProjectKey, need: Need) -> Option<ReasonView> {
+    pub(crate) fn repo_block(&self, key: &ProjectKey, need: Need) -> Option<ReasonView> {
         if !self.project_known(key) {
             let text = "the project is not on this computer".into();
             return Some(reason(ExpertReason::ProjectNotHere, None, text));
@@ -979,7 +992,7 @@ impl Core {
     }
 
     /// Why slot `i` does not meet `need`, with its place in the order of [`Self::repo_block`].
-    fn slot_block(&self, i: usize, need: Need) -> Option<(u8, ReasonView)> {
+    pub(crate) fn slot_block(&self, i: usize, need: Need) -> Option<(u8, ReasonView)> {
         let slot = &self.repos[i];
         let readable = slot.repo.is_some() && self.projects[i].unreadable.is_none();
         if (need == Need::Read && readable) || (need != Need::Any && slot.folder) {

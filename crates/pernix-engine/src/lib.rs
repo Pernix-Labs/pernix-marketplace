@@ -10,6 +10,7 @@ pub mod core;
 pub mod dag;
 pub mod derived;
 pub mod events;
+mod expert_all;
 pub mod expert_run;
 mod expert_save;
 mod expert_sync;

@@ -1345,12 +1345,16 @@ fn write_emits_project_frame() {
 }
 
 fn agent() -> Actor {
-    Actor::Agent(AgentActor {
+    Actor::Agent(agent_actor())
+}
+
+fn agent_actor() -> AgentActor {
+    AgentActor {
         handle: parse_handle("term_a1").unwrap(),
         agent: parse_agent_name("claude").unwrap(),
         model: Some(parse_model_name("opus-5").unwrap()),
         foreman: false,
-    })
+    }
 }
 
 /// D7, R2.6: a refused call writes nothing, not even the repair a member is waiting for.
@@ -3777,4 +3781,489 @@ fn same_key_refuses_other_content_and_undoes_nothing() {
         }
         assert_eq!(hits(&core, 2, "persona v2"), usize::from(!unsure), "{what}");
     }
+}
+
+// ---- one read of all experts (expert-projects D9, task 12) ----
+
+/// R4.6, R3.10, R14.1, R14.2, R7.5: `experts_all` lists an expert once with each live copy (git,
+/// state, author of the text), the project it left with `text_in_repo`, and the offers with their
+/// reasons. Facts are the fixed five and the git-off record.
+#[test]
+fn experts_all_copies_left_and_offers() {
+    let env = Env::new();
+    let names = ["alpha", "beta", "gamma"];
+    let mains = names.map(|n| env.s.repo(n));
+    let repos: Vec<(&str, &Path)> = names.into_iter().zip(mains.iter().map(|m| &**m)).collect();
+    let mut core = env.core(&repos, "data", "alice");
+    let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
+    let mut list: Vec<(&str, &[&str])> =
+        names.into_iter().zip(own.iter().map(|o| &o[..])).collect();
+    list.push(("nowhere", &[]));
+    core.observe_projects(&snap(&list));
+    let read = |core: &mut Core| -> Value {
+        let mut out = Vec::new();
+        core.experts_all(false, &mut out);
+        serde_json::from_slice(&out).unwrap()
+    };
+
+    let first = vec![put("alpha", true), put("beta", false)];
+    let made = save(
+        &mut core,
+        "s1",
+        &change(None, Some("DBA"), Some("persona v1"), first),
+    )
+    .unwrap();
+    let x = made.expert;
+    let all = read(&mut core);
+    let e = &all["experts"];
+    assert_eq!(e.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(rev(&e[0]["id"]), x);
+    assert_eq!(e[0]["name"], "DBA");
+    assert_eq!(e[0]["instructionsHidden"], true);
+    assert_eq!(e[0]["global"], false);
+    let copies = |v: &Value| -> Vec<(String, bool, String)> {
+        let row = |c: &Value| {
+            let project = c["project"].as_str().unwrap().to_owned();
+            let git = c["git"].as_bool().unwrap();
+            (project, git, c["state"].as_str().unwrap().to_owned())
+        };
+        v.as_array().unwrap().iter().map(row).collect()
+    };
+    let in_step = |a: &str, git: bool| (a.to_owned(), git, "in-step".to_owned());
+    assert_eq!(
+        copies(&e[0]["copies"]),
+        [in_step("alpha", true), in_step("beta", false)]
+    );
+    assert_eq!(e[0]["copies"][1]["by"], serde_json::json!("human"));
+
+    env.tick();
+    let gone = change(Some(x), None, None, vec![leave("alpha")]);
+    let left = save(&mut core, "s2", &gone).unwrap();
+    assert_eq!(results(&left)[0].0, "alpha");
+    let all = read(&mut core);
+    let e = &all["experts"][0];
+    assert_eq!(copies(&e["copies"]), [in_step("beta", false)]);
+    assert_eq!(
+        e["left"],
+        serde_json::json!([{"project": "alpha", "place": "removed", "textInRepo": true}]),
+        "{all}"
+    );
+
+    let offers: Vec<(&str, Option<&str>)> = all["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["project"].as_str().unwrap(), p["reason"]["code"].as_str()))
+        .collect();
+    assert_eq!(
+        offers,
+        [
+            ("alpha", None),
+            ("beta", None),
+            ("gamma", None),
+            ("nowhere", Some("no-repo")),
+        ]
+    );
+    assert_eq!(all["unreadable"], serde_json::json!([]));
+    assert_eq!(all["defaultGit"], false);
+    assert_eq!(
+        all["facts"]["itemRecords"],
+        serde_json::json!(["name", "agent", "computer", "questions", "answers"])
+    );
+    assert_eq!(
+        all["facts"]["gitOffRecords"],
+        serde_json::json!(["computer"])
+    );
+}
+
+// ---- the read of all experts: later, names, held copies, left places and text (task 12) ----
+
+/// Calls `experts_all` and parses its JSON.
+fn all_experts(core: &mut Core) -> Value {
+    let mut out = Vec::new();
+    core.experts_all(false, &mut out);
+    serde_json::from_slice(&out).unwrap()
+}
+
+/// The row of expert `x` in `all`, Null when it is not listed.
+fn row_of(all: &Value, x: ProjectEventId) -> Value {
+    let mut rows = all["experts"].as_array().unwrap().iter();
+    rows.find(|e| rev(&e["id"]) == x)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Each copy of `row` as "project state git|local", in the order `experts_all` gives.
+fn copies_of(row: &Value) -> Vec<String> {
+    let copy = |c: &Value| {
+        let git = if c["git"] == true { "git" } else { "local" };
+        let project = c["project"].as_str().unwrap();
+        format!("{project} {} {git}", c["state"].as_str().unwrap())
+    };
+    row["copies"].as_array().unwrap().iter().map(copy).collect()
+}
+
+/// Repos `a` (`ra`) and `b` (`rb`) of `proj`, with `DBA` in git in both and this computer's `on`
+/// line of it and its edit v2 in the local store. Nothing is written after the local copy: the
+/// place line here is newer than the repos', so git is held while a repo can't be read.
+fn held_setup(env: &Env) -> (PathBuf, PathBuf, ProjectEventId) {
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let t_add = env.clock.now();
+    let x = h(&mut core, "x1", sync_add("PostgreSQL DBA", "persona v1")).id;
+    env.tick();
+    let here = ProjectEventId::from_raw([8; 5]);
+    let here_at = env.clock.now();
+    let mark = ExpertMark::On {
+        rev: x,
+        at: t_add,
+        by: Actor::Human,
+    }
+    .to_string();
+    env.tick();
+    let edit = ProjectEventId::from_raw([9; 5]);
+    let edit_at = env.clock.now();
+    drop(core);
+    let def = |persona| Some(sync_def("PostgreSQL DBA", persona));
+    local_copies(
+        env,
+        "data",
+        vec![
+            sync_line(
+                here,
+                "here-1",
+                here_at.0,
+                "proj",
+                Some(x),
+                def("persona v1"),
+                Some(&mark),
+            ),
+            sync_line(
+                edit,
+                "edit-2",
+                edit_at.0,
+                "proj",
+                Some(x),
+                def("persona v2"),
+                None,
+            ),
+        ],
+    );
+    (ma, mb, x)
+}
+
+/// expert-projects D9, R9.7: a copy in git whose repo refuses the edit is behind with the code of
+/// the failure; the local copy of another project takes the edit and is in step.
+#[cfg(unix)]
+#[test]
+fn experts_all_later_when_a_git_repo_refuses_the_edit() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("alpha", true), put("beta", false)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    env.tick();
+    deny_experts(&core, 0, true);
+    let edit = change(Some(x), None, Some("persona v2"), vec![]);
+    let saved = save(&mut core, "s2", &edit).unwrap();
+    assert!(!saved.complete, "alpha's repo refused the edit");
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(
+        copies_of(&row),
+        ["alpha later git", "beta in-step local"],
+        "{all}"
+    );
+    assert_eq!(row["copies"][0]["reason"]["code"], "write-failed", "{all}");
+    deny_experts(&core, 0, false);
+}
+
+/// expert-projects D4, R2.5: a held copy in git, while one repo can't be read, is behind with the
+/// code of that repo and never in step.
+#[test]
+fn experts_all_held_copy_reads_later_with_the_closed_repo_code() {
+    let env = Env::new();
+    let (ma, mb, x) = held_setup(&env);
+    std::fs::rename(&ma, env.s.root.join("a-moved")).unwrap();
+    let mut core = env.core_some_closed(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(copies_of(&row), ["proj later git"], "{all}");
+    assert_eq!(row["copies"][0]["reason"]["code"], "repo-closed", "{all}");
+    assert_eq!(row["copies"][0]["reason"]["repo"], "ra", "{all}");
+}
+
+/// expert-projects D4, R5.3: the same hold with every repo open, but the project list Orca gave is
+/// incomplete: the copy is behind with `repo-list-incomplete`.
+#[test]
+fn experts_all_held_copy_with_incomplete_list_reads_repo_list_incomplete() {
+    let env = Env::new();
+    let (ma, mb, x) = held_setup(&env);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    let mut list = snap(&[("proj", &["ra", "rb"])]);
+    Arc::make_mut(&mut list).projects.partial = Some(Partial {
+        shown: 1,
+        total: None,
+        truncated: true,
+        omitted_hosts: 0,
+    });
+    core.observe_projects(&list);
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(copies_of(&row), ["proj later git"], "{all}");
+    assert_eq!(
+        row["copies"][0]["reason"]["code"], "repo-list-incomplete",
+        "{all}"
+    );
+}
+
+/// expert-projects D9, R8.1, R8.3: a copy whose project already has another live expert of the
+/// new name is `name-taken` with that reason, and keeps its old text.
+#[test]
+fn experts_all_name_taken_copy_reads_name_taken() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("alpha", true), put("beta", true)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    let other = change(
+        None,
+        Some("Rename"),
+        Some("persona y"),
+        vec![put("beta", true)],
+    );
+    save(&mut core, "s2", &other).unwrap();
+    env.tick();
+    // Another computer renames X to the name beta already has: a line of alpha's repo.
+    let rename = sync_line(
+        ProjectEventId::from_raw([9; 5]),
+        "rename-1",
+        env.clock.now().0,
+        "alpha",
+        Some(x),
+        Some(sync_def("Rename", "persona v2")),
+        None,
+    );
+    stored_expert(&env, &core, 0, &rename);
+    drop(core);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(
+        copies_of(&row),
+        ["alpha in-step git", "beta name-taken git"],
+        "{all}"
+    );
+    assert_eq!(row["copies"][1]["reason"]["code"], "name-taken", "{all}");
+    assert_eq!(
+        row["copies"][1]["reason"]["text"], "another expert there is already named \"Rename\"",
+        "{all}"
+    );
+}
+
+/// expert-projects D9, R5.7, R5.8: a local copy of a project Orca does not list is here false,
+/// in step after the repair, and takes an edit like any local copy.
+#[test]
+fn experts_all_local_copy_of_a_project_not_listed_is_not_here() {
+    let env = Env::new();
+    let ma = env.s.repo("a");
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("proj", true)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    let at = env.clock.now().0;
+    drop(core);
+    // This computer also keeps X in `ghost`, which Orca does not list.
+    let ghost = sync_line(
+        x,
+        "ghost-1",
+        at,
+        "ghost",
+        None,
+        Some(sync_def("DBA", "persona v1")),
+        None,
+    );
+    local_copies(&env, "data", vec![ghost]);
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(
+        copies_of(&row),
+        ["ghost in-step local", "proj in-step git"],
+        "{all}"
+    );
+    assert_eq!(row["copies"][0]["here"], false, "{all}");
+    assert!(row["copies"][0]["reason"].is_null(), "{all}");
+    // The edit reaches the local copy of `ghost`: local copies are not written through Orca.
+    let edit = change(Some(x), None, Some("persona v2"), vec![]);
+    save(&mut core, "s2", &edit).unwrap();
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(
+        copies_of(&row),
+        ["ghost in-step local", "proj in-step git"],
+        "{all}"
+    );
+}
+
+/// expert-projects R3.10, R12.12: an expert left `off` in a project names the computer, and
+/// `textInRepo` is false where no repo here has its text.
+#[test]
+fn experts_all_left_off_names_the_computer_without_text_in_repo() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("alpha", false), put("beta", false)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    env.tick();
+    // This computer removes its local copy in alpha; another computer then switches git off there.
+    let removed = sync_line(x, "rm-1", env.clock.now().0, "alpha", Some(x), None, None);
+    local_copies(&env, "data", vec![removed]);
+    env.tick();
+    let off = sync_line(
+        ProjectEventId::from_raw([7; 5]),
+        "off-1",
+        env.clock.now().0,
+        "alpha",
+        Some(x),
+        None,
+        Some(r#"{"place":"off","machine":"m-7f3a"}"#),
+    );
+    stored_expert(&env, &core, 0, &off);
+    drop(core);
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(copies_of(&row), ["beta in-step local"], "{all}");
+    assert_eq!(
+        row["left"],
+        serde_json::json!([{
+            "project": "alpha",
+            "place": "off",
+            "computer": "m-7f3a",
+            "textInRepo": false,
+        }]),
+        "{all}"
+    );
+}
+
+/// expert-projects D2, R6.1, R7.5: after git on by another actor, `by` and `at` of the copy and of
+/// the GET row are the author and the time of the text, not of the git on line.
+#[test]
+fn experts_all_text_by_and_at_stay_after_git_on_by_another_actor() {
+    let env = Env::new();
+    let ma = env.s.repo("a");
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"])]));
+    let added_at = env.clock.now().0;
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("alpha", false)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    env.tick();
+    let git_on = change(Some(x), None, None, vec![git("alpha", true)]);
+    let key = parse_idem_key("s2").unwrap();
+    let foreman = Actor::Agent(AgentActor {
+        foreman: true,
+        ..agent_actor()
+    });
+    core.expert_save(&git_on, key, &foreman, Channel::Ui)
+        .unwrap();
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(copies_of(&row), ["alpha in-step git"], "{all}");
+    assert_eq!(row["copies"][0]["by"], "human", "{all}");
+    assert_eq!(row["copies"][0]["at"], added_at, "{all}");
+    assert_eq!(row["by"], "human", "{all}");
+    assert_eq!(row["at"], added_at, "{all}");
+    let mut out = Vec::new();
+    let scope = pernix_engine::project::ExpertScope::Project(pk("alpha"));
+    core.experts_lookup(&scope, false, &mut out).unwrap();
+    let rows: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(rows[0]["by"], "human", "{rows}");
+    assert_eq!(rows[0]["at"], added_at, "{rows}");
+}
+
+/// expert-projects D9, R12.12: an expert with no live copy here is not listed.
+#[test]
+fn experts_all_does_not_list_an_expert_without_a_live_copy() {
+    let env = Env::new();
+    let ma = env.s.repo("a");
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"])]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("alpha", false)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    drop(core);
+    let removal = sync_line(
+        x,
+        "gone-1",
+        env.clock.now().0 + 1_000,
+        "alpha",
+        Some(x),
+        None,
+        None,
+    );
+    local_copies(&env, "data", vec![removal]);
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"])]));
+    let all = all_experts(&mut core);
+    assert_eq!(all["experts"], serde_json::json!([]), "{all}");
+}
+
+/// expert-projects R14.1, R14.2, R12.13: a project with one good repo and one closed repo is
+/// offered, with no reason, and its closed repo is named as unreadable.
+#[test]
+fn experts_all_offers_a_project_with_one_bad_repo_and_names_it() {
+    let env = Env::new();
+    let ma = env.s.repo("a");
+    let mb = env.s.root.join("missing-b");
+    let mut core = env.core_some_closed(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra", "rb"])]));
+    let all = all_experts(&mut core);
+    assert_eq!(
+        all["projects"],
+        serde_json::json!([{"project": "proj", "reason": null}]),
+        "{all}"
+    );
+    let bad = &all["unreadable"];
+    assert_eq!(bad.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(bad[0]["project"], "proj", "{all}");
+    assert_eq!(bad[0]["reason"]["code"], "repo-closed", "{all}");
+    assert_eq!(bad[0]["reason"]["repo"], "rb", "{all}");
 }

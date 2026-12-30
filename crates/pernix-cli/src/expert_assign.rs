@@ -361,7 +361,7 @@ pub(crate) fn list_item(
 /// The id of a lookup row that has one: an expert elsewhere is known only by name.
 fn id_of(r: &ExpertLookup<'_>) -> Option<ProjectEventId> {
     match r {
-        ExpertLookup::Project(e) | ExpertLookup::Global(e) => Some(e.id),
+        ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e) => Some(e.id),
         ExpertLookup::Elsewhere(_) => None,
     }
 }
