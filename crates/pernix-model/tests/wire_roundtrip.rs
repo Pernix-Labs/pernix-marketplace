@@ -3481,6 +3481,7 @@ fn expert_save_wire() {
             text_in_repo: true,
             held: 1,
             repos: 2,
+            computer: Some("m-7f3a".into()),
         }],
     };
     let v = serde_json::to_value(&saved).unwrap();

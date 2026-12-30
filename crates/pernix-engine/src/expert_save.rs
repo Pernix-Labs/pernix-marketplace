@@ -1350,6 +1350,20 @@ impl Core {
             Some(id) => self.held(&members, row.project, id),
             None => u32::try_from(members.iter().filter(has_edit).count()).unwrap_or(u32::MAX),
         };
+        // The name the `off` line of this save carries in a repo (R3.6): never the setting.
+        let computer = match (row.act, row.line) {
+            (Act::GitOff, Some(id)) => self.members(&row.project).iter().find_map(|&m| {
+                self.projects[m]
+                    .events
+                    .iter()
+                    .filter(|e| e.project == row.project && e.id == id)
+                    .find_map(|e| match mark_of(e) {
+                        Some(ExpertMark::Off { machine }) => Some(machine.as_str().into()),
+                        _ => None,
+                    })
+            }),
+            _ => None,
+        };
         ProjectSaved {
             project: row.project,
             did: row.act.did(),
@@ -1359,6 +1373,7 @@ impl Core {
             text_in_repo: state.is_some_and(rules::ExpertState::text_in_repo),
             held,
             repos: u32::try_from(members.len()).unwrap_or(u32::MAX),
+            computer,
         }
     }
 }
@@ -1561,6 +1576,7 @@ mod tests {
             text_in_repo: false,
             held: 1,
             repos: 1,
+            computer: None,
         };
         let opening = ReasonView {
             code: ExpertReason::RepoOpening,
