@@ -22,6 +22,10 @@ The approved documents stay as they are. Where they differ from the code, this f
 - **Some time is not counted.** If two checks are more than 60 seconds apart, the time between them adds nothing to any limit. This is meant for a sleeping computer. It also happens after repeated faults of the doorbell lane, when something holds the core lock for more than 30 seconds, and while an item file can not be read.
 - **A clock that is set back pauses the checks** until it reaches the time of the next planned check again. A change of the item or of its agents starts a check earlier.
 - **Older than this item:** a coordinator that has not read its events for 30 days loses its subscription to the item when `pernixd` restarts. Its next command on the item brings the subscription back. Until then no wake-up reaches it.
+- **Coordinator after an Orca restart:** if his terminal got a new handle, pane and pty in the restart and he ran no `pernix` command since, Pernix does not find him. The item shows "Agent stopped" while he works, then red. Put it right: run any `pernix` command for the item from his terminal; Pernix then records the new handle.
+- **Expert on a prompt whose agent row vanishes:** while his terminal stays open, the item keeps "Waiting on you" although he may have left the prompt. Put it right: close his terminal in Orca; the turn then ends as closed and the item follows the quiet rule again.
+- **Helper older than the newest 100 dispatches:** a retained helper (a worker without its own worktree) older than the newest 100 dispatches is not seen, so Pernix can wake the coordinator and turn the item red while the helper works. Read in the code, not tried. Put it right: no step by a person; the reader must also page past the newest 100 for retained helpers, as the shortcut in `crates/pernix-orca/src/method.rs` says.
+- **Cut worker list:** above 2000 active workers at the same time, Orca's list is cut. While it is cut, items with an agent show no quiet time and no label, and nobody is woken. Put it right: finish or stop workers in Orca until at most 2000 are active; the next Orca read then restores the list.
 
 ## Not tried
 
