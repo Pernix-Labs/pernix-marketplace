@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:13:48Z
-updatedAt: 2026-12-30T22:37:05Z
-approvedAt: 2026-12-30T22:37:05Z
+updatedAt: 2026-12-30T23:16:05Z
+approvedAt: 2026-12-30T23:16:05Z
 ---
 
 <!--
@@ -437,7 +437,7 @@ pub struct ExpertFacts {
 - A held copy (D4) that is behind is `later`, with the reason code of the repo that can't be read.
 - Nothing is said about projects this computer does not know (R5.7).
 - Instructions only through `reveal_instructions`.
-- `GET /api/experts` stays. Its project rows gain `copies`.
+- `GET /api/experts` stays. Its project rows gain `copies`. A project's rows, here and in `GET /api/project`, hold the text of that project's own copy, which can be behind the newest text.
 - **Events (R14.7):** `event: project` for each project whose lines changed, local and synced ones included. A global change keeps the plain `resync`. An open list reads again on both.
 - `read_keys` (`project.rs:423`) maps id to one project today, so one edit arriving in two projects sends one event. It becomes a set of (id, project).
 
@@ -457,6 +457,7 @@ pernix expert show <expert> [--project <key> | --global | --item <id>]
 
 - `--project`, or the project of the current directory, says which expert a name means. On `add` without `--add-project` it is the expert's project. With an id, `edit`, `show` and `rm --all-projects` need no project.
 - An id is accepted wherever a name is (R13.4), so also by `assign`, `change --to` and `ask`: there a name that matches wins, else the id among the same rows. An id gives no more rights or reach than the name.
+- When `edit` names `--model` or `--effort` without `--agent`, the parts of the agent unit (agent, model, effort) it does not name come from the newest text by id, also for an expert named by its name and with `--global`.
 - `edit <id> --add-project <project>` also works for an expert that was removed from its last project (R4.1, D5): the CLI sends the save without a lookup, and pernixd decides. Without `--add-project` such an id is unknown, exit 16.
 - `--git on` without a key is for that project. With `--add-project` in the same call, `--git <key>=…` sets the choice of the added one.
 - `edit --global <name> --add-project alpha --git alpha=on` turns a global expert into one of chosen projects.
@@ -489,6 +490,7 @@ Only so that they keep working. No layout change.
 
 - `POST /api/project/commands` keeps `add-expert`, `edit-expert` and `rm-expert`. They call D5: add in this project, edit of all copies, removal from this project. `AddExpert` gains `git?: boolean`, absent = `DEFAULT_GIT`. Errors: D6, "Old routes". The answer stays `ProjectWriteResult`, and its `summary` names each project that is not done, so the toast tells it.
 - `web/src/system/ExpertForm.tsx:232` and `Experts.tsx` (`CopyWindow`) send `git: true` for a project (R2.3).
+- `ExpertForm.tsx`: an edit sends only the fields that differ from those the form was opened with, agent, model and effort as one unit when one of them differs, and nothing when nothing differs (R12.2), because the row of a project can show the older text of a copy that is behind. So somebody who changes only the effort also sends the agent and model that the form showed.
 - `web/src/project/text.ts:72`: two new history kinds, else the type check fails. `expert-git-on`: "Added expert <name> to git". `expert-git-off`: "Stopped saving expert <name> in git". No text says that something was deleted (R3.8).
 - `web/src/project/History.tsx`: list key id plus time (L2).
 - `web/src/item/*`: no change. `only-on` with its computer exists.
@@ -556,6 +558,9 @@ No clock, sleep or timeout: `TestClock` is set by the test. Existing tests are e
 | R9 | `crates/pernix-daemon/tests/item_experts.rs`: rows and refusal for a local expert, seen from another computer, before and after git off and on. R9.4: start lines there do not name it. R9.5: its old chat is readable in full and says from which computer it is |
 | R13, texts | `crates/pernix-cli/tests/expert.rs`: flags to body, exit 54, each text once, list lines. Existing `add --global` tests change to the refusal |
 | R2.3 | existing `web/e2e/experts.spec.ts`: the body has `git: true`. `History.test.tsx`: two labels |
+| R12.2 (web form, D11) | `web/src/system/expertFields.test.ts`: only the description changed gives only the description, only the effort changed gives the whole agent unit, nothing changed gives no field |
+| R12.2 (CLI, D10) | `crates/pernix-cli/tests/expert.rs`, over the test daemon: the copy in beta is behind (`name-taken`) with an older model. An edit by name with `--project beta` and only `--effort` keeps the newest model in every project |
+| R12.2 (two computers) | `crates/pernix-engine/tests/project.rs`: computer B's copy in gamma is behind (`name-taken`) with a private text, computer A replaced that text and added beta with git on. An edit on B through the old route for gamma that names only the description keeps the newest name and instructions on both computers, and the repo of beta never has the private text |
 
 ## Requirements map
 
@@ -610,3 +615,4 @@ No requirement costs a lot for a rare case. The two largest rare parts: a global
 - 2026-12-30: code review round 1, F1 and F2: where this computer does not see an existing expert in git, a removal, a git off or an add with git off needs all repos of the project to be readable. Else `not-writable` (D5, error handling, one test).
 - 2026-12-30: code review round 2: git on writes the newest text or is refused as `name-taken` with the id of the other expert, a repeat by name needs the id, a project without a change leaves no trace of the key, whole removal gives the reason of a repo that can't be read (D5, D6, D10, error handling, three tests). Limits L3 and L11 replaced, L14 new, L12 names the id.
 - 2026-12-30: check of the round 2 fixes: git on and an add with git on write the newest text this computer can see, limit L15 new (foreman, msg_09fb6e0bfdc0). A whole removal is not refused for a repo that can't be read only while another repo of the project takes writes (D1, D5, error handling).
+- 2026-12-30: code review round 3, P1: a client sends only what the person changed, the web form by comparing fields, the command line by taking the rest of the agent unit from the newest text (D9, D10, D11, three tests). pernixd stays.
