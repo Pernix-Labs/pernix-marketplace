@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T15:56:26Z
-updatedAt: 2026-12-30T15:31:46Z
-approvedAt: 2026-12-30T15:31:46Z
+updatedAt: 2026-12-30T20:23:38Z
+approvedAt: 2026-12-30T20:23:38Z
 ---
 
 <!--
@@ -153,7 +153,7 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
 
 ### Requirement 8: A name that is taken
 
-1. IF a new name, or a project being added, meets another live expert of that name in one of the projects THEN system SHALL refuse the whole request before writing, and name every such project.
+1. IF a new name, a project being added, or the expert's newest name where git is switched on, meets another live expert of that name in one of the projects THEN system SHALL refuse the whole request before writing, and name every such project and the other expert with its id.
 2. The check SHALL cover copies in git and local ones, upper and lower case the same. A global expert's name SHALL NOT count as taken, as today.
 3. IF a definition arrives for a project where its name is taken THEN system SHALL keep that project's old copy as a whole, and report the project as `name-taken`.
 4. WHEN the name is free again THEN R5.5 SHALL bring that copy up to date.
@@ -207,12 +207,12 @@ Checked on this branch at aef9a6a56. The model check was made on another commit.
    - `not-in-project`: a git choice was sent for a project the expert is no longer in. The save SHALL NOT add it there again. For git off, the check of R5.1 goes first.
 4. Adding a project that already has the expert, or removing one that no longer has it, SHALL count as done and change nothing, but only after the check of R5.1. Exception: while R2.5 holds text back, a place choice SHALL be written even if it seems to change nothing.
 5. WHEN a save was started and is not refused by R5.4 THEN the answer SHALL give one result for each project, with a stable code, the project and, unless done, the reason:
-   - `done`. A git off or a removal that is done also carries a reason when the edit waits for it.
+   - `done`. A git off or a removal that is done also carries a reason when the edit waits for it. So does a whole removal that is done but saw only a local copy, while a repo of the project could not be read: the expert may still be in git there.
    - `later`: an edit that Pernix will finish by itself (R5.5).
    - `failed`: adding, removing or a git choice that was not done, or an edit whose text was saved nowhere, for example because a git off or a removal of the same save failed. It says what the person can do. Pernix does not finish it by itself.
 6. IF any project in the answer of R12.5 is `later` or `failed`, or the edit was not saved, THEN the answer SHALL say as a whole that the save reached only some projects or was saved only in part. It SHALL NOT look like a plain success. IF the edit was not saved THEN the answer SHALL say so in one plain sentence.
 7. IF a write fails part way THEN projects that are done SHALL stay done. System SHALL still try the remaining projects, except changes that carry the edit while a git off or a removal of the same save is not done (R3.4).
-8. WHEN the same request is sent again with the same key THEN system SHALL finish only what is missing, and create no second expert or second change. Exception: IF its edit is still missing, and a newer place choice has put a project that this save switched off or removed in git again, THEN system SHALL refuse with `idempotency-conflict` and write nothing.
+8. WHEN the same request is sent again with the same key THEN system SHALL finish only what is missing, and create no second expert or second change. Exception: IF its edit is still missing, and a newer place choice has put a project that this save switched off or removed in git again, THEN system SHALL refuse with `idempotency-conflict` and write nothing. A project where nothing had to change keeps no trace of the save: a repeat checks it again, and can be refused until its repo can be read (design L14). A save that changed nothing at all counts as new when it is sent again (design L11). IF the expert was named by its name THEN the repeat of a save of R12.6 needs its id instead, and CLI SHALL print that id.
 9. IF pernixd stops part way THEN after its restart every project SHALL hold its old state, its new state, or, when the save also had an edit, git off with the old text, and R12.8 SHALL work. A copy SHALL NOT be lost while its git choice changes.
 10. WHEN a project has several repos and not all got the change THEN its result SHALL say how many did, as today.
 11. The CLI SHALL print each project's result. It SHALL exit 0 only when all are done and the edit, if there is one, was saved. It SHALL use an own exit code for an answer of R12.6. `nothing-saved` SHALL exit 18.
@@ -294,3 +294,4 @@ Foreman, msg_85f60a203222 (1-5) and msg_a7ee05191600 (6-8). Human: 9. Foreman ag
 - 2026-12-29: ruling 10: text held back while a repo can't be read (R2.5, R5.5, R7.4, R7.7, R12.4), git off and removal go before an edit of the same save (R3.4, R5.1, R5.3, R12.5-R12.9), R3.9, R5.4, R12.3, R12.11 and R12.13 fitted to it.
 - 2026-12-30: R4.5: a whole removal names the listed projects that can't be read (foreman, msg_fbdab0b53ca0).
 - 2026-12-30: code review round 1, F1 and F2: no `done` for a project whose repo can't be read and may still have the expert in git (R5.1, R12.3, R12.4).
+- 2026-12-30: code review round 2: git on refused for a taken name, with the other expert's id (R8.1), reason on a done whole removal (R12.5), limits of a repeat and the id it needs (R12.8).
