@@ -3059,6 +3059,7 @@ fn replayed_submit_names_missing_expert() {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let pe = core
         .project_command(

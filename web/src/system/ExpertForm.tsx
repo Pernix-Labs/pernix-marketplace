@@ -229,7 +229,7 @@ export function ExpertForm({
     const body = payload(f);
     const cmd: ProjectCommand = expert
       ? { kind: "edit-expert", expert: expert.id, ...body }
-      : { kind: "add-expert", ...body };
+      : { kind: "add-expert", git: true, ...body };
     const r = await write(cmd, newKey());
     if (r.ok) return onSaved(r.value.summary);
     setBusy(false);

@@ -9,11 +9,12 @@ use pernix_model::error::{PreFailure, PreconditionReport, RowId};
 use pernix_model::text::{TextError, TextField};
 use pernix_model::wire::{
     ActorView, AgentMatrixView, AgentWait, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
-    AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health,
-    InProgressView, ItemPath, ItemView, ListenState, ListenView, LoginBound, MatrixSource,
-    MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
-    RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken,
-    Staged, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
+    AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail,
+    ExpertSaveCode, ExpertSaveRefusal, Health, InProgressView, ItemPath, ItemView, ListenState,
+    ListenView, LoginBound, MatrixSource, MessageView, Messages, MoveVerdictView, Notes, OwnLogins,
+    PushPolicy, ReadMark, Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges,
+    SealPathView, SearchHits, SessionToken, Staged, SystemStatus, ThreadStateView, VerifyReason,
+    WaitRole,
 };
 use pernix_model::{
     AgentName, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
@@ -1397,6 +1398,25 @@ fn sync_word(s: &SystemStatus<'_>) -> String {
     }
 }
 
+/// expert-projects D6: the name-taken refusal in the words of its first project's reason, then
+/// every project it concerns.
+fn name_taken_text(r: &ExpertSaveRefusal) -> String {
+    let reason = r
+        .projects
+        .iter()
+        .find_map(|p| p.reason.as_ref().map(|v| &*v.text));
+    let mut text = String::new();
+    for (i, c) in reason.unwrap_or_default().chars().enumerate() {
+        text.extend(if i == 0 {
+            c.to_uppercase().collect::<Vec<_>>()
+        } else {
+            vec![c]
+        });
+    }
+    let projects: Vec<&str> = r.projects.iter().map(|p| p.project.as_str()).collect();
+    format!("{text} in {}. Nothing was saved.", projects.join(", "))
+}
+
 /// Variant name, with the reason of the failing states.
 fn repo_state(s: &RepoState<'_>) -> String {
     let v = variant(s);
@@ -1688,6 +1708,12 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
         && let RuleError::OwnModel(o) = &**r
     {
         w(writeln!(err, "{}", o.cli()))?;
+        return Ok(crate::exit::of_error(&e));
+    }
+    if let ErrorDetail::ExpertSave(r) = &e.detail
+        && r.code == ExpertSaveCode::NameTaken
+    {
+        w(writeln!(err, "{}", name_taken_text(r)))?;
         return Ok(crate::exit::of_error(&e));
     }
     w(writeln!(err, "{}: {}", name(&e.kind), e.message))?;

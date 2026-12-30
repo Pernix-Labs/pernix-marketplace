@@ -1812,6 +1812,7 @@ fn add_global(
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     core.global_expert_command(&c, parse_idem_key(k).unwrap(), &Actor::Human, Channel::Ui)
 }

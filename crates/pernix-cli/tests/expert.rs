@@ -357,10 +357,13 @@ fn refusals_name_the_reason() {
             "--persona",
             "b",
         ]),
-        15,
+        10,
     );
-    assert!(
-        clash.ends_with("Another expert already has this name.\n"),
+    assert_eq!(
+        clash.lines().last(),
+        Some(
+            "Another expert there is already named \"postgresql dba\" in project-1. Nothing was saved."
+        ),
         "{clash}"
     );
 
@@ -1897,10 +1900,13 @@ fn copy_refused_for_a_taken_name() {
         &fakes,
         &env,
         &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
-        15,
+        10,
     );
-    assert!(
-        err.ends_with("Another expert already has this name.\n"),
+    assert_eq!(
+        err.lines().last(),
+        Some(
+            "Another expert there is already named \"PostgreSQL DBA\" in project-1. Nothing was saved."
+        ),
         "{err}"
     );
     let rows: Value = serde_json::from_str(&expect(

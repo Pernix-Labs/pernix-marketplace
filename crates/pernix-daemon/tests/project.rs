@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::world::*;
-use support::{Client, Daemon};
+use support::{Client, Daemon, Reply};
 
 const KEY: &str = "project-1";
 /// Orca id of `KEY`; differs from its name.
@@ -17,10 +17,16 @@ const SLASHED: &str = "team/p.1";
 
 /// Daemon over `r1` in Orca project `KEY`, plus project `SLASHED`; returns once `KEY` is served.
 async fn world(tag: &str) -> (Daemon, String) {
+    let (d, session, _) = world_at(tag).await;
+    (d, session)
+}
+
+/// [`world`] and the working tree of its repo.
+async fn world_at(tag: &str) -> (Daemon, String, std::path::PathBuf) {
     let mut d = Daemon::new(tag);
     // Claim-less CLI callers are `Human` (outside any Orca terminal).
     d.procs = Some(support::outside_peer());
-    one_repo(&d, "alice", &["a1"]);
+    let main = one_repo(&d, "alice", &["a1"]);
     let mut p = fixture("project.list.json");
     p["projects"][0]["sourceRepoIds"] = json!([REPO]);
     p["projects"][1]["displayName"] = json!(SLASHED);
@@ -31,7 +37,7 @@ async fn world(tag: &str) -> (Daemon, String) {
     let h = human(&d, &session);
     for _ in 0..100 {
         if h.get(&format!("/api/project?project={KEY}")).await.status == 200 {
-            return (d, session);
+            return (d, session, main);
         }
         h.post_json("/api/orca/read-now", &json!({})).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -258,4 +264,145 @@ async fn expert_commands_refuse_agents_and_other_kinds() {
         400,
     );
     assert_eq!(e["detail"]["bad-request"]["field"], "command", "{e}");
+}
+
+/// `POST /api/experts/save` with `key`; the body as sent.
+async fn save_as(c: &Client, key: &str, body: &Value) -> Reply {
+    idem(c, key).post_json("/api/experts/save", body).await
+}
+
+/// expert-projects D5, D6: one table of saves over the listener. Each row is a save and its
+/// answer: the code of each project, `did`, and the refusal code when refused.
+#[tokio::test(flavor = "current_thread")]
+async fn expert_save_table() {
+    let (d, session) = world("expert-save").await;
+    let h = human(&d, &session);
+    let add = json!({"kind": "save", "expert": null, "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA.", "reason": null,
+        "projects": [{"op": "add", "project": KEY, "git": true}]});
+    let r = ok(&save_as(&h, "s1", &add).await);
+    let x = r["expert"].clone();
+    assert_eq!(
+        (r["complete"].clone(), r["projects"][0]["code"].clone()),
+        (json!(true), json!("done")),
+        "{r}"
+    );
+    assert_eq!(
+        (
+            r["projects"][0]["did"].clone(),
+            r["projects"][0]["git"].clone()
+        ),
+        (json!("added"), json!(true)),
+        "{r}"
+    );
+    // The same key again: the same answer, nothing new.
+    assert_eq!(ok(&save_as(&h, "s1", &add).await), r);
+
+    // A git choice that the project has already: unchanged, no text about git.
+    let git = json!({"kind": "save", "expert": x, "projects": [
+        {"op": "git", "project": KEY, "git": true}]});
+    let v = ok(&save_as(&h, "s2", &git).await);
+    assert_eq!(
+        (v["projects"][0]["did"].clone(), v["editSaved"].clone()),
+        (json!("unchanged"), Value::Null),
+        "{v}"
+    );
+
+    // An edit reaches every copy: the answer says the edit was saved.
+    let edit = json!({"kind": "save", "expert": x,
+        "instructions": "You are a senior DBA.", "projects": []});
+    let v = ok(&save_as(&h, "s3", &edit).await);
+    assert_eq!(
+        (v["complete"].clone(), v["editSaved"].clone()),
+        (json!(true), json!(true)),
+        "{v}"
+    );
+
+    // A field the save does not know is refused.
+    let bad = json!({"kind": "save", "expert": x, "projects": [], "bogus": 1});
+    err(&save_as(&h, "s4", &bad).await, 400);
+
+    // A second expert with the same name: refused, nothing written, the name in the detail.
+    let same = json!({"kind": "save", "expert": null, "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "Other.", "reason": null,
+        "projects": [{"op": "add", "project": KEY, "git": true}]});
+    let e = err(&save_as(&h, "s5", &same).await, 409);
+    assert_eq!(e["kind"], "expert-save", "{e}");
+    assert_eq!(e["detail"]["expert-save"]["code"], "name-taken", "{e}");
+
+    // A project with no repo: its add is not writable, refused before any write (503).
+    let far = json!({"kind": "save", "expert": null, "name": "Other",
+        "description": "Indexes", "instructions": "Other.", "reason": null,
+        "projects": [{"op": "add", "project": SLASHED, "git": true}]});
+    let e = err(&save_as(&h, "s6", &far).await, 503);
+    assert_eq!(e["detail"]["expert-save"]["code"], "not-writable", "{e}");
+    let all = ok(&h.get("/api/experts/all").await);
+    assert_eq!(all["experts"].as_array().map(Vec::len), Some(1), "{all}");
+
+    // Removal from the project: removed, the expert is gone from its last project.
+    let rm = json!({"kind": "remove", "expert": x, "project": KEY, "reason": null});
+    let v = ok(&save_as(&h, "s7", &rm).await);
+    assert_eq!(
+        (v["complete"].clone(), v["projects"][0]["did"].clone()),
+        (json!(true), json!("removed")),
+        "{v}"
+    );
+}
+
+/// expert-projects D9, R14.3: `GET /api/experts/all` shows instructions to the human only.
+#[tokio::test(flavor = "current_thread")]
+async fn expert_all_instructions_for_human_only() {
+    let (d, session) = world("expert-all").await;
+    let h = human(&d, &session);
+    let add = json!({"kind": "save", "expert": null, "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA.", "reason": null,
+        "projects": [{"op": "add", "project": KEY, "git": true}]});
+    ok(&save_as(&h, "a1", &add).await);
+    let v = ok(&h.get("/api/experts/all").await);
+    assert_eq!(v["experts"][0]["instructions"], "You are a DBA.", "{v}");
+    assert_eq!(v["experts"][0]["instructionsHidden"], false, "{v}");
+    let a = ok(&agent(&d, "a1").get("/api/experts/all").await);
+    assert_eq!(
+        (
+            a["experts"][0]["instructions"].clone(),
+            a["experts"][0]["instructionsHidden"].clone()
+        ),
+        (Value::Null, json!(true)),
+        "{a}"
+    );
+    assert_eq!(a["experts"][0]["name"], "PostgreSQL DBA", "{a}");
+}
+
+/// Whether a file under `dir` (not `.git`) holds `text`.
+fn repo_has(dir: &std::path::Path, text: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let p = e.path();
+        if p.file_name().is_some_and(|n| n == ".git") {
+            false
+        } else if p.is_dir() {
+            repo_has(&p, text)
+        } else {
+            std::fs::read_to_string(&p).is_ok_and(|t| t.contains(text))
+        }
+    })
+}
+
+/// M3 (review), D11: an edit through the old route of an expert with a local copy writes no
+/// new text into a repo; the local copy has it.
+#[tokio::test(flavor = "current_thread")]
+async fn old_edit_of_local_copy_writes_no_text_to_repo() {
+    let (d, session, main) = world_at("expert-m3").await;
+    let h = human(&d, &session);
+    // No git choice: the project gets a local copy only.
+    let add = json!({"kind": "add-expert", "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "persona v1"});
+    let x = ok(&idem(&h, "m1").post_json(&commands(KEY), &add).await)["id"].clone();
+    let edit = json!({"kind": "edit-expert", "expert": x, "instructions": "persona v2"});
+    ok(&idem(&h, "m2").post_json(&commands(KEY), &edit).await);
+    assert!(!repo_has(&main, "persona v2"), "the edit reached a repo");
+    let v = ok(&h.get("/api/experts/all").await);
+    assert_eq!(v["experts"][0]["instructions"], "persona v2", "{v}");
 }

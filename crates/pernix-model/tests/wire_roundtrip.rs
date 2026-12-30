@@ -2461,13 +2461,14 @@ fn project_wire_round_trip() {
         ),
         // ProjectOp::Expert add, edit, remove (experts task 1).
         (
-            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","instructions":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r"}"#,
+            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","instructions":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r","git":true}"#,
             ProjectCommand::AddExpert {
                 name: "PostgreSQL DBA".into(),
                 description: "d".into(),
                 instructions: "p".into(),
                 agent: Some(pernix_model::RoleAgent::builtin()),
                 reason: Some("r".into()),
+                git: Some(true),
             },
         ),
         (

@@ -42,6 +42,22 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
     ),
 ];
 
+/// Routes whose CLI command comes later, with the reason (expert-projects D10). Task 15 gives
+/// each a form and takes it out of this list: `routes_waiting_for_a_command_have_no_form` fails
+/// until it does.
+const WAITING: [(&str, &str, &str); 2] = [
+    (
+        "POST",
+        "/api/experts/save",
+        "CLI command in task 15 of expert-projects",
+    ),
+    (
+        "GET",
+        "/api/experts/all",
+        "CLI command in task 15 of expert-projects",
+    ),
+];
+
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "validate"], None),
@@ -56,6 +72,11 @@ fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.on != On::Ui)
+        .filter(|r| {
+            !WAITING
+                .iter()
+                .any(|(m, p, _)| (*m, *p) == (r.method, r.path))
+        })
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
@@ -63,6 +84,23 @@ fn every_cli_route_has_a_form() {
         missing.is_empty(),
         "routes without a pernix command: {missing:?}"
     );
+}
+
+#[test]
+fn routes_waiting_for_a_command_have_no_form() {
+    for (m, p, why) in WAITING {
+        assert!(!why.is_empty(), "waiting route {m} {p} has no reason");
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on != On::Ui && (r.method, r.path) == (m, p)),
+            "waiting route {m} {p} is not a CLI route"
+        );
+        assert!(
+            !FORMS.iter().any(|f| f.route == Some((m, p))),
+            "{m} {p} has a form: take it out of WAITING"
+        );
+    }
 }
 
 #[test]
@@ -102,7 +140,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 80);
+    assert_eq!(ROUTES.len(), 82);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))

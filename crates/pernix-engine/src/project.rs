@@ -220,7 +220,7 @@ pub fn expert_view<'a>(
 }
 
 /// Plain-words fan-out result (D5 step 6).
-fn summary(held: u32, repos: u32) -> Box<str> {
+pub(crate) fn summary(held: u32, repos: u32) -> Box<str> {
     match (held, repos) {
         (1, 1) => "Saved.".into(),
         (2, 2) => "Saved in both repos of the project.".into(),
@@ -308,6 +308,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 instructions,
                 agent,
                 reason,
+                ..
             },
             O::Expert {
                 expert: None,
@@ -742,6 +743,18 @@ impl Core {
         // Role, then state: a refused actor writes nothing, repair included, and gets no
         // retry answer (D7).
         rules::authorize(cmd, actor).map_err(refused)?;
+        // Experts of a project are one save (expert-projects D5, D11).
+        if let Some(save) = crate::expert_save::expert_save_of(key, cmd) {
+            let saved = self.expert_save(&save, k, actor, channel)?;
+            // The id of the text just written: its line, as an edit or an add has (R12.8 retry).
+            let id = match cmd {
+                ProjectCommand::RmExpert { .. } => saved.expert,
+                _ => self
+                    .newest_text(saved.expert)
+                    .map_or(saved.expert, |e| crate::expert_sync::version(e).1),
+            };
+            return Ok(crate::expert_save::write_of(&saved, key, id));
+        }
         let members = self.write_members(key).map_err(|(e, _)| e)?;
         self.repair(key, &members);
         let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
@@ -926,6 +939,7 @@ impl Core {
         // The view shows the current charter and its conflicts only (F6).
         let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
         let snap = &self.orca_projects;
+        let ix = self.line_index();
         let view = ProjectView {
             project: key.as_str(),
             pause: self.pause_view(key.as_str()),
@@ -967,7 +981,9 @@ impl Core {
                 .collect(),
             experts: Some(
                 fold.live_experts()
-                    .filter_map(|x| expert_view_of(x.id(), x.added, x.def_ev, x.rev(), reveal))
+                    .filter_map(|x| {
+                        self.expert_text_view(&ix, x.id(), x.added, x.def_ev, x.rev(), reveal)
+                    })
                     .collect(),
             ),
         };

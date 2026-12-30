@@ -1571,6 +1571,7 @@ fn experts_add_edit_remove_survive_reopen() {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let dba = h(&mut core, "x1", add("PostgreSQL DBA"));
     env.tick();
@@ -1657,6 +1658,7 @@ fn expert_added_survives_edit_by_another_actor() {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: Some("design needs a DBA".into()),
+        git: Some(true),
     };
     let dba = h(&mut core, "x1", add);
     env.tick();
@@ -1698,6 +1700,7 @@ fn global_experts_add_edit_remove_survive_reopen() {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let g = |core: &mut Core, k: &str, c: ProjectCommand, a: &Actor| {
         core.global_expert_command(&c, parse_idem_key(k).unwrap(), a, Channel::CliTerminal)
@@ -1774,6 +1777,7 @@ fn off_expert_text_stays_out_of_second_repo() {
             instructions: "You are a DBA.".into(),
             agent: None,
             reason: None,
+            git: Some(true),
         },
     );
     // Git off here, written after the text: the `off` line of this computer, no text.
@@ -1929,6 +1933,7 @@ fn sync_add(name: &str, persona: &str) -> ProjectCommand {
         instructions: persona.into(),
         agent: None,
         reason: None,
+        git: Some(true),
     }
 }
 
@@ -2133,22 +2138,17 @@ fn taken_name_waits_then_follows_when_freed() {
     );
     let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
     core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
-    write(
-        &mut core,
+    // Another computer renames X in proj: a line of proj's repo, as sync brings it.
+    let rename = sync_line(
+        ProjectEventId::from_raw([10; 5]),
+        "rename-2",
+        t0 + 1,
         "proj",
-        "x2",
-        ProjectCommand::EditExpert {
-            expert: x.id,
-            name: Some("New".into()),
-            description: None,
-            instructions: Some("persona v2".into()),
-            agent: None,
-            reason: None,
-        },
-        &Actor::Human,
-        Channel::Ui,
-    )
-    .unwrap();
+        Some(x.id),
+        Some(sync_def("New", "persona v2")),
+        None,
+    );
+    stored_expert(&env, &core, 0, &rename);
     drop(core);
     let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
     core.observe_projects(&snap(&[("proj", &["ra"]), ("other", &["rb"])]));
@@ -2955,6 +2955,7 @@ fn one_save_edits_adds_removes_and_switches() {
     let name = Some(ExpertReason::NameTaken);
     assert_eq!(code(&r), ExpertSaveCode::NameTaken);
     assert_eq!(reasons(&r), [("gamma", name), ("alpha", name)]);
+    assert_eq!(stores(&core), before, "a refused save writes nothing");
     let gone = change(Some(x), None, Some("persona v3"), vec![git("gamma", true)]);
     let r = save_refused(&mut core, "s5", &gone);
     assert_eq!(

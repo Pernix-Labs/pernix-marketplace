@@ -4,7 +4,8 @@
 use pernix_model::text::check_reason;
 use pernix_model::wire::{
     DEFAULT_GIT, Did, ExpertReason, ExpertSave, ExpertSaveCode, ExpertSaveRefusal, ExpertSaved,
-    ProjectChange, ProjectCommand, ProjectRefusal, ProjectSaved, ReasonView, SaveCode,
+    ProjectChange, ProjectCommand, ProjectRefusal, ProjectSaved, ProjectWriteResult, ReasonView,
+    SaveCode,
 };
 use pernix_model::{
     Actor, Channel, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId,
@@ -1307,4 +1308,85 @@ fn shape(save: &ExpertSave, base: Option<&ExpertDef>) -> Result<Option<ExpertDef
     )
     .map(Some)
     .map_err(refused)
+}
+
+/// The save that a project expert command is (expert-projects D11): add in `key`, an edit of all
+/// copies, removal from `key` only. None for the other commands.
+pub(crate) fn expert_save_of(key: &ProjectKey, cmd: &ProjectCommand) -> Option<ExpertSave> {
+    Some(match cmd {
+        ProjectCommand::AddExpert {
+            name,
+            description,
+            instructions,
+            agent,
+            reason,
+            git,
+        } => ExpertSave::Save {
+            expert: None,
+            name: Some(name.clone()),
+            description: Some(description.clone()),
+            instructions: Some(instructions.clone()),
+            agent: *agent,
+            reason: reason.clone(),
+            projects: vec![ProjectChange::Add {
+                project: *key,
+                git: *git,
+            }],
+        },
+        ProjectCommand::EditExpert {
+            expert,
+            name,
+            description,
+            instructions,
+            agent,
+            reason,
+        } => ExpertSave::Save {
+            expert: Some(*expert),
+            name: name.clone(),
+            description: description.clone(),
+            instructions: instructions.clone(),
+            agent: *agent,
+            reason: reason.clone(),
+            projects: Vec::new(),
+        },
+        ProjectCommand::RmExpert { expert, reason } => ExpertSave::Remove {
+            expert: *expert,
+            project: Some(*key),
+            reason: reason.clone(),
+        },
+        _ => return None,
+    })
+}
+
+/// The project write answer of a save (expert-projects D11): `held` and `repos` of `key`, and the
+/// summary names each project that is not done.
+pub(crate) fn write_of(
+    r: &ExpertSaved,
+    key: &ProjectKey,
+    id: ProjectEventId,
+) -> ProjectWriteResult {
+    let row = r.projects.iter().find(|p| p.project == *key);
+    let (held, repos) = row.map_or((0, 0), |p| (p.held, p.repos));
+    let not_done: Vec<String> = r
+        .projects
+        .iter()
+        .filter(|p| p.code != SaveCode::Done)
+        .map(|p| {
+            let why = p.reason.as_ref().map_or("not saved", |v| &*v.text);
+            format!("Not done in {}: {why}.", p.project.as_str())
+        })
+        .collect();
+    let summary = if !not_done.is_empty() {
+        not_done.join(" ").into()
+    } else if row.is_some() {
+        crate::project::summary(held, repos)
+    } else {
+        "Saved.".into()
+    };
+    ProjectWriteResult {
+        id,
+        held,
+        repos,
+        summary,
+    }
 }
