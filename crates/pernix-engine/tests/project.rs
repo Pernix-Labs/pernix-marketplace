@@ -4600,7 +4600,7 @@ fn remove(x: ProjectEventId, project: Option<&str>) -> ExpertSave {
 #[test]
 fn global_expert_goes_into_projects_and_ends_with_the_last_one() {
     let env = Env::new();
-    let (_, mut core, x) = global_world(&env);
+    let (mains, mut core, x) = global_world(&env);
     let adds = vec![put("alpha", true), put("beta", true)];
     let into = change(Some(x), None, Some("persona v2"), adds);
     deny_experts(&core, 1, true);
@@ -4619,6 +4619,36 @@ fn global_expert_goes_into_projects_and_ends_with_the_last_one() {
         ]
     );
     assert_eq!(global_persona(&env, x).as_deref(), Some("persona v2"));
+    env.tick();
+
+    // Another computer edits the copy in alpha (beta is still denied). The old route edits only
+    // the description: the newest instructions stay, and reach the copy (R12.2, R6.1).
+    drop(core);
+    let mut bob = env.core(&[("alpha", &mains[0])], "data-b", "bob");
+    bob.observe_projects(&snap(&[("alpha", &["alpha"])]));
+    write(
+        &mut bob,
+        "alpha",
+        "late1",
+        sync_edit(x, "persona late"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    drop(bob);
+    env.tick();
+    let mut core = global_core(&env, &mains);
+    let desc = ProjectCommand::EditExpert {
+        expert: x,
+        name: None,
+        description: Some("Indexes, reviewed".into()),
+        instructions: None,
+        agent: None,
+        reason: None,
+    };
+    global(&mut core, "g1b", &desc).unwrap();
+    assert_eq!(global_persona(&env, x).as_deref(), Some("persona late"));
+    assert_eq!(persona(&core, "alpha", x).as_deref(), Some("persona late"));
     env.tick();
 
     // Both exist: an edit through either route reaches the other.

@@ -838,15 +838,47 @@ impl Core {
             }
             return Ok(Checked::Repeat(id));
         }
+        // The global route folds only the global lines: a field the edit does not name keeps the
+        // newest text of the expert in any line, a copy in a project too (R12.2, R6.1).
+        let kept = match cmd {
+            ProjectCommand::EditExpert { expert, .. } if key == settings::global_key() => self
+                .newest_text(*expert)
+                .and_then(rules::expert_def)
+                .cloned(),
+            _ => None,
+        };
+        let filled = kept.as_ref().and_then(|d| match cmd {
+            ProjectCommand::EditExpert {
+                expert,
+                name,
+                description,
+                instructions,
+                agent,
+                reason,
+            } => Some(ProjectCommand::EditExpert {
+                expert: *expert,
+                name: Some(name.as_deref().unwrap_or(d.name.as_str()).into()),
+                description: Some(description.as_deref().unwrap_or(&*d.description).into()),
+                instructions: Some(instructions.as_deref().unwrap_or(&*d.persona).into()),
+                agent: Some(agent.unwrap_or(d.agent)),
+                reason: reason.clone(),
+            }),
+            _ => None,
+        });
+        let cmd = filled.as_ref().unwrap_or(cmd);
         let op = rules::check(fold, cmd, actor, channel, now).map_err(refused)?;
         // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
         // An expert's agent must be installed here too (experts R1.3); an edit that keeps the
-        // stored agent passes (TC3: Edit of an expert whose agent is no longer installed).
+        // stored agent passes (TC3: Edit of an expert whose agent is no longer installed). The
+        // stored agent is the newest text's, which the global fold may not have.
         let changes = |id: ProjectEventId, a: &pernix_model::RoleAgent| {
-            fold.live_experts()
-                .find(|x| x.id() == id)
-                .and_then(|x| x.def())
-                .is_none_or(|d| d.agent.agent != a.agent)
+            let stored = kept.as_ref().map(|d| d.agent).or_else(|| {
+                fold.live_experts()
+                    .find(|x| x.id() == id)
+                    .and_then(|x| x.def())
+                    .map(|d| d.agent)
+            });
+            stored.is_none_or(|s| s.agent != a.agent)
         };
         let agent = match (cmd, &op) {
             (ProjectCommand::SetRoleAgent { entry: Some(e), .. }, _) => Some(e.agent),
