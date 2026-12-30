@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-30T04:50:55Z
+updatedAt: 2026-12-30T06:57:27Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -188,7 +188,7 @@ The full workspace suite runs in CI.
   - Evidence for the PR body, standstill: name of the red test, output before and after, cause as file:line (F1, F2).
   - Acceptance: one wake-up, one foreman message, none twice after a restart. An idle daemon without active items wakes no more often than before (`idle_allocs`, `bell` tests green).
 
-- [ ] 5 CLI: record a wait, print the states, evidence of the standstill
+- [x] 5 CLI: record a wait, print the states, evidence of the standstill
   - Deps: 4
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/tests/commands.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-api/src/routes.rs
   - Agent: claude:claude-haiku-5-5:high
