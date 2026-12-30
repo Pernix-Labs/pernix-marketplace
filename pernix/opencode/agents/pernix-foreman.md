@@ -83,7 +83,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `nudge` `Waiting on foreman`: do the open step the coordinator waits for, then end the turn.
 - `nudge` `Agent stopped`: look at the agent's terminal, then restart or replace it ([Starting items](#starting-items)).
 - `nudge` `Pernix can't wake this agent`: type to the agent: `orca terminal send --terminal <handle> --text "<words>" --enter --json`.
-- `nudge` `Waits until` `foreman`, the second in a row: check that the coordinator's question is still open in Orca.
+- `nudge` `Waits until` (always the second wait in a row): check that it is real. `foreman` -> the coordinator's question is still open in Orca, answer it. Other text -> that job or CI still runs.
 - `message`: [Messages](#messages).
 - `message-answer`: read the message again, go on with it.
 - Other kinds: read, no action.
