@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-30T03:51:40Z
+updatedAt: 2026-12-30T04:50:55Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -200,7 +200,7 @@ The full workspace suite runs in CI.
   - Evidence for the PR body, standstill, by hand: two scratch rigs side by side, one built from `aef9a6a56`, one from this branch. Each: scratch HOME, data dir, repo and fake Orca, one Spec item in Specifying, coordinator with one sign of life, then `done`. Run 35 real minutes, with short waits in the foreground. Foreman, verbatim: "Under caffeinate, and the start time and end time in the output." Unfixed: no line, no flag. Fixed: wake-up at 15, "Agent stopped" and one foreman message at 30. Show commands and output of `item show` and `watch --drain`. This is the only run in real time: all other minutes are proven by the injected clock.
   - Acceptance: CLI words equal the board's words of R10.1.
 
-- [ ] 6 Web: chips, "i" tooltip, item page
+- [x] 6 Web: chips, "i" tooltip, item page
   - Deps: 4
   - Files: web/src/text/labels.ts, web/src/text/flags.ts, web/src/text/flags.test.ts, web/src/time.ts, web/src/board/Card.tsx, web/src/board/Column.tsx, web/src/board/BoardPage.tsx, web/src/board/tips.ts, web/src/board/drag.ts, web/src/board/board.css, web/src/board/board.test.tsx, web/src/ui/FlagChip.tsx, web/src/ui/atoms.css, web/src/ui/icons.ts, web/src/item/Header.tsx, web/src/item/Notice.tsx, web/src/item/ItemPage.tsx, web/src/item/item.css, web/src/item/item.test.tsx, web/src/item/flag-matrix.test.tsx, web/src/item/header-actions.test.tsx, web/scripts/size-limits.mjs, web/e2e/card-tips.spec.ts, web/e2e/fake/fixtures.ts, web/e2e/fake/server.ts
   - Agent: claude:opus:medium
