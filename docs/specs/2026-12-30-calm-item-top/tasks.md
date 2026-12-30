@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T15:24:49Z
+updatedAt: 2026-12-30T18:11:23Z
 approvedAt: 2026-12-30T15:24:49Z
 ---
 
@@ -91,7 +91,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: chips "Blocked by" and "… limit reached", tooltips, layout, sentences under the title.
   - Acceptance: no "Needs attention" chip on card or item page. `grep` over `web/src` and `web/e2e` finds none of the old texts of C8 on a button, link or dialog title.
 
-- [ ] 2 Rules: what waits, which action is the main one, what each chip says
+- [x] 2 Rules: what waits, which action is the main one, what each chip says
   - Deps: 1
   - Files: web/src/threads/model.ts, web/src/item/mainAction.ts, web/src/item/mainAction.test.ts, web/src/item/chips.ts, web/src/item/flag-matrix.test.tsx
   - Agent: claude:claude-haiku-5-5:high
