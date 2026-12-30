@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T20:29:56Z
+updatedAt: 2026-12-30T21:15:03Z
 approvedAt: 2026-12-30T15:24:49Z
 ---
 
@@ -133,7 +133,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: chip row and popup of the phone, buttons, wording of the notice, chips on cards beyond the texts of 1.
   - Acceptance: every chip of the chip list shows its text, colour, order and tooltip on the item page. Cards have an "i" only on "Agent stopped" and "Waits until".
 
-- [ ] 5 One main button, "⋯" menu, layout of the header
+- [x] 5 One main button, "⋯" menu, layout of the header
   - Deps: 4
   - Files: web/src/item/Header.tsx, web/src/item/item.css, web/src/shell/HeaderSlot.tsx, web/src/shell/MobileHeader.tsx, web/src/shell/shell.css, web/src/item/header-actions.test.tsx, web/src/item/flag-matrix.test.tsx, web/src/item/item.test.tsx, web/e2e/item-top.spec.ts, web/e2e/item.spec.ts, web/e2e/tasks-progress.spec.ts, web/e2e/choose-agent.spec.ts, web/e2e/move-keyboard.spec.ts, web/e2e/move-mobile.spec.ts, web/e2e/item-move-lazy.spec.ts, web/e2e/form-lazy.spec.ts, web/e2e/form-guard.spec.ts, web/e2e/popup-focus.spec.ts, web/e2e/states.spec.ts, web/e2e/perf.spec.ts, web/e2e/assign.spec.ts, web/e2e/stages.spec.ts, web/e2e/confirm.spec.ts, web/e2e/revoke.spec.ts, web/e2e/dag-override.spec.ts, web/e2e/a11y.spec.ts
   - Agent: claude:opus:medium
