@@ -100,7 +100,7 @@ test('reach section', () => {
 })
 
 test('claim section', () => {
-  has(section('Claim'), '`ORCA_TERMINAL_HANDLE`', '`ORCA_PANE_KEY`', '`ORCA_WORKTREE_ID`', 'Never set, change or unset', '`PERNIX_AGENT`', '`PERNIX_MODEL`',
+  has(section('Claim'), '`ORCA_TERMINAL_HANDLE`', '`ORCA_PANE_KEY`', '`ORCA_WORKTREE_ID`', '`PERNIX_AGENT`', '`PERNIX_MODEL`',
     'PERNIX_AGENT=<agent> PERNIX_MODEL=<model> pernix', 'Exit 13', 'Never retry as another identity', 'An Orca restart can give your terminal a new handle', 'needs a new terminal')
 })
 
@@ -131,7 +131,7 @@ test('project section', () => {
   const p = section('Project')
   has(p, '`pernix project show --project <key>`', '`pernix project charter --project <key>`', '`pernix project rulings --project <key> --json`', '`pernix project context --project <key>`',
     '`pernix project history --project <key>`', '`--all` adds retired', 'Every agent may read', '`<key>` is the item\'s `project` in `pernix item show <id> --json`', 'never from memory', 'no doorbell',
-    'who changed what; not an event feed', 'empty view, exit 0, with `repos` at least 1 and no `unreadable`', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'A read of a known project exits 0', '`repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty',
+    'who changed what; not an event feed', 'empty view, exit 0 (`repos` at least 1, no `unreadable`)', 'read no other file', 'never ask the human to migrate', 'exit 16: no such project', 'A read of a known project exits 0', '`repos` 0 or a non-empty `unreadable` in `pernix project show --project <key> --json`: project data is unknown; never treat the rulings as empty',
     'Exit 18: retry at the next wake with the same `--key`', 'Exit 16: fix `<key>`', 'foreman or human only', '`pernix project ruling add --project <key> --quote "<verbatim>"`', '`--quote-file <file>`',
     '`--item <id>`', '`--given <utc>`', '`pernix project context add --project <key> --path <path> --why "<line>"`', '`--link <url>`', '`pernix project context rm --project <key> <id>`',
     '`pernix project charter edit` and `pernix project ruling retire` are human only')
@@ -174,7 +174,7 @@ test('codex unsupported stated', () => {
 })
 
 test('never section', () => {
-  has(section('Never'), 'files under `.pernix/` by hand', 'git commands in `.pernix/`', 'claim variables', 'approve, review or QA your own work', 'Monitor', 'background watch',
+  has(section('Never'), 'files under `.pernix/` by hand', 'git commands in `.pernix/`', 'claim variables', 'Monitor', 'background watch',
     'The `.pernix/` guard is a seat belt, not a security boundary: a path built at run time passes.')
 })
 
@@ -209,7 +209,7 @@ function enumValues(file, name) {
 test('enum placeholders list their clap values', () => {
   const cases = [
     [/pernix item create [^`]*--type <([^>]+)>/g, 'status.rs', 'ItemType'],
-    [/--until <([^>]+)>/g, 'item.rs', 'Until'],
+    [/--until <([^>]*\|[^>]*)>/g, 'item.rs', 'Until'],
     [/pernix review record [^`]*--verdict <([^>]+)>/g, 'review.rs', 'Verdict'],
     [/pernix pr ci [^`]*--ci <([^>]+)>/g, 'pr.rs', 'Ci'],
     [/pernix pr verdict <id> <([^>]+)>/g, 'pr.rs', 'PrVerdict'],

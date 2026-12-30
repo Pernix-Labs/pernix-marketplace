@@ -17,7 +17,7 @@ export function group(r: FlagReason): Group | null {
     if ("doc-approval" in r) return "doc";
     if ("thread-turn" in r) return "thread";
     if ("expert-waiting" in r) return "expert";
-    if ("dependency" in r || "round-cap" in r) return null;
+    if ("dependency" in r || "round-cap" in r || "agent-stopped" in r) return null;
     r satisfies never;
     return null;
   }
@@ -45,6 +45,9 @@ export function group(r: FlagReason): Group | null {
     case "ci-auth":
     case "ci-stalled":
     case "agent-unreachable":
+    case "no-agent":
+    case "asked":
+    case "close":
       return null;
     default:
       r satisfies never;

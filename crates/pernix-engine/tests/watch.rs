@@ -2545,6 +2545,67 @@ fn dag_lines_and_self_exclusion() {
     );
 }
 
+/// quiet-items R7.3: the coordinator uploads new requirements himself. His own key is owed one
+/// line per approved later doc, written by Pernix under the key of that upload.
+#[test]
+fn own_upload_owes_the_decision_lines() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let mut core = env.core(&main, "data", "alice");
+    let id = spec_item(&mut core, PZ_A);
+    pz_orca(&mut core);
+    let row = term(PZ_A, PZ_A, PZ_A, "wt");
+    let drain = || WatchArgs {
+        drain: true,
+        ..WatchArgs::default()
+    };
+    let s = arm(&mut core, &agent(PZ_A), Some(&row), drain());
+    ack(&mut core, s.sid, &idents(&s.replay));
+    env.tick();
+    let staged = core
+        .stage(id, b"# R2\n", &pernix_model::MediaType::Markdown)
+        .unwrap();
+    let up = CommandKind::UploadDoc {
+        doc: pernix_model::DocKind::Requirements,
+        file: pernix_model::NewAttachment {
+            name: "doc.md".into(),
+            media: pernix_model::MediaType::Markdown,
+            size: staged.size,
+            hash: staged.hash,
+            lines: staged.lines,
+        },
+        cases: None,
+    };
+    assert!(run(&mut core, id, "up2", up, &agent(PZ_A)));
+    let w = key_of_handle(&core, PZ_A).unwrap();
+    let owed: Vec<String> = core.watch().state().keys[&w]
+        .bell
+        .owed
+        .iter()
+        .filter(|e| e.item == id)
+        .map(|e| e.key.as_str().to_owned())
+        .collect();
+    assert_eq!(owed, ["up2"; 3]);
+    let s = arm(&mut core, &agent(PZ_A), Some(&row), drain());
+    let got: Vec<(&Value, &Value, &Value)> = s
+        .replay
+        .iter()
+        .filter(|f| f.0 == "ev")
+        .map(|f| {
+            let v = &f.1;
+            (
+                &v["actor"],
+                &v["id"]["key"],
+                &v["detail"]["op"]["doc-outdated"],
+            )
+        })
+        .collect();
+    let (by, k) = (Value::from("system"), Value::from("up2"));
+    let line = |doc: &str| serde_json::json!({"doc": doc, "by": "requirements", "asked": true});
+    let want = ["design", "test-cases", "tasks"].map(line);
+    assert_eq!(got, want.each_ref().map(|d| (&by, &k, d)));
+}
+
 // --- project pause lines (pause-agents C5) ------------------------------------------------
 
 const PZ_FM: &str = "term_f0";

@@ -318,6 +318,7 @@ fn record(ended: bool) -> AssignmentRecord {
         last_pushed: Some(sha(2)),
         pause: None,
         worktree_fate: ended.then_some(WorktreeFate::Removed),
+        machine: None,
     }
 }
 
@@ -338,6 +339,7 @@ fn approved_docs() -> Box<[DocState; 4]> {
         }),
         changes_on: None,
         cases: (i == DocKind::TestCases as usize).then(|| Box::from([Box::from(CASE)])),
+        outdated: None,
     }))
 }
 

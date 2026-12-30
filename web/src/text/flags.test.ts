@@ -38,11 +38,16 @@ const reasons = variants<FlagReason>()(
   "ci-stalled",
   "agent-unreachable",
   { "expert-waiting": "cs_3f9a12bc04" },
+  { "agent-stopped": { woken: 0 } },
+  "no-agent",
+  "asked",
+  "close",
 );
 true satisfies Covers<FlagReason, typeof reasons>;
 
-test("every reason maps to non-empty text", () => {
-  for (const r of reasons) expect(flagReasonText(r, { status: "in-progress" })).not.toBe("");
+test("every reason maps to non-empty text, but the two whose label says it all", () => {
+  const empty = reasons.filter((r) => flagReasonText(r, { status: "in-progress" }) === "");
+  expect(empty).toEqual([{ "agent-stopped": { woken: 0 } }, "no-agent"]);
 });
 
 test("design strings", () => {

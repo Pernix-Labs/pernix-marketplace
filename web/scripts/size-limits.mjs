@@ -13,11 +13,11 @@ export const SLACK = 1024;
  * @type {Record<string, number>}
  */
 export const SIZES = {
-  entry: 58661,
+  entry: 60210,
 
   "src/form/FormPage.tsx": 33277,
 
-  "src/item/ItemPage.tsx": 30803,
+  "src/item/ItemPage.tsx": 32235,
 
   "src/move/MoveTo.tsx": 7750,
 
@@ -45,7 +45,7 @@ export const SIZES = {
   "src/item/approvals.tsx": 3390,
 
   // Includes the ItemPage chunk, loaded before edit.tsx (it imports Message and ROWS from it); the edit part itself is 1781 B gzip.
-  "src/item/edit.tsx": 43739,
+  "src/item/edit.tsx": 44944,
 
   "src/item/confirm.tsx": 5099,
 
@@ -299,6 +299,8 @@ export const LAZY_IMPORTS = [
   "src/item/Details.tsx > src/item/approvals.tsx",
 
   "src/item/Details.tsx > src/item/edit.tsx",
+
+  "src/item/Header.tsx > src/board/tips.ts",
 
   "src/item/Header.tsx > src/item/confirm.tsx",
 

@@ -119,7 +119,7 @@ To bring existing `docs/specs` folders onto the board, see `pernix migrate --hel
 
 - [`pernix` skill](pernix/skills/pernix/SKILL.md): every CLI command agents use, the gates and the exit codes. `pernix --help` and `pernix <command> --help` list the rest.
 - [Foreman manual](pernix/agents/pernix-foreman.md) and [coordinator manual](pernix/skills/pernix-coordinator/SKILL.md): how the agents run items.
-- [`docs/architecture/`](docs/architecture/): store, assignee start, spec engine, watch doorbell, CI recorder, GitHub CI, listen addresses, project store, migrate and the plugin.
+- [`docs/architecture/`](docs/architecture/): store, assignee start, spec engine, watch doorbell, quiet items, CI recorder, GitHub CI, listen addresses, project store, migrate and the plugin.
 - [`docs/specs/`](docs/specs/): the requirements, design and tasks behind each feature.
 - [`docs/test-cases/product/`](docs/test-cases/product/): manual checks for install, service, upgrade and release.
 

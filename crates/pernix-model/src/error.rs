@@ -13,6 +13,7 @@ use crate::own_model::{self, OWN_MODELS};
 use crate::role_agent::AI_HELP_AGENTS;
 use crate::status::{ItemType, Stage, Status};
 use crate::text::{AgentName, DispatchId, GitSha, ModelName, TextError};
+use crate::time::Millis;
 use crate::wire::ListenRefusal;
 
 /// Every rule failure. Data only; `Display` renders one English line.
@@ -230,6 +231,28 @@ pub enum RuleError {
     ModelNotKnown {
         token: Box<str>,
     },
+    /// An earlier doc changed after `doc` was approved, and its decision is open: submit, approve
+    /// or move to a working status is refused until `pernix doc decide` answers it (R7.6). `doc`
+    /// is the doc with the decision, `by` the doc that changed. `item` is the item the command names.
+    DocDecisionOpen {
+        item: ItemId,
+        doc: DocKind,
+        by: DocKind,
+    },
+    /// Refusals of `pernix item wait` (quiet-items R5.2): nothing named, the time is over, too far
+    /// ahead, or no work runs on the item.
+    WaitForNothing,
+    WaitTimePassed,
+    WaitTooLong {
+        latest: Millis,
+    },
+    WaitNotActive {
+        status: Status,
+    },
+    /// `pernix doc decide` on a doc with no open decision (R7.5, R7.12).
+    NoDocDecision {
+        doc: DocKind,
+    },
 }
 
 impl From<TextError> for RuleError {
@@ -413,6 +436,28 @@ impl fmt::Display for RuleError {
             Self::OwnModel(code) => write!(f, "{code}"),
             Self::ModelNotKnown { token } => {
                 write!(f, "model name not known on this computer yet: {token}")
+            }
+            Self::DocDecisionOpen { item, doc, by } => write!(
+                f,
+                "{} waits for a decision: {} changed after it was approved. Decide first: pernix doc decide {item} {} --fits|--matters --reason <why>",
+                doc.name(),
+                by.name(),
+                doc.name(),
+            ),
+            Self::WaitForNothing => f.write_str("say who or what you wait for"),
+            Self::WaitTimePassed => f.write_str("the time has passed"),
+            Self::WaitTooLong { latest } => {
+                let min = latest.0.div_euclid(60_000).rem_euclid(24 * 60);
+                write!(
+                    f,
+                    "at most 4 hours ahead: {:02}:{:02} UTC",
+                    min / 60,
+                    min % 60
+                )
+            }
+            Self::WaitNotActive { status } => write!(f, "the item is {status:?}"),
+            Self::NoDocDecision { doc } => {
+                write!(f, "no decision is open on {}", doc.name())
             }
         }
     }
@@ -687,6 +732,10 @@ pub enum Action {
     /// Pause or resume agents of a project (pause-agents C2).
     PauseAgents,
     RecordClosed,
+    DecideDoc,
+    Wait,
+    RecordNudge,
+    RecordWaitEnd,
 }
 
 /// Field named by the lock table (R2.3).
