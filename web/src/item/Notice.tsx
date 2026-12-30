@@ -50,6 +50,8 @@ export type NoticeData = {
   body: ComponentChildren;
   action?: NoticeAction;
   resume?: true;
+  /** The start request: the one banner with "Cancel request". */
+  request?: true;
 };
 
 /** D22: inside a sentence the foreman reads "the foreman". */
@@ -167,6 +169,18 @@ function urgentNotice(
   return v.waits?.length ? waitsNotice(v.waits, now) : null;
 }
 
+function requestNotice(v: ItemView): NoticeData | null {
+  if (!v.startRequest) return null;
+  const am = v.agent ? agentModel(v.agent, v.model) : "it";
+  return {
+    tone: "info",
+    title: v.startRequest.restart ? "Restart requested" : "Start requested",
+    body: `Waiting for the foreman to start ${am}.`,
+    action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
+    request: true,
+  };
+}
+
 /** The first notice that holds, in order: urgent ones, limits, start request, then the rest. */
 export function noticeFor(
   v: ItemView,
@@ -178,16 +192,8 @@ export function noticeFor(
   if (urgent) return urgent;
   const limit = limitsOf(v).reasons[0];
   if (limit) return limitNotice(v, limit);
-  const req = v.startRequest;
-  if (req) {
-    const am = v.agent ? agentModel(v.agent, v.model) : "it";
-    return {
-      tone: "info",
-      title: req.restart ? "Restart requested" : "Start requested",
-      body: `Waiting for the foreman to start ${am}.`,
-      action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
-    };
-  }
+  const req = requestNotice(v);
+  if (req) return req;
   const lww = lwwNotice(v);
   if (lww)
     return {
@@ -267,18 +273,17 @@ export function noticeFor(
   return null;
 }
 
-/** The first notice, and one banner per limit below it. */
+/** The first notice, below it one banner per limit, then the start request. */
 export function noticesFor(
   v: ItemView,
   replacedTitle?: string,
   board?: Board | null,
   now = 0,
 ): NoticeData[] {
-  const limits = limitsOf(v).reasons.map((r) => limitNotice(v, r));
-  const first = limits.length
-    ? urgentNotice(v, board, now)
-    : noticeFor(v, replacedTitle, board, now);
-  return first ? [first, ...limits] : limits;
+  const req = requestNotice(v);
+  const own = [...limitsOf(v).reasons.map((r) => limitNotice(v, r)), ...(req ? [req] : [])];
+  const first = own.length ? urgentNotice(v, board, now) : noticeFor(v, replacedTitle, board, now);
+  return first ? [first, ...own] : own;
 }
 
 function ActionLink({ a, size }: { a: LinkAction; size: "sm" | "touch" }) {
@@ -358,8 +363,7 @@ export function Notice({
     ) : (
       <ActionLink a={a} size={mobile ? "touch" : "sm"} />
     ));
-  // The daemon accepts a cancel while a request is pending, whatever reason the notice explains.
-  const withdraw = view.startRequest && (
+  const withdraw = (
     <Button
       size={mobile ? "touch" : "sm"}
       aria-busy={busy}
@@ -370,16 +374,17 @@ export function Notice({
       Cancel request
     </Button>
   );
+  const others = ns.filter((b) => !b.request).length;
   return (
     <>
       <div ref={slot} class="px-item__notice">
         {ns.map((b, i) => {
           const link = own(b.action);
-          const w = i === 0 && withdraw;
+          const w = b.request && withdraw;
           return (
             <Banner
-              // From the end: a notice that comes first does not mount the limits below it again.
-              key={i - ns.length}
+              // From the end: a notice that comes first or a request that comes last does not mount the limits again.
+              key={b.request ? "request" : i - others}
               tone={b.tone}
               title={b.title}
               size={size}

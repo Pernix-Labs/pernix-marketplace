@@ -319,15 +319,51 @@ describe("notice: only what no chip says (calm top R1.1, C6)", () => {
     expect(titles(capped({ status: "done", seal: "mismatch" }))).toEqual([
       "Tampered after sealing",
     ]));
-  test("a start request behind a waiting agent and two limits: one Cancel request, in the first banner", () => {
-    const shown = html(
-      <Notice
-        view={capped({ waits: WAITS, startRequest: { by: "human", at: 0, restart: false } })}
-        mobile={false}
-      />,
+  const startRequest = { by: "human" as const, at: 0, restart: true };
+  const dagOnly = { review: v().review, startRequest };
+  test.each<[string, ItemView, Board | undefined, string[]]>([
+    ["alone", capped({ ...dagOnly, dag: undefined }), undefined, []],
+    ["beside a limit", capped(dagOnly), undefined, [TASK]],
+    [
+      "beside a waiting agent and two limits",
+      capped({ waits: WAITS, startRequest }),
+      undefined,
+      ["An agent waits for you", REVIEW, TASK],
+    ],
+    [
+      "beside a terminal that is gone",
+      capped({
+        ...dagOnly,
+        dag: undefined,
+        flags: [flag("attention", "terminal-gone")],
+        agent: "claude",
+      }),
+      undefined,
+      ["Claude's terminal is gone"],
+    ],
+    [
+      "beside a paused project",
+      capped({ ...dagOnly, dag: undefined, project: "pernix" }),
+      { ...board, pauses, restart: [] } as unknown as Board,
+      ["Agents paused in Pernix"],
+    ],
+  ])("a start request %s: its own banner, last", (_, x, b, before) =>
+    expect(titles(x, b)).toEqual([...before, "Restart requested"]),
+  );
+  test.each<[string, Partial<ItemView>, number]>([
+    ["alone", { ...dagOnly, dag: undefined }, 1],
+    ["a limit", dagOnly, 2],
+    ["a waiting agent and two limits", { waits: WAITS, startRequest }, 4],
+  ])("Cancel request stands only at the start request: %s", (_, o, count) => {
+    const banners = html(<Notice view={capped(o)} mobile={false} />)
+      .split(/(?=class="px-banner )/)
+      .slice(1);
+    expect(banners).toHaveLength(count);
+    expect(banners.map((x) => x.includes("Cancel request"))).toEqual(
+      banners.map((_, i) => i === count - 1),
     );
-    expect(shown.match(/Cancel request/g)).toHaveLength(1);
-    expect(shown.indexOf("Cancel request")).toBeLessThan(shown.indexOf(REVIEW));
+    expect(banners[count - 1]).toContain("Waiting for the foreman to start");
+    expect(banners[count - 1]).toContain("No foreman running?");
   });
 });
 
@@ -717,6 +753,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
       title: "Start requested",
       body: "Waiting for the foreman to start Claude · Opus.",
       action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
+      request: true,
     });
     expect(title({ ...ASSIGN.requested, startRequest: req(true) })).toBe("Restart requested");
   });

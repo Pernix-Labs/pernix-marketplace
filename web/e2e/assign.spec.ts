@@ -232,7 +232,9 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await action(page, "Request restart").click();
   await expect.poll(() => sent(fake, ASSIGN.gone.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Restart requested.");
-  await expect(banner(page)).toContainText("Claude's terminal is gone");
+  await expect(banner(page)).toHaveCount(2);
+  await expect(banner(page).first()).toContainText("Claude's terminal is gone");
+  await expect(banner(page).last()).toContainText("Restart requested");
 });
 
 test("Run failed: after Request restart, Cancel request is on every tab and sends the cancel", async ({
@@ -647,38 +649,56 @@ test("a waiting agent and two limits: three banners that do not touch", async ({
   await expect.poll(gaps).toEqual([gap, gap]);
 });
 
-test("limits that come and go keep the line in place without scroll anchoring", async ({
-  fake,
-  page,
-}) => {
-  // As Safari: no `overflow-anchor`.
-  await page.addInitScript(() => {
-    const real = CSS.supports.bind(CSS) as (...a: string[]) => boolean;
-    CSS.supports = (...a: string[]) => a[0] !== "overflow-anchor" && real(...a);
-    addEventListener("DOMContentLoaded", () => {
-      const s = new CSSStyleSheet();
-      s.replaceSync("* { overflow-anchor: none !important }");
-      document.adoptedStyleSheets = [s];
+for (const place of ["page", "dialog"] as const)
+  test(`limits and a start request that come and go keep the line in place without scroll anchoring, ${place}`, async ({
+    fake,
+    page,
+  }) => {
+    // As Safari: no `overflow-anchor`.
+    await page.addInitScript(() => {
+      const real = CSS.supports.bind(CSS) as (...a: string[]) => boolean;
+      CSS.supports = (...a: string[]) => a[0] !== "overflow-anchor" && real(...a);
+      addEventListener("DOMContentLoaded", () => {
+        const s = new CSSStyleSheet();
+        s.replaceSync("* { overflow-anchor: none !important }");
+        document.adoptedStyleSheets = [s];
+      });
     });
+    const none = { ...twoLimits, flags: [], dag: undefined, review: dagCapped.review };
+    fake.setItem(none);
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(place === "page" ? `/items/${none.id}` : `/board?item=${none.id}`);
+    const line = page.getByText("Line 45", { exact: true });
+    const y = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await expect(line).toBeVisible();
+    await expect.poll(() => fake.streams()).toBe(1);
+    // The dialog is scaled while it opens.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.querySelector(".px-dialog, .px-sheet")?.getAnimations().length ?? 0,
+        ),
+      )
+      .toBe(0);
+    await page.evaluate(() =>
+      (
+        document.querySelector(".px-dialog__body, .px-sheet__body") ?? document.documentElement
+      ).scrollTo({ top: 900, behavior: "instant" }),
+    );
+    const was = await y();
+    const requested = { ...twoLimits, startRequest: ASSIGN.requested.startRequest };
+    for (const [step, [v, count]] of (
+      [
+        [twoLimits, 2],
+        [requested, 3],
+        [twoLimits, 2],
+        [{ ...twoLimits, ...WAIT_SETS.one }, 3],
+        [twoLimits, 2],
+        [none, 0],
+      ] as const
+    ).entries()) {
+      push(fake, v, `limits-${step}`);
+      await expect(banner(page)).toHaveCount(count);
+      await expect.poll(y).toBe(was);
+    }
   });
-  const none = { ...twoLimits, flags: [], dag: undefined, review: dagCapped.review };
-  fake.setItem(none);
-  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
-  await page.goto(`/items/${none.id}`);
-  const line = page.getByText("Line 45", { exact: true });
-  const y = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
-  await expect(line).toBeVisible();
-  await expect.poll(() => fake.streams()).toBe(1);
-  await page.evaluate(() => document.documentElement.scrollTo({ top: 900, behavior: "instant" }));
-  const was = await y();
-  for (const [v, count] of [
-    [twoLimits, 2],
-    [{ ...twoLimits, ...WAIT_SETS.one }, 3],
-    [twoLimits, 2],
-    [none, 0],
-  ] as const) {
-    push(fake, v, `limits-${count}`);
-    await expect(banner(page)).toHaveCount(count);
-    await expect.poll(y).toBe(was);
-  }
-});
