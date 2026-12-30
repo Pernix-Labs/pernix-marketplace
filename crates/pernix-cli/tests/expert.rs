@@ -363,12 +363,11 @@ fn refusals_name_the_reason() {
         ]),
         10,
     );
-    assert!(
-        clash.ends_with(
-            "Another expert is already named \"postgresql dba\" in project-1. Nothing was saved.\n"
-        ),
-        "{clash}"
+    let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
+    let want = format!(
+        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
     );
+    assert!(clash.ends_with(&want), "{clash}");
 
     let other = refused(
         &d,
@@ -1935,12 +1934,11 @@ fn copy_refused_for_a_taken_name() {
         &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
         10,
     );
-    assert!(
-        err.ends_with(
-            "Another expert is already named \"PostgreSQL DBA\" in project-1. Nothing was saved.\n"
-        ),
-        "{err}"
+    let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
+    let want = format!(
+        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
     );
+    assert!(err.ends_with(&want), "{err}");
     let rows: Value = serde_json::from_str(&expect(
         &d,
         &fakes,
@@ -2010,12 +2008,11 @@ fn copy_takes_an_id_over_the_daemon() {
         &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
         10,
     );
-    assert!(
-        taken.ends_with(
-            "Another expert is already named \"PostgreSQL DBA\" in project-1. Nothing was saved.\n"
-        ),
-        "{taken}"
+    let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
+    let want = format!(
+        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
     );
+    assert!(taken.ends_with(&want), "{taken}");
 
     let unknown = "pe_00000000ff";
     let none = refused(
@@ -3274,6 +3271,21 @@ fn experts_file(root: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The id of the expert `name` in the project `KEY`, from its list.
+fn id_in_key(d: &Daemon, fakes: &Path, env: &[(&str, &str)], name: &str) -> String {
+    let list = &["--json", "expert", "list", "--project", KEY];
+    let rows: Value = serde_json::from_str(&expect(d, fakes, env, list, 0)).expect("json");
+    let hit = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|r| r["name"] == name);
+    hit.expect("the expert")["id"]
+        .as_str()
+        .expect("id")
+        .to_owned()
+}
+
 /// Makes the expert lines under `root` read-only with `on`, so a write to them fails.
 #[cfg(unix)]
 fn deny_experts(root: &Path, on: bool) {
@@ -3390,10 +3402,11 @@ fn partial_add_over_the_daemon_finishes_with_the_same_key() {
     );
 
     let clash = refused(&d, &fakes, &env, &add, 10);
-    assert_eq!(
-        clash,
-        "Another expert is already named \"Dana\" in project-1. Nothing was saved.\n"
+    let id = id_in_key(&d, &fakes, &env, "Dana");
+    let want = format!(
+        "Another expert is already named \"Dana\" in project-1 (id {id}). Nothing was saved.\n"
     );
+    assert_eq!(clash, want);
 
     assert_eq!(
         expect(&d, &fakes, &env, &keyed, 0),
@@ -3498,16 +3511,6 @@ fn refused_saves_print_the_body_with_json() {
         ]),
         0,
     );
-    let listed: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["--json", "expert", "list"]),
-        0,
-    ))
-    .expect("json");
-    let id = listed[0]["id"].as_str().expect("id").to_owned();
-
     let (out, err) = refused_both(
         &d,
         &fakes,
@@ -3530,10 +3533,11 @@ fn refused_saves_print_the_body_with_json() {
         body["detail"]["expert-save"]["projects"][0]["project"], KEY,
         "{out}"
     );
-    assert_eq!(
-        err,
-        "Another expert is already named \"Dana\" in project-1. Nothing was saved.\n"
+    let id = id_in_key(&d, &fakes, &env, "Dana");
+    let want = format!(
+        "Another expert is already named \"Dana\" in project-1 (id {id}). Nothing was saved.\n"
     );
+    assert_eq!(err, want);
     let (plain_out, _) = refused_both(
         &d,
         &fakes,
@@ -4185,4 +4189,120 @@ fn partial_whole_removal_exits_54_without_the_sentence() {
         "{out}"
     );
     assert!(out.contains("project-1: removed\n"), "{out}");
+}
+
+/// Review 2 N2 (expert-projects R12.8, D10): an unfinished save of an expert named by its name
+/// ends with the repeat by its id. The rename is saved in `KEY`, `beta` is denied: exit 54, and
+/// the repeat with the printed key and the id, in place of the name, finishes with exit 0.
+#[cfg(unix)]
+#[test]
+fn partial_edit_by_name_repeats_with_the_id_and_finishes() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _main) = two_world("expert-partial-by-name");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let kon = format!("{KEY}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Fred",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+            "--git",
+            kon.as_str(),
+        ],
+        0,
+    );
+    let beta_on = format!("{beta}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Helper",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            beta,
+            "--git",
+            beta_on.as_str(),
+        ],
+        0,
+    );
+    let list: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "list", "--project", KEY],
+        0,
+    ))
+    .expect("json");
+    let id = list
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|e| e["name"] == "Fred")
+        .expect("Fred")["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let on = format!("{beta}=on");
+    let second = d.scratch.root.join("second");
+    let first = [
+        "--key",
+        "n2-a",
+        "expert",
+        "edit",
+        "Fred",
+        "--name",
+        "Freda",
+        "--project",
+        KEY,
+        "--add-project",
+        beta,
+        "--git",
+        on.as_str(),
+    ];
+    deny_experts(&second, true);
+    let o = pernix(&d, &fakes, &first, &env);
+    deny_experts(&second, false);
+    assert_eq!(
+        o.status.code(),
+        Some(54),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let err = String::from_utf8(o.stderr).expect("utf-8 stderr");
+    let last = err.lines().last().expect("a last line");
+    let printed =
+        format!("Run the same command again with --key n2-a and {id} in place of the name.");
+    assert_eq!(last, printed, "{err}");
+    let again = [
+        "--key",
+        "n2-a",
+        "expert",
+        "edit",
+        id.as_str(),
+        "--name",
+        "Freda",
+        "--project",
+        KEY,
+        "--add-project",
+        beta,
+        "--git",
+        on.as_str(),
+    ];
+    expect(&d, &fakes, &env, &again, 0);
 }

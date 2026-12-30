@@ -8,8 +8,8 @@ use pernix_model::wire::{
     SaveCode,
 };
 use pernix_model::{
-    Actor, Channel, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, RoleAgent, RuleError, mark_of,
+    Actor, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId, ProjectKey,
+    ProjectOp, RoleAgent, RuleError, mark_of,
 };
 use pernix_rules::project::{
     self as rules, Fold, Place, expert_def, expert_id, expert_shape, line_order, own_model_set,
@@ -250,8 +250,28 @@ fn write_failed(repo: Option<&str>) -> ReasonView {
     reason(ExpertReason::WriteFailed, repo, text)
 }
 
-fn name_reason(code: ExpertReason, name: &str) -> ReasonView {
+/// Why `name` can't be used (R8.1, R5.3). `name-taken` names the other experts of `fold` that
+/// have it. A refusal also gives their ids (D6): `with_id`. A copy's text (`list`, `show` and a
+/// later result) names the expert only.
+fn name_reason(
+    code: ExpertReason,
+    fold: &Fold<'_>,
+    own: Option<ProjectEventId>,
+    name: &str,
+    with_id: bool,
+) -> ReasonView {
+    let holders: Vec<String> = fold
+        .live_experts()
+        .filter(|e| Some(e.id()) != own)
+        .filter_map(|e| {
+            let d = e.def().filter(|d| d.name.same(name))?;
+            Some(format!("\"{}\" (id {})", d.name.as_str(), e.id()))
+        })
+        .collect();
     let text = match code {
+        ExpertReason::NameTaken if with_id && !holders.is_empty() => {
+            format!("another expert is already named {}", holders.join(" and "))
+        }
         ExpertReason::NameTaken => format!("another expert there is already named \"{name}\""),
         _ => "the names of the other experts in the project can't be read now".into(),
     };
@@ -347,7 +367,6 @@ impl Core {
         save: &ExpertSave,
         k: IdemKey,
         actor: &Actor,
-        _channel: Channel,
     ) -> Result<ExpertSaved, CoreError> {
         let expert = match save {
             ExpertSave::Save { expert, .. } => *expert,
@@ -425,6 +444,13 @@ impl Core {
                         }
                         plan.rows
                             .sort_by(|a, b| a.project.as_str().cmp(b.project.as_str()));
+                        // A local copy removed while a repo of its listed project can't be read:
+                        // done, and the reason says which repo may still hold the expert (R4.5).
+                        for r in plan.rows.iter_mut().filter(|r| r.act == Act::RemoveLocal) {
+                            if self.listed(&r.project) && !self.all_readable(&r.project) {
+                                r.reason = self.repo_block(&r.project, Need::Read);
+                            }
+                        }
                         plan
                     }
                 };
@@ -845,7 +871,7 @@ impl Core {
             return self.repo_block(key, Need::Read);
         }
         if let Some(code) = self.name_block(fold, key, copy, name) {
-            return Some(name_reason(code, name));
+            return Some(name_reason(code, fold, Some(x), name, false));
         }
         if copy.place == Place::Local {
             return Some(local_store());
@@ -938,7 +964,7 @@ impl Core {
                     ProjectChange::Git { git, .. } => !git,
                     ProjectChange::Add { git, .. } => !git.unwrap_or(DEFAULT_GIT),
                 };
-            if local_leave && self.lists(project) && !self.all_readable(project) {
+            if local_leave && self.listed(project) && !self.all_readable(project) {
                 plan.unread.push(*project);
             }
             let act = match (change, copy) {
@@ -972,7 +998,7 @@ impl Core {
                     continue;
                 }
                 (ProjectChange::Remove { .. }, None) => {
-                    if !expert.is_some_and(|x| self.knows(project, x)) && !self.lists(project) {
+                    if !expert.is_some_and(|x| self.knows(project, x)) && !self.listed(project) {
                         plan.unseen.push(*project);
                     }
                     Act::Keep
@@ -1009,8 +1035,7 @@ impl Core {
         let renamed = def.is_some() && base.is_none_or(|b| b.def.name != *name);
         let taken = rows.iter().filter(|r| match r.act {
             Act::AddGit | Act::AddLocal | Act::GitOn if r.found.is_some() => false,
-            Act::AddGit | Act::AddLocal => true,
-            Act::GitOn => def.is_some(),
+            Act::AddGit | Act::AddLocal | Act::GitOn => true,
             Act::Edit | Act::EditHeld | Act::GitOff => renamed,
             Act::Keep | Act::RemoveGit | Act::RemoveLocal => false,
         });
@@ -1018,7 +1043,13 @@ impl Core {
             taken.filter(|r| rules::name_free(&self.fold_of(&r.project), name, expert).is_err());
         let hits = taken.map(|r| ProjectRefusal {
             project: r.project,
-            reason: Some(name_reason(ExpertReason::NameTaken, name.as_str())),
+            reason: Some(name_reason(
+                ExpertReason::NameTaken,
+                &self.fold_of(&r.project),
+                expert,
+                name.as_str(),
+                true,
+            )),
         });
         check(ExpertSaveCode::NameTaken, hits.collect())
     }
@@ -1042,7 +1073,7 @@ impl Core {
         };
         for r in plan.rows.iter().filter(|r| r.act.places()) {
             if plan.unread.contains(&r.project)
-                || (everywhere && r.act == Act::RemoveLocal && !self.lists(&r.project))
+                || (everywhere && r.act == Act::RemoveLocal && !self.listed(&r.project))
             {
                 continue;
             }
@@ -1074,15 +1105,6 @@ impl Core {
             look(*p, self.repo_block(p, Need::Read));
         }
         check(ExpertSaveCode::NotWritable, hits)
-    }
-
-    /// Orca lists `key` (D1): its repos are known to Orca, so a closed one counts (R5.8).
-    fn lists(&self, key: &ProjectKey) -> bool {
-        self.orca_projects
-            .projects
-            .rows
-            .iter()
-            .any(|p| *p.name == *key.as_str())
     }
 
     /// Why git can't be switched off in `key`: the `off` line names this computer, and the
@@ -1214,10 +1236,11 @@ impl Core {
         // A place line. The first line of the project is an add line, so that an older pernixd
         // sees the expert (R11.2).
         let on = |git: bool| {
-            // A copy whose name blocks the newest text keeps its own (R8.3).
+            // A local copy whose name blocks the newest text keeps its own (R8.3). Git gets the
+            // newest text or none (R3.1): its name is checked in `check_names`.
             let own = copy.and_then(|c| Text::of(c.def_ev));
             let text = match text {
-                Some(t) if t.rev != stamp.id && block(t).is_some() => own.as_ref(),
+                Some(t) if !git && t.rev != stamp.id && block(t).is_some() => own.as_ref(),
                 t => t,
             };
             let adds = |e: &ProjectEvent| {
@@ -1273,7 +1296,7 @@ impl Core {
                 if let Some((code, name)) = text.and_then(block)
                     && !(row.git && code == ExpertReason::NamesUnreadable)
                 {
-                    return Err(name_reason(code, &name));
+                    return Err(name_reason(code, &fold, Some(x), &name, false));
                 }
                 if row.git {
                     (None, Some(edit()))

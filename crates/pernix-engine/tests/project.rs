@@ -3235,7 +3235,7 @@ fn leave(project: &str) -> ProjectChange {
 }
 
 fn save(core: &mut Core, k: &str, s: &ExpertSave) -> Result<ExpertSaved, CoreError> {
-    core.expert_save(s, parse_idem_key(k).unwrap(), &Actor::Human, Channel::Ui)
+    core.expert_save(s, parse_idem_key(k).unwrap(), &Actor::Human)
 }
 
 fn save_refused(core: &mut Core, k: &str, s: &ExpertSave) -> ExpertSaveRefusal {
@@ -4743,8 +4743,7 @@ fn experts_all_text_by_and_at_stay_after_git_on_by_another_actor() {
         foreman: true,
         ..agent_actor()
     });
-    core.expert_save(&git_on, key, &foreman, Channel::Ui)
-        .unwrap();
+    core.expert_save(&git_on, key, &foreman).unwrap();
     let all = all_experts(&mut core);
     let row = row_of(&all, x);
     assert_eq!(copies_of(&row), ["alpha in-step git"], "{all}");
@@ -5259,4 +5258,149 @@ fn global_expert_refusals_write_nothing() {
         Err(CoreError::Unavailable("experts"))
     ));
     assert_eq!(state(&core), before);
+}
+
+/// Review 2 N1 (expert-projects R3.1, D4): git on of a copy that is behind writes the newest
+/// text, never the text it held. `gamma` has two repos; `rd` is closed (the names can't be read)
+/// or holds another expert of the new name (the name is taken).
+#[test]
+fn git_on_of_a_copy_that_is_behind_writes_only_the_newest_text() {
+    for (what, taken) in [("names can't be read", false), ("name taken", true)] {
+        let env = Env::new();
+        let mains: Vec<PathBuf> = ["a", "d", "e"].iter().map(|n| env.s.repo(n)).collect();
+        let repos: Vec<(&str, &Path)> = ["ra", "rd", "re"]
+            .into_iter()
+            .zip(mains.iter().map(PathBuf::as_path))
+            .collect();
+        let lists: [(&str, &[&str]); 2] = [("alpha", &["ra"]), ("gamma", &["rd", "re"])];
+        let shut = |i: usize, on: bool| {
+            let away = mains[i].with_extension("away");
+            if on {
+                std::fs::rename(&mains[i], away).unwrap();
+            } else {
+                std::fs::rename(away, &mains[i]).unwrap();
+            }
+        };
+        let open = || {
+            let mut c = env.core_some_closed(&repos, "data", "alice");
+            c.observe_projects(&snap(&lists));
+            env.tick();
+            c
+        };
+        let mut core = open();
+        let x = save(
+            &mut core,
+            "n1-a",
+            &change(
+                None,
+                Some("DBA"),
+                Some("OLDTEXT password"),
+                vec![put("alpha", false), put("gamma", false)],
+            ),
+        )
+        .unwrap()
+        .expert;
+        drop(core);
+        let mut other = None;
+        if taken {
+            shut(2, true);
+            let mut core = open();
+            let add = change(
+                None,
+                Some("Auditor"),
+                Some("other"),
+                vec![put("gamma", true)],
+            );
+            other = Some(save(&mut core, "n1-b", &add).unwrap().expert);
+            drop(core);
+            shut(2, false);
+        }
+        shut(1, true);
+        let mut core = open();
+        let rename = change(Some(x), Some("Auditor"), Some("NEWTEXT"), vec![]);
+        save(&mut core, "n1-c", &rename).unwrap();
+        if taken {
+            drop(core);
+            shut(1, false);
+            core = open();
+        }
+        let git_on = change(Some(x), None, None, vec![git("gamma", true)]);
+        if taken {
+            let r = save_refused(&mut core, "n1-d", &git_on);
+            assert_eq!(
+                reasons(&r),
+                [("gamma", Some(ExpertReason::NameTaken))],
+                "{what}"
+            );
+            let text = &r.projects[0].reason.as_ref().unwrap().text;
+            let other = other.unwrap().to_string();
+            assert!(
+                text.contains("Auditor") && text.contains(&other),
+                "{what}: {text}"
+            );
+        } else {
+            let saved = save(&mut core, "n1-d", &git_on).unwrap();
+            let gamma = saved
+                .projects
+                .iter()
+                .find(|p| p.project.as_str() == "gamma");
+            assert_eq!(gamma.map(|p| p.did), Some(Did::GitOn), "{what}");
+            assert!(hits(&core, 2, "NEWTEXT") > 0, "{what}");
+        }
+        assert_eq!(
+            hits(&core, 2, "OLDTEXT"),
+            0,
+            "{what}: the old text reached the repo"
+        );
+    }
+}
+
+/// Review 2 N5 (expert-projects R4.5, D5): a whole removal of an expert whose local copy is in a
+/// listed project with a repo that can't be read is done, and the result says which repo.
+#[test]
+fn whole_removal_of_a_local_copy_names_the_unread_repo() {
+    let env = Env::new();
+    let mains: Vec<PathBuf> = ["a", "d", "e"].iter().map(|n| env.s.repo(n)).collect();
+    let repos: Vec<(&str, &Path)> = ["ra", "rd", "re"]
+        .into_iter()
+        .zip(mains.iter().map(PathBuf::as_path))
+        .collect();
+    let lists: [(&str, &[&str]); 2] = [("alpha", &["ra"]), ("gamma", &["rd", "re"])];
+    let mut core = env.core_some_closed(&repos, "data", "alice");
+    core.observe_projects(&snap(&lists));
+    env.tick();
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona"),
+        vec![put("alpha", false), put("gamma", false)],
+    );
+    let x = save(&mut core, "w5-a", &made).unwrap().expert;
+    drop(core);
+    let away = mains[1].with_extension("away");
+    std::fs::rename(&mains[1], &away).unwrap();
+    let mut core = env.core_some_closed(&repos, "data", "alice");
+    core.observe_projects(&snap(&lists));
+    env.tick();
+    let whole = ExpertSave::Remove {
+        expert: x,
+        project: None,
+        reason: None,
+    };
+    let removed = save(&mut core, "w5-b", &whole).unwrap();
+    let row = |key: &str| {
+        removed
+            .projects
+            .iter()
+            .find(|p| p.project.as_str() == key)
+            .unwrap()
+    };
+    assert_eq!(
+        (row("gamma").did, row("gamma").code),
+        (Did::Removed, SaveCode::Done)
+    );
+    let reason = row("gamma").reason.as_ref().expect("the unread repo");
+    assert_eq!(reason.repo.as_deref(), Some("rd"), "{reason:?}");
+    assert_eq!(row("alpha").reason, None);
+    assert!(removed.complete);
 }

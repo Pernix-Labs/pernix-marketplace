@@ -760,7 +760,7 @@ impl Core {
                 return Err(self.old_error(key, CoreError::NoEntry("expert")));
             }
             let saved = self
-                .expert_save(&save, k, actor, channel)
+                .expert_save(&save, k, actor)
                 .map_err(|e| self.old_error(key, e))?;
             // The id of the line that has the key here: the add, the edit or the removal (R12.8).
             let id = self.line_of_key(key, k).unwrap_or(saved.expert);

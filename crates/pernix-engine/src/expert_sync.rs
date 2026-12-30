@@ -16,6 +16,12 @@ use crate::core::Core;
 use crate::project::line_key;
 use crate::settings;
 
+/// The order of a text line: its version, the unmarked line at an equal version, then its id.
+/// The list (`expert_all`) and the sync take the newest text by it.
+pub(crate) fn text_rank(e: &ProjectEvent) -> ((Millis, ProjectEventId), bool, ProjectEventId) {
+    (text_version(e), mark_of(e).is_none(), e.id)
+}
+
 /// The line that carries the text of `src` to project `key` (D4 step 3). A marked line has
 /// the text but not the edit: the line is built from its mark, so every computer writes the
 /// same bytes. Any other line is the original edit with `project` and `expert` set.
@@ -119,7 +125,7 @@ impl Core {
             .chain(&self.settings.local_experts)
             .chain(&self.settings.experts)
             .filter(|e| expert_id(e) == Some(x) && expert_def(e).is_some())
-            .max_by_key(|e| (text_version(e), mark_of(e).is_none(), e.id))
+            .max_by_key(|e| text_rank(e))
     }
 
     /// Experts with lines in more than one place (a project, git or local, or global). An expert whose
