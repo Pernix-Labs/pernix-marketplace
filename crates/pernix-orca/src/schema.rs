@@ -1349,9 +1349,10 @@ impl Walk<'_, '_> {
                 outcome: o(r[10])?,
                 requires_action: flag(r[11]),
                 // `<ptyId>:<incarnationId>`; the ptyId holds a path and may hold `:` itself.
-                incarnation: o(r[12])?
-                    .and_then(|e| e.rsplit_once(':').map(|(_, i)| i.into()))
-                    .filter(|i: &Box<str>| !i.is_empty()),
+                incarnation: o(r[12])?.and_then(|e| {
+                    let (_, i) = e.rsplit_once(':')?;
+                    (!i.is_empty()).then(|| i.into())
+                }),
             }),
             Kind::Run => out.runs.push(Run {
                 id: s(r[0])?,
