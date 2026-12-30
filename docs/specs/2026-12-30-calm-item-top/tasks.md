@@ -79,7 +79,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
 
 ## Tasks
 
-- [ ] 1 Words: red chip texts and one rule for capital letters
+- [x] 1 Words: red chip texts and one rule for capital letters
   - Files: web/src/text/labels.ts, web/src/text/labels.test.ts, web/src/docs/text.ts, web/src/annotate/text.ts, web/src/item/Overview.tsx, web/src/item/MissingNote.tsx, web/src/item/ExpertAssign.tsx, web/src/item/Header.tsx, web/src/item/Notice.tsx, web/src/board/board.test.tsx, web/src/docs/docs.test.tsx, web/src/docs/approve.test.tsx, web/src/item/item.test.tsx, web/src/item/header-actions.test.tsx, web/src/item/flag-matrix.test.tsx, web/e2e/axe.spec.ts, web/e2e/item-experts.spec.ts, web/e2e/a11y.spec.ts, web/e2e/nested.spec.ts, web/e2e/docs-lazy.spec.ts, web/e2e/copy-popup.spec.ts, web/e2e/focus-same-path.spec.ts, web/e2e/docs.spec.ts, web/e2e/docs-page.spec.ts, web/e2e/stages.spec.ts, web/e2e/confirm.spec.ts, web/e2e/assign.spec.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
