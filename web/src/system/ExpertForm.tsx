@@ -97,7 +97,7 @@ export function ExpertForm({
   expert: ExpertView | null;
   writable: boolean;
   mobile: boolean;
-  onSaved(summary: string): void;
+  onSaved(result: ProjectWriteResult): void;
   onClose(): void;
 }) {
   const isNew = expert === null;
@@ -231,7 +231,7 @@ export function ExpertForm({
       ? { kind: "edit-expert", expert: expert.id, ...body }
       : { kind: "add-expert", git: true, ...body };
     const r = await write(cmd, newKey());
-    if (r.ok) return onSaved(r.value.summary);
+    if (r.ok) return onSaved(r.value);
     setBusy(false);
     setErr(refused(r.fail, body.agent.agent));
   };

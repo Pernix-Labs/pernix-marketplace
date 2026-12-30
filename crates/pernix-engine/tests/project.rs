@@ -1146,6 +1146,54 @@ fn partial_fan_out_held_count_then_repair() {
     assert_eq!((lines(&core, 0).len(), lines(&core, 1).len()), (3, 3));
 }
 
+/// expert-projects R12.6: the old route answers an edit that reached one project and not the
+/// other with `partial`. A complete save has no `partial` key in its JSON.
+#[cfg(unix)]
+#[test]
+fn old_route_expert_partial_only_when_held_back() {
+    let env = Env::new();
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["ra"]), ("beta", &["rb"])]));
+    let made = change(
+        None,
+        Some("PostgreSQL DBA"),
+        Some("persona v1"),
+        vec![put("alpha", true), put("beta", true)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    env.tick();
+    deny_experts(&core, 1, true);
+    let held = write(
+        &mut core,
+        "alpha",
+        "x2",
+        sync_edit(x, "persona v2"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    deny_experts(&core, 1, false);
+    assert_eq!(held.partial, Some(true), "{}", held.summary);
+    assert!(
+        held.summary.starts_with("Saved in alpha. Not yet in beta"),
+        "{}",
+        held.summary
+    );
+    let done = write(
+        &mut core,
+        "alpha",
+        "x3",
+        sync_edit(x, "persona v3"),
+        &Actor::Human,
+        Channel::Ui,
+    )
+    .unwrap();
+    assert_eq!(done.partial, None);
+    let json = serde_json::to_value(&done).unwrap();
+    assert!(json.get("partial").is_none(), "{json}");
+}
+
 /// R5.7: a retry with the same key writes only the members that lack the event.
 #[cfg(unix)]
 #[test]

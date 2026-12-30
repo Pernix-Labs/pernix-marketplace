@@ -129,7 +129,7 @@ Writes, in order:
 
 A save that switches git off or removes a project, and also edits, runs in two parts. Part A writes the leaving changes with the text as it is now. Part B writes the edit, adds and git on, and starts only when every `off` and removal line is in every git repo of its project. A text never reaches a repo that the save wanted to leave.
 
-**Results.** Per project: `did` (`edited`, `added`, `removed`, `git-on`, `git-off`, `unchanged`), `code` (`done`, `later`, `failed`), `reason`, `git`, `textInRepo`, `held`, `repos`, and the `computer` of an `off` line. The save is `complete` when every project is `done` and the edit is in some store. `editSaved` says whether the edit's text is in some store. `nothing-saved` is the answer when no project is `done` and the edit is in no store.
+**Results.** Per project: `did` (`edited`, `added`, `removed`, `git-on`, `git-off`, `unchanged`), `code` (`done`, `later`, `failed`), `reason`, `git`, `textInRepo`, `held`, `repos`, and the `computer` of an `off` line. The save is `complete` when every project is `done` and the edit is in some store. `editSaved` says whether the edit's text is in some store. `nothing-saved` is the answer when no project is `done` and the edit is in no store. The old route `POST /api/project/commands` sets `partial: true` on its answer when the save is not complete (R12.6).
 
 **Same key.** Every line of a save has the request's key as `k`. A repeat finds the lines with that key and writes only what is missing. A request that differs from the first under the same key is `idempotency-conflict`.
 

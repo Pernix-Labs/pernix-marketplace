@@ -95,6 +95,11 @@ export function ExpertRow({
   );
 }
 
+// A save, a copy or a removal that is not complete is info, not a plain success (R12.6).
+export function resultToast(r: ProjectWriteResult): void {
+  toast(r.partial ? "info" : "success", r.summary);
+}
+
 const writeTo = (project: string | null, cmd: ProjectCommand, key: string) =>
   project === null
     ? call<ProjectWriteResult>("POST", "/api/experts/commands", { json: cmd, key, mutate: true })
@@ -115,7 +120,7 @@ function CopyWindow({
   mobile: boolean;
   writable: boolean;
   onClose(): void;
-  onCopied(summary: string): void;
+  onCopied(r: ProjectWriteResult): void;
 }) {
   const [to, setTo] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -134,7 +139,7 @@ function CopyWindow({
       agent: { agent: e.agent, model: e.model, effort: e.effort },
     };
     const r = await send(to, cmd, newKey());
-    if (r.ok) return onCopied(r.value.summary);
+    if (r.ok) return onCopied(r.value);
     setBusy(false);
     setErr(refused(r.fail).text);
   };
@@ -265,7 +270,7 @@ export function Experts({ mobile }: { mobile: boolean }) {
     setBusy(false);
     if (r.ok) {
       setGone(null);
-      toast("success", r.value.summary);
+      resultToast(r.value);
       reread();
       return;
     }
@@ -337,9 +342,9 @@ export function Experts({ mobile }: { mobile: boolean }) {
           mobile={mobile}
           writable={writable}
           onClose={() => setCopying(null)}
-          onCopied={(summary) => {
+          onCopied={(r) => {
             setCopying(null);
-            toast("success", summary);
+            resultToast(r);
           }}
         />
       )}
@@ -351,9 +356,9 @@ export function Experts({ mobile }: { mobile: boolean }) {
           writable={writable}
           mobile={mobile}
           onClose={() => setEditing(null)}
-          onSaved={(summary) => {
+          onSaved={(r) => {
             setEditing(null);
-            toast("success", summary);
+            resultToast(r);
             reread();
           }}
         />

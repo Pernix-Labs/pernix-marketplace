@@ -728,6 +728,7 @@ impl Core {
             held,
             repos,
             summary: summary(held, repos),
+            partial: None,
         }
     }
 
