@@ -39,7 +39,7 @@ flowchart LR
 4. **Excuses.** Paused, waiting for the human, done by a human, or `stopped_by_dependency`. The Blocked flag alone is no excuse. A running wait or pending CI excuses quiet, not "No agent".
 5. **Quiet.** 15 min: one `quiet` nudge to the coordinator. 30 min: red `agent-stopped` and one nudge to the foreman. A board change or a wait that ran to its end allows a new wake-up. Codex can not be woken: the foreman gets `cannot-wake` instead.
 6. **Foreman step.** 15 min: one `late` nudge per step, only while a foreman runs. 30 min: red.
-7. **No agent.** 5 min without an open assignment: red `no-agent`, no nudge.
+7. **No agent.** 5 min without an open assignment: red `no-agent`, no nudge. Not while only the foreman has to close the item (merged PR or accepted Spike).
 8. **Wait.** Ends at its time, or early with a `wait-ended` line: later turn of the coordinator, or a new coordinator. Second wait in a row goes to the foreman.
 9. **Restart.** Timers start at zero. History and item give back used wake-ups, sent messages, waits, red that was told, and the start of CI (`pr.ci_at`).
 
@@ -53,4 +53,4 @@ Line keys are `nudge-<hash>` of item, line and the time it counts from: a repeat
 
 ## Limits
 
-See the closeout. Main ones: helpers of helpers are not seen. A Codex or OpenCode background command looks quiet. Restarts of `pernixd` more often than every 15 min allow no wake-up and no red.
+See the [closeout](../specs/2026-12-29-quiet-items/closeout.md) for the known limits, and the [accepted limits](../specs/2026-12-29-quiet-items/requirements.md#accepted-limits) of the requirements for the main ones: helpers of helpers are not seen, a Codex or OpenCode background command looks quiet, and restarts of `pernixd` more often than every 15 min allow no wake-up and no red.
