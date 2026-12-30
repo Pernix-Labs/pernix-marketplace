@@ -2288,6 +2288,114 @@ fn item_expert_stand_in_id_and_rerun() {
     assert_eq!(expect(&d, &fakes, &env, &un, 0), first);
 }
 
+/// R4.1, D5 over the daemon: an expert removed from its last project is added again by its id,
+/// with git on or off. Its text comes back under the same id, and it is one expert. An unknown id
+/// with `--add-project` is exit 16 with the unknown-expert line; a removed id without it too; a
+/// lone `--model` names `--agent` (exit 2).
+#[cfg(unix)]
+fn readded_by_id(tag: &str, git: bool) {
+    let (d, fakes, _orca, _main) = start_world_with(tag, |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git_key = format!("{KEY}=on");
+    let mut add = vec!["expert", "add", "Dana", "--about", "a", "--persona", "b"];
+    if git {
+        add.extend(["--git", &git_key]);
+    }
+    expect(&d, &fakes, &env, &ex(&add), 0);
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+    expect(&d, &fakes, &env, &ex(&["expert", "rm", &id]), 0);
+    let gone = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "edit", &id, "--about", "c"],
+        16,
+    );
+    assert_eq!(gone, format!("No expert with id {id} on this computer.\n"));
+    let lone = refused(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "edit",
+            &id,
+            "--add-project",
+            KEY,
+            "--model",
+            "opus-5.5",
+        ],
+        2,
+    );
+    assert!(lone.contains("--agent"), "{lone}");
+    let unknown = "pe_00000000ff";
+    let none = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "edit", unknown, "--add-project", KEY],
+        16,
+    );
+    assert_eq!(
+        none,
+        format!("No expert with id {unknown} on this computer.\n")
+    );
+
+    let mut back = vec!["expert", "edit", &id, "--add-project", KEY];
+    if git {
+        back.extend(["--git", &git_key]);
+    }
+    expect(&d, &fakes, &env, &back, 0);
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let dana: Vec<&Value> = rows
+        .as_array()
+        .expect("rows")
+        .iter()
+        .filter(|r| r["name"] == "Dana")
+        .collect();
+    assert_eq!(dana.len(), 1, "{rows}");
+    assert_eq!(dana[0]["id"], id.as_str(), "{rows}");
+    let shown: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", &id],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(shown["description"], "a", "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removed_expert_is_added_again_by_id_with_git_on() {
+    readded_by_id("expert-readd-git", true);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_removed_expert_is_added_again_by_id_with_git_off() {
+    readded_by_id("expert-readd-local", false);
+}
+
 /// R13.4 over the daemon: `assign` and `change --to` take an expert's id. A name that is another
 /// expert's id is still found by its name first.
 #[cfg(unix)]
