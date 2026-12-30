@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T21:15:03Z
+updatedAt: 2026-12-30T22:58:29Z
 approvedAt: 2026-12-30T15:24:49Z
 ---
 
@@ -146,7 +146,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: `ChipRow` and "x More". On the phone all chips still wrap after this task.
   - Acceptance: every row of TC1 in test-cases.md holds on desktop. Every action of F6 works from the page, with today's conditions and rights.
 
-- [ ] 6 Phone: one row of chips and "x More"
+- [x] 6 Phone: one row of chips and "x More"
   - Deps: 5
   - Files: web/src/item/ChipRow.tsx, web/src/item/Header.tsx, web/src/item/item.css, web/e2e/item-top.spec.ts, web/e2e/axe.spec.ts
   - Agent: claude:opus:medium
@@ -159,7 +159,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: desktop, texts of chips, notice.
   - Acceptance: every row of the input table in C3 holds. No sideways scroll at 390 and 320 px. Touch targets of the top are 44 px.
 
-- [ ] 7 Under the tabs: notice and head of a doc
+- [x] 7 Under the tabs: notice and head of a doc
   - Deps: 5
   - Files: web/src/item/Notice.tsx, web/src/docs/DocHead.tsx, web/src/docs/docs.test.tsx, web/src/text/flags.ts, web/src/text/flags.test.ts, web/src/item/item.test.tsx, web/src/item/flag-matrix.test.tsx, web/e2e/assign.spec.ts
   - Agent: claude:claude-haiku-5-5:high
