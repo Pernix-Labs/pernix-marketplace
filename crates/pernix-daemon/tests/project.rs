@@ -685,3 +685,118 @@ async fn save_sends_project_frame_for_each_project() {
     seen.sort();
     assert_eq!(seen, vec![BETA.to_owned(), KEY.to_owned()]);
 }
+
+/// Makes the expert lines under `root` read-only with `on`.
+#[cfg(unix)]
+fn deny_experts(root: &std::path::Path, on: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let f = experts_file(root).expect("experts.jsonl");
+    let set = |p: &std::path::Path, mode| {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    set(&f, if on { 0o400 } else { 0o644 });
+    set(
+        f.parent().expect("project dir"),
+        if on { 0o500 } else { 0o755 },
+    );
+}
+
+/// expert-projects R10.5, R10.6: a global expert goes into two projects, one denied. It stays
+/// global until the same key finishes. Its id, its chat and its assignment stay. An item of a
+/// project that was not chosen shows it as removed from this computer.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn global_expert_into_two_projects_finishes_with_the_same_key() {
+    let (d, session) = world_two("global-into").await;
+    let h = human(&d, &session);
+    let second = d.scratch.root.join("second");
+    let seed = json!({"kind": "save", "expert": null, "name": "Seed", "description": "Seed",
+        "instructions": "Seed.", "projects": [{"op": "add", "project": BETA, "git": true}]});
+    ok(&save_as(&h, "gs", &seed).await);
+    let mut ids = Vec::new();
+    for (k, name) in [("g1", "Mongo DBA"), ("g2", "Release helper")] {
+        let add = json!({"kind": "add-expert", "name": name, "description": "Documents",
+            "instructions": "persona v1"});
+        let r = idem(&h, k).post_json("/api/experts/commands", &add).await;
+        ids.push(ok(&r)["id"].clone());
+    }
+    let (x, other) = (&ids[0], &ids[1]);
+    let mut item = new_item("spec", "Plan");
+    item["project"] = json!(KEY);
+    let id = ok(&idem(&h, "i1").post_json("/api/items", &item).await)["item"].clone();
+    let id = id.as_str().expect("item id");
+    let experts = format!("/api/items/{id}/experts");
+    for (k, e) in [("a1", x), ("a2", other)] {
+        let body = json!({"op": "assign", "expert": e, "part": "whole"});
+        ok(&idem(&h, k).post_json(&experts, &body).await);
+    }
+    let chat = format!("/api/items/{id}/consultations");
+    let turn = |n: u32, expert: Value, rev: Value| {
+        json!({"line": "started", "id": "cs_3f9a12bc04", "turn": n,
+            "at": 1_767_225_600_000u64 + u64::from(n) * 1000, "terminal": handle("07"),
+            "q": "Which index?", "files": [], "expert": expert, "rev": rev})
+    };
+    let first = turn(1, json!("global"), x.clone());
+    ok(&idem(&d.cli(), "c1").post_json(&chat, &first).await);
+    let ended = json!({"line": "ended", "id": "cs_3f9a12bc04", "turn": 1,
+        "at": 1_767_225_601_500u64,
+        "outcome": {"answered": {"a": "Use a partial index.", "cut": false}},
+        "ms": 700, "changedWhileWorking": null, "wholeWait": true});
+    ok(&idem(&d.cli(), "c2").post_json(&chat, &ended).await);
+
+    let global = async || {
+        let v = ok(&h.get("/api/experts/all").await);
+        let all = v["experts"].as_array().expect("experts").clone();
+        let row = all.into_iter().find(|e| e["id"] == *x).expect("expert");
+        (row["global"].clone(), row["instructions"].clone())
+    };
+    let into = json!({"kind": "save", "expert": x, "instructions": "persona v2", "projects": [
+        {"op": "add", "project": KEY}, {"op": "add", "project": BETA, "git": true}]});
+    deny_experts(&second, true);
+    let r = save_as(&h, "s1", &into).await;
+    deny_experts(&second, false);
+    let r = ok(&r);
+    assert_eq!(
+        (
+            r["complete"].clone(),
+            r["projects"][0]["code"].clone(),
+            r["projects"][1]["code"].clone()
+        ),
+        (json!(false), json!("done"), json!("failed")),
+        "{r}"
+    );
+    assert_eq!(global().await, (json!(true), json!("persona v2")));
+
+    let mut sse = Sse::open(&d, &session, None).await;
+    sse.drain(SHORT).await;
+    let r = ok(&save_as(&h, "s1", &into).await);
+    assert_eq!(
+        (r["complete"].clone(), r["expert"].clone()),
+        (json!(true), x.clone()),
+        "{r}"
+    );
+    assert_eq!(global().await, (json!(false), json!("persona v2")));
+    let (mut project, mut resync) = (false, false);
+    while !(project && resync) {
+        let f = sse.next(Duration::from_secs(5)).await.expect("frame");
+        project |= f.contains("event: project") && f.contains(BETA);
+        resync |= f.contains("event: resync");
+    }
+
+    // The other one goes only into a project this item is not in.
+    let away = json!({"kind": "save", "expert": other, "projects": [
+        {"op": "add", "project": BETA}]});
+    assert_eq!(ok(&save_as(&h, "s2", &away).await)["complete"], true);
+    let v = ok(&h.get(&experts).await);
+    let rows = v["assigned"].as_array().expect("assigned");
+    let state = |e: &Value| {
+        let row = rows.iter().find(|r| r["expert"] == *e).expect("row");
+        (row["state"].clone(), row["asked"]["count"].clone())
+    };
+    assert_eq!(state(x), (json!("here"), json!(1)), "{v}");
+    assert_eq!(state(other), (json!("removed-computer"), json!(0)), "{v}");
+
+    // The chat goes on, now with the project expert of the same id.
+    let next = turn(2, json!({"project": x}), Value::Null);
+    ok(&idem(&d.cli(), "c3").post_json(&chat, &next).await);
+}

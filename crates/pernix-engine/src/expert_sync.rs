@@ -32,7 +32,7 @@ pub(crate) fn version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
 /// The line that carries the text of `src` to project `key` (D4 step 3). A marked line has
 /// the text but not the edit: the line is built from its mark, so every computer writes the
 /// same bytes. Any other line is the original edit with `project` and `expert` set.
-fn carried(src: &ProjectEvent, key: ProjectKey, x: ProjectEventId) -> ProjectEvent {
+pub(crate) fn carried(src: &ProjectEvent, key: ProjectKey, x: ProjectEventId) -> ProjectEvent {
     match mark_of(src) {
         Some(ExpertMark::On { rev, at, by }) => ProjectEvent {
             id: rev,
@@ -126,7 +126,8 @@ impl Core {
         )
     }
 
-    /// The newest line with text of expert `x`, in any project, repo or local (R6.1). At an
+    /// The newest line with text of expert `x`, in any project, repo or local (R6.1), or global:
+    /// while an expert is global and in projects, an edit can have reached only one (D7). At an
     /// equal version the unmarked line wins: a marked line is the source only when no unmarked
     /// line has its version.
     pub(crate) fn newest_text(&self, x: ProjectEventId) -> Option<&ProjectEvent> {
@@ -134,11 +135,12 @@ impl Core {
             .iter()
             .flat_map(|p| &p.events)
             .chain(&self.settings.local_experts)
+            .chain(&self.settings.experts)
             .filter(|e| expert_of(e) == Some(x) && expert_def(e).is_some())
             .max_by_key(|e| (version(e), mark_of(e).is_none(), e.id))
     }
 
-    /// Experts with lines in more than one place (a project, git or local). An expert whose
+    /// Experts with lines in more than one place (a project, git or local, or global). An expert whose
     /// lines all sit in one project and one kind of store has no other copy to fall behind.
     fn spread_experts(&self) -> Vec<ProjectEventId> {
         let mut homes: BTreeMap<ProjectEventId, Option<(ProjectKey, bool)>> = BTreeMap::new();
@@ -148,7 +150,8 @@ impl Core {
             .flat_map(|p| &p.events)
             .map(|e| (e, true));
         let local = self.settings.local_experts.iter().map(|e| (e, false));
-        for (e, git) in repo.chain(local) {
+        let global = self.settings.experts.iter().map(|e| (e, false));
+        for (e, git) in repo.chain(local).chain(global) {
             let Some(x) = expert_of(e) else {
                 continue;
             };
