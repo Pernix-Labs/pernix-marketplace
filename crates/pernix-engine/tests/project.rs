@@ -3235,7 +3235,7 @@ fn leave(project: &str) -> ProjectChange {
 }
 
 fn save(core: &mut Core, k: &str, s: &ExpertSave) -> Result<ExpertSaved, CoreError> {
-    core.expert_save(s, parse_idem_key(k).unwrap(), &Actor::Human, Channel::Ui)
+    core.expert_save(s, parse_idem_key(k).unwrap(), &Actor::Human)
 }
 
 fn save_refused(core: &mut Core, k: &str, s: &ExpertSave) -> ExpertSaveRefusal {
@@ -4741,8 +4741,7 @@ fn experts_all_text_by_and_at_stay_after_git_on_by_another_actor() {
         foreman: true,
         ..agent_actor()
     });
-    core.expert_save(&git_on, key, &foreman, Channel::Ui)
-        .unwrap();
+    core.expert_save(&git_on, key, &foreman).unwrap();
     let all = all_experts(&mut core);
     let row = row_of(&all, x);
     assert_eq!(copies_of(&row), ["alpha in-step git"], "{all}");

@@ -17,6 +17,7 @@ use pernix_rules::project::{ExpertState, Fold, Place, expert_def, expert_id, fol
 
 use crate::core::Core;
 use crate::expert_save::{Need, reason};
+use crate::expert_sync::text_rank;
 use crate::project::{actor_view, all, expert_view_of, global_fold};
 
 /// What an item record stores for a local expert (expert-projects R2.6). The same for every expert.
@@ -35,11 +36,6 @@ pub(crate) struct LineIndex<'a> {
     newest: HashMap<ProjectEventId, &'a ProjectEvent>,
     added: HashMap<ProjectEventId, &'a ProjectEvent>,
     texts: HashMap<ProjectEventId, &'a ProjectEvent>,
-}
-
-/// The order of a text line: its version, the unmarked line at an equal version, then its id.
-fn text_rank(e: &ProjectEvent) -> ((Millis, ProjectEventId), bool, ProjectEventId) {
-    (text_version(e), mark_of(e).is_none(), e.id)
 }
 
 impl<'a> LineIndex<'a> {
@@ -318,7 +314,8 @@ impl Core {
         keys
     }
 
-    fn listed(&self, key: &ProjectKey) -> bool {
+    /// Orca lists `key` (D1): its repos are known to Orca, so a closed one counts (R5.8).
+    pub(crate) fn listed(&self, key: &ProjectKey) -> bool {
         self.orca_projects
             .projects
             .rows

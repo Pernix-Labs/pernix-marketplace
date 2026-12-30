@@ -187,7 +187,7 @@ pub async fn expert_save(
 ) -> Result<Response, ApiError> {
     let save: ExpertSave = parse(body, JSON_MAX)?;
     let r = with_core(&c.app, move |core, _| {
-        let r = core.expert_save(&save, k, &who.actor, who.channel)?;
+        let r = core.expert_save(&save, k, &who.actor)?;
         Ok(to_json(&r))
     })
     .await;

@@ -8,8 +8,8 @@ use pernix_model::wire::{
     SaveCode,
 };
 use pernix_model::{
-    Actor, Channel, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, RoleAgent, RuleError, mark_of,
+    Actor, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId, ProjectKey,
+    ProjectOp, RoleAgent, RuleError, mark_of,
 };
 use pernix_rules::project::{
     self as rules, Fold, Place, expert_def, expert_id, expert_shape, line_order, own_model_set,
@@ -367,7 +367,6 @@ impl Core {
         save: &ExpertSave,
         k: IdemKey,
         actor: &Actor,
-        _channel: Channel,
     ) -> Result<ExpertSaved, CoreError> {
         let expert = match save {
             ExpertSave::Save { expert, .. } => *expert,
@@ -958,7 +957,7 @@ impl Core {
                     ProjectChange::Git { git, .. } => !git,
                     ProjectChange::Add { git, .. } => !git.unwrap_or(DEFAULT_GIT),
                 };
-            if local_leave && self.lists(project) && !self.all_readable(project) {
+            if local_leave && self.listed(project) && !self.all_readable(project) {
                 plan.unread.push(*project);
             }
             let act = match (change, copy) {
@@ -992,7 +991,7 @@ impl Core {
                     continue;
                 }
                 (ProjectChange::Remove { .. }, None) => {
-                    if !expert.is_some_and(|x| self.knows(project, x)) && !self.lists(project) {
+                    if !expert.is_some_and(|x| self.knows(project, x)) && !self.listed(project) {
                         plan.unseen.push(*project);
                     }
                     Act::Keep
@@ -1066,7 +1065,7 @@ impl Core {
         };
         for r in plan.rows.iter().filter(|r| r.act.places()) {
             if plan.unread.contains(&r.project)
-                || (everywhere && r.act == Act::RemoveLocal && !self.lists(&r.project))
+                || (everywhere && r.act == Act::RemoveLocal && !self.listed(&r.project))
             {
                 continue;
             }
@@ -1098,15 +1097,6 @@ impl Core {
             look(*p, self.repo_block(p, Need::Read));
         }
         check(ExpertSaveCode::NotWritable, hits)
-    }
-
-    /// Orca lists `key` (D1): its repos are known to Orca, so a closed one counts (R5.8).
-    fn lists(&self, key: &ProjectKey) -> bool {
-        self.orca_projects
-            .projects
-            .rows
-            .iter()
-            .any(|p| *p.name == *key.as_str())
     }
 
     /// Why git can't be switched off in `key`: the `off` line names this computer, and the
