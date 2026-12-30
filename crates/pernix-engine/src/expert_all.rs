@@ -2,7 +2,9 @@
 //! expert once with its newest text, every project it has here, the projects a form can offer
 //! and the projects whose experts can't be read. Each project is folded once.
 
-use pernix_model::text::parse_project_key;
+use std::collections::HashMap;
+
+use pernix_model::text::{MachineName, parse_project_key};
 use pernix_model::wire::{
     CopyState, CopyView, DEFAULT_GIT, ExpertEverywhere, ExpertFacts, ExpertReason, ExpertView,
     ExpertsAll, ItemRecord, LeftPlace, LeftView, ProjectOffer, UnreadableProject,
@@ -10,7 +12,8 @@ use pernix_model::wire::{
 use pernix_model::{
     ExpertMark, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
 };
-use pernix_rules::project::{ExpertState, Fold, Place, expert_def};
+use pernix_rules::expert::other_holder;
+use pernix_rules::project::{ExpertState, Fold, Place, expert_def, fold};
 
 use crate::core::Core;
 use crate::expert_save::{Need, reason};
@@ -27,12 +30,53 @@ const ITEM_RECORDS: [ItemRecord; 5] = [
 ];
 const GIT_OFF_RECORDS: [ItemRecord; 1] = [ItemRecord::Computer];
 
+/// Every line of this computer, read once per read (expert-projects D9): per expert its newest
+/// text and its first add line, and each unmarked text line by id.
+pub(crate) struct LineIndex<'a> {
+    newest: HashMap<ProjectEventId, &'a ProjectEvent>,
+    added: HashMap<ProjectEventId, &'a ProjectEvent>,
+    texts: HashMap<ProjectEventId, &'a ProjectEvent>,
+}
+
+/// The order of a text line: its version, the unmarked line at an equal version, then its id.
+fn text_rank(e: &ProjectEvent) -> ((Millis, ProjectEventId), bool, ProjectEventId) {
+    (version(e), mark_of(e).is_none(), e.id)
+}
+
+impl<'a> LineIndex<'a> {
+    /// Newest text of expert `x` over every line (expert-projects D4, R6.1).
+    fn newest(&self, x: ProjectEventId) -> Option<&'a ProjectEvent> {
+        self.newest.get(&x).copied()
+    }
+
+    /// The first add line of expert `x` over every line.
+    fn added(&self, x: ProjectEventId) -> Option<&'a ProjectEvent> {
+        self.added.get(&x).copied()
+    }
+
+    /// The line `def` takes its text from (expert-projects D2): the edit a marked line repeats
+    /// when this computer has it, else `def`. `by` and `at` belong to that edit, not to the place
+    /// line that carries it.
+    fn text(&self, def: &'a ProjectEvent) -> &'a ProjectEvent {
+        let Some(ExpertMark::On { rev, .. }) = mark_of(def) else {
+            return def;
+        };
+        let x = expert_of(def);
+        self.texts
+            .get(&rev)
+            .copied()
+            .filter(|e| expert_of(e) == x)
+            .unwrap_or(def)
+    }
+}
+
 impl Core {
     /// `GET /api/experts/all` JSON into `out` (cleared first). `reveal`: the reader gets
     /// instructions (expert-projects D9, R14.7).
     pub fn experts_all(&self, reveal: bool, out: &mut Vec<u8>) {
         let global = global_fold(&self.settings.experts);
         let folds = self.folds();
+        let ix = self.line_index();
         let live = folds
             .iter()
             .flat_map(|(_, f)| f.live_experts())
@@ -42,7 +86,7 @@ impl Core {
         ids.dedup();
         let mut rows: Vec<((Millis, ProjectEventId), ExpertEverywhere<'_>)> = ids
             .into_iter()
-            .filter_map(|x| self.expert_everywhere(x, &folds, &global, reveal))
+            .filter_map(|x| self.expert_everywhere(&ix, x, &folds, &global, reveal))
             .collect();
         rows.sort_by_key(|(added, _)| *added);
         let experts = rows.into_iter().map(|(_, e)| e).collect();
@@ -54,11 +98,7 @@ impl Core {
             facts: ExpertFacts {
                 item_records: ITEM_RECORDS,
                 git_off_records: GIT_OFF_RECORDS,
-                computer: self
-                    .repos
-                    .iter()
-                    .find_map(|s| s.machine())
-                    .map(|m| m.as_str().to_owned().into_boxed_str()),
+                computer: self.here().map(|m| m.as_str().to_owned().into_boxed_str()),
             },
         };
         out.clear();
@@ -70,6 +110,7 @@ impl Core {
     /// the text, also when a place line carries it. One rule for every read of an expert.
     pub(crate) fn expert_text_view<'a>(
         &'a self,
+        ix: &LineIndex<'a>,
         x: ProjectEventId,
         added: &'a ProjectEvent,
         def: &'a ProjectEvent,
@@ -77,17 +118,31 @@ impl Core {
         reveal: bool,
     ) -> Option<ExpertView<'a>> {
         let mut view = expert_view_of(x, added, def, rev, reveal)?;
-        let text = self.text_line(def);
+        let text = ix.text(def);
         view.by = actor_view(&text.by);
         view.at = text.at;
         Some(view)
     }
 
-    /// Every project fold of this computer, once each (expert-projects D9).
+    /// Every project fold of this computer, once each (expert-projects D9). The lines are grouped by
+    /// project in one walk, so each fold reads only its own lines.
     pub(crate) fn folds(&self) -> Vec<(ProjectKey, Fold<'_>)> {
+        let mut repo: HashMap<&str, Vec<&ProjectEvent>> = HashMap::new();
+        for e in self.projects.iter().flat_map(|p| &p.events) {
+            repo.entry(e.project.as_str()).or_default().push(e);
+        }
+        let mut local: HashMap<&str, Vec<&ProjectEvent>> = HashMap::new();
+        for e in &self.settings.local_experts {
+            local.entry(e.project.as_str()).or_default().push(e);
+        }
         self.line_keys()
             .into_iter()
-            .map(|k| (k, self.fold_of(&k)))
+            .map(|k| {
+                let own = repo.get(k.as_str()).into_iter().flatten().copied();
+                let mine = local.get(k.as_str()).into_iter().flatten().copied();
+                let f = fold(own, mine, &k);
+                (k, f)
+            })
             .collect()
     }
 
@@ -95,11 +150,12 @@ impl Core {
     /// line has its text.
     pub(crate) fn expert_copies<'a>(
         &'a self,
+        ix: &LineIndex<'a>,
         x: ProjectEventId,
         folds: &[(ProjectKey, Fold<'a>)],
     ) -> Vec<CopyView<'a>> {
-        match self.newest_all(x) {
-            Some(newest) => self.placed(x, newest, folds).0,
+        match ix.newest(x) {
+            Some(newest) => self.placed(ix, x, newest, folds).0,
             None => Vec::new(),
         }
     }
@@ -107,6 +163,7 @@ impl Core {
     /// The live copies and the left places of expert `x` over each fold.
     fn placed<'a>(
         &'a self,
+        ix: &LineIndex<'a>,
         x: ProjectEventId,
         newest: &'a ProjectEvent,
         folds: &[(ProjectKey, Fold<'a>)],
@@ -118,8 +175,10 @@ impl Core {
                 continue;
             };
             if st.live() {
-                copies.push(self.copy_view(key, fold, st, newest));
-            } else if let Some(l) = self.left_view(key, st) {
+                copies.push(self.copy_view(ix, key, fold, st, newest));
+            } else if self.listed(key)
+                && let Some(l) = self.left_view(key, st)
+            {
                 left.push(l);
             }
         }
@@ -130,15 +189,16 @@ impl Core {
     /// when no line has its text.
     fn expert_everywhere<'a>(
         &'a self,
+        ix: &LineIndex<'a>,
         x: ProjectEventId,
         folds: &[(ProjectKey, Fold<'a>)],
         global: &Fold<'a>,
         reveal: bool,
     ) -> Option<((Millis, ProjectEventId), ExpertEverywhere<'a>)> {
-        let newest = self.newest_all(x)?;
-        let added = self.added_of(x).unwrap_or(newest);
-        let expert = self.expert_text_view(x, added, newest, version(newest).1, reveal)?;
-        let (copies, left) = self.placed(x, newest, folds);
+        let newest = ix.newest(x)?;
+        let added = ix.added(x).unwrap_or(newest);
+        let expert = self.expert_text_view(ix, x, added, newest, version(newest).1, reveal)?;
+        let (copies, left) = self.placed(ix, x, newest, folds);
         let is_global = global.live_experts().any(|s| s.id() == x);
         let order = (added.at, added.id);
         Some((
@@ -156,6 +216,7 @@ impl Core {
     /// not list is `project-not-here` when it is behind.
     fn copy_view<'a>(
         &'a self,
+        ix: &LineIndex<'a>,
         key: &ProjectKey,
         fold: &Fold<'a>,
         st: &ExpertState<'a>,
@@ -176,7 +237,7 @@ impl Core {
                 _ => (CopyState::Later, Some(r)),
             },
         };
-        let text = self.text_line(st.def_ev);
+        let text = ix.text(st.def_ev);
         CopyView {
             project: *key,
             here: listed,
@@ -192,12 +253,10 @@ impl Core {
     /// The place of an expert that is not live in `key`; None when it is live.
     fn left_view(&self, key: &ProjectKey, st: &ExpertState<'_>) -> Option<LeftView> {
         let (place, computer) = match &st.place {
-            Place::Off { computers } => (
-                LeftPlace::Off,
-                computers
-                    .first()
-                    .map(|m| m.as_str().to_owned().into_boxed_str()),
-            ),
+            Place::Off { computers } => match other_holder(computers, self.here().as_ref(), None) {
+                Some(m) => (LeftPlace::Off, Some(m.as_str().to_owned().into_boxed_str())),
+                None => (LeftPlace::Removed, None),
+            },
             Place::Removed => (LeftPlace::Removed, None),
             Place::Git | Place::Local => return None,
         };
@@ -268,42 +327,41 @@ impl Core {
             .any(|p| *p.name == *key.as_str())
     }
 
-    /// Every line here: repo, local and global.
-    fn every_line(&self) -> impl Iterator<Item = &ProjectEvent> + '_ {
-        all(&self.projects)
-            .chain(&self.settings.local_experts)
-            .chain(&self.settings.experts)
+    /// The machine of this computer: `Slot::machine` of the first open repo that has one.
+    fn here(&self) -> Option<MachineName> {
+        self.repos.iter().find_map(|s| s.machine())
     }
 
-    /// Newest text of expert `x` over every line here (expert-projects D4, R6.1). At an equal
-    /// version the unmarked line wins.
-    fn newest_all(&self, x: ProjectEventId) -> Option<&ProjectEvent> {
-        self.every_line()
-            .filter(|e| expert_of(e) == Some(x) && expert_def(e).is_some())
-            .max_by_key(|e| (version(e), mark_of(e).is_none(), e.id))
-    }
-
-    /// The first add line of expert `x` over every line here.
-    fn added_of(&self, x: ProjectEventId) -> Option<&ProjectEvent> {
-        self.every_line()
-            .filter(|e| {
-                expert_of(e) == Some(x) && matches!(e.op, ProjectOp::Expert { expert: None, .. })
-            })
-            .min_by_key(|e| (e.at, e.id))
-    }
-
-    /// The line `def` takes its text from (expert-projects D2): the edit a marked line repeats
-    /// when this computer has it, else `def`. `by` and `at` belong to that edit, not to the place
-    /// line that carries it.
-    fn text_line<'a>(&'a self, def: &'a ProjectEvent) -> &'a ProjectEvent {
-        let Some(ExpertMark::On { rev, .. }) = mark_of(def) else {
-            return def;
+    /// Every line here, walked once: repo, local and global.
+    pub(crate) fn line_index(&self) -> LineIndex<'_> {
+        let mut ix = LineIndex {
+            newest: HashMap::new(),
+            added: HashMap::new(),
+            texts: HashMap::new(),
         };
-        let x = expert_of(def);
-        self.every_line()
-            .find(|e| {
-                e.id == rev && expert_of(e) == x && expert_def(e).is_some() && mark_of(e).is_none()
-            })
-            .unwrap_or(def)
+        let lines = all(&self.projects)
+            .chain(&self.settings.local_experts)
+            .chain(&self.settings.experts);
+        for e in lines {
+            let Some(x) = expert_of(e) else {
+                continue;
+            };
+            if matches!(e.op, ProjectOp::Expert { expert: None, .. }) {
+                let first = ix.added.entry(x).or_insert(e);
+                if (e.at, e.id) < (first.at, first.id) {
+                    *first = e;
+                }
+            }
+            if expert_def(e).is_some() {
+                let newest = ix.newest.entry(x).or_insert(e);
+                if text_rank(e) > text_rank(newest) {
+                    *newest = e;
+                }
+                if mark_of(e).is_none() {
+                    ix.texts.entry(e.id).or_insert(e);
+                }
+            }
+        }
+        ix
     }
 }

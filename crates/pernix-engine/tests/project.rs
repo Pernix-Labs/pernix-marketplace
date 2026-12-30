@@ -4175,6 +4175,117 @@ fn experts_all_left_off_names_the_computer_without_text_in_repo() {
     );
 }
 
+/// expert-projects R5.7, R5.8: a left place only in a project Orca lists here. A removed and an
+/// off copy in projects known only from lines are left out; the live copy elsewhere stays.
+#[test]
+fn experts_all_left_rows_only_in_listed_projects() {
+    let env = Env::new();
+    let ma = env.s.repo("a");
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("proj", true)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    let at = env.clock.now().0;
+    let off = r#"{"place":"off","machine":"m-7f3a"}"#;
+    let off_line = sync_line(
+        ProjectEventId::from_raw([6; 5]),
+        "off-1",
+        at,
+        "ghost2",
+        Some(x),
+        None,
+        Some(off),
+    );
+    stored_expert(&env, &core, 0, &off_line);
+    drop(core);
+    let removed = sync_line(
+        ProjectEventId::from_raw([5; 5]),
+        "gone-1",
+        at,
+        "ghost",
+        Some(x),
+        None,
+        None,
+    );
+    local_copies(&env, "data", vec![removed]);
+    let mut core = env.core(&[("ra", &ma)], "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["ra"])]));
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(copies_of(&row), ["proj in-step git"], "{all}");
+    assert_eq!(row["left"], serde_json::json!([]), "{all}");
+}
+
+/// expert-projects R3.10, D8 "Row": a left place names the newest computer that is not this one.
+/// Off by this computer alone, nobody has the expert there: the place is removed, no computer.
+#[test]
+fn experts_all_left_names_the_other_computer_or_removed() {
+    let env = Env::new();
+    let (ma, mb, mc) = (env.s.repo("a"), env.s.repo("b"), env.s.repo("c"));
+    let repos = [("ra", &*ma), ("rb", &*mb), ("rc", &*mc)];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[
+        ("alpha", &["ra"]),
+        ("beta", &["rb"]),
+        ("gamma", &["rc"]),
+    ]));
+    let made = change(
+        None,
+        Some("DBA"),
+        Some("persona v1"),
+        vec![put("alpha", true), put("beta", true), put("gamma", true)],
+    );
+    let x = save(&mut core, "s1", &made).unwrap().expert;
+    let here = core.slots()[0].repo.as_ref().unwrap().machine().unwrap();
+    env.tick();
+    let off = |id: u8, project: &str, machine: &str| {
+        let origin = format!(r#"{{"place":"off","machine":"{machine}"}}"#);
+        let at = env.clock.now().0;
+        sync_line(
+            ProjectEventId::from_raw([id; 5]),
+            &format!("off-{id}"),
+            at,
+            project,
+            Some(x),
+            None,
+            Some(&origin),
+        )
+    };
+    // Gamma stays in git, so the expert is listed. Alpha: another computer switched off first,
+    // then this one; beta: this one alone.
+    stored_expert(&env, &core, 0, &off(1, "alpha", "m-7f3a"));
+    env.tick();
+    stored_expert(&env, &core, 0, &off(2, "alpha", here.as_str()));
+    env.tick();
+    stored_expert(&env, &core, 1, &off(3, "beta", here.as_str()));
+    drop(core);
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[
+        ("alpha", &["ra"]),
+        ("beta", &["rb"]),
+        ("gamma", &["rc"]),
+    ]));
+    let all = all_experts(&mut core);
+    let row = row_of(&all, x);
+    assert_eq!(copies_of(&row), ["gamma in-step git"], "{all}");
+    let left = |project: &str| -> Value {
+        let rows = row["left"].as_array().unwrap();
+        rows.iter()
+            .find(|l| l["project"] == project)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(left("alpha")["place"], "off", "{all}");
+    assert_eq!(left("alpha")["computer"], "m-7f3a", "{all}");
+    assert_eq!(left("beta")["place"], "removed", "{all}");
+    assert!(left("beta")["computer"].is_null(), "{all}");
+}
+
 /// expert-projects D2, R6.1, R7.5: after git on by another actor, `by` and `at` of the copy and of
 /// the GET row are the author and the time of the text, not of the git on line.
 #[test]
