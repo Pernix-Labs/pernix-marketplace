@@ -2179,9 +2179,17 @@ fn copy(
 ) -> Result<(), u8> {
     let v = lookup_value(d, &Scope::Global.query(), err)?;
     let rows = rows_of(&v, err)?;
-    let found = rows.iter().find_map(|r| match r {
+    // R13.4: a global expert's name wins, else its id picks it among the same rows.
+    let by_name = rows.iter().find_map(|r| match r {
         ExpertLookup::Global(e) if pernix_model::same_name(e.name, &c.name) => Some(e),
         _ => None,
+    });
+    let found = by_name.or_else(|| {
+        let id = expert_id(&c.name)?;
+        rows.iter().find_map(|r| match r {
+            ExpertLookup::Global(e) if e.id == id => Some(e),
+            _ => None,
+        })
     });
     let Some(e) = found else {
         // The item's record may name it on another computer: say where it lives (R5.6).

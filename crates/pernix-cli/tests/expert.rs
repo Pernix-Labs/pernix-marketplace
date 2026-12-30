@@ -1952,6 +1952,102 @@ fn copy_refused_for_a_taken_name() {
     assert_eq!(rows[0]["scope"], "project");
 }
 
+/// R13.4 over the daemon: `copy` takes a global expert by its id, with the same result as by name.
+/// An id no global expert has is the unknown-name refusal, with or without `--item`.
+#[test]
+fn copy_takes_an_id_over_the_daemon() {
+    let (d, fakes) = world("expert-copy-id");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    web_add_global(
+        &d,
+        "g1",
+        "PostgreSQL DBA",
+        "Schema design",
+        "You are a DBA.",
+        &json!({"agent": {"agent": "claude", "model": "sonnet-5.5", "effort": "low"}}),
+    );
+    let global: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "show", "PostgreSQL DBA", "--global"],
+        0,
+    ))
+    .expect("json");
+    let id = global["id"].as_str().expect("id").to_owned();
+    assert_eq!(
+        expect(
+            &d,
+            &fakes,
+            &env,
+            &["expert", "copy", &id, "--project", KEY],
+            0
+        ),
+        "project-1: added\nEveryone who can read the repo of project-1 can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\n"
+    );
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
+    assert_eq!(rows[0]["name"], "PostgreSQL DBA");
+    assert_eq!(rows[0]["description"], "Schema design");
+    assert_eq!(rows[0]["instructions"], "You are a DBA.");
+    assert_eq!(rows[0]["agent"], "claude");
+    assert_eq!(rows[0]["model"], "sonnet-5.5");
+    assert_eq!(rows[0]["effort"], "low");
+    // The copy by name is now the taken-name refusal, as it is for a copy by name twice.
+    let taken = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
+        10,
+    );
+    assert!(
+        taken.ends_with(
+            "Another expert is already named \"PostgreSQL DBA\" in project-1. Nothing was saved.\n"
+        ),
+        "{taken}"
+    );
+
+    let unknown = "pe_00000000ff";
+    let none = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "copy", unknown, "--project", KEY],
+        2,
+    );
+    assert_eq!(
+        none,
+        format!("No expert named \"{unknown}\" for all projects on this computer.\n")
+    );
+    let item = common::planned_in(
+        &d,
+        &fakes,
+        "spike",
+        "Index plan",
+        "claude",
+        "opus-5.5",
+        "high",
+        KEY,
+    );
+    let with_item = refused(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "copy", unknown, "--project", KEY, "--item", &item],
+        2,
+    );
+    assert_eq!(with_item, none);
+}
+
 /// An item whose record holds one answered chat with "Mongo DBA" for all projects from another
 /// computer (global-experts D6): asked here, then this computer loses its global experts and
 /// gets a new machine name. Returns the daemon, fakes, item and the other computer's name.

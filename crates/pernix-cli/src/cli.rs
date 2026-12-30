@@ -323,7 +323,7 @@ pub enum Expert {
 /// `pernix expert assign <name> --item <id> [--part <part>]` (it_6ecb454421 D11, D12).
 #[derive(Debug, Args)]
 pub struct ExpertAssign {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Item to assign it to (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
@@ -345,7 +345,7 @@ pub struct ExpertChange {
     /// Item the expert is assigned to (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
     pub item: ItemId,
-    /// The expert that takes the row instead.
+    /// The name or id of the expert that takes the row instead.
     #[arg(long, value_name = "name")]
     pub to: Option<String>,
     /// Part of the item: whole, requirements, design, test-cases or tasks. Default: the current part.
@@ -369,7 +369,7 @@ pub struct ExpertUnassign {
 /// `pernix expert ask <name> --item <id> ... (<question> | -)` (experts D2, D6a).
 #[derive(Debug, Args)]
 pub struct ExpertAsk {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Item the question is about.
     #[arg(long, value_parser = de::<ItemId>)]
@@ -435,7 +435,7 @@ pub struct ExpertDraftArgs {
 /// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).
 #[derive(Debug, Args)]
 pub struct ExpertWrite {
-    /// Name: 1-60 characters, letters, digits, space, `.`, `-`, `_`. For `edit`, the expert's name.
+    /// Name: 1-60 characters, letters, digits, space, `.`, `-`, `_`. For `edit`, the expert's name or id.
     pub name: String,
     /// One line: what to ask it about
     #[arg(long)]
@@ -471,7 +471,7 @@ pub struct ExpertWrite {
 
 #[derive(Debug, Args)]
 pub struct ExpertRm {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Why you remove it
     #[arg(long)]
@@ -487,7 +487,7 @@ pub struct ExpertRm {
 /// `pernix expert copy <name> [--project [<key>]] [--item <id>]`: the global expert, added to the project.
 #[derive(Debug, Args)]
 pub struct ExpertCopy {
-    /// The expert's name, among the experts for all projects on this computer.
+    /// The name or id of the expert, among the experts for all projects on this computer.
     pub name: String,
     /// Item whose record names an expert on another computer.
     #[arg(long, value_parser = de::<ItemId>)]
@@ -497,7 +497,7 @@ pub struct ExpertCopy {
 /// `pernix expert show <name>`.
 #[derive(Debug, Args)]
 pub struct ExpertShow {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Item whose project and record name it (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]

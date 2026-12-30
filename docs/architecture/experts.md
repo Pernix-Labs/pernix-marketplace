@@ -182,7 +182,7 @@ pernix expert list [--project <key> | --all | --global | --item <id>]
 pernix expert show <expert> [--project <key> | --global | --item <id>]
 ```
 
-- `<expert>` is a name or an id (`pe_…`). An id that exists goes first. `assign`, `change --to` and `ask` take a name or an id too: a matching name goes first, else the id picks its row among the experts the command reads. Two experts with one name are refused, and the refusal lists both ids.
+- `<expert>` is a name or an id (`pe_…`). An id that exists goes first. `assign`, `change --to`, `ask` and `copy` take a name or an id too: a matching name goes first, else the id picks its row among the experts the command reads. Two experts with one name are refused, and the refusal lists both ids.
 - `--project`, or the project of the current directory, says which expert a name means. `show` and `edit` with an id need no project.
 - `add` keeps git off unless `--git on`. `--git on` without a key is for the project of `--project`. `--git <key>=on` names another project. `copy` puts the expert into git.
 - `rm` without a flag removes from the current project only, and says so. `--all-projects` removes the expert from every project on this computer. A project that is not on this computer keeps its copy.
