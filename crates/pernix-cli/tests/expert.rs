@@ -2482,14 +2482,15 @@ fn deny_experts(root: &Path, on: bool) {
     );
 }
 
-/// D10, R10.5: an edit for two projects, one denied. The save prints each project and the key on
-/// stderr, exits 54 and keeps the change in the other project. The same command with its key then
-/// finishes it, exit 0, and the expert is still one.
+/// D10, R10.5: an add for two projects, one denied. The save prints each project and the key on
+/// stderr, exits 54 and keeps the expert in the other project. Without the key the same add is
+/// refused as taken. With the key it finishes, exit 0, and the expert is one, with the same id in
+/// both projects.
 #[cfg(unix)]
 #[test]
-fn partial_edit_over_the_daemon_finishes_with_the_same_key() {
+fn partial_add_over_the_daemon_finishes_with_the_same_key() {
     let beta = common::SECOND_PROJECT;
-    let (d, fakes, _orca, _main) = common::start_world_two("expert-partial", |d, _| {
+    let (d, fakes, _orca, _main) = common::start_world_two("expert-partial-add", |d, _| {
         let mut p = fixture("project.list.json");
         p["projects"][0]["sourceRepoIds"] = json!([REPO]);
         p["projects"][1]["displayName"] = json!(beta);
@@ -2506,7 +2507,8 @@ fn partial_edit_over_the_daemon_finishes_with_the_same_key() {
     });
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    let git = format!("{beta}=on");
+    let git_beta = format!("{beta}=on");
+    let git_key = format!("{KEY}=on");
     expect(
         &d,
         &fakes,
@@ -2514,36 +2516,39 @@ fn partial_edit_over_the_daemon_finishes_with_the_same_key() {
         &[
             "expert",
             "add",
-            "Dana",
+            "Helper",
             "--about",
             "a",
             "--persona",
             "p",
             "--project",
-            KEY,
-            "--add-project",
             beta,
             "--git",
-            &git,
+            &git_beta,
         ],
         0,
     );
     let second = d.scratch.root.join("second");
     deny_experts(&second, true);
-    let o = pernix(
-        &d,
-        &fakes,
-        &ex(&[
-            "--key",
-            "partial-1",
-            "expert",
-            "edit",
-            "Dana",
-            "--persona",
-            "p2",
-        ]),
-        &env,
-    );
+    let add = [
+        "expert",
+        "add",
+        "Dana",
+        "--about",
+        "a",
+        "--persona",
+        "p",
+        "--project",
+        KEY,
+        "--add-project",
+        beta,
+        "--git",
+        git_key.as_str(),
+        "--git",
+        git_beta.as_str(),
+    ];
+    let keyed: Vec<&str> = ["--key", "partial-1"].into_iter().chain(add).collect();
+    let o = pernix(&d, &fakes, &keyed, &env);
     deny_experts(&second, false);
     assert_eq!(
         o.status.code(),
@@ -2557,54 +2562,51 @@ fn partial_edit_over_the_daemon_finishes_with_the_same_key() {
     );
     assert_eq!(
         String::from_utf8(o.stdout).expect("utf-8 stdout"),
-        "beta: gets it later: repo repo-1 could not be written. Pernix's log has the details. Pernix finishes this by itself.\nproject-1: saved\n"
+        "project-1: added\nbeta: not saved: repo repo-1 could not be written. Pernix's log has the details.\nEveryone who can read the repo of project-1 can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\n"
     );
-    let shown: Value = serde_json::from_str(&expect(
+    let kept: Value = serde_json::from_str(&expect(
         &d,
         &fakes,
         &env,
-        &ex(&["--json", "expert", "show", "Dana"]),
-        0,
-    ))
-    .expect("json");
-    let id = shown["id"].as_str().expect("id").to_owned();
-    assert_eq!(shown["instructions"], json!("p2"));
-
-    let done = expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&[
-            "--key",
-            "partial-1",
-            "expert",
-            "edit",
-            "Dana",
-            "--persona",
-            "p2",
-        ]),
-        0,
-    );
-    assert_eq!(done, format!("beta: saved\n{KEY}: saved\n"));
-    let after: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["--json", "expert", "show", "Dana"]),
-        0,
-    ))
-    .expect("json");
-    assert_eq!(after["id"], json!(id));
-    let other: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &["--json", "expert", "show", "Dana", "--project", beta],
+        &ex(&["--json", "expert", "list"]),
         0,
     ))
     .expect("json");
     assert_eq!(
-        (other["id"].clone(), other["instructions"].clone()),
-        (json!(id), json!("p2"))
+        kept.as_array()
+            .expect("rows")
+            .iter()
+            .filter(|r| r["name"] == "Dana")
+            .count(),
+        1,
+        "{kept}"
     );
+
+    let clash = refused(&d, &fakes, &env, &add, 10);
+    assert_eq!(
+        clash,
+        "Another expert is already named \"Dana\" in project-1. Nothing was saved.\n"
+    );
+
+    assert_eq!(
+        expect(&d, &fakes, &env, &keyed, 0),
+        format!(
+            "project-1: added\nbeta: added\nEveryone who can read the repo of project-1 can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\nEveryone who can read the repo of {beta} can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\n"
+        )
+    );
+
+    let dana_id = |args: &[&str]| -> Value {
+        let v: Value = serde_json::from_str(&expect(&d, &fakes, &env, args, 0)).expect("json");
+        let hits: Vec<&Value> = v
+            .as_array()
+            .expect("rows")
+            .iter()
+            .filter(|r| r["name"] == "Dana")
+            .collect();
+        assert_eq!(hits.len(), 1, "{v}");
+        hits[0]["id"].clone()
+    };
+    let id_kept = dana_id(&ex(&["--json", "expert", "list"]));
+    let id_beta = dana_id(&["--json", "expert", "list", "--project", beta]);
+    assert_eq!(id_kept, id_beta);
 }
