@@ -1177,21 +1177,24 @@ impl Core {
         } else {
             Vec::new()
         };
+        let index = self.line_index();
         let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, &rows, here)
             .into_iter()
             .filter_map(|f| {
                 Some(match f {
                     Found::Project(x) => ExpertLookup::Project {
                         expert: self.expert_text_view(
+                            &index,
                             x.id(),
                             x.added,
                             x.def_ev,
                             x.rev(),
                             reveal,
                         )?,
-                        copies: self.expert_copies(x.id(), &folds),
+                        copies: self.expert_copies(&index, x.id(), &folds),
                     },
                     Found::Global(x) => ExpertLookup::Global(self.expert_text_view(
+                        &index,
                         x.id(),
                         x.added,
                         x.def_ev,

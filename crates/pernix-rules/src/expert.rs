@@ -21,6 +21,20 @@ pub enum Found<'a> {
     Elsewhere(ExpertElsewhere<'a>),
 }
 
+/// The computer an off place names other than `here` (D8 "Row"): the stored one when it is among
+/// them, else the newest. None when only `here` is left.
+pub fn other_holder(
+    computers: &[MachineName],
+    here: Option<&MachineName>,
+    stored: Option<&MachineName>,
+) -> Option<MachineName> {
+    let others: Vec<&MachineName> = computers.iter().filter(|m| here != Some(*m)).collect();
+    stored
+        .filter(|s| others.contains(s))
+        .or_else(|| others.first().copied())
+        .copied()
+}
+
 /// The state of an assigned expert's row, by id, and the computer an `only-on` row names (D8
 /// "Row"). The project's history first, then this computer's global history, else the expert
 /// lives only on the computer its line stored. An off place names its computers without `here`,
@@ -40,12 +54,8 @@ pub fn row_state(
         let Place::Off { computers } = &x.place else {
             return (ExpertRowState::RemovedProject, None);
         };
-        let others: Vec<&MachineName> = computers.iter().filter(|m| here != Some(*m)).collect();
-        let pick = stored
-            .filter(|s| others.contains(s))
-            .or_else(|| others.first().copied());
-        return match pick {
-            Some(m) => (ExpertRowState::OnlyOn, Some(*m)),
+        return match other_holder(computers, here, stored) {
+            Some(m) => (ExpertRowState::OnlyOn, Some(m)),
             None => (ExpertRowState::RemovedProject, None),
         };
     }
