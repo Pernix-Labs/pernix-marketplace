@@ -1086,7 +1086,7 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_15() {
+    fn protocol_is_pinned() {
         assert_eq!(super::PROTOCOL, 16);
     }
 

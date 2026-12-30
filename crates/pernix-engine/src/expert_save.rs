@@ -1302,9 +1302,8 @@ fn shape(save: &ExpertSave, base: Option<&ExpertDef>) -> Result<Option<ExpertDef
         agent
             .or(base.map(|d| d.agent))
             .unwrap_or_else(RoleAgent::builtin),
-        reason
-            .as_deref()
-            .or_else(|| base.and_then(|d| d.reason.as_deref())),
+        // The reason belongs to this change only: an edit without one has none (rework 13).
+        reason.as_deref(),
     )
     .map(Some)
     .map_err(refused)
