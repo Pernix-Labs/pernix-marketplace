@@ -21,10 +21,11 @@ use pernix_model::text::{
     parse_agent_name, parse_dispatch_id, parse_handle, parse_idem_key, parse_model_name,
     parse_project_key, parse_repo_key, parse_task_id,
 };
-use pernix_model::wire::{BoardQuery, EventIdent, WatchAck};
+use pernix_model::wire::{BoardQuery, EventIdent, ProjectCommand, WatchAck};
 use pernix_model::{
-    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, CreateItem, ItemId,
-    ItemType, Millis, MoveArgs, StartArgs, StartAssignee, Status,
+    Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, ConsultId, ConsultLine,
+    ConsultPost, CreateItem, ExpertRef, ItemId, ItemType, Millis, MoveArgs, StartArgs,
+    StartAssignee, Status,
 };
 use pernix_orca::bell::Outcome;
 use pernix_orca::{Agent, OrcaState, Path as ReadPath, Run, Sections, Snapshot, Terminal, Worker};
@@ -41,6 +42,9 @@ const MIN: i64 = 60 * SEC;
 const A: &str = "term_00000000-0000-4000-8000-00000000000a";
 const W: &str = "term_00000000-0000-4000-8000-00000000000b";
 const F: &str = "term_00000000-0000-4000-8000-00000000000f";
+/// An expert's terminal before and after an Orca restart gives it a new handle.
+const E1: &str = "term_00000000-0000-4000-8000-0000000000e1";
+const E2: &str = "term_00000000-0000-4000-8000-0000000000e2";
 
 struct TestClock(AtomicI64);
 impl Clock for TestClock {
@@ -780,4 +784,210 @@ fn an_item_that_ends_takes_its_timer_along() {
     rig.run(&mut c, STOP + 80 * MIN);
     assert_eq!(c.bell_due(), c.watch().bell_due(), "no timer is left");
     assert_eq!(nudges(&mut c, id), [""; 0]);
+}
+
+/// An open expert question of the coordinator on item `id`, asked on terminal E1 at T0.
+fn consult(c: &mut Core, id: ItemId) {
+    let mut s = Snapshot::empty();
+    s.projects.rows = vec![pernix_orca::Project {
+        id: "id-proj".into(),
+        name: "proj".into(),
+        repo_ids: vec![REPO.into()].into(),
+    }]
+    .into();
+    c.observe_projects(&Arc::new(s));
+    let add = ProjectCommand::AddExpert {
+        name: "DBA".into(),
+        description: "Schema".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+    };
+    let pe = c
+        .project_command(
+            &parse_project_key("proj").unwrap(),
+            &add,
+            parse_idem_key("x1").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+        )
+        .unwrap()
+        .id;
+    let cs = ConsultId::from_raw([7; 5]);
+    let started = ConsultPost::Started {
+        id: cs,
+        turn: 1,
+        at: Millis(T0),
+        expert: ExpertRef::Project(pe),
+        rev: None,
+        terminal: parse_handle(E1).unwrap(),
+        q: "Which index?".into(),
+        files: Vec::new(),
+    };
+    let who = Actor::Agent(actor(A, "claude"));
+    c.consult_post(id, parse_idem_key("c1").unwrap(), started, &who)
+        .unwrap();
+    let sent = ConsultLine::Sent {
+        id: cs,
+        turn: 1,
+        sent_at: Millis(T0),
+        git: None,
+    };
+    c.consult_append(id, sent).unwrap();
+}
+
+/// Terminal row of `h` after an Orca restart: its process is `inc-e`, the same as the worker's.
+fn with_process(h: &str) -> Terminal {
+    Terminal {
+        incarnation: Some("inc-e".into()),
+        ..row(h, None)
+    }
+}
+
+/// Agent row of a helper or an expert `h` in `state` since `at`, which names its own handle.
+/// `typed`: whether Orca names its agent type.
+fn helper_agent(h: &str, state: &str, at: i64, typed: bool) -> Agent {
+    let mut a = agent(h, state, at);
+    a.address = Some(h.into());
+    a.agent_type = a.agent_type.filter(|_| typed);
+    if state == "blocked" {
+        a.program_kind = Some("permission".into());
+    }
+    a
+}
+
+/// Orca's view with terminal rows `rows` (the foreman's is added), agent rows `agents` (the
+/// foreman's `done` is added), `workers` of the run, and the terminal list read at `read`.
+fn view(rows: Vec<Terminal>, mut agents: Vec<Agent>, workers: Vec<Worker>, read: u64) -> Published {
+    agents.push(agent(F, "done", T0));
+    let mut p = shows(row(A, None), vec![], workers);
+    let mut snap = (*p.snap).clone();
+    let mut rows = rows;
+    rows.push(row(F, None));
+    snap.terminals.rows = Arc::from(rows);
+    snap.agents.rows = Arc::from(agents);
+    snap.terminals.read_at = Some(read);
+    p.terms = Arc::new(TermIndex::build(
+        &snap.terminals.rows,
+        &snap.runs.rows,
+        &snap.workers.rows,
+    ));
+    p.snap = Arc::new(snap);
+    p
+}
+
+/// The coordinator done at `at`, and an unnamed worker (no agent type) of his run in `state`
+/// on terminal `h`: E1 before the restart, E2 after it.
+fn unnamed_worker(h: &str, state: &str, at: i64, read: u64) -> Published {
+    let mut w = worker();
+    w.terminal_handle = Some(E1.into());
+    w.incarnation = Some("inc-e".into());
+    view(
+        vec![row(A, Some(at)), with_process(h)],
+        vec![agent(A, "done", at), helper_agent(h, state, at, false)],
+        vec![w],
+        read,
+    )
+}
+
+/// The label of the item in words, as its card and its item page show it.
+fn shown(c: &mut Core, id: ItemId) -> &'static str {
+    let waiting = !flag(c, id, "waiting-human").is_null();
+    match (waiting, !standing(c, id)["red"].is_null()) {
+        (true, false) => "waiting on you",
+        (false, true) => "red",
+        (false, false) => "nothing",
+        _ => "both",
+    }
+}
+
+/// R2.3, R5.4: after an Orca restart an expert on a prompt keeps his place in the wait list under
+/// his new handle, with or without an agent type.
+#[test]
+fn an_expert_on_a_prompt_is_listed_under_his_new_handle() {
+    for typed in [true, false] {
+        let rig = Rig::new();
+        let mut c = rig.core();
+        let id = started(&mut c, "claude");
+        consult(&mut c, id);
+        let v = |h: &str, s: &str, a: &str, at: i64, read: u64| {
+            view(
+                vec![row(A, Some(at)), with_process(h)],
+                vec![agent(A, a, at), helper_agent(h, s, at, typed)],
+                vec![],
+                read,
+            )
+        };
+        orca(&mut c, &v(E1, "blocked", "working", T0 + 1, 1));
+        rig.at(T0 + MIN);
+        orca(&mut c, &v(E2, "blocked", "done", T0 + MIN, 2));
+        assert_eq!(
+            item(&mut c, id)["waits"][0]["terminal"],
+            E2,
+            "typed={typed}"
+        );
+    }
+}
+
+/// R2.3, G1: an expert on a prompt whose Orca agent row does not name his current handle gives no
+/// flag, and nobody else works. The item goes red and is never silent.
+#[test]
+fn an_expert_prompt_without_a_flag_goes_red() {
+    for address in [None, Some(E1)] {
+        let rig = Rig::new();
+        let mut c = rig.core();
+        let id = started(&mut c, "claude");
+        consult(&mut c, id);
+        let v = |h: &str, s: &str, a: &str, at: i64, read: u64, addr: Option<&str>| {
+            let mut e = helper_agent(h, s, at, true);
+            e.address = addr.map(Into::into);
+            view(
+                vec![row(A, Some(at)), with_process(h)],
+                vec![agent(A, a, at), e],
+                vec![],
+                read,
+            )
+        };
+        orca(&mut c, &v(E1, "working", "working", T0 + 1, 1, Some(E1)));
+        rig.at(T0 + MIN);
+        orca(&mut c, &v(E2, "blocked", "done", T0 + MIN, 2, address));
+        rig.run(&mut c, T0 + 33 * MIN);
+        assert_eq!(shown(&mut c, id), "red", "address {address:?}");
+    }
+}
+
+/// R2.3: a worker whose Orca agent row names no agent type is "Waiting on you" while he waits on a
+/// prompt, and the label ends when he works again.
+#[test]
+fn an_unnamed_worker_label_ends_when_he_works_again() {
+    let rig = Rig::new();
+    let mut c = rig.core();
+    let id = started(&mut c, "claude");
+    orca(&mut c, &unnamed_worker(E1, "working", T0 + 1, 1));
+    rig.at(T0 + MIN);
+    orca(&mut c, &unnamed_worker(E2, "blocked", T0 + MIN, 2));
+    let on = shown(&mut c, id);
+    rig.run(&mut c, T0 + 40 * MIN);
+    orca(&mut c, &unnamed_worker(E2, "working", T0 + 40 * MIN, 3));
+    assert_eq!((on, shown(&mut c, id)), ("waiting on you", "nothing"));
+}
+
+/// R2.3: the label of an unnamed worker goes with his assignment. Ended, the item is not
+/// "Waiting on you" any more, and it is red after 5 minutes.
+#[test]
+fn an_unnamed_worker_label_goes_with_the_assignment() {
+    let rig = Rig::new();
+    let mut c = rig.core();
+    let id = started(&mut c, "claude");
+    orca(&mut c, &unnamed_worker(E1, "working", T0 + 1, 1));
+    orca(&mut c, &unnamed_worker(E2, "blocked", T0 + 2, 2));
+    assert_eq!(shown(&mut c, id), "waiting on you");
+    let end = CommandKind::EndAssignment {
+        reason: pernix_model::EndReason::Dropped,
+        cause: None,
+    };
+    command(&mut c, id, "end", end, &Actor::Human);
+    assert_eq!(shown(&mut c, id), "nothing");
+    rig.run(&mut c, T0 + 10 * MIN);
+    assert_eq!(shown(&mut c, id), "red");
 }
