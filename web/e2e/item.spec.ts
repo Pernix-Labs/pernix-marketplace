@@ -244,9 +244,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     name: "merged",
     v: view({ status: "pr", pr: pr({ ci: "green", merged: "fedcba9876543210" }) }),
     async check(page) {
-      await expect(page.getByRole("status").filter({ hasText: "Merged" })).toContainText(
-        "PR #42 merged. Cleanup is running.",
-      );
+      await expect(page.locator(".px-ihead .px-flag", { hasText: "Merged" })).toBeVisible();
       await expect(page.locator(".px-check-row__name")).toHaveText([
         "No checks",
         "Merged",
@@ -259,9 +257,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
     v: view({ status: "done" }),
     async check(page) {
       await expect(page.getByText(/^Done · sealed /)).toBeVisible();
-      await expect(
-        page.getByText("This item is read-only. Start a follow-up item to continue."),
-      ).toBeVisible();
+      await expect(page.getByText("This item is read-only.")).toBeVisible();
       const followUp = page.locator(".px-ihead").getByRole("link", { name: "New follow-up" });
       await expect(followUp).toHaveAttribute("href", "/items/new?from=it_0000000001");
       await expect(more(page)).toHaveCount(0);

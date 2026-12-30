@@ -8,6 +8,7 @@ import { part } from "../item/panels";
 import { useLive } from "../live";
 import { announcement } from "../move/flow";
 import { Link } from "../router";
+import { docNeeded } from "../text/flags";
 import { docLabel, type Seg, segsText } from "../text/labels";
 import { ruleSegs } from "../text/rules";
 import { RECONNECT, readOnlyText } from "../threads/title";
@@ -34,6 +35,9 @@ import {
 } from "./text";
 
 export { KINDS };
+
+const DECISION = "An earlier doc changed. The coordinator decides whether this doc still fits.";
+const NO_APPROVAL = "QA is skipped, so the test cases need no approval.";
 
 export type ApproveAnswer =
   | { ok: true; applied: Applied }
@@ -105,6 +109,11 @@ export function DocHead({
   const current = view.docs?.[KINDS.indexOf(doc)].current;
   const { writable, system } = useLive();
   const roText = readOnlyText(view, system);
+  const decision = view.standing?.decisions?.includes(doc);
+  const noApproval =
+    doc === "test-cases" &&
+    view.docs?.[KINDS.indexOf(doc)].gate === "pending-review" &&
+    !docNeeded(doc, view);
   const [ask, setAskState] = useState<Ask | null>(null);
   const [banner, setBanner] = useState<{ doc: DocKind; text: Seg[] } | null>(null);
   const [mod, setMod] = useState<typeof import("../item/ConfirmDialog") | null>(null);
@@ -171,6 +180,10 @@ export function DocHead({
   return (
     <div class="px-dochead">
       {roText && <Banner tone="info" title={roText} size={mobile ? "mobile" : "desktop"} />}
+      {decision && <Banner tone="info" title={DECISION} size={mobile ? "mobile" : "desktop"} />}
+      {noApproval && (
+        <Banner tone="info" title={NO_APPROVAL} size={mobile ? "mobile" : "desktop"} />
+      )}
       <nav class="px-docswitch" aria-label="Spec docs">
         {kindsOf(view).map((d) => (
           <Link

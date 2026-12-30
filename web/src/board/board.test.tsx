@@ -289,13 +289,9 @@ describe("Card", () => {
     const red = applyFilters([conflict, gone, nobody], { ...EMPTY, flags: ["attention"] });
     expect(red.map((e) => e.id)).toEqual(["g", "n"]);
     const page = { ...ASSIGN.working, flags: [at("pr-conflict")] };
-    expect(noticeFor(page)).toMatchObject({ tone: "info", title: "Merge conflict" });
+    expect(noticeFor(page)).toBeNull();
     const both = { ...page, flags: [at("pr-conflict"), at("ci-auth")] };
-    const n = noticeFor(both);
-    expect([n?.tone, renderToString(<>{n?.body}</>)]).toEqual([
-      "error",
-      expect.stringContaining("GitHub sign-in fails"),
-    ]);
+    expect(noticeFor(both)).toBeNull();
   });
 
   test("Replaced comes after the flags", () => {

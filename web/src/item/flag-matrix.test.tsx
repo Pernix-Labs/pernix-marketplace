@@ -159,25 +159,16 @@ const ACCEPTS: Record<Act, (c: Cell) => boolean> = {
 };
 
 const X = "it_1111111111";
-const DROP =
-  "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
 const NO_HOLD = "This limit no longer holds the item.";
 const canRestart = (c: Cell) => ACCEPTS["Request restart"](c);
 const closed = (c: Cell) => c.status === "pr" && c.cond === "merged";
 /** `text`: what the notice says; without it only the chip and its tooltip (`CHIP`) say the reason. */
 type Say = { text?: string; acts?: Act[] };
-const run = (what: string, restart: string) => (c: Cell) => {
-  // The merged sentence is said once, by the item header (Header.tsx), never here.
-  const then = canRestart(c)
-    ? restart
-    : closed(c)
-      ? ""
-      : c.cond === "merged"
-        ? "The foreman has to decide how it continues."
-        : DROP;
+// A run failure's sentence is its chip's tooltip (CHIP), so only its buttons are checked here.
+const run = (c: Cell): Say => {
   const acts: Act[] = canRestart(c) ? ["Request restart"] : [];
   if (c.cond !== "merged") acts.push("Drop assignment");
-  return { text: `${what} ${then}`.trim(), acts };
+  return { acts };
 };
 const idleMerge = (c: Cell) => c.cond === "skipped" || closed(c);
 const round = (title: string) => (c: Cell) =>
@@ -207,21 +198,14 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   "round-cap code-review": round("Third rejection from Code Review"),
   "round-cap qa": round("Third rejection from QA"),
   "qa-env": () => ({}),
-  "dispatch-failed": run("The agent's run failed.", "It needs a restart."),
-  "dispatch-lost": run("The agent's run was lost.", "It needs a restart."),
-  "no-heartbeat": run(
-    "The agent has shown no activity since it started.",
-    "It may need a restart.",
-  ),
+  "dispatch-failed": run,
+  "dispatch-lost": run,
+  "no-heartbeat": run,
   "terminal-gone": (c) => ({
-    text: `Claude's terminal is gone|No heartbeat since 00:00.${
-      closed(c) ? "" : c.type === "spike" ? "" : " The branch and its pushed commits stay."
-    }`,
-    acts: run("", "")(c).acts,
+    text: "Claude's terminal is gone|No heartbeat since 00:00.",
+    acts: run(c).acts,
   }),
-  paused: (c) => ({
-    text: `The agent is paused. ${closed(c) ? "" : "Ask the foreman to resume it."}`.trim(),
-  }),
+  paused: () => ({}),
   "seal-mismatch": () => ({ text: "Tampered after sealing", acts: ["Restore sealed version"] }),
   "start-requested": () => ({
     text: "Waiting for the foreman to start Claude · Opus.",
@@ -237,23 +221,13 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
     }`,
     acts: ACCEPTS.Override(c) ? ["Override"] : [],
   }),
-  "pr-conflict": () => ({
-    text: "The pull request conflicts with its base branch. The agent has to resolve it.",
-  }),
-  "merge-refused": () => ({ text: "GitHub refused the merge." }),
+  "pr-conflict": () => ({}),
+  "merge-refused": () => ({}),
   "spike-review": (c) => (c.status === "in-progress" ? { acts: ["Accept report"] } : {}),
-  "ci-auth": () => ({
-    text: "GitHub sign-in fails, so CI results are not read.",
-    acts: ["Open system"],
-  }),
-  "ci-stalled": () => ({
-    text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
-    acts: ["Open system"],
-  }),
-  "agent-unreachable": () => ({
-    text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
-  }),
-  "expert-waiting": () => ({ text: "An expert waits for you in its terminal." }),
+  "ci-auth": () => ({ acts: ["Open system"] }),
+  "ci-stalled": () => ({ acts: ["Open system"] }),
+  "agent-unreachable": () => ({}),
+  "expert-waiting": () => ({}),
   // The label says it all (quiet-items R10.10).
   "agent-stopped": () => ({}),
   "no-agent": () => ({}),
@@ -561,10 +535,11 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       const holds = (s: string) => !closed(c) && !skips.includes(s === "QA" ? "qa" : "code-review");
       const held = holds(acts) || holds(other);
 
+      // One banner per holding limit, each with its own stage's text (R1.6).
+      const banner = (name: "Code Review" | "QA") =>
+        `Third rejection from ${name}${holds(name) ? "You or the foreman can override it with a reason." : NO_HOLD}`;
       const got = page(v);
-      expect(got.notice).toBe(
-        `Third rejection from ${acts}${held ? "You or the foreman can override it with a reason." : NO_HOLD}`,
-      );
+      expect(got.notice).toBe(banner(acts) + banner(other));
       expect(got.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
 
       if (!ACTIVE.includes(status)) return;
@@ -620,6 +595,25 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       "Waits for the foreman to start the agent.",
     );
   });
+});
+
+describe("notice: only the reasons no chip says (calm top R1.1)", () => {
+  // Limits, waits, the terminal and the start request keep a notice; every other reason has its chip.
+  const KEPT: Name[] = [
+    "seal-mismatch",
+    "start-requested",
+    "terminal-gone",
+    "agent-blocked",
+    "round-cap code-review",
+    "round-cap qa",
+    "dag-cap",
+  ];
+  test.each(cells.filter((c) => !KEPT.includes(c.name)).map((c) => [label(c), c] as const))(
+    "%s: no notice",
+    (_, c) => {
+      expect(page(viewOf(c)).notice).toBe("");
+    },
+  );
 });
 
 describe("agent waits: the notice rows (wait-permission D19)", () => {

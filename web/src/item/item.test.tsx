@@ -1,4 +1,4 @@
-import { type ComponentChildren, options, type VNode } from "preact";
+import { options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -72,8 +72,6 @@ const ev = (op: Op, at: number, i: number, actor: HistoryView["actor"] = "human"
   op,
 });
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), ...o });
-const textOf = (node: ComponentChildren) =>
-  renderToString(<span>{node}</span>).replace(/<[^>]+>/g, "");
 const flag = (kind: Flag["kind"], reason: Flag["reason"]): Flag => ({ kind, reason, raisedAt: 0 });
 const pr = (o: Partial<PrState> = {}): PrState => ({
   number: 41,
@@ -113,40 +111,15 @@ describe("notice precedence", () => {
         }),
       ),
     ).toBe("Tampered after sealing"));
-  test("attention beats paused and lww; body from flag reason", () => {
-    const n = noticeFor(
-      v({
-        flags: [flag("paused", "paused"), flag("attention", "no-heartbeat")],
-        history: [ev(lww, 1, 0)],
-      }),
-    );
-    expect(n).toMatchObject({ tone: "error", title: "Needs attention" });
-    expect(textOf(n?.body)).toBe(
-      "The agent has shown no activity since it started. It may need a restart.",
-    );
-  });
-  test("paused beats lww", () =>
+  test("a flag with no notice of its own: the lww notice stays", () =>
     expect(
-      noticeFor(v({ flags: [flag("paused", "paused")], history: [ev(lww, 1, 0)] })),
-    ).toMatchObject({
-      tone: "warning",
-      title: "Paused",
-    }));
-  test("paused body: the open assignment's pause SHA, else the flag text", () => {
-    const a = (end: unknown, sha: string | null) =>
-      ({ end, pause: { at: 0, sha, note: null } }) as unknown as ItemView["assignments"][number];
-    const paused = { flags: [flag("paused", "paused")] };
-    expect(
-      textOf(noticeFor(v({ ...paused, assignments: [a(null, "4e1b9c0aa11ce5")] }))?.body),
-    ).toBe("Last pushed 4e1b9c0. Resume from the foreman.");
-    expect(
-      textOf(
-        noticeFor(v({ ...paused, assignments: [a({ at: 0 }, "4e1b9c0aa11ce5"), a(null, null)] }))
-          ?.body,
+      title(
+        v({
+          flags: [flag("paused", "paused"), flag("attention", "no-heartbeat")],
+          history: [ev(lww, 1, 0)],
+        }),
       ),
-    ).toBe(textOf(noticeFor(v(paused))?.body));
-    expect(textOf(noticeFor(v(paused))?.body)).not.toContain("Last pushed");
-  });
+    ).toBe("Edited on two machines"));
   test("lww beats red CI and links to History", () =>
     expect(
       noticeFor(v({ status: "pr", pr: pr({ ci: { red: "own" } }), history: [ev(lww, 1, 0)] })),
@@ -182,12 +155,10 @@ describe("notice precedence", () => {
         ?.title,
     ).toBe("CI failed");
   });
-  test("merged: success", () =>
-    expect(noticeFor(v({ status: "pr", pr: pr({ ci: "green", merged: "a91c3e2ff" }) }))).toEqual({
-      tone: "success",
-      title: "Merged",
-      body: "PR #41 merged. Cleanup is running.",
-    }));
+  test("merged: no notice, the chip Merged says it", () =>
+    expect(
+      noticeFor(v({ status: "pr", pr: pr({ ci: "green", merged: "a91c3e2ff" }) })),
+    ).toBeNull());
   test("done without a pull request: closed by whom and when, with the reason", () => {
     const closed: Op = {
       status: {
@@ -205,14 +176,13 @@ describe("notice precedence", () => {
     expect(text(n?.body)).toBe(
       "Closed by you. Reason: Merged before it was on the board. This item is read-only.",
     );
-    expect(n?.action).toEqual({ label: "New follow-up", href: `/items/new?from=${ID}` });
+    expect(n?.action).toBeUndefined();
   });
-  test("done: sealed with New follow-up", () =>
+  test("done: sealed, no action: New follow-up is a button of the top", () =>
     expect(noticeFor(v({ status: "done", statusSince: 5 }))).toEqual({
       tone: "sealed",
       title: `Done · sealed ${dayText(5)}`,
-      body: "This item is read-only. Start a follow-up item to continue.",
-      action: { label: "New follow-up", href: `/items/new?from=${ID}` },
+      body: "This item is read-only.",
     }));
   test("replaced: Replaced by the replacing item's title, actor, date, quoted reason, Open link", () => {
     const n = noticeFor(
@@ -286,6 +256,25 @@ describe("notice precedence", () => {
     });
     expect(n?.action).toBeUndefined();
     expect(text(n?.title)).toBe(`Abandoned by you · ${dayText(7)}`);
+  });
+});
+
+describe("notice: only what no chip says (calm top R1.1, C6)", () => {
+  test("ci-auth alone: no notice, its chip and tooltip say it", () =>
+    expect(noticeFor(v({ flags: [flag("attention", "ci-auth")] }))).toBeNull());
+  test("review limit with task limit: one banner each", () => {
+    const shown = renderToString(
+      <Notice
+        view={v({
+          type: "spec",
+          status: "in-progress",
+          review: { ...v().review, rejections: 3, heldSince: 0 },
+          dag: dagCapped.dag,
+        })}
+        mobile={false}
+      />,
+    );
+    expect(shown.match(/class="px-banner /g)).toHaveLength(2);
   });
 });
 
@@ -490,7 +479,7 @@ describe("who has to act (quiet-items R10)", () => {
       { flags: [failed], standing: { red: stopped } },
       ["Run failed 50m", "Agent stopped 35m"],
       ["Woken at 14:00, without a result."],
-      "Needs attention",
+      null,
     ],
   ])("%s", (_, o, chips, tips, title) => {
     const view = v({ status: "in-progress", type: "spec", flags: [], deps: [], ...o });
@@ -684,9 +673,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     const n = noticeFor(ASSIGN.gone);
     expect(n?.tone).toBe("error");
     expect(n?.title).toBe("Claude's terminal is gone");
-    expect(n?.body).toMatch(
-      /^No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\.$/,
-    );
+    expect(n?.body).toMatch(/^No heartbeat since \d\d:\d\d\.$/);
     expect(n?.action).toEqual({ label: "Open history", href: `/items/${ASSIGN.gone.id}/history` });
   });
   test("liveness gone without the flag, and the flag without liveness, both raise it", () => {
@@ -699,7 +686,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
       title: "DAG task 2 hit its rework cap.",
       body: "You or the foreman can override the limit.",
     }));
-  test("order: seal > gone > attention > paused > round cap > dag cap > start request > lww", () => {
+  test("order: seal > gone > round cap > dag cap > start request > lww", () => {
     const f = (kind: Flag["kind"], reason: Flag["reason"]) => flag(kind, reason);
     const gone = f("attention", "terminal-gone");
     const other = f("attention", "dispatch-lost");
@@ -719,8 +706,9 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(title(all)).toBe("Tampered after sealing");
     expect(title({ ...all, seal: "match" })).toMatch(/terminal is gone$/);
     const rest = { ...all, seal: "match" as const };
-    expect(title({ ...rest, flags: [paused, cap, dag, other] })).toBe("Needs attention");
-    expect(title({ ...rest, flags: [cap, dag, paused] })).toBe("Paused");
+    expect(title({ ...rest, flags: [paused, cap, dag, other] })).toMatch(
+      /rejection from Code Review$/,
+    );
     expect(title({ ...rest, flags: [dag, cap] })).toMatch(/rejection from Code Review$/);
     expect(title({ ...rest, flags: [dag], review: none.review })).toBe(
       "DAG task 2 hit its rework cap.",
@@ -1045,20 +1033,6 @@ describe("lazy parts", () => {
     expect(await p.load()).toBe(mod);
     expect(imp).toHaveBeenCalledTimes(2);
   });
-});
-
-test("G2: the commit in a paused notice and the target in a dependency notice are copyable", () => {
-  const sha = "4e1b9c0aa11ce5f0";
-  const a = {
-    end: null,
-    pause: { at: 0, sha, note: null },
-  } as unknown as ItemView["assignments"][number];
-  const paused = noticeFor(v({ flags: [flag("paused", "paused")], assignments: [a] }))?.body;
-  expect(renderToString(<span>{paused}</span>)).toContain(`aria-label="Copy ${sha}"`);
-  const T = "it_e2d94a0c6b";
-  const dep = { dependency: { target: T, until: "implement", abandoned: false } } as FlagReason;
-  const blocked = noticeFor(v({ flags: [flag("attention", dep)] }))?.body;
-  expect(renderToString(<span>{blocked}</span>)).toContain(`aria-label="Copy ${T}"`);
 });
 
 describe("project pause notice (R6.4)", () => {

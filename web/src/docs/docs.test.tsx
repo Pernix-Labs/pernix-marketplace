@@ -226,3 +226,33 @@ test("the Docs tab is a page section, not a dialog (R4.1 amended)", () => {
   expect(h).not.toContain('role="dialog"');
   expect(h).not.toContain("px-docs-dialog");
 });
+
+test("an earlier doc changed: an info banner on the doc it is about only (R1.7, C6)", () => {
+  const v: ItemView = { ...base(), standing: { decisions: ["design"] } };
+  expect(tab(v, `/items/${ID}/docs?doc=design`)).toContain(
+    "An earlier doc changed. The coordinator decides whether this doc still fits.",
+  );
+  expect(tab(v, `/items/${ID}/docs?doc=requirements`)).not.toContain("An earlier doc changed");
+});
+
+test("QA skipped: test cases waiting for approval say no approval is needed, on them only (R1.7, C6)", () => {
+  const t = ds("pending-review", "tests", { submittedAt: NOW - 3_600_000 });
+  const v: ItemView = {
+    ...spec(ds("approved", "req", { approval: approval() }), ds("missing", "design"), t),
+    docs: [
+      ds("approved", "req", { approval: approval() }),
+      ds("missing", "design"),
+      t,
+      ds("missing", "tasks"),
+    ],
+    skips: ["qa"],
+    type: "task",
+    needsQa: true,
+  };
+  expect(tab(v, `/items/${ID}/docs?doc=test-cases`)).toContain(
+    "QA is skipped, so the test cases need no approval.",
+  );
+  expect(tab({ ...v, skips: [] }, `/items/${ID}/docs?doc=test-cases`)).not.toContain(
+    "QA is skipped",
+  );
+});

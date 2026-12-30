@@ -11,7 +11,7 @@ import type {
   Op,
   Stage,
 } from "../api";
-import { isGone, itemAssigned, offReason, openAssignment, sendApplied } from "../assign/model";
+import { isGone, offReason, openAssignment, sendApplied } from "../assign/model";
 import { waitText } from "../board/Card";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
@@ -19,18 +19,17 @@ import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
-import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
+import { capHolds, deciders, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
-import { agentLabel, agentModel, isStanding, quietLabel } from "../text/labels";
+import { agentLabel, agentModel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";
 import { age, hhmm, useNow } from "../time";
 import { AgentTag } from "../ui/Assignee";
 import { Banner, type BannerTone } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
-import { Segs, TermLink } from "../ui/TermLink";
+import { TermLink } from "../ui/TermLink";
 import { Who } from "../ui/Who";
-import { useExpertName } from "./Header";
 import { dayText } from "./HistoryList";
 import { keepLine, scrollerOf } from "./ItemTop";
 import { lwwNotice } from "./lww";
@@ -74,11 +73,23 @@ function capNotice(v: ItemView, s: Stage): NoticeData {
   return {
     tone: "warning",
     title: capTitle(s === "qa" ? v.qa.rejections : v.review.rejections, s),
-    body: limitsOf(v).round ? `${deciders(v)} can override it with a reason.` : OVER,
+    body: capHolds(s, v) ? `${deciders(v)} can override it with a reason.` : OVER,
     action: last && {
       label: openReport(last.name),
       href: `/items/${v.id}/reports?report=${encodeURIComponent(last.id)}`,
     },
+  };
+}
+
+function limitNotice(v: ItemView, r: FlagReason): NoticeData {
+  if (typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
+  return {
+    tone: "warning",
+    title: flagReasonText("dag-cap", v),
+    body:
+      v.type === "spec"
+        ? `${deciders(v)} can override the limit${v.status === "in-progress" ? "" : " once the item is In Progress again"}.`
+        : OVER,
   };
 }
 
@@ -88,29 +99,12 @@ function goneNotice(v: ItemView): NoticeData {
   const flag = v.flags.find((f) => f.kind === "attention" && f.reason === "terminal-gone");
   const at = l ? (l.heartbeat ?? l.since) : (flag?.raisedAt ?? v.statusSince);
   const agent = typeof open?.actor === "object" ? open.actor.agent.agent : v.agent;
-  const stays = v.type === "spike" ? "" : " The branch and its pushed commits stay.";
   return {
     tone: "error",
     title: `${agent ? agentLabel(agent) : "The agent"}'s terminal is gone`,
-    body: `No heartbeat since ${hhmm(at)}.${closing(v) ? "" : stays}`,
+    body: `No heartbeat since ${hhmm(at)}.`,
     action: { label: "Open history", href: `/items/${v.id}/history` },
   };
-}
-
-/** The one reason the notice explains. */
-function noticed(v: ItemView, board?: Board | null): FlagReason | null {
-  if (sealView(v)) return "seal-mismatch";
-  if (isGone(v)) return "terminal-gone";
-  if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
-  if (v.waits?.length) return "agent-blocked";
-  const assigned = itemAssigned(v);
-  const flags = v.flags.filter((f) => !isStanding(f.reason));
-  const flag =
-    flags.find((f) => f.kind === "attention" && quietLabel(f, assigned) === null) ??
-    flags.find((f) => f.kind === "paused") ??
-    flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason) ??
-    flags.find((f) => f.kind === "attention");
-  return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
 }
 
 function waitsNotice(waits: AgentWait[], now: number): NoticeData {
@@ -140,12 +134,12 @@ function waitsNotice(waits: AgentWait[], now: number): NoticeData {
   };
 }
 
+/** The first notice that holds, in order: tampered, gone, paused, waits, limits, start request, then the rest. */
 export function noticeFor(
   v: ItemView,
   replacedTitle?: string,
   board?: Board | null,
   now = 0,
-  expert?: string,
 ): NoticeData | null {
   const seal = sealView(v);
   if (seal)
@@ -155,8 +149,7 @@ export function noticeFor(
       body: seal.body,
       action: seal.showChanges ? { label: seal.showChanges, changes: true } : undefined,
     };
-  const r = noticed(v);
-  if (r === "terminal-gone") return goneNotice(v);
+  if (isGone(v)) return goneNotice(v);
   const pause = board?.pauses?.find((p) => p.project === v.project);
   if (pause) {
     const banner = itemPauseBanner(pause, now);
@@ -173,31 +166,11 @@ export function noticeFor(
       resume: true,
     };
   }
-  if (r === "agent-blocked" && v.waits?.length) return waitsNotice(v.waits, now);
-  if (r === "paused") {
-    const sha = openAssignment(v)?.pause?.sha;
-    const body =
-      sha && v.writable && !closing(v) ? (
-        <>
-          Last pushed <Copyable text={sha}>{sha.slice(0, 7)}</Copyable>. Resume from the foreman.
-        </>
-      ) : (
-        <Segs segs={flagReasonSegs(r, v)} />
-      );
-    return { tone: "warning", title: "Paused", body };
-  }
-  if (r && typeof r === "object" && "round-cap" in r) return capNotice(v, r["round-cap"]);
-  if (r === "dag-cap")
-    return {
-      tone: "warning",
-      title: flagReasonText(r, v),
-      body:
-        v.type === "spec"
-          ? `${deciders(v)} can override the limit${v.status === "in-progress" ? "" : " once the item is In Progress again"}.`
-          : OVER,
-    };
+  if (v.waits?.length) return waitsNotice(v.waits, now);
+  const limit = limitsOf(v).reasons[0];
+  if (limit) return limitNotice(v, limit);
   const req = v.startRequest;
-  if (r === "start-requested" && req) {
+  if (req) {
     const am = v.agent ? agentModel(v.agent, v.model) : "it";
     return {
       tone: "info",
@@ -206,14 +179,6 @@ export function noticeFor(
       action: { label: "No foreman running?", href: "/settings#start-a-foreman" },
     };
   }
-  const q = v.flags.find((f) => f.reason === r);
-  const quiet = q ? quietLabel(q, itemAssigned(v)) : null;
-  if (r)
-    return {
-      tone: quiet === null ? "error" : "info",
-      title: quiet ?? "Needs attention",
-      body: <Segs segs={flagReasonSegs(r, { ...v, expert })} />,
-    };
   const lww = lwwNotice(v);
   if (lww)
     return {
@@ -232,12 +197,6 @@ export function noticeFor(
       action: run ? { label: "Open run", href: run, external: true } : undefined,
     };
   }
-  if (pr?.merged)
-    return {
-      tone: "success",
-      title: "Merged",
-      body: `PR #${pr.number} merged. Cleanup is running.`,
-    };
   if (v.status === "done" && v.outcome === "closed-without-pr") {
     const h = lastStatusTo(v, "done");
     const op = h && typeof h.op === "object" && "status" in h.op ? h.op.status : null;
@@ -253,15 +212,13 @@ export function noticeFor(
           {words} This item is read-only.
         </>
       ),
-      action: { label: "New follow-up", href: `/items/new?from=${v.id}` },
     };
   }
   if (v.status === "done")
     return {
       tone: "sealed",
       title: `Done · sealed ${dayText(v.statusSince)}`,
-      body: "This item is read-only. Start a follow-up item to continue.",
-      action: { label: "New follow-up", href: `/items/new?from=${v.id}` },
+      body: "This item is read-only.",
     };
   if (v.status === "abandoned") {
     const h = lastStatusTo(v, "abandoned");
@@ -301,6 +258,23 @@ export function noticeFor(
   return null;
 }
 
+export function noticesFor(
+  v: ItemView,
+  replacedTitle?: string,
+  board?: Board | null,
+  now = 0,
+): NoticeData[] {
+  const limits = limitsOf(v).reasons;
+  const earlier =
+    !!sealView(v) ||
+    isGone(v) ||
+    !!board?.pauses?.some((p) => p.project === v.project) ||
+    !!v.waits?.length;
+  if (limits.length && !earlier) return limits.map((r) => limitNotice(v, r));
+  const n = noticeFor(v, replacedTitle, board, now);
+  return n ? [n] : [];
+}
+
 function ActionLink({ a, size }: { a: LinkAction; size: "sm" | "touch" }) {
   const cls = `px-btn px-btn--secondary px-btn--${size}`;
   // DS1: only the follow-up action leads to the form chunk.
@@ -336,9 +310,9 @@ export function Notice({
   const { writable, system } = useLive();
   const board = useBoard();
   const sup = typeof view.outcome === "object" && view.outcome ? view.outcome.superseded : null;
-  const expert = useExpertName(view);
   const now = useNow();
-  const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now, expert);
+  const ns = noticesFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now);
+  const n = ns[0];
   // D20: a wait that comes or goes keeps the line the reader reads in place.
   const slot = useRef<HTMLDivElement>(null);
   const seen = useRef<{ key: string; h: number; sc?: HTMLElement } | null>(null);
@@ -356,7 +330,6 @@ export function Notice({
   });
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";
-  const a = n.action;
   // R3.4: the banner clears from the daemon's returned view only.
   const cancel = async () => {
     setBusy(true);
@@ -372,7 +345,7 @@ export function Notice({
     setBusy(false);
   };
   const off = offReason(view, writable, system);
-  const own =
+  const own = (a?: NoticeAction) =>
     a &&
     ("changes" in a ? (
       <Button size="sm" onClick={show} onPointerEnter={changes.prefetch} onFocus={changes.prefetch}>
@@ -396,23 +369,30 @@ export function Notice({
   return (
     <>
       <div ref={slot} class="px-item__notice">
-        <Banner
-          tone={n.tone}
-          title={n.title}
-          size={size}
-          role={n.tone === "error" ? "alert" : "status"}
-          iconAction={n.resume && <ResumeAction board={board} mobile={mobile} />}
-          action={
-            (own || withdraw) && (
-              <>
-                {own}
-                {withdraw}
-              </>
-            )
-          }
-        >
-          {n.body}
-        </Banner>
+        {ns.map((b, i) => {
+          const link = own(b.action);
+          const w = i === 0 && withdraw;
+          return (
+            <Banner
+              key={i}
+              tone={b.tone}
+              title={b.title}
+              size={size}
+              role={b.tone === "error" ? "alert" : "status"}
+              iconAction={b.resume && <ResumeAction board={board} mobile={mobile} />}
+              action={
+                (link || w) && (
+                  <>
+                    {link}
+                    {w}
+                  </>
+                )
+              }
+            >
+              {b.body}
+            </Banner>
+          );
+        })}
       </div>
       {m === "failed" && (
         <Banner

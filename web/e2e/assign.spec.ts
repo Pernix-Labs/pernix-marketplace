@@ -220,9 +220,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await open(page, fake, ASSIGN.gone, isMobile);
   await expect(banner(page)).toHaveClass(/px-banner--error/);
   await expect(banner(page)).toContainText("Claude's terminal is gone");
-  await expect(banner(page)).toContainText(
-    /No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\./,
-  );
+  await expect(banner(page)).toContainText(/No heartbeat since \d\d:\d\d\./);
   await expect(banner(page).getByRole("link", { name: "Open history" })).toHaveAttribute(
     "href",
     `/items/${ASSIGN.gone.id}/history`,
@@ -252,7 +250,7 @@ test("Run failed: after Request restart, Cancel request is on every tab and send
   await expect(cancel).toHaveCount(1);
   for (const path of ["", "/threads", "/reports", "/history", "/assignments"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(banner(page)).toContainText("The agent's run failed. It needs a restart.");
+    await expect(banner(page)).toContainText("Restart requested");
     await expect(cancel).toHaveCount(1);
   }
   await cancel.click();
@@ -261,7 +259,7 @@ test("Run failed: after Request restart, Cancel request is on every tab and send
     .toEqual([{ kind: "request-start" }, { kind: "cancel-start-request", reason: null }]);
   await expect(said(page)).toHaveText("Start request cancelled.");
   await expect(cancel).toHaveCount(0);
-  await expect(banner(page)).toContainText("The agent's run failed.");
+  await expect(banner(page)).toHaveCount(0);
   await expect(action(page, "Request restart")).toBeEnabled();
 });
 
@@ -292,9 +290,7 @@ test("Run failed in QA: no restart, Drop assignment says the cost and sends the 
     flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
   };
   await open(page, fake, v, isMobile);
-  await expect(banner(page)).toContainText(
-    "The agent's run failed. Drop the assignment to start again from Planned. The branch and any open pull request stay.",
-  );
+  await expect(banner(page)).toHaveCount(0);
   await expect(action(page, "Request restart")).toHaveCount(0);
   await choose(page, "Drop assignment");
   const d = page.getByRole("dialog", { name: `Move ${v.id} back to Planned?` });
@@ -320,7 +316,6 @@ test("Run failed after the merge: no drop on any tab, and the chip Merged", asyn
   await open(page, fake, v, isMobile);
   for (const path of ["/assignments", "", "/threads"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(banner(page)).toContainText("The agent's run failed.");
     await expect(page.locator(".px-ihead .px-flag", { hasText: "Merged" })).toBeVisible();
     await expectEntry(page, "Move to…");
     await expectEntry(page, "Drop assignment", false);

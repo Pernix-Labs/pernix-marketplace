@@ -905,12 +905,12 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "dispatch-failed": {
       kind: "attention",
-      text: "The agent's run failed. It needs a restart.",
+      text: "",
       action: "Request restart",
     },
     "dispatch-lost": {
       kind: "attention",
-      text: "The agent's run was lost. It needs a restart.",
+      text: "",
       action: "Request restart",
     },
     "terminal-gone": {
@@ -920,10 +920,10 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "no-heartbeat": {
       kind: "attention",
-      text: "The agent has shown no activity since it started. It may need a restart.",
+      text: "",
       action: "Request restart",
     },
-    paused: { kind: "paused", text: "The agent is paused. Ask the foreman to resume it." },
+    paused: { kind: "paused", text: "Reason: Ask the foreman to resume it." },
     "seal-mismatch": {
       kind: "tampered",
       at: tamperedItem(ID),
@@ -944,7 +944,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "pr-conflict": {
       kind: "attention",
-      text: "The pull request conflicts with its base branch. The agent has to resolve it.",
+      text: "Reason: The agent has to resolve it.",
     },
     "merge-refused": {
       kind: "attention",
@@ -953,7 +953,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
         pr: { ...merging.pr, number: 41 } as ItemView["pr"],
         prUrl: "https://git.example.test/o/r/pull/41",
       },
-      text: "GitHub refused the merge.",
+      text: "",
       action: "Open PR",
     },
     "spike-review": {
@@ -963,17 +963,17 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "ci-auth": {
       kind: "attention",
-      text: "GitHub sign-in fails, so CI results are not read.",
+      text: "Reason: Test results of the pull request are not read.",
       action: "Open system",
     },
     "agent-unreachable": {
       kind: "attention",
-      text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
+      text: "Reason: Messages do not arrive. Check the agent's terminal.",
     },
     "expert-waiting": {
       kind: "waiting-human",
       reason: { "expert-waiting": "cs_0123456789" },
-      text: "An expert waits for you in its terminal.",
+      text: "",
     },
     // The label says it all (quiet-items R10.10).
     "agent-stopped": { kind: "attention", reason: { "agent-stopped": { woken: 0 } }, text: "" },
@@ -986,7 +986,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "ci-stalled": {
       kind: "attention",
-      text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
+      text: "Reason: GitHub did not answer in time. Pernix tries again by itself.",
       action: "Open system",
     },
   };
@@ -1012,7 +1012,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const on = all.filter((r) => tags.includes(r.tag));
     const s = page(spec(on.map(raised)));
     for (const r of on) {
-      expect(count(textOf(s), r.text)).toBe(1);
+      if (r.text) expect(count(textOf(s), r.text)).toBe(1);
       if (r.action) expect(s).toContain(`>${r.action}<`);
     }
     expect(s).not.toContain(">Override<");
@@ -1055,13 +1055,6 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       expect(count(s, ">Request restart<")).toBe(live ? 1 : 0);
       expect(count(s, ">Drop assignment<")).toBe(1);
       if (r.reason === "terminal-gone") return expect(s).not.toContain("needs a restart");
-      expect(/It (needs|may need) a restart\./.test(s)).toBe(live);
-      expect(
-        count(
-          s,
-          "Drop the assignment to start again from Planned. The branch and any open pull request stay.",
-        ),
-      ).toBe(live ? 0 : 1);
     },
   );
   test("no restart where the daemon refuses one", () => {
