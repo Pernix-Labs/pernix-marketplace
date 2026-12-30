@@ -30,20 +30,29 @@ export function ItemTop({
     const el = box.current;
     if (!el) return;
     const sc = scrollerOf(el);
-    let was = el.offsetHeight;
-    const publish = () => sc.style.setProperty("--px-item-top", `${was}px`);
+    // The app bar over the page; it grows by the offline banner. In a dialog nothing lies over the top.
+    const bar =
+      sc === document.documentElement ? document.querySelector<HTMLElement>(".px-header") : null;
+    const height = () => el.offsetHeight + (bar?.offsetHeight ?? 0);
+    let was = height();
+    const publish = () => {
+      sc.style.setProperty("--px-item-top", `${el.offsetHeight}px`);
+      if (bar) sc.style.setProperty("--px-head", `${bar.offsetHeight}px`);
+    };
     publish();
     const ro = new ResizeObserver(() => {
-      const by = el.offsetHeight - was;
+      const by = height() - was;
+      publish();
       if (!by) return;
       was += by;
-      publish();
       keepLine(sc, by);
     });
     ro.observe(el);
+    if (bar) ro.observe(bar);
     return () => {
       ro.disconnect();
       sc.style.removeProperty("--px-item-top");
+      sc.style.removeProperty("--px-head");
     };
   }, [id]);
   useLayoutEffect(() => {
@@ -55,7 +64,11 @@ export function ItemTop({
     const item = box.current?.closest<HTMLElement>(".px-item");
     if (!item) return;
     const focus = (e: FocusEvent) => {
-      if (isText(e.target) && !box.current?.contains(e.target as Node)) item.dataset.typing = "";
+      const el = e.target as Element;
+      const top = box.current;
+      // Text in a dialog over the item scrolls there, not here.
+      if (top && isText(el) && !top.contains(el) && scrollerOf(el) === scrollerOf(top))
+        item.dataset.typing = "";
     };
     const click = () => {
       if (!isText(document.activeElement)) delete item.dataset.typing;

@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { event, post, spec, thread } from "./fake/fixtures";
+import { event, flag, itemFor, post, spec, thread, WAIT_SETS } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -25,6 +25,38 @@ const tabs = (page: Page) => page.getByRole("navigation", { name: "Item" });
 const y = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().top));
 const end = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
 const line = (page: Page, n: number) => page.getByText(`Line ${n}`, { exact: true });
+
+const noAnchoring = (page: Page) =>
+  page.addInitScript(() => {
+    const real = CSS.supports.bind(CSS);
+    CSS.supports = ((p: string, v?: string) =>
+      p === "overflow-anchor"
+        ? false
+        : v === undefined
+          ? real(p)
+          : real(p, v)) as typeof CSS.supports;
+    addEventListener("DOMContentLoaded", () => {
+      const s = new CSSStyleSheet();
+      s.replaceSync("* { overflow-anchor: none !important }");
+      document.adoptedStyleSheets = [s];
+    });
+  });
+/** Whether the last scrim is the uppermost thing at the edges of the window and in the app bar. */
+const scrimOnTop = (page: Page) =>
+  page.evaluate(() => {
+    const scrim = [...document.querySelectorAll(".px-scrim")].at(-1);
+    // A hit test skips what is inert, so it would not see the app bar over the scrim.
+    const inert = [...document.querySelectorAll<HTMLElement>("[inert]")];
+    for (const el of inert) el.inert = false;
+    const hit = [
+      [innerWidth / 2, 26],
+      [4, 4],
+      [innerWidth - 4, 26],
+      [4, innerHeight / 2],
+    ].every(([x, y]) => scrim?.contains(document.elementFromPoint(x, y)));
+    for (const el of inert) el.inert = true;
+    return hit;
+  });
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true };
 for (const [name, place, phone] of [
@@ -183,21 +215,7 @@ for (const [name, place, phone] of [
         fake,
         page,
       }) => {
-        if (!anchoring)
-          await page.addInitScript(() => {
-            const real = CSS.supports.bind(CSS);
-            CSS.supports = ((p: string, v?: string) =>
-              p === "overflow-anchor"
-                ? false
-                : v === undefined
-                  ? real(p)
-                  : real(p, v)) as typeof CSS.supports;
-            addEventListener("DOMContentLoaded", () => {
-              const s = new CSSStyleSheet();
-              s.replaceSync("* { overflow-anchor: none !important }");
-              document.adoptedStyleSheets = [s];
-            });
-          });
+        if (!anchoring) await noAnchoring(page);
         await open(page, fake);
         await scroll(page, 900);
         const was = await y(line(page, 45));
@@ -210,5 +228,127 @@ for (const [name, place, phone] of [
           .toBeGreaterThan(height + 15);
         await expect.poll(() => y(line(page, 45))).toBe(was);
       });
+
+    for (const anchoring of [true, false])
+      test(`a wait that comes and goes keeps the line in place, ${anchoring ? "with" : "without"} scroll anchoring`, async ({
+        fake,
+        page,
+      }) => {
+        if (!anchoring) await noAnchoring(page);
+        await open(page, fake);
+        await expect(page.locator(".px-item__notice")).toHaveCount(0);
+        await scroll(page, 900);
+        const was = await y(line(page, 45));
+        fake.setItem({ ...long, ...WAIT_SETS.one });
+        fake.emit(event(ID));
+        await expect(page.locator(".px-item__notice .px-wait")).toHaveCount(1);
+        await expect.poll(() => y(line(page, 45))).toBe(was);
+        fake.setItem(long);
+        fake.emit(event(ID));
+        await expect(page.locator(".px-item__notice")).toHaveCount(0);
+        await expect.poll(() => y(line(page, 45))).toBe(was);
+      });
+
+    test("a dialog from the top covers the app bar and gives focus back", async ({
+      fake,
+      page,
+    }) => {
+      await open(page, fake);
+      fake.setItem({
+        ...long,
+        status: "code-review",
+        flags: [flag.roundCap()],
+        review: { ...long.review, rejections: 3, heldSince: flag.roundCap().raisedAt },
+      });
+      fake.emit(event(ID));
+      const override = top(page).getByRole("button", { name: "Override" });
+      await expect(override).toBeVisible();
+      await scroll(page, 900);
+      await override.click();
+      const reason = page.getByRole("dialog").last().getByRole("textbox").first();
+      await reason.fill("Because");
+      expect(await scrimOnTop(page)).toBe(true);
+      // Typing in the dialog is not typing in the content: the top stays.
+      await expect(page.locator(".px-item[data-typing]")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(reason).toHaveCount(0);
+      await expect(override).toBeFocused();
+      expect(await at(page)).toBe(900);
+    });
+
+    test("Move to… lies over the app bar and gives focus back", async ({ fake, page }) => {
+      // Too low for the menu below its button, so on desktop it reaches up to the app bar.
+      if (!phone) await page.setViewportSize({ width: 1280, height: 240 });
+      await open(page, fake);
+      const { status, moves } = itemFor("in-progress");
+      fake.setItem({ ...long, status, moves });
+      fake.emit(event(ID));
+      await expect(top(page).getByText("In Progress", { exact: true })).toBeVisible();
+      const button = phone
+        ? page.getByRole("button", { name: "More", exact: true }).last()
+        : top(page).getByRole("button", { name: "Move to…" });
+      await button.click();
+      const menu = page.getByRole("menu", { name: "Move to" });
+      await expect(menu.getByRole("menuitemradio").first()).toBeVisible();
+      if (phone) expect(await scrimOnTop(page)).toBe(true);
+      else {
+        const seen = await page.locator(".px-mv-menu").evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            top: r.top,
+            hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 10)),
+          };
+        });
+        expect(seen.top).toBeLessThan(40);
+        expect(seen.hit).toBe(true);
+      }
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(button).toBeFocused();
+    });
+
+    if (place === "page")
+      for (const anchoring of [true, false])
+        test(`the top follows the offline banner, ${anchoring ? "with" : "without"} scroll anchoring`, async ({
+          fake,
+          page,
+        }) => {
+          if (!anchoring) await noAnchoring(page);
+          await page.clock.install();
+          await open(page, fake);
+          const header = page.locator(".px-header");
+          const banner = header.locator(".px-banner");
+          const gap = async () => (await y(top(page))) - (await end(header));
+          expect(await gap()).toBe(0);
+          const bar = await end(header);
+          await scroll(page, 900);
+          const was = await y(line(page, 45));
+          fake.down(true);
+          await expect
+            .poll(async () => {
+              await page.clock.runFor(1_000);
+              return banner.count();
+            })
+            .toBe(1);
+          expect(await end(header)).toBeGreaterThan(bar + 20);
+          await expect.poll(gap).toBe(0);
+          await expect.poll(() => y(line(page, 45))).toBe(was);
+          const now = await at(page);
+          await page.locator('.px-item h1[tabindex="-1"]').focus();
+          await tabs(page).getByRole("link", { name: "History" }).focus();
+          expect(await at(page)).toBe(now);
+          await scroll(page, 0);
+          await expect.poll(gap).toBe(0);
+          await scroll(page, 900);
+          fake.down(false);
+          await expect
+            .poll(async () => {
+              await page.clock.runFor(1_000);
+              return banner.count();
+            })
+            .toBe(0);
+          await expect.poll(gap).toBe(0);
+          expect(await end(header)).toBe(bar);
+        });
   });
 }

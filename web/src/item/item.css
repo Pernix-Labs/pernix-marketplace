@@ -3,7 +3,7 @@
   --top-side: var(--space-4);
   --top-pad: var(--space-4);
   position: sticky;
-  top: calc(52px + env(safe-area-inset-top));
+  top: var(--px-head, 0px);
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -19,10 +19,10 @@
 }
 /* What the top holds is always in view: focus on it never scrolls the content. */
 .px-item__top * {
-  scroll-margin-top: calc(-1 * (var(--px-item-top, 0px) + 60px));
+  scroll-margin-top: calc(-1 * (var(--px-head, 0px) + var(--px-item-top, 0px) + 8px));
 }
 html:has(.px-item__top) {
-  scroll-padding-top: calc(52px + env(safe-area-inset-top) + var(--px-item-top, 0px));
+  scroll-padding-top: calc(var(--px-head, 0px) + var(--px-item-top, 0px));
 }
 :is(.px-dialog__body, .px-sheet__body):has(.px-item__top) {
   scroll-padding-top: var(--px-item-top, 0px);
@@ -50,7 +50,7 @@ html:has(.px-item__top) {
     position: static;
   }
   html:has(.px-item[data-typing]) {
-    scroll-padding-top: calc(52px + env(safe-area-inset-top));
+    scroll-padding-top: var(--px-head, 0px);
   }
   :is(.px-dialog__body, .px-sheet__body):has(.px-item[data-typing]) {
     scroll-padding-top: 0;

@@ -355,7 +355,11 @@ export function Notice({
   const seen = useRef<{ key: string; h: number; sc?: HTMLElement } | null>(null);
   const key = view.waits?.map((w) => w.terminal).join(" ") ?? "";
   useLayoutEffect(() => {
-    const h = slot.current?.offsetHeight ?? 0;
+    const el = slot.current;
+    const gap = el?.parentElement
+      ? Number.parseFloat(getComputedStyle(el.parentElement).rowGap)
+      : 0;
+    const h = el ? el.offsetHeight + (gap || 0) : 0;
     const was = seen.current;
     const sc = slot.current ? scrollerOf(slot.current) : was?.sc;
     seen.current = { key, h, sc };
