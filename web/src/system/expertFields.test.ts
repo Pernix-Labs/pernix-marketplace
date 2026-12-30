@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { ExpertDraft } from "../api";
-import { apply, dirty, fresh, pick, typed } from "./expertFields";
+import { apply, changedFields, dirty, fresh, pick, typed } from "./expertFields";
 
 const draft: ExpertDraft = {
   name: "PostgreSQL DBA",
@@ -75,4 +75,27 @@ test("dirty compares against the opened values", () => {
   const base = fresh({ agent: "claude", name: "PostgreSQL DBA" });
   expect(dirty(base, base)).toBe(false);
   expect(dirty(typed(base, "name", "Other"), base)).toBe(true);
+});
+
+test("an edit names only the description when only the description changed", () => {
+  const base = fresh({ name: "DBA", description: "Old", instructions: "Text", agent: "claude" });
+  expect(changedFields(typed(base, "description", "New"), base)).toEqual({ description: "New" });
+});
+
+test("a field changed and put back is not sent", () => {
+  const base = fresh({ name: "DBA", description: "Old", agent: "claude" });
+  expect(changedFields(typed(typed(base, "name", "Other"), "name", "DBA"), base)).toEqual({});
+});
+
+test("the agent goes as one unit when the model differs, with the rest of it", () => {
+  const base = fresh({ name: "DBA", agent: "claude", model: "opus", effort: "high" });
+  const f = pick(base, { model: "sonnet", effort: "high" });
+  expect(changedFields(f, base)).toEqual({
+    agent: { agent: "claude", model: "sonnet", effort: "high" },
+  });
+});
+
+test("an edit of the name alone sends no agent unit", () => {
+  const base = fresh({ name: "DBA", agent: "claude", model: "opus" });
+  expect(changedFields(typed(base, "name", "Other"), base)).toEqual({ name: "Other" });
 });

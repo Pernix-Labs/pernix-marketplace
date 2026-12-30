@@ -74,22 +74,38 @@ export function apply(
   return { fields: g, changed };
 }
 
-export function payload(f: Fields): {
-  name: string;
-  description: string;
-  instructions: string;
-  agent: RoleAgent;
-} {
+type Body = { name: string; description: string; instructions: string; agent: RoleAgent };
+
+function agentOf(f: Fields): RoleAgent {
+  return {
+    agent: f.agent.value,
+    model: f.model.value || null,
+    effort: (f.effort.value || null) as Effort | null,
+  };
+}
+
+export function payload(f: Fields): Body {
   return {
     name: f.name.value,
     description: f.description.value,
     instructions: f.instructions.value,
-    agent: {
-      agent: f.agent.value,
-      model: f.model.value || null,
-      effort: (f.effort.value || null) as Effort | null,
-    },
+    agent: agentOf(f),
   };
+}
+
+// R12.2: pernixd fills the fields not named from the newest text.
+export function changedFields(f: Fields, base: Fields): Partial<Body> {
+  const out: Partial<Body> = {};
+  if (f.name.value !== base.name.value) out.name = f.name.value;
+  if (f.description.value !== base.description.value) out.description = f.description.value;
+  if (f.instructions.value !== base.instructions.value) out.instructions = f.instructions.value;
+  if (
+    f.agent.value !== base.agent.value ||
+    f.model.value !== base.model.value ||
+    f.effort.value !== base.effort.value
+  )
+    out.agent = agentOf(f);
+  return out;
 }
 
 // One refusal text for the form and Copy to project. `agent`: the agent the form sent, named
