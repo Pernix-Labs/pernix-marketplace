@@ -148,6 +148,7 @@ A repeat never undoes a newer place choice of somebody else. A project where som
 | `no-project` | 409 | 10 | the save would leave the expert in no project here, without removing it |
 | `not-writable` | 503 | 18 | a project can't be changed now, with its reason. Nothing is saved |
 | `nothing-saved` | 503 | 18 | no project is `done` and the edit is in no store |
+| `no-new-global` | 409 | 10 | `add-expert` on any channel but the web form: a new expert belongs to projects, choose them with `--add-project` |
 | `idempotency-conflict` | 409 | 10 | the same key with another request |
 
 Reason codes, one list for refusals, results and `list`:
@@ -183,6 +184,7 @@ pernix expert show <expert> [--project <key> | --global | --item <id>]
 - `add` keeps git off unless `--git on`. `--git on` without a key is for the project of `--project`. `--git <key>=on` names another project. `copy` puts the expert into git.
 - `rm` without a flag removes from the current project only, and says so. `--all-projects` removes the expert from every project on this computer. A project that is not on this computer keeps its copy.
 - `edit --rm-project` may not take the expert's last project: it is refused with `no-project`. `rm` may.
+- `add --global` is refused with `no-new-global` (exit 10): `New experts belong to projects. Choose them with --add-project <project>.`
 - `list --all` prints each expert once, with its id and its projects. `list` and `show` print the id.
 - Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `epsilon: only on mac-7f3a` (git off in its repo, named by another computer), `text still in the repo of zeta`. `show` adds the author and time of each copy.
 - **Exit.** 0 when the save is `complete`. 54 when it reached only some projects: `Saved only in some projects.` on stderr, then the command to run again with the printed `--key`. With `--json` the key goes to stderr. 18 when nothing was saved. 10 for the refusals of the table above. 16 for an unknown expert id in `show`, `edit` and `rm`.
@@ -198,6 +200,7 @@ A global expert is one expert for all projects on this computer. It is an `exper
 - **Experts elsewhere**: `chat_holder` and `row_state` (`crates/pernix-rules/src/expert.rs`) decide. A project expert is elsewhere when its place here is off and an `off` line names another computer that holds it. A global `started` line is from another computer when its `rev` is not in the global history here and its `machine` is not this clone's name. The machine name alone is no test, because each data clone has its own. `rev` alone is no test either: a lost `settings.json` would show this computer as another.
 - **rev**: a global `started` line carries `rev`, the id of the expert's last add or edit event. `ConsultPost::Started` requires it for a global expert and answers 400 without it. The global history keeps every event, so `rev` finds the expert after a rename, edit or removal.
 - **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
+- **New ones**: `add-expert` is refused with `no-new-global` (exit 10) on every channel but the web form (`Channel::Ui`), after `authorize`. Existing global experts keep their edit, ask, list, show, move into projects and removal.
 - **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
 - **Protocol**: `PROTOCOL` 16 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
 

@@ -1702,9 +1702,24 @@ fn global_experts_add_edit_remove_survive_reopen() {
         reason: None,
         git: Some(true),
     };
+    // A new global expert comes from the web form only (R10.8).
     let g = |core: &mut Core, k: &str, c: ProjectCommand, a: &Actor| {
-        core.global_expert_command(&c, parse_idem_key(k).unwrap(), a, Channel::CliTerminal)
+        let ch = match c {
+            ProjectCommand::AddExpert { .. } => Channel::Ui,
+            _ => Channel::CliTerminal,
+        };
+        core.global_expert_command(&c, parse_idem_key(k).unwrap(), a, ch)
     };
+    let refused = core.global_expert_command(
+        &add("Refused DBA"),
+        parse_idem_key("r0").unwrap(),
+        &Actor::Human,
+        Channel::CliTerminal,
+    );
+    assert!(
+        matches!(refused, Err(CoreError::ExpertSave(ref r)) if r.code == ExpertSaveCode::NoNewGlobal),
+        "{refused:?}"
+    );
     // A project expert of that name does not block a global one.
     h(&mut core, "p1", add("PostgreSQL DBA"));
     let dba = g(&mut core, "g1", add("PostgreSQL DBA"), &Actor::Human).unwrap();

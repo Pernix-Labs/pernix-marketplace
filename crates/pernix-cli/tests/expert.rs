@@ -13,7 +13,7 @@ use common::support::serve_catalog;
 use common::support::world::{REPO, fixture};
 use common::{
     WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, start_world_with,
-    until,
+    until, web_add_global,
 };
 #[cfg(unix)]
 use pernix_api::assist::Hook;
@@ -1650,26 +1650,13 @@ fn global_verbs_need_no_project() {
     let (d, fakes) = world("expert-global-verbs");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    assert_eq!(
-        expect(
-            &d,
-            &fakes,
-            &env,
-            &[
-                "expert",
-                "add",
-                "Files",
-                "--global",
-                "--about",
-                "Files.",
-                "--persona",
-                "You know files.",
-                "--reason",
-                "first one",
-            ],
-            0,
-        ),
-        "Saved.\n"
+    web_add_global(
+        &d,
+        "g1",
+        "Files",
+        "Files.",
+        "You know files.",
+        &json!({"reason": "first one"}),
     );
     let shown: Value = serde_json::from_str(&expect(
         &d,
@@ -1769,22 +1756,7 @@ fn global_with_project_is_refused() {
         );
     }
     // `--project` before the verb escapes clap's check: still exit 2, and nothing is removed.
-    expect(
-        &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "Files",
-            "--global",
-            "--about",
-            "a",
-            "--persona",
-            "b",
-        ],
-        0,
-    );
+    web_add_global(&d, "g1", "Files", "a", "b", &json!({}));
     let text = refused(
         &d,
         &fakes,
@@ -1820,6 +1792,49 @@ fn global_with_project_is_refused() {
     assert_eq!(text, "--item cannot be used with --project.\n");
 }
 
+/// expert-projects R10.8: `add --global` is refused on the CLI for the human and the foreman, with
+/// the text and exit 10 of D6, and nothing is written. An agent is refused as before. The web form
+/// still adds a global expert.
+#[test]
+fn add_global_is_refused_on_the_cli() {
+    let (d, fakes) = world("expert-add-global-refused");
+    let settings = d.data.join("settings.json");
+    web_add_global(&d, "g1", "Mongo DBA", "Documents", "b", &json!({}));
+    let before = std::fs::read(&settings).expect("settings");
+    let add = [
+        "expert",
+        "add",
+        "Files",
+        "--global",
+        "--about",
+        "Files.",
+        "--persona",
+        "You know files.",
+    ];
+    const NEW_GLOBAL: &str =
+        "New experts belong to projects. Choose them with --add-project <project>.\n";
+    let fm = foreman_env(&d);
+    assert_eq!(refused(&d, &fakes, &[], &add, 10), NEW_GLOBAL);
+    assert_eq!(refused(&d, &fakes, &env_ref(&fm), &add, 10), NEW_GLOBAL);
+    let w = worker();
+    let err = refused(&d, &fakes, &env_ref(&w), &add, 10);
+    assert!(
+        err.ends_with("Only the human or the foreman can change experts. Ask the foreman.\n"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&settings).expect("settings"), before);
+    web_add_global(&d, "g2", "Files", "Files.", "You know files.", &json!({}));
+    let rows: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env_ref(&fm),
+        &["--json", "expert", "list", "--global"],
+        0,
+    ))
+    .expect("json");
+    assert_eq!(rows.as_array().map(Vec::len), Some(2), "{rows}");
+}
+
 /// `copy` adds the expert for all projects to the project with its fields, and the original stays
 /// (R5.1, R5.4). A worker can't copy: its reader has no instructions, so nothing is sent (D9).
 #[test]
@@ -1827,25 +1842,13 @@ fn copy_adds_the_expert_to_the_project() {
     let (d, fakes) = world("expert-copy");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    expect(
+    web_add_global(
         &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "PostgreSQL DBA",
-            "--global",
-            "--about",
-            "Schema design",
-            "--persona",
-            "You are a DBA.",
-            "--model",
-            "sonnet-5.5",
-            "--effort",
-            "low",
-        ],
-        0,
+        "g1",
+        "PostgreSQL DBA",
+        "Schema design",
+        "You are a DBA.",
+        &json!({"agent": {"agent": "claude", "model": "sonnet-5.5", "effort": "low"}}),
     );
     assert_eq!(
         expect(
@@ -1904,21 +1907,13 @@ fn copy_refused_for_a_taken_name() {
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
     add_postgres(&d, &fakes);
-    expect(
+    web_add_global(
         &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "PostgreSQL DBA",
-            "--global",
-            "--about",
-            "Schema design",
-            "--persona",
-            "You are a DBA.",
-        ],
-        0,
+        "g1",
+        "PostgreSQL DBA",
+        "Schema design",
+        "You are a DBA.",
+        &json!({}),
     );
     let err = refused(
         &d,
@@ -1954,21 +1949,13 @@ fn elsewhere(tag: &str) -> (Daemon, PathBuf, String, String) {
     agents_until(&d, &fakes, "orca");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    expect(
+    web_add_global(
         &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "Mongo DBA",
-            "--global",
-            "--about",
-            "Documents",
-            "--persona",
-            "You are a Mongo DBA.",
-        ],
-        0,
+        "g1",
+        "Mongo DBA",
+        "Documents",
+        "You are a Mongo DBA.",
+        &json!({}),
     );
     let shown: Value = serde_json::from_str(&expect(
         &d,
@@ -2119,21 +2106,14 @@ fn list_item_shows_removed_computer_and_only_on() {
     agents_until(&d, &fakes, "orca");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    for (name, about) in [
+    for (i, (name, about)) in [
         ("Mongo DBA", "Documents"),
         ("Release helper", "Release notes"),
-    ] {
-        let add = [
-            "expert",
-            "add",
-            name,
-            "--global",
-            "--about",
-            about,
-            "--persona",
-            "b",
-        ];
-        expect(&d, &fakes, &env, &add, 0);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        web_add_global(&d, &format!("g{i}"), name, about, "b", &json!({}));
     }
     let shown: Value = serde_json::from_str(&expect(
         &d,
@@ -2231,17 +2211,7 @@ fn item_expert_stand_in_id_and_rerun() {
     agents_until(&d, &fakes, "orca");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    let add = [
-        "expert",
-        "add",
-        "Mongo DBA",
-        "--global",
-        "--about",
-        "Documents",
-        "--persona",
-        "b",
-    ];
-    expect(&d, &fakes, &env, &add, 0);
+    web_add_global(&d, "g1", "Mongo DBA", "Documents", "b", &json!({}));
     let item = common::planned_in(
         &d,
         &fakes,
@@ -2399,23 +2369,13 @@ fn one_expert_in_two_projects_over_the_daemon() {
     let after = pernix(&d, &fakes, &ex(&["expert", "show", "Dana"]), &env);
     assert_ne!(after.status.code(), Some(0), "removed from every list");
 
-    expect(
+    web_add_global(
         &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "Ops",
-            "--global",
-            "--about",
-            "Ops.",
-            "--persona",
-            "You know ops.",
-            "--reason",
-            "first one",
-        ],
-        0,
+        "g1",
+        "Ops",
+        "Ops.",
+        "You know ops.",
+        &json!({"reason": "first one"}),
     );
     let ops_id = {
         let rows: Value = serde_json::from_str(&expect(
@@ -2623,23 +2583,13 @@ fn list_and_show_name_each_copy_over_the_daemon() {
     );
     assert!(!removed.contains(&format!("{beta}: ")), "{removed}");
 
-    expect(
+    web_add_global(
         &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "Ops",
-            "--global",
-            "--about",
-            "Ops.",
-            "--persona",
-            "You know ops.",
-            "--reason",
-            "first one",
-        ],
-        0,
+        "g1",
+        "Ops",
+        "Ops.",
+        "You know ops.",
+        &json!({"reason": "first one"}),
     );
     let global_list = expect(&d, &fakes, &env, &["expert", "list", "--global"], 0);
     assert!(global_list.contains("Ops"), "{global_list}");
@@ -2703,23 +2653,13 @@ fn listings_and_show_name_each_expert_with_its_id_over_the_daemon() {
         &ex(&["--json", "expert", "show", "Dana"]),
         0,
     ));
-    expect(
+    web_add_global(
         &d,
-        &fakes,
-        &env,
-        &[
-            "expert",
-            "add",
-            "Ops",
-            "--global",
-            "--about",
-            "Ops.",
-            "--persona",
-            "You know ops.",
-            "--reason",
-            "first one",
-        ],
-        0,
+        "g1",
+        "Ops",
+        "Ops.",
+        "You know ops.",
+        &json!({"reason": "first one"}),
     );
     let ops = id_in(&expect(
         &d,

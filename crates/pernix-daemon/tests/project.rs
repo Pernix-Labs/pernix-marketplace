@@ -266,6 +266,30 @@ async fn expert_commands_refuse_agents_and_other_kinds() {
     assert_eq!(e["detail"]["bad-request"]["field"], "command", "{e}");
 }
 
+/// expert-projects R10.8: a new global expert is refused on the CLI listener, for the human, with
+/// `no-new-global` (409) and nothing written. The web form adds it.
+#[tokio::test(flavor = "current_thread")]
+async fn expert_add_global_refused_off_the_web() {
+    let (d, session) = world("expert-add-cli").await;
+    let h = human(&d, &session);
+    let add = json!({"kind": "add-expert", "name": "PostgreSQL DBA",
+        "description": "Indexes", "instructions": "You are a DBA.", "git": true});
+    let e = err(
+        &idem(&d.cli(), "c1")
+            .post_json("/api/experts/commands", &add)
+            .await,
+        409,
+    );
+    assert_eq!(e["detail"]["expert-save"]["code"], "no-new-global", "{e}");
+    let v = ok(&h.get("/api/experts?scope=global").await);
+    assert_eq!(v, json!([]), "{v}");
+    ok(&idem(&h, "c2")
+        .post_json("/api/experts/commands", &add)
+        .await);
+    let v = ok(&h.get("/api/experts?scope=global").await);
+    assert_eq!(v[0]["name"], "PostgreSQL DBA", "{v}");
+}
+
 /// `POST /api/experts/save` with `key`; the body as sent.
 async fn save_as(c: &Client, key: &str, body: &Value) -> Reply {
     idem(c, key).post_json("/api/experts/save", body).await

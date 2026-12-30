@@ -204,6 +204,60 @@ pub fn world_with(tag: &str, terms: &[&str], prep: impl FnOnce(&Daemon)) -> (Dae
     (d, fakes)
 }
 
+/// A global expert, added over the web listener: the CLI adds only project experts (expert-projects
+/// R10.8). Mints a UI session on the CLI listener, as the web does, then posts `add-expert` with
+/// `key`; `extra` adds fields to the body (`reason`, `agent`). Returns its id.
+pub fn web_add_global(
+    d: &Daemon,
+    key: &str,
+    name: &str,
+    about: &str,
+    persona: &str,
+    extra: &serde_json::Value,
+) -> String {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let minted = rt.block_on(
+        d.cli()
+            .post_json("/api/session/token", &serde_json::json!({})),
+    );
+    assert_eq!(
+        minted.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&minted.body)
+    );
+    let url = minted.json()["url"].as_str().expect("url").to_owned();
+    let token = url.rsplit("#t=").next().expect("token").to_owned();
+    let session = rt.block_on(
+        d.ui()
+            .post_json("/api/session", &serde_json::json!({"token": token})),
+    );
+    assert_eq!(
+        session.status,
+        204,
+        "{}",
+        String::from_utf8_lossy(&session.body)
+    );
+    let set = session.headers["set-cookie"].to_str().expect("cookie");
+    let cookie = set.split("; ").next().expect("cookie").to_owned();
+    let mut body = serde_json::json!({"kind": "add-expert", "name": name, "description": about,
+        "instructions": persona, "git": true});
+    for (k, v) in extra.as_object().expect("extra fields") {
+        body[k] = v.clone();
+    }
+    let r = rt.block_on(
+        d.ui()
+            .header("cookie", &cookie)
+            .header("idempotency-key", key)
+            .post_json("/api/experts/commands", &body),
+    );
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()["id"].as_str().expect("id").to_owned()
+}
+
 /// Waits until `--json system` lists repo `id`. Start falls back to `<data>/repos` when Orca's
 /// first repos read misses `REPOS_WAIT`, so the repo can arrive after `start` returns.
 pub fn wait_repo(d: &Daemon, fakes: &Path, id: &str) {
