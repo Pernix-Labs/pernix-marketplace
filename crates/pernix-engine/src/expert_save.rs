@@ -14,8 +14,9 @@ use pernix_model::{
 use pernix_rules::project::{self as rules, Fold, Place, expert_def, expert_shape, own_model_set};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
-use crate::expert_sync::{expert_of, held, is_place, order, version};
-use crate::project::{all, line_key, project_of, refused};
+use crate::expert_sync::{carried, expert_of, held, is_place, order, version};
+use crate::project::{all, global_fold, line_key, project_of, refused};
+use crate::settings;
 
 /// What a save does in one project.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -352,13 +353,30 @@ impl Core {
             reason: None,
         };
         rules::authorize(&who, actor).map_err(refused)?;
-        if expert.is_some_and(|x| !self.line_keys().iter().any(|p| self.knows(p, x))) {
-            return Err(CoreError::NoEntry("expert"));
+        if let Some(x) = expert {
+            let saves = matches!(save, ExpertSave::Save { .. });
+            if saves && self.settings.experts_bad && !self.made_in_project(x) {
+                return Err(CoreError::Unavailable("experts"));
+            }
+            // A global expert is saved here only to go into projects (D7).
+            let moves = matches!(save, ExpertSave::Save { projects, .. } if !projects.is_empty());
+            let known = self.line_keys().iter().any(|p| self.knows(p, x));
+            if !known && !(moves && self.is_global(x)) {
+                return Err(CoreError::NoEntry("expert"));
+            }
         }
         let prior = self.prior(save, k)?;
         let target = expert.or_else(|| prior.as_ref().map(|p| p.x));
         let saved_edit = prior.as_ref().and_then(|p| p.edit);
         let copies = target.map_or_else(Vec::new, |x| self.copies(x));
+        let whole = matches!(save, ExpertSave::Remove { project: None, .. });
+        if whole
+            && prior.is_none()
+            && copies.is_empty()
+            && target.is_some_and(|x| self.is_global(x))
+        {
+            return Err(CoreError::NoEntry("expert"));
+        }
         let base = target.and_then(|x| self.newest_text(x)).and_then(Text::of);
         // `def`: the text of this save, a new expert's or an edit's.
         let (def, mut plan, why) = match save {
@@ -414,8 +432,7 @@ impl Core {
             return Err(conflict());
         }
         self.check_names(target, &plan.rows, def.as_ref(), base.as_ref())?;
-        let everywhere = matches!(save, ExpertSave::Remove { project: None, .. });
-        self.check_writable(&plan, missing, everywhere)?;
+        self.check_writable(&plan, missing, whole)?;
         if matches!(save, ExpertSave::Save { .. }) {
             check_last(target.is_none(), &copies, &plan.rows)?;
         }
@@ -576,30 +593,122 @@ impl Core {
             });
             return Err(refusal(ExpertSaveCode::NothingSaved, projects.collect()));
         }
-        let projects: Vec<ProjectSaved> = plan
+        let mut projects: Vec<ProjectSaved> = plan
             .rows
             .into_iter()
             .map(|r| self.saved(x, r, edit))
             .collect();
+        // Last: the global expert ends, or gets the edit while it stays (D5 step 3, D7).
+        let added = added(save);
+        let ends = if whole {
+            projects.iter().all(|p| p.code == SaveCode::Done)
+        } else {
+            let row = |key: &ProjectKey| projects.iter().find(|p| p.project == *key);
+            // Somebody can have removed every copy since an earlier try: then the global one stays.
+            added
+                .iter()
+                .any(|p| row(p).is_some_and(|r| r.git.is_some()))
+                && added
+                    .iter()
+                    .all(|p| row(p).is_some_and(|r| r.code == SaveCode::Done))
+        };
+        let global = if ends {
+            self.end_global(x, k, actor, why)
+        } else {
+            !(editing && stored) || self.edit_global(x)
+        };
+        if !global {
+            for p in &mut projects {
+                p.reason = p.reason.take().or_else(|| Some(local_store()));
+            }
+        }
         Ok(ExpertSaved {
             expert: x,
-            complete: projects.iter().all(|p| p.code == SaveCode::Done) && (stored || !editing),
+            complete: global
+                && projects.iter().all(|p| p.code == SaveCode::Done)
+                && (stored || !editing),
             edit_saved: editing.then_some(stored),
             projects,
         })
     }
 
+    fn is_global(&self, x: ProjectEventId) -> bool {
+        let fold = global_fold(&self.settings.experts);
+        fold.live_experts().any(|e| e.id() == x)
+    }
+
+    /// A line here shows that `x` was made in a project: a global expert has only marked add
+    /// lines there (D1).
+    fn made_in_project(&self, x: ProjectEventId) -> bool {
+        let mut lines = all(&self.projects).chain(&self.settings.local_experts);
+        lines.any(|e| {
+            e.id == x
+                && mark_of(e).is_none()
+                && matches!(e.op, ProjectOp::Expert { expert: None, .. })
+        })
+    }
+
+    /// Ends the global expert `x` (D7). False when the line is not stored: it stays, and the same
+    /// key ends it.
+    fn end_global(&mut self, x: ProjectEventId, k: IdemKey, by: &Actor, why: Option<&str>) -> bool {
+        if !self.is_global(x) {
+            return true;
+        }
+        let Ok(id) = self.fresh_project_id() else {
+            return false;
+        };
+        let op = ProjectOp::Expert {
+            expert: Some(x),
+            def: None,
+            reason: why.map(Into::into),
+        };
+        let line = self
+            .stamp(x, id, k, by)
+            .line(settings::global_key(), op, None);
+        self.store_global(line)
+    }
+
+    /// Brings the stored edit to the global expert `x` while it stays (D7). False when it is not
+    /// stored. As a copy whose new name is taken (R8.3), a global one keeps its text then.
+    fn edit_global(&mut self, x: ProjectEventId) -> bool {
+        let fold = global_fold(&self.settings.experts);
+        let Some(own) = fold.live_experts().find(|e| e.id() == x) else {
+            return true;
+        };
+        let Some(src) = self.newest_text(x) else {
+            return true;
+        };
+        let taken =
+            expert_def(src).is_some_and(|d| rules::name_free(&fold, &d.name, Some(x)).is_err());
+        if taken || version(src) <= version(own.def_ev) {
+            return true;
+        }
+        let line = carried(src, settings::global_key(), x);
+        self.store_global(line)
+    }
+
+    fn store_global(&mut self, line: ProjectEvent) -> bool {
+        let mut next = self.settings.clone();
+        let ok =
+            settings::push_expert(&mut next, line).is_some() && self.save_settings(next).is_ok();
+        if ok {
+            self.log.resync();
+        } else {
+            eprintln!("pernixd: global expert not saved");
+        }
+        ok
+    }
+
     /// The lines with key `k`. Err: they are not of this save, or it asks for something else now.
     fn prior(&self, save: &ExpertSave, k: IdemKey) -> Result<Option<Prior>, CoreError> {
         // One key space with the commands of a project and of the global experts.
-        if self.settings.experts.iter().any(|e| e.k == k) {
-            return Err(conflict());
-        }
+        let mut global = self.settings.experts.iter().filter(|e| e.k == k);
         let repo = all(&self.projects).map(|e| (e, true));
         let local = self.settings.local_experts.iter().map(|e| (e, false));
         let lines: Vec<_> = repo.chain(local).filter(|(e, _)| e.k == k).collect();
         let Some(&(first, _)) = lines.first() else {
-            return Ok(None);
+            // The save writes its global line last, so one alone is of another command.
+            return global.next().map_or(Ok(None), |_| Err(conflict()));
         };
         let x = expert_of(first).ok_or_else(conflict)?;
         // The local copy of a git off repeats an older text: its mark has an older time.
@@ -629,7 +738,14 @@ impl Core {
             _ => true,
         };
         let ours = |e: &ProjectEvent| expert_of(e) == Some(x) && of_save(e);
-        if !same || !lines.iter().all(|(e, _)| ours(e)) {
+        // The global line of the save: its edit, or the end of the global expert.
+        let ends =
+            matches!(save, ExpertSave::Remove { project: None, .. }) || !added(save).is_empty();
+        let last = |e: &ProjectEvent| match expert_def(e) {
+            Some(_) => edit.is_some_and(|own| version(own).1 == e.id),
+            None => ends,
+        };
+        if !same || !lines.iter().all(|(e, _)| ours(e)) || !global.all(|e| ours(e) && last(e)) {
             return Err(conflict());
         }
         let mut places: Vec<Found> = Vec::new();
@@ -1264,6 +1380,18 @@ fn check_last(new: bool, copies: &[LiveCopy], rows: &[Row]) -> Result<(), CoreEr
         reason: None,
     });
     Err(refusal(ExpertSaveCode::NoProject, projects.collect()))
+}
+
+/// The projects `save` adds.
+fn added(save: &ExpertSave) -> Vec<ProjectKey> {
+    let ExpertSave::Save { projects, .. } = save else {
+        return Vec::new();
+    };
+    let add = |c: &ProjectChange| match c {
+        ProjectChange::Add { project, .. } => Some(*project),
+        _ => None,
+    };
+    projects.iter().filter_map(add).collect()
 }
 
 /// The definition `save` asks for: its fields, else those of `base`. None: no edit.

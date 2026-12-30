@@ -4537,3 +4537,258 @@ fn history_hides_reason_of_place_line_with_older_text() {
     let last = hist.as_array().unwrap().last().unwrap();
     assert_eq!(last["expert"]["reason"], "design needs a DBA", "{hist}");
 }
+
+// ---- a global expert goes into projects (expert-projects D7, task 14) ----
+
+fn global(core: &mut Core, k: &str, c: &ProjectCommand) -> Result<ProjectEventId, CoreError> {
+    let k = parse_idem_key(k).unwrap();
+    core.global_expert_command(c, k, &Actor::Human, Channel::Ui)
+        .map(|r| r.id)
+}
+
+/// Instructions of the live global expert `x` in the stored settings, None when it is not live.
+fn global_persona(env: &Env, x: ProjectEventId) -> Option<String> {
+    use pernix_engine::settings;
+    let s = settings::load(&DataDir(env.s.root.join("data")), Millis(0));
+    let key = settings::global_key();
+    let fold = pernix_rules::project::fold(s.experts.iter(), std::iter::empty(), &key);
+    let hit = fold.live_experts().find(|e| e.id() == x)?;
+    Some(hit.def().unwrap().persona.to_string())
+}
+
+/// Projects `alpha`, `beta` and `gamma` with a repo each, expert "Seed" in git in all of them, and
+/// the global expert "DBA".
+fn global_world(env: &Env) -> (Vec<PathBuf>, Core, ProjectEventId) {
+    let mains: Vec<PathBuf> = ["alpha", "beta", "gamma"].map(|n| env.s.repo(n)).into();
+    let mut core = global_core(env, &mains);
+    let seed = ["alpha", "beta", "gamma"].map(|p| put(p, true)).to_vec();
+    save(
+        &mut core,
+        "s0",
+        &change(None, Some("Seed"), Some("seed"), seed),
+    )
+    .unwrap();
+    env.tick();
+    let x = global(&mut core, "g1", &sync_add("DBA", "persona v1")).unwrap();
+    env.tick();
+    (mains, core, x)
+}
+
+fn global_core(env: &Env, mains: &[PathBuf]) -> Core {
+    let names = ["alpha", "beta", "gamma"];
+    let repos: Vec<(&str, &Path)> = names.into_iter().zip(mains.iter().map(|m| &**m)).collect();
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[
+        ("alpha", &["alpha"]),
+        ("beta", &["beta"]),
+        ("gamma", &["gamma"]),
+    ]));
+    core
+}
+
+fn remove(x: ProjectEventId, project: Option<&str>) -> ExpertSave {
+    ExpertSave::Remove {
+        expert: x,
+        project: project.map(pk),
+        reason: None,
+    }
+}
+
+/// R10.5, R10.6: one save with an edit, one project denied. The global expert stays with the edit,
+/// a later global edit reaches the copy, and the same key finishes with the newest text.
+#[cfg(unix)]
+#[test]
+fn global_expert_goes_into_projects_and_ends_with_the_last_one() {
+    let env = Env::new();
+    let (_, mut core, x) = global_world(&env);
+    let adds = vec![put("alpha", true), put("beta", true)];
+    let into = change(Some(x), None, Some("persona v2"), adds);
+    deny_experts(&core, 1, true);
+    let r = save(&mut core, "s1", &into).unwrap();
+    assert_eq!((r.expert, r.complete, r.edit_saved), (x, false, Some(true)));
+    assert_eq!(
+        results(&r),
+        [
+            ("alpha", Did::Added, SaveCode::Done, None),
+            (
+                "beta",
+                Did::Added,
+                SaveCode::Failed,
+                Some(ExpertReason::WriteFailed)
+            ),
+        ]
+    );
+    assert_eq!(global_persona(&env, x).as_deref(), Some("persona v2"));
+    env.tick();
+
+    // Both exist: an edit through either route reaches the other.
+    global(&mut core, "g2", &sync_edit(x, "persona v3")).unwrap();
+    assert_eq!(persona(&core, "alpha", x).as_deref(), Some("persona v3"));
+    let edit = change(Some(x), None, Some("persona v4"), Vec::new());
+    assert!(save(&mut core, "s2", &edit).unwrap().complete);
+    assert_eq!(global_persona(&env, x).as_deref(), Some("persona v4"));
+    // The clock stands still: the global edit is still the newer one.
+    global(&mut core, "g3", &sync_edit(x, "persona v5")).unwrap();
+    assert_eq!(persona(&core, "alpha", x).as_deref(), Some("persona v5"));
+    // A key of another global command is not the save's own.
+    assert!(matches!(
+        save(&mut core, "g1", &into),
+        Err(CoreError::Rule(RuleError::IdempotencyConflict))
+    ));
+
+    deny_experts(&core, 1, false);
+    let r = save(&mut core, "s1", &into).unwrap();
+    assert!(r.complete, "{r:?}");
+    assert_eq!(global_persona(&env, x), None);
+    for p in ["alpha", "beta"] {
+        assert_eq!(persona(&core, p, x).as_deref(), Some("persona v5"), "{p}");
+    }
+    // Nothing went to a project nobody chose.
+    assert_eq!(
+        (persona(&core, "gamma", x), hits(&core, 2, "persona v")),
+        (None, 0)
+    );
+    let before = (settings_text(&env, "data"), expert_lines(&core, 1));
+    assert!(save(&mut core, "s1", &into).unwrap().complete);
+    assert_eq!(
+        (settings_text(&env, "data"), expert_lines(&core, 1)),
+        before
+    );
+}
+
+/// R10.6, R12.8: the last step, the end of the global expert, fails. The answer is not complete
+/// and says why, and the same key ends it after a restart. The same for a whole removal.
+#[cfg(unix)]
+#[test]
+fn same_key_ends_the_global_expert_after_a_stop() {
+    let env = Env::new();
+    let (mains, mut core, x) = global_world(&env);
+    let into = change(
+        Some(x),
+        None,
+        None,
+        vec![put("alpha", true), put("beta", true)],
+    );
+    for (k, s, did, copy) in [
+        ("s1", &into, Did::Added, Some("persona v1")),
+        ("s2", &remove(x, None), Did::Removed, None),
+    ] {
+        deny_step(&env, &core, &[SETTINGS], true);
+        let r = save(&mut core, k, s).unwrap();
+        let why = Some(ExpertReason::LocalStore);
+        assert_eq!(
+            results(&r),
+            [
+                ("alpha", did, SaveCode::Done, why),
+                ("beta", did, SaveCode::Done, why)
+            ]
+        );
+        assert!(!r.complete);
+        assert_eq!(
+            global_persona(&env, x).as_deref(),
+            Some("persona v1"),
+            "{k}"
+        );
+        for p in ["alpha", "beta"] {
+            assert_eq!(persona(&core, p, x).as_deref(), copy, "{k} {p}");
+        }
+    }
+    // Only global now: another key does not find it on this route (D7).
+    deny_step(&env, &core, &[SETTINGS], false);
+    drop(core);
+    let mut core = global_core(&env, &mains);
+    assert!(matches!(
+        save(&mut core, "s3", &remove(x, None)),
+        Err(CoreError::NoEntry("expert"))
+    ));
+    // The move was undone by a person since: its key does not take the expert away.
+    assert!(save(&mut core, "s1", &into).unwrap().projects.len() == 2);
+    assert!(global_persona(&env, x).is_some());
+    assert!(save(&mut core, "s2", &remove(x, None)).unwrap().complete);
+    assert_eq!(global_persona(&env, x), None);
+
+    // The move alone, ended by its key.
+    env.tick();
+    let y = global(&mut core, "g2", &sync_add("GCP", "gcp v1")).unwrap();
+    let into = change(Some(y), None, None, vec![put("alpha", true)]);
+    deny_step(&env, &core, &[SETTINGS], true);
+    assert!(!save(&mut core, "s4", &into).unwrap().complete);
+    deny_step(&env, &core, &[SETTINGS], false);
+    drop(core);
+    let mut core = global_core(&env, &mains);
+    assert!(global_persona(&env, y).is_some());
+    assert!(save(&mut core, "s4", &into).unwrap().complete);
+    assert_eq!(global_persona(&env, y), None);
+    assert_eq!(persona(&core, "alpha", y).as_deref(), Some("gcp v1"));
+}
+
+/// R8.1, R10.3, R10.4, R4.6: what is refused writes nothing, a restart changes no global expert,
+/// and a removal from the last project leaves the global one.
+#[cfg(unix)]
+#[test]
+fn global_expert_refusals_write_nothing() {
+    let env = Env::new();
+    let (mains, mut core, x) = global_world(&env);
+    save(
+        &mut core,
+        "b1",
+        &change(None, Some("dba"), Some("other"), vec![put("beta", false)]),
+    )
+    .unwrap();
+    let state = |core: &Core| {
+        let lines = [0, 1, 2].map(|ix| expert_lines(core, ix));
+        (settings_text(&env, "data"), lines)
+    };
+    let before = state(&core);
+    let both = vec![put("alpha", true), put("beta", false)];
+    let r = save_refused(&mut core, "s1", &change(Some(x), None, None, both));
+    assert_eq!(r.code, ExpertSaveCode::NameTaken);
+    assert_eq!(reasons(&r), [("beta", Some(ExpertReason::NameTaken))]);
+    let r = save_refused(
+        &mut core,
+        "s2",
+        &change(Some(x), None, None, vec![git("alpha", true)]),
+    );
+    assert_eq!(r.code, ExpertSaveCode::NotInProject);
+    for s in [
+        change(Some(x), None, Some("persona v2"), Vec::new()),
+        remove(x, None),
+        remove(x, Some("alpha")),
+    ] {
+        assert!(matches!(
+            save(&mut core, "s3", &s),
+            Err(CoreError::NoEntry("expert"))
+        ));
+    }
+    core.sync_experts();
+    assert_eq!(state(&core), before);
+    drop(core);
+    let mut core = global_core(&env, &mains);
+    assert_eq!(state(&core), before);
+
+    let into = change(Some(x), None, None, vec![put("alpha", true)]);
+    deny_step(&env, &core, &[SETTINGS], true);
+    save(&mut core, "s4", &into).unwrap();
+    deny_step(&env, &core, &[SETTINGS], false);
+    assert!(
+        save(&mut core, "s5", &remove(x, Some("alpha")))
+            .unwrap()
+            .complete
+    );
+    assert_eq!(global_persona(&env, x).as_deref(), Some("persona v1"));
+
+    // `experts` is no array: refused before any write.
+    drop(core);
+    let file = env.s.root.join("data/settings.json");
+    let mut v: Value = serde_json::from_str(&settings_text(&env, "data")).unwrap();
+    v["experts"] = serde_json::json!("broken");
+    std::fs::write(&file, v.to_string()).unwrap();
+    let mut core = global_core(&env, &mains);
+    let before = state(&core);
+    let into = change(Some(x), None, None, vec![put("gamma", true)]);
+    assert!(matches!(
+        save(&mut core, "s6", &into),
+        Err(CoreError::Unavailable("experts"))
+    ));
+    assert_eq!(state(&core), before);
+}

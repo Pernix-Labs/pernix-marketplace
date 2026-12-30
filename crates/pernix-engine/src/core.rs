@@ -3386,10 +3386,14 @@ impl Core {
         let key = settings::global_key();
         let fold =
             pernix_rules::project::fold(self.settings.experts.iter(), std::iter::empty(), &key);
-        let ev = match self.checked_event(&fold, key, cmd, k, actor, channel)? {
+        let mut ev = match self.checked_event(&fold, key, cmd, k, actor, channel)? {
             crate::project::Checked::Repeat(id) => return Ok(done(id)),
             crate::project::Checked::New(ev) => *ev,
         };
+        // A copy in a project can have a later line (expert-projects D7).
+        if let C::EditExpert { expert, .. } | C::RmExpert { expert, .. } = cmd {
+            ev.at = self.line_time(*expert);
+        }
         let id = ev.id;
         let mut next = self.settings.clone();
         // shortcut: no cap, each add or edit keeps up to 100 KB of instructions; cap it when settings.json grows.
@@ -3399,6 +3403,8 @@ impl Core {
         })?;
         self.save_settings(next)?;
         self.log.resync();
+        // An expert that is in projects too: its copies there follow.
+        self.sync_experts();
         Ok(done(id))
     }
 
