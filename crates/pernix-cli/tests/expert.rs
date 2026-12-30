@@ -17,6 +17,7 @@ use common::{
 };
 #[cfg(unix)]
 use pernix_api::assist::Hook;
+use pernix_model::ProjectEventId;
 #[cfg(unix)]
 use pernix_store::assist::{Agent, CLAUDE, CODEX, Spec};
 use serde_json::{Value, json};
@@ -4022,4 +4023,179 @@ fn assign_of_a_local_expert_prints_the_r2_9_text() {
         "{json_out}"
     );
     serde_json::from_str::<Value>(&json_out).expect("json");
+}
+
+/// F1: `--json` on an id no expert has prints pernixd's error body on stdout, one line, and the
+/// unknown-expert line on stderr with exit 16. Without `--json` stdout stays empty.
+#[cfg(unix)]
+#[test]
+fn unknown_id_with_json_prints_the_body() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _main) = two_world("expert-unknown-json");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let unknown = ProjectEventId::from_raw([9, 9, 9, 9, 9]).to_string();
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "edit", &unknown, "--add-project", beta],
+        16,
+    );
+    let body = json_body(&out);
+    assert_eq!(body["kind"], "not-found", "{out}");
+    assert_eq!(
+        err,
+        format!("No expert with id {unknown} on this computer.\n")
+    );
+    let (plain_out, _) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "edit", &unknown, "--add-project", beta],
+        16,
+    );
+    assert_eq!(plain_out, "", "without --json stdout stays empty");
+}
+
+/// F2: `--json` on a refused `edit --global` prints the daemon's error body on stdout, once; the
+/// text stays on stderr and the exit is as before. Without `--json` stdout stays empty.
+#[cfg(unix)]
+#[test]
+fn global_edit_refusal_prints_the_body_with_json() {
+    let (d, fakes, _orca, _main) = start_world_with("expert-global-json", |d, _| in_project(d));
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    web_add_global(
+        &d,
+        "g1",
+        "Mongo DBA",
+        "Documents",
+        "You are a Mongo DBA.",
+        &json!({}),
+    );
+    web_add_global(&d, "g2", "Eve", "Documents", "You are Eve.", &json!({}));
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--json",
+            "expert",
+            "edit",
+            "Eve",
+            "--global",
+            "--name",
+            "Mongo DBA",
+        ],
+        15,
+    );
+    let body = json_body(&out);
+    assert_eq!(body["kind"], "bad-request", "{out}");
+    assert_eq!(
+        err, "bad-request: Another expert already has this name.\n",
+        "{err}"
+    );
+    let (plain_out, _) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &["expert", "edit", "Eve", "--global", "--name", "Mongo DBA"],
+        15,
+    );
+    assert_eq!(plain_out, "", "without --json stdout stays empty");
+}
+
+/// D10, R4.5 over the daemon: a whole removal that one project refuses exits 54 with the head and
+/// the key, and prints no removal sentence: that sentence is for a complete save.
+#[cfg(unix)]
+#[test]
+fn partial_whole_removal_exits_54_without_the_sentence() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _orca, _main) = common::start_world_two("expert-partial-rm", |d, _| {
+        let mut p = fixture("project.list.json");
+        p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+        p["projects"][1]["displayName"] = json!(beta);
+        p["projects"][1]["sourceRepoIds"] = json!([common::SECOND_REPO]);
+        std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    });
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    until("beta served", || {
+        pernix(&d, &fakes, &["project", "show", "--project", beta], &[])
+            .status
+            .code()
+            == Some(0)
+    });
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git_beta = format!("{beta}=on");
+    let git_key = format!("{KEY}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "p",
+            "--project",
+            KEY,
+            "--add-project",
+            beta,
+            "--git",
+            git_key.as_str(),
+            "--git",
+            git_beta.as_str(),
+        ],
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+    let second = d.scratch.root.join("second");
+    deny_experts(&second, true);
+    let o = pernix(
+        &d,
+        &fakes,
+        &[
+            "--key",
+            "partial-rm-1",
+            "expert",
+            "rm",
+            &id,
+            "--all-projects",
+        ],
+        &env,
+    );
+    deny_experts(&second, false);
+    assert_eq!(
+        o.status.code(),
+        Some(54),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(o.stderr).expect("utf-8 stderr"),
+        "Saved only in some projects.\nRun the same command again with --key partial-rm-1.\n"
+    );
+    let out = String::from_utf8(o.stdout).expect("utf-8 stdout");
+    assert!(!out.contains("keeps its copy"), "{out}");
+    assert!(
+        out.contains("beta: not removed: repo repo-1 could not be written."),
+        "{out}"
+    );
+    assert!(out.contains("project-1: removed\n"), "{out}");
 }

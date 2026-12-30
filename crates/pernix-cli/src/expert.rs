@@ -266,16 +266,33 @@ fn named_with<'a, 'b>(
             Err(exit::code(ErrorKind::Rule))
         }
         [] => Err(missing(false, name, err)),
-        _ => Err(clash(err, name)),
+        _ => Err(clash(err, name, &hits)),
     }
 }
 
-/// The refusal of a name two experts of one scope share (rule exit 10).
-fn clash(err: &mut dyn Write, name: &str) -> u8 {
-    let _ = writeln!(
-        err,
-        "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
-    );
+/// The refusal of a name two experts of one scope share (rule exit 10). It lists the ids of the
+/// rows that have one (R8.6): a row only on another computer has none here.
+fn clash(err: &mut dyn Write, name: &str, rows: &[&ExpertLookup<'_>]) -> u8 {
+    let ids: Vec<String> = rows
+        .iter()
+        .filter_map(|r| match r {
+            ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e) => {
+                Some(e.id.to_string())
+            }
+            ExpertLookup::Elsewhere(_) => None,
+        })
+        .collect();
+    let _ = match ids.is_empty() {
+        true => writeln!(
+            err,
+            "Two experts are named \"{name}\" in this project. Ask the foreman to remove one."
+        ),
+        false => writeln!(
+            err,
+            "Two experts are named \"{name}\" in this project: {}. Use one of these ids, or ask the foreman to remove one.",
+            ids.join(", ")
+        ),
+    };
     exit::code(ErrorKind::Rule)
 }
 
@@ -1536,11 +1553,11 @@ fn post_save(
     // shortcut: a save body is plain JSON, its serialize has no failing path.
     let json = serde_json::to_vec(body).unwrap_or_default();
     let (head, reply) = d.reply(Method::Post, SAVE_PATH, &json, Some(&*k), err)?;
-    if head.status != 200 && s.unknown && is_not_found(&reply) {
-        return Err(no_id(s.id.as_deref().unwrap_or_default(), err));
-    }
     if head.status != 200 && global.json {
         error_body(out, &reply)?;
+    }
+    if head.status != 200 && s.unknown && is_not_found(&reply) {
+        return Err(no_id(s.id.as_deref().unwrap_or_default(), err));
     }
     if head.status != 200
         && let Ok(v) = serde_json::from_slice::<Value>(&reply)
@@ -2376,15 +2393,15 @@ fn send(
         Scope::Global => "/api/experts/commands".to_owned(),
     };
     let (head, reply) = d.reply(Method::Post, &path, &json, Some(&k), err)?;
+    if head.status != 200 && global.json {
+        error_body(out, &reply)?;
+    }
     if head.status != 200
         && let Ok(v) = serde_json::from_slice::<Value>(&reply)
         && let Ok(e) = Error::deserialize(&v)
         && let ErrorDetail::ExpertSave(r) = &e.detail
         && r.code == ExpertSaveCode::NoNewGlobal
     {
-        if global.json {
-            error_body(out, &reply)?;
-        }
         let _ = writeln!(err, "{NEW_GLOBAL}");
         return Err(exit::of_error(&e));
     }
@@ -2589,9 +2606,53 @@ mod tests {
             named(&list, "PostgreSQL DBA", &mut err).err(),
             Some(exit::code(ErrorKind::Rule))
         );
+        let [a, b] = [1u8, 2].map(|n| ProjectEventId::from_raw([0, 0, 0, 0, n]).to_string());
         assert_eq!(
             String::from_utf8(err).expect("utf-8"),
-            "Two experts are named \"PostgreSQL DBA\" in this project. Ask the foreman to remove one.\n"
+            format!(
+                "Two experts are named \"PostgreSQL DBA\" in this project: {a}, {b}. Use one of these ids, or ask the foreman to remove one.\n"
+            )
+        );
+    }
+
+    /// R8.6: the clash text lists the ids of the rows that have one; an expert only on another
+    /// computer has none here, and when no row has one the text of before stays.
+    #[test]
+    fn clash_lists_only_the_ids_that_exist() {
+        let elsewhere = || {
+            ExpertLookup::Elsewhere(ExpertElsewhere {
+                name: "Dana".into(),
+                machine: "mac-7f3a".into(),
+                agent: pernix_model::RoleAgent::builtin(),
+                last_asked: None,
+                global: false,
+            })
+        };
+        let text = |list: &[ExpertLookup<'_>]| {
+            let mut err = Vec::new();
+            assert_eq!(
+                named(list, "Dana", &mut err).err(),
+                Some(exit::code(ErrorKind::Rule))
+            );
+            String::from_utf8(err).expect("utf-8")
+        };
+        let one = ProjectEventId::from_raw([0, 0, 0, 0, 1]);
+        let mixed = [
+            ExpertLookup::Project {
+                expert: view(1, "Dana"),
+                copies: Vec::new(),
+            },
+            elsewhere(),
+        ];
+        assert_eq!(
+            text(&mixed),
+            format!(
+                "Two experts are named \"Dana\" in this project: {one}. Use one of these ids, or ask the foreman to remove one.\n"
+            )
+        );
+        assert_eq!(
+            text(&[elsewhere(), elsewhere()]),
+            "Two experts are named \"Dana\" in this project. Ask the foreman to remove one.\n"
         );
     }
 
@@ -3344,6 +3405,99 @@ mod save_tests {
         assert_eq!(
             git_choices(&words(&["alpha=maybe"]), None, &mut err),
             Err(2)
+        );
+    }
+
+    /// D6: a name clash of a save whose expert's name is not known names no name.
+    #[test]
+    fn name_taken_without_the_expert_name() {
+        let s = Saving {
+            name: None,
+            id: None,
+            new: false,
+            whole: false,
+            global_into: false,
+            unknown: false,
+            unreadable: Vec::new(),
+        };
+        let r = refusal(
+            ExpertSaveCode::NameTaken,
+            vec![ProjectRefusal {
+                project: key("alpha"),
+                reason: None,
+            }],
+        );
+        assert_eq!(
+            refused_text(&r, &s),
+            (
+                "Another expert already has this expert's name in alpha. Nothing was saved.\n"
+                    .into(),
+                10
+            )
+        );
+    }
+
+    /// R4.5: the sentence of the unread projects names each project once, and not one the
+    /// result names already; none when no project is left.
+    #[test]
+    fn unread_note_names_each_project_once() {
+        let saved = answer(
+            true,
+            None,
+            vec![saved_project(
+                "alpha",
+                Did::Removed,
+                SaveCode::Done,
+                None,
+                None,
+                false,
+            )],
+        );
+        let note = |unread: &[&str]| {
+            let unread: Vec<String> = unread.iter().map(|k| (*k).to_owned()).collect();
+            unread_note(&unread, &saved)
+        };
+        let sentence = |who: &str| {
+            Some(format!(
+                "Can't read the experts of {who} now. If the expert is there, it stays there."
+            ))
+        };
+        assert_eq!(note(&[]), None);
+        assert_eq!(note(&["beta"]), sentence("beta"));
+        assert_eq!(note(&["beta", "gamma"]), sentence("beta and gamma"));
+        assert_eq!(
+            note(&["beta", "gamma", "delta"]),
+            sentence("beta, gamma and delta")
+        );
+        assert_eq!(note(&["alpha", "beta"]), sentence("beta"));
+        assert_eq!(note(&["alpha"]), None);
+    }
+
+    /// `--json` of an incomplete save: the body on stdout, and on stderr the key alone.
+    #[test]
+    fn partial_json_save_prints_the_key_only() {
+        let saved = answer(
+            false,
+            None,
+            vec![saved_project(
+                "alpha",
+                Did::Added,
+                SaveCode::Done,
+                None,
+                None,
+                false,
+            )],
+        );
+        let s = saving("Dana");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(
+            print_saved(&saved, b"{\"x\":1}", &s, "k1", true, &mut out, &mut err),
+            Err(54)
+        );
+        assert_eq!(String::from_utf8(out).expect("utf8"), "{\"x\":1}\n");
+        assert_eq!(
+            String::from_utf8(err).expect("utf8"),
+            "Run the same command again with --key k1.\n"
         );
     }
 }
