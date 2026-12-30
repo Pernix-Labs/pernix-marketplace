@@ -1,4 +1,4 @@
-import { createPortal, type RefObject, type VNode } from "preact";
+import { createPortal } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
   Board,
@@ -36,6 +36,7 @@ import { StatusChip } from "../ui/StatusChip";
 import { TermLink } from "../ui/TermLink";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
+import { ChipRow, Over, type RowChip } from "./ChipRow";
 import { type ChipCtx, chipInfo, draftInfo, topLabel } from "./chips";
 import type { Answer, Kind } from "./confirm";
 import { LinkTip } from "./LinkTip";
@@ -49,6 +50,7 @@ const confirm = part("Confirm", () => import("./confirm"));
 
 export const terminal = (v: ItemView) => v.status === "done" || v.status === "abandoned";
 
+type Chip = Parameters<typeof FlagChip>[0] & { dep?: string };
 type Open = { g: Gesture; anchor?: HTMLElement; to?: Status };
 type Ask = {
   kind: Kind;
@@ -213,42 +215,6 @@ export function doingsOf(
     held: waitsOnDeps(v) ?? (v.startRequest ? flagReasonText("start-requested") : undefined),
     offline: offReason(v, writable, system),
   });
-}
-
-/** Holds a popup below its button, outside the top: the top lies under the app bar. */
-function Over({ anchor, children }: { anchor: RefObject<HTMLElement | null>; children: VNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  // Set in render too: the popup reads its place before an effect here runs.
-  const at = () => {
-    const r = anchor.current?.getBoundingClientRect();
-    return (
-      r && {
-        top: `${r.top}px`,
-        left: `${r.left}px`,
-        width: `${r.width}px`,
-        height: `${r.height}px`,
-      }
-    );
-  };
-  useLayoutEffect(() => {
-    const top = anchor.current?.closest(".px-item__top");
-    const place = () => {
-      if (box.current) Object.assign(box.current.style, at());
-    };
-    // Capture: before the popup reads its place.
-    addEventListener("resize", place, true);
-    const size = new ResizeObserver(place);
-    if (top) size.observe(top);
-    return () => {
-      removeEventListener("resize", place, true);
-      size.disconnect();
-    };
-  }, []);
-  return (
-    <div ref={box} class="px-over" style={at()}>
-      {children}
-    </div>
-  );
 }
 
 function Title({ text }: { text: string }) {
@@ -597,7 +563,11 @@ export function Header({
     let gone = false;
     void import("../board/tips").then(
       ({ attachTips }) => {
-        if (!gone) tips.current = attachTips(el, ".px-ihead");
+        if (!gone)
+          tips.current = attachTips(
+            el.closest<HTMLElement>(".px-item") ?? el,
+            ".px-ihead, .px-over",
+          );
       },
       () => {},
     );
@@ -608,6 +578,36 @@ export function Header({
     };
   }, [tipped]);
   useEffect(() => tips.current?.refresh());
+  const state = statusText(v.status, v.outcome);
+  const status: RowChip = {
+    key: "status",
+    text: `${v.status} ${state} ${!!draft}`,
+    el: (
+      <span key="status" class="px-ihead__state">
+        <StatusChip status={v.status} label={state} />
+        {draft && <Info text={draft} />}
+      </span>
+    ),
+  };
+  const row = [
+    ...chips,
+    ...(closing(v) ? [{ kind: "quiet" as const, label: "Merged", age: "" }] : []),
+    ...(still ? [{ kind: "quiet" as const, ...still }] : []),
+  ].map(
+    ({ dep, ...c }: Chip): RowChip => ({
+      key: c.label,
+      text: `${c.kind} ${c.label} ${c.age} ${!!c.info}`,
+      el: (
+        <FlagChip
+          key={c.label}
+          {...c}
+          // The space shows nowhere, but without it the text "Waiting on you2h" is not in the spoken name.
+          age={c.age && ` ${c.age}`}
+          tail={dep && c.info && <LinkTip key={dep} id={dep} text={afterId(c.info, dep, board)} />}
+        />
+      ),
+    }),
+  );
   const pkey = projectKey(v.project, system);
   // Not in the top: its layer lies under the app bar.
   const layer = head.current?.closest(".px-item");
@@ -683,38 +683,29 @@ export function Header({
   );
   return (
     <div class="px-ihead" ref={head}>
-      <div class="px-ihead__meta">
-        {!mobile && !dialog && (
-          <IconButton
-            icon="chevron-left"
-            label="Back"
-            size="sm"
-            onClick={() =>
-              navigate(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
-            }
-          />
-        )}
-        {!mobile && !dialog && (
-          <Copyable text={v.id}>
-            <span class="px-ihead__id">{v.id}</span>
-          </Copyable>
-        )}
-        <TypeChip type={v.type} label={typeLabel(v.type)} />
-        <span class="px-ihead__state">
-          <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
-          {draft && <Info text={draft} />}
-        </span>
-        {chips.map(({ dep, info, ...c }) => (
-          <FlagChip
-            key={c.label}
-            {...c}
-            info={info}
-            tail={dep && info && <LinkTip key={dep} id={dep} text={afterId(info, dep, board)} />}
-          />
-        ))}
-        {closing(v) && <FlagChip kind="quiet" label="Merged" age="" />}
-        {still && <FlagChip kind="quiet" {...still} />}
-      </div>
+      {mobile ? (
+        <ChipRow type={v.type} status={status} chips={row} />
+      ) : (
+        <div class="px-ihead__meta">
+          {!dialog && (
+            <IconButton
+              icon="chevron-left"
+              label="Back"
+              size="sm"
+              onClick={() =>
+                navigate(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
+              }
+            />
+          )}
+          {!dialog && (
+            <Copyable text={v.id}>
+              <span class="px-ihead__id">{v.id}</span>
+            </Copyable>
+          )}
+          <TypeChip type={v.type} label={typeLabel(v.type)} />
+          {[status, ...row].map((c) => c.el)}
+        </div>
+      )}
       <div class={`px-ihead__line${wide ? " px-ihead__line--wide" : ""}`}>
         <Title text={v.title} key={v.id} />
         {(wide || groups.length > 0) && (

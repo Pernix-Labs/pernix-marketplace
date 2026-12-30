@@ -124,6 +124,77 @@ html:has(.px-item__top) {
   align-items: center;
   gap: var(--space-1);
 }
+.px-chips {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.px-chips > * {
+  flex: none;
+}
+.px-chips--measure {
+  overflow: hidden;
+}
+/* As on cards: the quiet ink and the 0.75 opacity of the age are under WCAG AA 4.5:1. */
+:is(.px-ihead, .px-over) .px-flag:not(.px-flag--waiting-human, .px-flag--attention) .px-flag__age {
+  color: var(--ink-2);
+}
+:is(.px-ihead, .px-over) .px-flag--attention .px-flag__age {
+  opacity: 1;
+}
+.px-chips__type {
+  display: inline-flex;
+  color: var(--ink-2);
+}
+.px-chips__chip {
+  display: inline-flex;
+}
+.px-chips__more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-label-13);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.px-chips__more::after {
+  content: "";
+  position: absolute;
+  inset: -13px 0;
+}
+.px-chips__more .px-icon {
+  width: 14px;
+  height: 14px;
+}
+.px-item > .px-over > .px-popover:has(> .px-chips__list) {
+  top: calc(100% + var(--space-2));
+  width: auto;
+  padding: 2px var(--space-3);
+}
+.px-chips__list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.px-chips__list > * {
+  align-items: center;
+  height: 44px;
+}
+@media (pointer: coarse) {
+  .px-chips__chip .px-flag--link {
+    position: relative;
+  }
+  .px-chips__chip .px-flag--link::after {
+    content: "";
+    position: absolute;
+    inset: -14px 0;
+  }
+}
 .px-linktip {
   display: inline-flex;
 }

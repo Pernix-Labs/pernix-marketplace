@@ -154,6 +154,26 @@ for (const scheme of ["light", "dark"] as const) {
     await scan(page, "item with two waits", scheme);
   });
 
+  test(`axe: more chips open on a phone ${scheme}`, async ({ fake, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: scheme });
+    fake.setItem(
+      itemFor("in-progress", {
+        id: ID,
+        flags: [
+          { kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW },
+          { kind: "waiting-human", reason: { "thread-turn": "th_0123456789" }, raisedAt: SYS_NOW },
+          { kind: "waiting-foreman", reason: "asked", raisedAt: SYS_NOW },
+          { kind: "paused", reason: "paused", raisedAt: SYS_NOW },
+        ],
+      }),
+    );
+    const path = `/items/${ID}`;
+    await signIn(page, fake, path);
+    await page.getByRole("button", { name: /^\d+ More chips$/ }).click();
+    await expect(page.getByRole("dialog", { name: "More chips" })).toBeVisible();
+    await scan(page, path, scheme);
+  });
   test(`axe: missing expert note on the item page and in the approve dialog ${scheme}`, async ({
     fake,
     page,

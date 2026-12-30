@@ -48,10 +48,13 @@ describe("header line", () => {
     expect(h).not.toContain('class="px-pips"');
   });
 
-  test("mobile: the line starts with the id; Back stays in MobileHeader", () => {
+  test("mobile: the line starts with the type icon, then the status; Back and id stay in MobileHeader", () => {
     const h = header(spec(), true);
-    const meta = h.slice(h.indexOf('class="px-ihead__meta"'), h.indexOf('class="px-ihead__h1"'));
-    expect(meta.indexOf('class="px-ihead__id"')).toBeLessThan(meta.indexOf('class="px-type '));
+    const meta = h.slice(h.indexOf('class="px-ihead__meta'), h.indexOf('class="px-ihead__h1"'));
+    const type = meta.indexOf('role="img" aria-label="Spec"');
+    expect(type).toBeGreaterThan(-1);
+    expect(type).toBeLessThan(meta.indexOf('class="px-status '));
+    expect(meta).not.toContain('class="px-ihead__id"');
     expect(meta).not.toContain('aria-label="Back"');
   });
 });

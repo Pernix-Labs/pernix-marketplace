@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { event, flag, itemFor, post, spec, thread, WAIT_SETS } from "./fake/fixtures";
+import { event, flag, itemFor, post, SYS_NOW, spec, thread, WAIT_SETS } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { choose, more } from "./menu";
 import { expect, test } from "./test";
@@ -199,7 +199,7 @@ for (const [name, place, phone] of [
         await open(page, fake);
         fake.setItem(full);
         fake.emit(event(ID));
-        await expect(top(page).getByText("Agent stopped")).toBeAttached();
+        await expect(top(page).getByText("Run failed")).toBeAttached();
         const from = page.locator(place === "page" ? ".px-header" : ".px-dialog");
         const room = async () =>
           (await end(tabs(page))) - (place === "page" ? await end(from) : await y(from));
@@ -585,3 +585,310 @@ for (const place of ["page", "dialog"] as const) {
     });
   });
 }
+
+const moreChips = (page: Page) => page.getByRole("button", { name: /^\d+ More chips?$/ });
+const popup = (page: Page) => page.getByRole("dialog", { name: "More chips" });
+const CHIPS = ".px-status, .px-flag";
+const rowChips = (page: Page) => page.locator(".px-ihead__meta").locator(CHIPS);
+const popChips = (page: Page) => popup(page).locator(CHIPS);
+const names = (l: Locator) =>
+  l.evaluateAll((els) =>
+    els.map((el) => [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent),
+  );
+const FULL = [
+  "In Progress",
+  "Run failed",
+  "Agent stopped",
+  "Waiting on you",
+  "Waiting on foreman",
+  "Blocked by",
+  "Paused",
+  "Waits until",
+];
+const HOUR = 3_600_000;
+const MIN = 60_000;
+const NOW = SYS_NOW;
+const FOREMAN = { kind: "waiting-foreman", reason: "asked", raisedAt: NOW - 5 * MIN } as const;
+const FAILED = { kind: "attention", reason: "dispatch-failed", raisedAt: NOW - 12 * MIN } as const;
+const PAUSED = { kind: "paused", reason: "paused", raisedAt: NOW - HOUR } as const;
+const BLOCKED = {
+  kind: "blocked",
+  reason: { dependency: { target: "it_4c1a90be27", until: "merge", abandoned: false } },
+  raisedAt: NOW - 2 * HOUR,
+} as const;
+const chipped = (flags: ItemView["flags"], status: "in-progress" | "code-review" = "in-progress") =>
+  itemFor(status, { id: ID, title: "Chips", flags });
+const most = { ...full, flags: full.flags.map((f) => ({ ...f, raisedAt: NOW - 12 * MIN })) };
+
+for (const place of ["page", "dialog"] as const)
+  for (const width of [390, 320])
+    test.describe(`chips on a phone, ${place}, ${width} px`, () => {
+      test.use({ viewport: { width, height: 844 }, hasTouch: true });
+      const show = async (page: Page, fake: Fake, v: ItemView) => {
+        await page.clock.setFixedTime(NOW);
+        fake.setItem(v);
+        await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+        await page.goto(place === "page" ? `/items/${ID}` : `/board?item=${ID}`);
+        await expect(tabs(page)).toBeVisible();
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => 0)));
+        });
+      };
+      const push = (fake: Fake, v: ItemView) => {
+        fake.setItem(v);
+        fake.emit(event(ID));
+      };
+      const whole = (page: Page) =>
+        page.evaluate(() => {
+          const row = document.querySelector(".px-ihead__meta") as HTMLElement;
+          const box = row.getBoundingClientRect();
+          const parts = [...row.querySelectorAll(".px-status, .px-flag, .px-chips__more")].map(
+            (el) => el.getBoundingClientRect(),
+          );
+          const mid = parts.map((r) => Math.round(r.top + r.height / 2));
+          return (
+            parts.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5) &&
+            Math.max(...mid) - Math.min(...mid) <= 1 &&
+            document.documentElement.scrollWidth <= innerWidth
+          );
+        });
+      const onScreen = (l: Locator) =>
+        l.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return (
+            r.left >= 0 &&
+            r.right <= innerWidth &&
+            r.bottom <= innerHeight &&
+            (getComputedStyle(el).pointerEvents === "none" || el.contains(mid))
+          );
+        });
+      const tip = (page: Page) => page.getByRole("tooltip");
+
+      test("the number in x More is the number of chips in the popup, and no chip is cut", async ({
+        fake,
+        page,
+      }) => {
+        await show(page, fake, most);
+        await expect(moreChips(page)).toBeVisible();
+        const row = await names(rowChips(page));
+        expect(await whole(page)).toBe(true);
+        await moreChips(page).tap();
+        const rest = await names(popChips(page));
+        await expect(moreChips(page)).toHaveText(`${rest.length} More`);
+        await expect(moreChips(page)).toHaveAttribute("aria-expanded", "true");
+        expect([...row, ...rest]).toEqual(FULL);
+        expect(row).toEqual(["In Progress", "Run failed"]);
+        expect(await onScreen(popup(page))).toBe(true);
+        await moreChips(page).tap();
+        await expect(popup(page)).toHaveCount(0);
+        await expect(moreChips(page)).toBeFocused();
+        await moreChips(page).tap();
+        const url = page.url();
+        await page.getByRole("heading", { name: most.title }).tap({ position: { x: 5, y: 5 } });
+        await expect(popup(page)).toHaveCount(0);
+        await itemStays(page, url);
+      });
+
+      test("the first chip stays whole: the type icon goes first, then the status", async ({
+        fake,
+        page,
+      }) => {
+        const icon = page.locator(".px-ihead__meta").getByRole("img", { name: "Spec" });
+        await show(page, fake, { ...chipped([PAUSED]), type: "spec" });
+        await expect(rowChips(page)).toHaveCount(2);
+        await expect(moreChips(page)).toHaveCount(0);
+        await expect(icon).toBeVisible();
+        expect(await whole(page)).toBe(true);
+
+        push(fake, { ...chipped([FAILED, PAUSED]), type: "spec" });
+        await expect(rowChips(page).filter({ hasText: "Run failed" })).toBeVisible();
+        expect(await whole(page)).toBe(true);
+
+        const auth = { ...FAILED, reason: "ci-auth" } as const;
+        push(fake, { ...chipped([auth, PAUSED], "code-review"), type: "spec" });
+        await expect(rowChips(page).filter({ hasText: "GitHub sign-in fails" })).toBeVisible();
+        expect(await whole(page)).toBe(true);
+        await moreChips(page).tap();
+        const lead = width === 390 ? ["Code Review"] : [];
+        expect(await names(rowChips(page))).toEqual([...lead, "GitHub sign-in fails"]);
+        expect(await names(popChips(page))).toEqual(
+          width === 390 ? ["Paused"] : ["Code Review", "Paused"],
+        );
+        await expect(moreChips(page)).toHaveAccessibleName(
+          width === 390 ? "1 More chip" : "2 More chips",
+        );
+        await expect(page.locator(".px-ihead__meta .px-sr-only")).toHaveCount(
+          (await icon.count()) ? 0 : 1,
+        );
+      });
+
+      for (const by of ["tap", "Enter"] as const)
+        test(`the thread chip in the popup opens the thread and closes the popup, by ${by}`, async ({
+          context,
+          fake,
+          page,
+        }) => {
+          await show(page, fake, most);
+          await moreChips(page).tap();
+          const chip = popup(page).getByRole("link", { name: /^Waiting on you/ });
+          const url = page.url();
+          const tab = context.waitForEvent("page");
+          await chip.click({ modifiers: ["ControlOrMeta"] });
+          await (await tab).close();
+          await expect(popup(page)).toBeVisible();
+          await itemStays(page, url);
+          if (by === "tap") await chip.tap();
+          else await chip.press("Enter");
+          await expect(page).toHaveURL(/[?&]thread=th_0000000100(&|$)/);
+          await expect(popup(page)).toHaveCount(0);
+          await expect(
+            place === "page" ? page.locator(".px-ihead h1") : moreChips(page),
+          ).toBeFocused();
+        });
+
+      test("a tap on an i opens its tooltip in the row and in the popup, which stays open", async ({
+        fake,
+        page,
+      }) => {
+        fake.setItem(itemFor("in-progress", { id: OTHER, title: "Shared column picker" }));
+        await show(page, fake, chipped([FAILED, FOREMAN, BLOCKED, PAUSED]));
+        const url = page.url();
+        await moreChips(page).tap();
+        const i = popup(page).getByRole("button", { name: /^Reason: Ask the foreman/ });
+        await i.tap();
+        await expect(tip(page)).toContainText("Ask the foreman to resume it.");
+        expect(await y(tip(page))).toBeGreaterThanOrEqual(await end(i));
+        expect(await onScreen(tip(page))).toBe(true);
+        await expect(popup(page)).toBeVisible();
+        const by = popup(page).getByRole("button", { name: `Reason: ${OTHER}` });
+        await by.tap();
+        await expect(tip(page)).toHaveCount(0);
+        await expect(linkBox(page)).toBeVisible();
+        expect(await y(linkBox(page))).toBeGreaterThan(await end(by));
+        expect(await onScreen(linkBox(page))).toBe(true);
+        await page.keyboard.press("Escape");
+        await expect(linkBox(page)).toHaveCount(0);
+        await expect(popup(page)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(popup(page)).toHaveCount(0);
+        await expect(moreChips(page)).toBeFocused();
+        await itemStays(page, url);
+        await moreChips(page).tap();
+        await by.tap();
+        await otherLink(page).tap();
+        await expect(page).toHaveURL(new RegExp(`/items/${OTHER}$`));
+      });
+
+      test("by keyboard: Enter opens it, Tab stays inside, Escape closes the tooltip, then the popup", async ({
+        fake,
+        page,
+      }) => {
+        await show(page, fake, chipped([FAILED, FOREMAN, BLOCKED, PAUSED]));
+        const url = page.url();
+        await moreChips(page).focus();
+        await page.keyboard.press("Enter");
+        const inside = popup(page).locator(".px-info");
+        await expect(inside).toHaveCount(3);
+        await expect(inside.nth(0)).toBeFocused();
+        await expect(tip(page)).toBeVisible();
+        await page.keyboard.press("Tab");
+        await expect(inside.nth(1)).toBeFocused();
+        await expect(linkBox(page)).toBeVisible();
+        await page.keyboard.press("Tab");
+        await expect(otherLink(page)).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(inside.nth(2)).toBeFocused();
+        await expect(linkBox(page)).toHaveCount(0);
+        await page.keyboard.press("Tab");
+        await expect(inside.nth(0)).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await expect(inside.nth(2)).toBeFocused();
+        await expect(tip(page)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(tip(page)).toBeHidden();
+        await expect(popup(page)).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(popup(page)).toHaveCount(0);
+        await expect(moreChips(page)).toBeFocused();
+        await itemStays(page, url);
+        await page.keyboard.press("Space");
+        await expect(popup(page)).toBeVisible();
+      });
+
+      test("row, number and open popup follow the chips", async ({ fake, page }) => {
+        await show(page, fake, chipped([FAILED, FOREMAN, PAUSED]));
+        await moreChips(page).focus();
+        await page.keyboard.press("Enter");
+        const node = await popup(page).elementHandle();
+        const same = () => popup(page).evaluate((el, was) => el === was, node);
+        push(fake, chipped([FAILED, { ...FOREMAN, raisedAt: NOW - 47 * MIN }, PAUSED]));
+        await expect(popup(page).getByText("47m")).toBeVisible();
+        expect(await same()).toBe(true);
+        push(fake, chipped([FAILED, FOREMAN, BLOCKED, PAUSED]));
+        await expect(popChips(page)).toHaveCount(3);
+        await expect(moreChips(page)).toHaveText("3 More");
+        expect(await same()).toBe(true);
+        await popup(page).locator(".px-info").last().focus();
+        push(fake, chipped([FAILED, FOREMAN, BLOCKED]));
+        await expect(moreChips(page)).toHaveText("2 More");
+        await expect(moreChips(page)).toBeFocused();
+        expect(await same()).toBe(true);
+        expect(await whole(page)).toBe(true);
+        await popup(page).locator(".px-info").first().focus();
+        push(fake, chipped([PAUSED]));
+        await expect(moreChips(page)).toHaveCount(0);
+        await expect(popup(page)).toHaveCount(0);
+        await expect(page.locator(".px-ihead h1")).toBeFocused();
+        expect(await names(rowChips(page))).toEqual(["In Progress", "Paused"]);
+      });
+
+      test("a turned screen shows all chips, turned back the row is as before", async ({
+        fake,
+        page,
+      }) => {
+        await show(page, fake, chipped([FAILED, FOREMAN, BLOCKED, PAUSED]));
+        await moreChips(page).tap();
+        const row = await names(rowChips(page));
+        await page.setViewportSize({ width: 844, height: width });
+        await expect(moreChips(page)).toHaveCount(0);
+        await expect(popup(page)).toHaveCount(0);
+        await expect(rowChips(page)).toHaveCount(5);
+        await page.setViewportSize({ width, height: 844 });
+        await expect(moreChips(page)).toBeVisible();
+        expect(await names(rowChips(page))).toEqual(row);
+        expect(await whole(page)).toBe(true);
+      });
+
+      test("every target of the top is 44 px", async ({ fake, page }) => {
+        await show(page, fake, chipped([FAILED, FOREMAN, BLOCKED, PAUSED]));
+        await moreChips(page).tap();
+        await popup(page)
+          .getByRole("button", { name: `Reason: ${OTHER}` })
+          .tap();
+        const small = () =>
+          page.evaluate(() => {
+            const all = document.querySelectorAll<HTMLElement>(
+              ".px-item__top :is(a, button), .px-over :is(a, button)",
+            );
+            return [...all].flatMap((el) => {
+              const r = el.getBoundingClientRect();
+              const e = getComputedStyle(el, "::after");
+              const has = e.content !== "none" && e.position === "absolute";
+              const w = Math.max(r.width, has ? Number.parseFloat(e.width) : 0);
+              const h = Math.max(r.height, has ? Number.parseFloat(e.height) : 0);
+              return h >= 43.9 && w >= 43.9 ? [] : [`${el.className} ${el.textContent} ${w}x${h}`];
+            });
+          });
+        expect(await small()).toEqual([]);
+        push(fake, {
+          ...full,
+          title: "Short",
+          standing: undefined,
+          flags: full.flags.slice(1, 2).map((f) => ({ ...f, raisedAt: NOW - 12 * MIN })),
+        } as ItemView);
+        await expect(page.locator(".px-ihead__meta .px-flag--link")).toBeVisible();
+        expect(await small()).toEqual([]);
+      });
+    });
