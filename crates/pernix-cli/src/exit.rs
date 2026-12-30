@@ -215,6 +215,7 @@ pub const MIGRATE_HELP: &str = "Exit codes:
 /// Exhaustive over `ErrorKind`. `ExpertSave` reads its code from the detail: see [`of_error`].
 pub fn code(kind: ErrorKind) -> u8 {
     match kind {
+        ErrorKind::ExpertSave => 10,
         ErrorKind::Rule => 10,
         ErrorKind::Store => 11,
         ErrorKind::Auth => 12,
@@ -227,7 +228,6 @@ pub fn code(kind: ErrorKind) -> u8 {
         ErrorKind::AgentMissing => 18,
         ErrorKind::AiHelpAgent => 18,
         ErrorKind::Unavailable => 18,
-        ErrorKind::ExpertSave => 10,
     }
 }
 
