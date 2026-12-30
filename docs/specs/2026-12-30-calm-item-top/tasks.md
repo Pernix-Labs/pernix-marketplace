@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T22:58:29Z
+updatedAt: 2026-12-30T23:22:45Z
 approvedAt: 2026-12-30T15:24:49Z
 ---
 
@@ -173,7 +173,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: place and scroll of the notice (done in 3), `Header.tsx`, CSS.
   - Acceptance: TC3 in test-cases.md holds. Terminal links, cancel, resume and show changes still work.
 
-- [ ] 8 Pictures and heights of the real top
+- [x] 8 Pictures and heights of the real top
   - Deps: 6, 7
   - Files: docs/specs/2026-12-30-calm-item-top/closeout.md
   - Agent: claude:opus:medium
