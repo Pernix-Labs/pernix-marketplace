@@ -113,6 +113,18 @@ impl Env {
 
     /// As `core`, but a slot whose checkout is gone (its path does not exist) may stay closed.
     fn core_some_closed(&self, repos: &[(&str, &Path)], data: &str, login: &str) -> Core {
+        self.core_with(repos, data, login, None)
+    }
+
+    /// As `core_some_closed`; the first fetch of the repo `opening` does not run, so it is still
+    /// opening.
+    fn core_with(
+        &self,
+        repos: &[(&str, &Path)],
+        data: &str,
+        login: &str,
+        opening: Option<&str>,
+    ) -> Core {
         let roots: Vec<Root> = repos
             .iter()
             .map(|(id, main)| Root {
@@ -131,6 +143,9 @@ impl Env {
             }
             // First fetches run inline, as `pernix-net` would (fetch-off-core-lock).
             for (job, key) in core.first_jobs() {
+                if opening.is_some_and(|id| id == &*key.0) {
+                    continue;
+                }
                 core.fold_first(&key, job.run(), self.clock.now());
             }
         }
@@ -2843,6 +2858,341 @@ fn rename_waits_while_names_cannot_be_read() {
         let renamed = settings_text(&env, "data").contains("Renamed");
         assert_eq!(renamed, !waits, "{listed:?} cut={cut}");
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Past {
+    Fresh,
+    /// Added in git, then removed from git: absent here, no newer `on` line.
+    Left,
+    /// Added in git, then removed, then added in git again: the `on` line is newer.
+    Removed,
+    GitOff,
+    InGit,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Leaving {
+    Leave,
+    GitOff,
+    AddOff,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Answer {
+    Refused(ExpertReason),
+    NotIn,
+    Saved(Did, Option<bool>),
+}
+
+/// expert-projects R5.1, D5: a removal, a git off or an add with git off of an expert that this
+/// computer does not see in git in a project Orca lists is refused unless every repo of the
+/// project can be read, because a closed or opening repo may hold a newer `on` line. A new
+/// expert, and an expert an open repo shows in git, stay as they were.
+#[test]
+fn leaving_is_refused_while_a_repo_cannot_be_read() {
+    use Answer::{NotIn, Refused, Saved};
+    use ExpertReason::{RepoClosed, RepoOpening};
+    use Leaving::{AddOff, GitOff, Leave};
+    use Past::{Fresh, GitOff as OffHere, InGit, Left, Removed};
+    // (name, history, change, edit, closed repo, still opening, answer)
+    let rows = [
+        (
+            "removal, edit",
+            Removed,
+            Leave,
+            true,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "removal, no edit",
+            Removed,
+            Leave,
+            false,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "git off, edit",
+            OffHere,
+            GitOff,
+            true,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "git off, no edit",
+            OffHere,
+            GitOff,
+            false,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "add with git off, edit",
+            OffHere,
+            AddOff,
+            true,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "removal of a local copy, edit",
+            OffHere,
+            Leave,
+            true,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "git off, repo still opening",
+            OffHere,
+            GitOff,
+            true,
+            Some("rb"),
+            true,
+            Refused(RepoOpening),
+        ),
+        (
+            "git off of an absent expert, edit",
+            Left,
+            GitOff,
+            true,
+            Some("rb"),
+            false,
+            Refused(RepoClosed),
+        ),
+        (
+            "git off of an absent expert, all readable",
+            Left,
+            GitOff,
+            true,
+            None,
+            false,
+            NotIn,
+        ),
+        (
+            "new expert, add with git off, closed repo",
+            Fresh,
+            AddOff,
+            true,
+            Some("rb"),
+            false,
+            Saved(Did::Added, Some(false)),
+        ),
+        (
+            "in git in an open repo, add with git off, closed repo",
+            InGit,
+            AddOff,
+            false,
+            Some("rc"),
+            false,
+            Saved(Did::Unchanged, Some(true)),
+        ),
+    ];
+    let mut red = Vec::new();
+    for (name, past, change_kind, edit, closed, opening, want) in rows {
+        let row = std::panic::AssertUnwindSafe(|| {
+            leaving_row(name, past, change_kind, edit, closed, opening, want)
+        });
+        if std::panic::catch_unwind(row).is_err() {
+            red.push(name);
+        }
+    }
+    assert!(red.is_empty(), "rows that fail: {red:#?}");
+}
+
+fn leaving_row(
+    name: &str,
+    past: Past,
+    kind: Leaving,
+    edit: bool,
+    closed: Option<&str>,
+    opening: bool,
+    want: Answer,
+) {
+    let env = Env::new();
+    let settings = |env: &Env| {
+        std::fs::read_to_string(env.s.root.join("data").join("settings.json")).unwrap_or_default()
+    };
+    let (ma, mb) = (env.s.repo("a"), env.s.repo("b"));
+    // A repo still opening has an origin and no local data yet: a clone of the remote, `rc`.
+    let bare = env.s.bare("remote.git");
+    if opening {
+        env.s
+            .ok(&ma, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        env.s.ok(&ma, &["push", "-q", "origin", "main"]);
+    }
+    let mc = if opening {
+        env.s.clone(&bare, "c")
+    } else {
+        env.s.repo("c")
+    };
+    let mut core = env.core(&[("ra", &ma), ("rb", &mb)], "data", "alice");
+    let lists: [(&str, &[&str]); 2] = [("alpha", &["ra"]), ("beta", &["rb"])];
+    core.observe_projects(&snap(&lists));
+    let x = match past {
+        Past::Fresh => None,
+        Past::Left => {
+            let x = save(
+                &mut core,
+                "a1",
+                &change(
+                    None,
+                    Some("DBA"),
+                    Some("v1"),
+                    vec![put("alpha", false), put("beta", true)],
+                ),
+            )
+            .unwrap()
+            .expert;
+            env.tick();
+            save(
+                &mut core,
+                "a2",
+                &change(Some(x), None, None, vec![leave("beta")]),
+            )
+            .unwrap();
+            Some(x)
+        }
+        Past::Removed => {
+            let x = save(
+                &mut core,
+                "a1",
+                &change(
+                    None,
+                    Some("DBA"),
+                    Some("v1"),
+                    vec![put("alpha", false), put("beta", true)],
+                ),
+            )
+            .unwrap()
+            .expert;
+            env.tick();
+            save(
+                &mut core,
+                "a2",
+                &change(Some(x), None, None, vec![leave("beta")]),
+            )
+            .unwrap();
+            env.tick();
+            save(
+                &mut core,
+                "a3",
+                &change(Some(x), None, None, vec![put("beta", true)]),
+            )
+            .unwrap();
+            Some(x)
+        }
+        Past::GitOff => {
+            let x = save(
+                &mut core,
+                "a1",
+                &change(
+                    None,
+                    Some("DBA"),
+                    Some("v1"),
+                    vec![put("alpha", false), put("beta", false)],
+                ),
+            )
+            .unwrap()
+            .expert;
+            env.tick();
+            save(
+                &mut core,
+                "a2",
+                &change(Some(x), None, None, vec![git("beta", true)]),
+            )
+            .unwrap();
+            Some(x)
+        }
+        Past::InGit => {
+            let x = save(
+                &mut core,
+                "a1",
+                &change(
+                    None,
+                    Some("DBA"),
+                    Some("v1"),
+                    vec![put("alpha", false), put("beta", true)],
+                ),
+            )
+            .unwrap()
+            .expert;
+            Some(x)
+        }
+    };
+    env.tick();
+    drop(core);
+    // The closed repo is gone for this start; `rc` joins `beta` now, still opening when asked.
+    let moved = closed.map(|id| if id == "rb" { mb.clone() } else { mc.clone() });
+    let gone = moved.as_ref().map(|m| m.with_extension("away"));
+    if let (Some(m), Some(g)) = (&moved, &gone) {
+        std::fs::rename(m, g).unwrap();
+    }
+    let repos: [(&str, &Path); 3] = [("ra", &ma), ("rb", &mb), ("rc", &mc)];
+    let mut core = env.core_with(&repos, "data", "alice", opening.then_some("rc"));
+    let lists: [(&str, &[&str]); 2] = [("alpha", &["ra"]), ("beta", &["rb", "rc"])];
+    core.observe_projects(&snap(&lists));
+    let open = |core: &Core| -> Vec<Vec<String>> {
+        (0..core.slots().len())
+            .filter(|&i| core.slots()[i].repo.is_some())
+            .map(|i| expert_lines(core, i))
+            .collect()
+    };
+    let before = (settings(&env), open(&core));
+    let save_kind = match kind {
+        Leaving::Leave => leave("beta"),
+        Leaving::GitOff => git("beta", false),
+        Leaving::AddOff => put("beta", false),
+    };
+    let text = edit.then_some("PRIVATE");
+    let s = change(x, x.is_none().then_some("Auditor"), text, vec![save_kind]);
+    let res = save(&mut core, "s4", &s);
+    match (want, res) {
+        (Answer::Refused(code), Err(CoreError::ExpertSave(r))) => {
+            assert_eq!(r.code, ExpertSaveCode::NotWritable, "{name}");
+            assert_eq!(reasons(&r), [("beta", Some(code))], "{name}");
+            assert_eq!(
+                before,
+                (settings(&env), open(&core)),
+                "{name}: nothing written"
+            );
+        }
+        (Answer::NotIn, Err(CoreError::ExpertSave(r))) => {
+            assert_eq!(r.code, ExpertSaveCode::NotInProject, "{name}");
+            assert_eq!(reasons(&r), [("beta", None)], "{name}");
+        }
+        (Answer::Saved(did, git), Ok(s)) => {
+            let b = s
+                .projects
+                .iter()
+                .find(|p| p.project.as_str() == "beta")
+                .unwrap();
+            assert_eq!((b.did, b.git), (did, git), "{name}");
+        }
+        (want, res) => panic!("{name}: wanted {want:?}, got {res:?}"),
+    }
+    if !matches!(want, Answer::Refused(_)) {
+        return;
+    }
+    // After the repo opens: the text is in no repo of the project, nor in local settings.
+    drop(core);
+    if let (Some(m), Some(g)) = (&moved, &gone) {
+        std::fs::rename(g, m).unwrap();
+    }
+    let core = env.core(&repos, "data", "alice");
+    for ix in 0..repos.len() {
+        assert_eq!(hits(&core, ix, "PRIVATE"), 0, "{name}: repo {ix}");
+    }
+    assert!(!settings(&env).contains("PRIVATE"), "{name}");
 }
 
 // ---- one save over several projects (expert-projects D5, task 9) ----

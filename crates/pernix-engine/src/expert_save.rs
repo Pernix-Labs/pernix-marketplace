@@ -300,6 +300,9 @@ struct Plan {
     not_in: Vec<ProjectKey>,
     /// A removal where nothing readable names the expert: a closed repo may have it.
     unseen: Vec<ProjectKey>,
+    /// A removal, git off or add with git off of an expert this computer does not see in git,
+    /// in a project Orca lists: every repo of it must be readable (R5.1, D5).
+    unread: Vec<ProjectKey>,
 }
 
 impl Plan {
@@ -926,6 +929,18 @@ impl Core {
             {
                 return Err(conflict());
             }
+            // Not in git here: only the local store or nothing would change, and a closed repo may
+            // hold a newer `on` line. So every repo must be readable (R5.1, D5).
+            let local_leave = expert.is_some()
+                && !copy.is_some_and(|c| c.git)
+                && match change {
+                    ProjectChange::Remove { .. } => true,
+                    ProjectChange::Git { git, .. } => !git,
+                    ProjectChange::Add { git, .. } => !git.unwrap_or(DEFAULT_GIT),
+                };
+            if local_leave && self.lists(project) && !self.all_readable(project) {
+                plan.unread.push(*project);
+            }
             let act = match (change, copy) {
                 (_, Some(c)) if later.is_some() => c.unplaced(edit),
                 // The first try edited a copy there that somebody removed since.
@@ -957,7 +972,7 @@ impl Core {
                     continue;
                 }
                 (ProjectChange::Remove { .. }, None) => {
-                    if !expert.is_some_and(|x| self.knows(project, x)) {
+                    if !expert.is_some_and(|x| self.knows(project, x)) && !self.lists(project) {
                         plan.unseen.push(*project);
                     }
                     Act::Keep
@@ -1016,10 +1031,6 @@ impl Core {
         editing: bool,
         everywhere: bool,
     ) -> Result<(), CoreError> {
-        let listed = |key: &ProjectKey| {
-            let rows = &self.orca_projects.projects.rows;
-            rows.iter().any(|p| *p.name == *key.as_str())
-        };
         let mut hits = Vec::new();
         let mut look = |project: ProjectKey, block: Option<ReasonView>| {
             if block.is_some() {
@@ -1030,7 +1041,9 @@ impl Core {
             }
         };
         for r in plan.rows.iter().filter(|r| r.act.places()) {
-            if everywhere && r.act == Act::RemoveLocal && !listed(&r.project) {
+            if plan.unread.contains(&r.project)
+                || (everywhere && r.act == Act::RemoveLocal && !self.lists(&r.project))
+            {
                 continue;
             }
             // A stored removal that no open repo has can be from git: a closed repo may tell.
@@ -1051,10 +1064,25 @@ impl Core {
             });
             look(r.project, block);
         }
-        for p in plan.not_in.iter().chain(&plan.unseen) {
+        for p in plan.not_in.iter().filter(|p| !plan.unread.contains(p)) {
             look(*p, self.repo_block(p, Need::Any));
         }
+        for p in &plan.unseen {
+            look(*p, self.repo_block(p, Need::Any));
+        }
+        for p in &plan.unread {
+            look(*p, self.repo_block(p, Need::Read));
+        }
         check(ExpertSaveCode::NotWritable, hits)
+    }
+
+    /// Orca lists `key` (D1): its repos are known to Orca, so a closed one counts (R5.8).
+    fn lists(&self, key: &ProjectKey) -> bool {
+        self.orca_projects
+            .projects
+            .rows
+            .iter()
+            .any(|p| *p.name == *key.as_str())
     }
 
     /// Why git can't be switched off in `key`: the `off` line names this computer, and the
