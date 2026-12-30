@@ -13,11 +13,10 @@ use pernix_model::{
     ExpertMark, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
 };
 use pernix_rules::expert::other_holder;
-use pernix_rules::project::{ExpertState, Fold, Place, expert_def, fold};
+use pernix_rules::project::{ExpertState, Fold, Place, expert_def, expert_id, fold, text_version};
 
 use crate::core::Core;
 use crate::expert_save::{Need, reason};
-use crate::expert_sync::{expert_of, version};
 use crate::project::{actor_view, all, expert_view_of, global_fold};
 
 /// What an item record stores for a local expert (expert-projects R2.6). The same for every expert.
@@ -40,7 +39,7 @@ pub(crate) struct LineIndex<'a> {
 
 /// The order of a text line: its version, the unmarked line at an equal version, then its id.
 fn text_rank(e: &ProjectEvent) -> ((Millis, ProjectEventId), bool, ProjectEventId) {
-    (version(e), mark_of(e).is_none(), e.id)
+    (text_version(e), mark_of(e).is_none(), e.id)
 }
 
 impl<'a> LineIndex<'a> {
@@ -61,11 +60,11 @@ impl<'a> LineIndex<'a> {
         let Some(ExpertMark::On { rev, .. }) = mark_of(def) else {
             return def;
         };
-        let x = expert_of(def);
+        let x = expert_id(def);
         self.texts
             .get(&rev)
             .copied()
-            .filter(|e| expert_of(e) == x)
+            .filter(|e| expert_id(e) == x)
             .unwrap_or(def)
     }
 }
@@ -197,7 +196,7 @@ impl Core {
     ) -> Option<((Millis, ProjectEventId), ExpertEverywhere<'a>)> {
         let newest = ix.newest(x)?;
         let added = ix.added(x).unwrap_or(newest);
-        let expert = self.expert_text_view(ix, x, added, newest, version(newest).1, reveal)?;
+        let expert = self.expert_text_view(ix, x, added, newest, text_version(newest).1, reveal)?;
         let (copies, left) = self.placed(ix, x, newest, folds);
         let is_global = global.live_experts().any(|s| s.id() == x);
         let order = (added.at, added.id);
@@ -224,7 +223,7 @@ impl Core {
     ) -> CopyView<'a> {
         let listed = self.listed(key);
         let name = expert_def(newest).map_or("", |d| d.name.as_str());
-        let block = self.behind_in(fold, st.id(), key, version(newest), name);
+        let block = self.behind_in(fold, st.id(), key, text_version(newest), name);
         let (state, why) = match block {
             None => (CopyState::InStep, None),
             Some(_) if !listed => {
@@ -343,7 +342,7 @@ impl Core {
             .chain(&self.settings.local_experts)
             .chain(&self.settings.experts);
         for e in lines {
-            let Some(x) = expert_of(e) else {
+            let Some(x) = expert_id(e) else {
                 continue;
             };
             if matches!(e.op, ProjectOp::Expert { expert: None, .. }) {

@@ -119,7 +119,7 @@ After each repair and each expert save, `sync_experts` brings every live copy to
 - `remove`: `expert` and `project`. Absent `project` means everywhere this computer knows the expert.
 - Unknown fields are refused, and a project named twice is refused.
 
-Checks run before any write: rights, fields, the name in each project concerned, writability of each project added, removed or switched, a valid name of this computer for each git off, the last project, and a git choice for a project the expert is not in. A refusal lists every project concerned.
+Checks run before any write: rights, fields, the name in each project concerned, writability of each project added, removed or switched, a valid name of this computer for each git off, the last project, and a git choice for a project the expert is not in. A refusal lists every project concerned. A removal, a git off or an add with git off of an expert this computer does not see in git needs every repo of a listed project readable, with or without an edit, because a closed repo may hold a newer `on` line; else `not-writable` names that repo's reason (R5.1).
 
 Writes, in order:
 
@@ -140,7 +140,7 @@ A repeat while the edit is still missing is refused with `idempotency-conflict`,
 - A newer place line in the repos of the project puts the expert back in git, after the save's own line.
 - The save removes a local copy of the project, every repo of the project can be read, and the newest place line in the repos still puts the expert in git.
 
-When the edit is missing and the save has a removal or git off, every git repo of that project must be open and writable before anything is written. Else the refusal is `not-writable` (exit 18) and nothing is written.
+When the edit is missing and the save has a removal or git off of an expert in git, every git repo of that project must be open and writable before anything is written. Else the refusal is `not-writable` (exit 18) and nothing is written.
 
 A repeat never undoes a newer place choice of somebody else. A project where somebody chose a place after the first try is kept as it is.
 

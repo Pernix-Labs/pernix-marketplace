@@ -7,7 +7,7 @@ import type {
   ProjectCommand,
   ProjectWriteResult,
 } from "../api";
-import { call } from "../client/http";
+import { call, type Fail } from "../client/http";
 import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
 import { onResync, useLive } from "../live";
@@ -15,7 +15,7 @@ import { loader } from "../pages/lazy";
 import { send } from "../project/api";
 import { refusal } from "../project/text";
 import { useProject } from "../project/useProject";
-import { agentLabel, pernixProjects, type Seg } from "../text/labels";
+import { agentLabel, pernixProjects, type Seg, segsText } from "../text/labels";
 import { AgentTag } from "../ui/Assignee";
 import { Button } from "../ui/Button";
 import { Overlay } from "../ui/Overlay";
@@ -100,6 +100,21 @@ export function resultToast(r: ProjectWriteResult): void {
   toast(r.partial ? "info" : "success", r.summary);
 }
 
+// The command line's words for a refused expert save (D6); null keeps the text of `refusal`.
+export function refusedText(f: Fail): Seg[] | null {
+  if (f.type !== "api") return null;
+  const d = f.error.detail;
+  if ("expert-save" in d) {
+    const lines = d["expert-save"].projects.flatMap((p) =>
+      p.reason ? [`${p.project} can't be changed now: ${p.reason.text}. Nothing was saved.`] : [],
+    );
+    return lines.length ? [lines.join(" ")] : null;
+  }
+  if ("unavailable" in d && !d.unavailable.reason.includes("first fetch pending"))
+    return [...refusal(f).text, " ", d.unavailable.reason];
+  return null;
+}
+
 const writeTo = (project: string | null, cmd: ProjectCommand, key: string) =>
   project === null
     ? call<ProjectWriteResult>("POST", "/api/experts/commands", { json: cmd, key, mutate: true })
@@ -141,7 +156,8 @@ function CopyWindow({
     const r = await send(to, cmd, newKey());
     if (r.ok) return onCopied(r.value);
     setBusy(false);
-    setErr(refused(r.fail).text);
+    const why = refusedText(r.fail);
+    setErr(why ? segsText(why) : refused(r.fail).text);
   };
   return (
     <Overlay
@@ -274,7 +290,7 @@ export function Experts({ mobile }: { mobile: boolean }) {
       reread();
       return;
     }
-    setErr(refusal(r.fail).text);
+    setErr(refusedText(r.fail) ?? refusal(r.fail).text);
   };
   const retry = () => {
     reread();
