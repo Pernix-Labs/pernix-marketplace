@@ -173,7 +173,7 @@ pub(crate) fn rows_of<'a>(v: &'a Value, err: &mut dyn Write) -> Result<Vec<Exper
 /// The name a lookup row goes by.
 fn row_name<'a>(r: &'a ExpertLookup<'_>) -> &'a str {
     match r {
-        ExpertLookup::Project(e) | ExpertLookup::Global(e) => e.name,
+        ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e) => e.name,
         ExpertLookup::Elsewhere(x) => &x.name,
     }
 }
@@ -218,7 +218,7 @@ fn named_with<'a, 'b>(
         .filter(|r| pernix_model::same_name(row_name(r), name))
         .collect();
     match hits.as_slice() {
-        [ExpertLookup::Project(e) | ExpertLookup::Global(e)] => Ok(e),
+        [ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e)] => Ok(e),
         [ExpertLookup::Elsewhere(x)] => {
             let _ = match project {
                 Some(p) => {
@@ -301,7 +301,7 @@ fn show(
             let views: Vec<&ExpertView<'_>> = hits
                 .iter()
                 .filter_map(|r| match r {
-                    ExpertLookup::Project(e) => Some(e),
+                    ExpertLookup::Project { expert: e, .. } => Some(e),
                     _ => None,
                 })
                 .collect();
@@ -320,7 +320,7 @@ fn show(
             "",
             out,
         ),
-        ExpertLookup::Project(e) => {
+        ExpertLookup::Project { expert: e, .. } => {
             // The project's expert hides a global one of the same name: say so first (R3.6).
             let mut prefix = String::new();
             if global_named(d, &n.name, err)? {
@@ -485,7 +485,7 @@ fn list(
 /// or empty), and the mark of an agent that can't run.
 pub(crate) fn row_line(r: &ExpertLookup<'_>, sug: &str, states: &States) -> String {
     match r {
-        ExpertLookup::Project(e) => format!(
+        ExpertLookup::Project { expert: e, .. } => format!(
             "{}{sug}{}: {}",
             e.name,
             mark(&availability_of(e, states)),
@@ -504,7 +504,7 @@ pub(crate) fn row_line(r: &ExpertLookup<'_>, sug: &str, states: &States) -> Stri
 /// One lookup row as `--json` shows it. An expert elsewhere is its lookup record, `scope` included.
 pub(crate) fn row_json(r: &ExpertLookup<'_>, states: &States) -> Value {
     match r {
-        ExpertLookup::Project(e) => listed_json(e, states, "project"),
+        ExpertLookup::Project { expert: e, .. } => listed_json(e, states, "project"),
         ExpertLookup::Global(e) => listed_json(e, states, "global"),
         // shortcut: wire views have no fallible serialize path.
         ExpertLookup::Elsewhere(_) => serde_json::to_value(r).unwrap_or_default(),
@@ -914,7 +914,7 @@ fn expert_to_change<'a, 'b>(
     let hits: Vec<&ExpertView<'b>> = rows
         .iter()
         .filter_map(|r| match (r, scope) {
-            (ExpertLookup::Project(e), Scope::Project(_))
+            (ExpertLookup::Project { expert: e, .. }, Scope::Project(_))
             | (ExpertLookup::Global(e), Scope::Global) => Some(e),
             _ => None,
         })
@@ -1352,8 +1352,14 @@ mod tests {
     #[test]
     fn clash_refuses_with_the_rule_exit() {
         let list = [
-            ExpertLookup::Project(view(1, "PostgreSQL DBA")),
-            ExpertLookup::Project(view(2, "postgresql dba")),
+            ExpertLookup::Project {
+                expert: view(1, "PostgreSQL DBA"),
+                copies: Vec::new(),
+            },
+            ExpertLookup::Project {
+                expert: view(2, "postgresql dba"),
+                copies: Vec::new(),
+            },
         ];
         let mut err = Vec::new();
         assert_eq!(

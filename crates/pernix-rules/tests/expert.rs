@@ -219,6 +219,18 @@ fn rows() -> Vec<Row> {
             "mac-here",
             "missing",
         ),
+        (
+            "two computers switched git off: elsewhere on the newer one",
+            vec![
+                add(1, 10, pk(), NAME),
+                off(2, 20, 1, "mac-b"),
+                off(3, 30, 1, "mac-c"),
+            ],
+            vec![],
+            vec![],
+            "mac-here",
+            "elsewhere:mac-c",
+        ),
     ]
 }
 

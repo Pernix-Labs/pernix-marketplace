@@ -3778,3 +3778,96 @@ fn same_key_refuses_other_content_and_undoes_nothing() {
         assert_eq!(hits(&core, 2, "persona v2"), usize::from(!unsure), "{what}");
     }
 }
+
+// ---- one read of all experts (expert-projects D9, task 12) ----
+
+/// R4.6, R3.10, R14.1, R14.2, R7.5: `experts_all` lists an expert once with each live copy (git,
+/// state, author of the text), the project it left with `text_in_repo`, and the offers with their
+/// reasons. Facts are the fixed five and the git-off record.
+#[test]
+fn experts_all_copies_left_and_offers() {
+    let env = Env::new();
+    let names = ["alpha", "beta", "gamma"];
+    let mains = names.map(|n| env.s.repo(n));
+    let repos: Vec<(&str, &Path)> = names.into_iter().zip(mains.iter().map(|m| &**m)).collect();
+    let mut core = env.core(&repos, "data", "alice");
+    let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
+    let mut list: Vec<(&str, &[&str])> =
+        names.into_iter().zip(own.iter().map(|o| &o[..])).collect();
+    list.push(("nowhere", &[]));
+    core.observe_projects(&snap(&list));
+    let read = |core: &mut Core| -> Value {
+        let mut out = Vec::new();
+        core.experts_all(false, &mut out);
+        serde_json::from_slice(&out).unwrap()
+    };
+
+    let first = vec![put("alpha", true), put("beta", false)];
+    let made = save(
+        &mut core,
+        "s1",
+        &change(None, Some("DBA"), Some("persona v1"), first),
+    )
+    .unwrap();
+    let x = made.expert;
+    let all = read(&mut core);
+    let e = &all["experts"];
+    assert_eq!(e.as_array().unwrap().len(), 1, "{all}");
+    assert_eq!(rev(&e[0]["id"]), x);
+    assert_eq!(e[0]["name"], "DBA");
+    assert_eq!(e[0]["instructionsHidden"], true);
+    assert_eq!(e[0]["global"], false);
+    let copies = |v: &Value| -> Vec<(String, bool, String)> {
+        let row = |c: &Value| {
+            let project = c["project"].as_str().unwrap().to_owned();
+            let git = c["git"].as_bool().unwrap();
+            (project, git, c["state"].as_str().unwrap().to_owned())
+        };
+        v.as_array().unwrap().iter().map(row).collect()
+    };
+    let in_step = |a: &str, git: bool| (a.to_owned(), git, "in-step".to_owned());
+    assert_eq!(
+        copies(&e[0]["copies"]),
+        [in_step("alpha", true), in_step("beta", false)]
+    );
+    assert_eq!(e[0]["copies"][1]["by"], serde_json::json!("human"));
+
+    env.tick();
+    let gone = change(Some(x), None, None, vec![leave("alpha")]);
+    let left = save(&mut core, "s2", &gone).unwrap();
+    assert_eq!(results(&left)[0].0, "alpha");
+    let all = read(&mut core);
+    let e = &all["experts"][0];
+    assert_eq!(copies(&e["copies"]), [in_step("beta", false)]);
+    assert_eq!(
+        e["left"],
+        serde_json::json!([{"project": "alpha", "place": "removed", "textInRepo": true}]),
+        "{all}"
+    );
+
+    let offers: Vec<(&str, Option<&str>)> = all["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["project"].as_str().unwrap(), p["reason"]["code"].as_str()))
+        .collect();
+    assert_eq!(
+        offers,
+        [
+            ("alpha", None),
+            ("beta", None),
+            ("gamma", None),
+            ("nowhere", Some("no-repo")),
+        ]
+    );
+    assert_eq!(all["unreadable"], serde_json::json!([]));
+    assert_eq!(all["defaultGit"], false);
+    assert_eq!(
+        all["facts"]["itemRecords"],
+        serde_json::json!(["name", "agent", "computer", "questions", "answers"])
+    );
+    assert_eq!(
+        all["facts"]["gitOffRecords"],
+        serde_json::json!(["computer"])
+    );
+}

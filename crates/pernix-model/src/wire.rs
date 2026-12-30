@@ -3204,8 +3204,15 @@ pub struct ExpertView<'a> {
 #[serde(tag = "scope", rename_all = "kebab-case")]
 #[serde(bound(deserialize = "'de: 'a"))]
 pub enum ExpertLookup<'a> {
-    /// The project's own expert.
-    Project(ExpertView<'a>),
+    /// The project's own expert, with its copies in every project (expert-projects D9). The
+    /// fields of `expert` stay flat beside `copies`.
+    Project {
+        #[serde(flatten)]
+        #[cfg_attr(feature = "ts", ts(flatten))]
+        expert: ExpertView<'a>,
+        #[serde(default)]
+        copies: Vec<CopyView<'a>>,
+    },
     /// This computer's expert for all projects.
     Global(ExpertView<'a>),
     /// Known only from this item's record. Exists on `machine`.
@@ -3227,6 +3234,126 @@ pub struct ExpertElsewhere<'a> {
     #[cfg_attr(feature = "ts", ts(optional))]
     pub last_asked: Option<Millis>,
     pub global: bool,
+}
+
+/// `GET /api/experts/all` (expert-projects D9, R12.12, R14.1, R14.2): every expert this computer
+/// knows once, the projects that can be offered, and the projects whose experts can't be read.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ExpertsAll<'a> {
+    pub experts: Vec<ExpertEverywhere<'a>>,
+    pub projects: Vec<ProjectOffer>,
+    pub unreadable: Vec<UnreadableProject>,
+    pub default_git: bool,
+    pub facts: ExpertFacts,
+}
+
+/// One expert with its newest text and every project it has here. `left` names the projects
+/// where it is not live (only for an expert that is listed).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct ExpertEverywhere<'a> {
+    #[serde(flatten)]
+    #[cfg_attr(feature = "ts", ts(flatten))]
+    pub expert: ExpertView<'a>,
+    pub global: bool,
+    pub copies: Vec<CopyView<'a>>,
+    pub left: Vec<LeftView>,
+}
+
+/// One live copy of an expert: its project, its git choice, its state and the text's author and
+/// time (expert-projects D9, R7.5). `here` is false for a project Orca does not list.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(bound(deserialize = "'de: 'a"))]
+pub struct CopyView<'a> {
+    pub project: ProjectKey,
+    pub here: bool,
+    pub git: bool,
+    pub state: CopyState,
+    pub reason: Option<ReasonView>,
+    pub by: ActorView<'a>,
+    pub at: Millis,
+    pub text_in_repo: bool,
+}
+
+/// State of a copy: `in-step` has the newest text; `later` and `name-taken` wait with a reason.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CopyState {
+    InStep,
+    NameTaken,
+    Later,
+}
+
+/// A project where a listed expert is not live: git switched off (`computer` names where its
+/// copy is) or removed. `text_in_repo`: a repo here holds its text (expert-projects R3.10).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftView {
+    pub project: ProjectKey,
+    #[cfg_attr(feature = "ts", ts(type = "\"off\" | \"removed\""))]
+    pub place: LeftPlace,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub computer: Option<Box<str>>,
+    pub text_in_repo: bool,
+}
+
+/// Where an expert is not live in a project (see [`LeftView`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LeftPlace {
+    Off,
+    Removed,
+}
+
+/// A project the form can offer. `reason` is set when no repo can take a write (R12.13).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectOffer {
+    pub project: ProjectKey,
+    pub reason: Option<ReasonView>,
+}
+
+/// A project whose experts this computer can't read, with the reason of one of its repos.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadableProject {
+    pub project: ProjectKey,
+    pub reason: ReasonView,
+}
+
+/// Facts the form and the list show (expert-projects R14.5, R14.6): what an item record stores
+/// for a local expert, and this computer's Pernix name.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpertFacts {
+    pub item_records: [ItemRecord; 5],
+    pub git_off_records: [ItemRecord; 1],
+    pub computer: Option<Box<str>>,
+}
+
+/// One datum an item record stores for an expert (expert-projects R2.6).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ItemRecord {
+    Name,
+    Agent,
+    Computer,
+    Questions,
+    Answers,
 }
 
 /// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.

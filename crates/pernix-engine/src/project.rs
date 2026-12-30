@@ -1171,17 +1171,20 @@ impl Core {
                 &settings::global_key(),
             ),
         };
+        // Project rows carry their copies in every project: each fold once (expert-projects D9).
+        let folds = if key.is_some() {
+            self.folds()
+        } else {
+            Vec::new()
+        };
         let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, &rows, here)
             .into_iter()
             .filter_map(|f| {
                 Some(match f {
-                    Found::Project(x) => ExpertLookup::Project(expert_view_of(
-                        x.id(),
-                        x.added,
-                        x.def_ev,
-                        x.rev(),
-                        reveal,
-                    )?),
+                    Found::Project(x) => ExpertLookup::Project {
+                        expert: expert_view_of(x.id(), x.added, x.def_ev, x.rev(), reveal)?,
+                        copies: self.expert_copies(x.id(), &folds),
+                    },
                     Found::Global(x) => ExpertLookup::Global(expert_view_of(
                         x.id(),
                         x.added,

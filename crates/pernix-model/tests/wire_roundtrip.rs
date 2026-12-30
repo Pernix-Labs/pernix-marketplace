@@ -3531,3 +3531,58 @@ fn expert_save_wire() {
         assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
     }
 }
+
+/// expert-projects D9, R14.1: a project row of `GET /api/experts` keeps its fields flat beside
+/// `copies`. A row without `copies` still reads, with none.
+#[test]
+fn expert_lookup_project_row_carries_copies() {
+    let rev = ProjectEventId::from_raw([1, 2, 3, 4, 5]);
+    let expert = ExpertView {
+        id: rev,
+        rev,
+        name: "PostgreSQL DBA",
+        description: Cow::Borrowed("Indexes"),
+        instructions: None,
+        instructions_hidden: true,
+        agent: "claude",
+        model: None,
+        effort: None,
+        by: ActorView::Human,
+        at: Millis(6),
+        reason: None,
+        added: ExpertAdded {
+            by: ActorView::Human,
+            at: Millis(5),
+            reason: None,
+        },
+    };
+    let copy = CopyView {
+        project: parse_project_key("alpha").unwrap(),
+        here: true,
+        git: false,
+        state: CopyState::Later,
+        reason: Some(ReasonView {
+            code: ExpertReason::RepoClosed,
+            repo: Some("ra".into()),
+            text: "repo ra: is not open".into(),
+        }),
+        by: ActorView::Human,
+        at: Millis(7),
+        text_in_repo: false,
+    };
+    let with = ExpertLookup::Project {
+        expert: expert.clone(),
+        copies: vec![copy],
+    };
+    roundtrip!(ExpertLookup, with);
+    let row = ExpertLookup::Project {
+        expert,
+        copies: Vec::new(),
+    };
+    let mut v = serde_json::to_value(&row).unwrap();
+    assert_eq!(v["scope"], "project");
+    assert_eq!(v["name"], "PostgreSQL DBA");
+    assert_eq!(v["copies"], serde_json::json!([]));
+    v.as_object_mut().unwrap().remove("copies");
+    assert_eq!(ExpertLookup::deserialize(&v).unwrap(), row);
+}
