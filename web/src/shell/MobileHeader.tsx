@@ -6,7 +6,6 @@ import { Connection, type ConnectionState } from "../ui/Connection";
 import { Copyable } from "../ui/Copyable";
 import { IconButton } from "../ui/IconButton";
 import { AvatarMenu } from "./AvatarMenu";
-import { HeaderSlot } from "./HeaderSlot";
 import { useKeys } from "./keys";
 import { Brand } from "./TopBar";
 
@@ -66,7 +65,6 @@ export function MobileHeader(props: MobileHeaderProps) {
           <Copyable text={props.id}>
             <span class="px-mhead__id">{props.id}</span>
           </Copyable>
-          <HeaderSlot />
         </div>
       );
     case "form":

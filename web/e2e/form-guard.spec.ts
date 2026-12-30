@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { CommandKind, ItemView } from "../src/api";
 import { itemFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { expect, test } from "./test";
 
 const T0 = 1_795_000_000_000;
@@ -25,7 +26,7 @@ async function open(page: Page, fake: Fake) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(ITEM);
   await expect.poll(() => fake.streams()).toBe(1);
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await choose(page, "Edit");
   await expect(page).toHaveURL(EDIT);
   await expect(title(page)).toHaveValue("Edit me");
 }

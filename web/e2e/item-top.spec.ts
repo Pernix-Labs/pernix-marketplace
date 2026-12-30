@@ -1,6 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
+import type { ItemView } from "../src/api";
 import { event, flag, itemFor, post, spec, thread, WAIT_SETS } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, more } from "./menu";
 import { expect, test } from "./test";
 
 const ID = spec.id;
@@ -19,6 +21,42 @@ const long = {
     }),
   ),
 };
+
+const AGENT = { agent: { handle: "term_1", agent: "claude", model: "opus", foreman: false } };
+const full = {
+  ...long,
+  title:
+    "Export the monthly report as a spreadsheet, keep the chosen filters and columns, and tell people when their file is ready",
+  status: "in-progress",
+  threads: long.threads.map((t, i) =>
+    i
+      ? t
+      : {
+          ...t,
+          title: "Which columns?",
+          posts: [post({ author: AGENT, needsReply: true, at: 1 })],
+        },
+  ),
+  docs: long.docs?.map((d, i) =>
+    i === 1 ? { ...d, gate: "pending-review", submittedAt: 2 } : d,
+  ) as typeof long.docs,
+  autoApprove: [],
+  flags: [
+    { kind: "attention", reason: "dispatch-failed", raisedAt: 1 },
+    { kind: "waiting-human", reason: { "thread-turn": "th_0000000100" }, raisedAt: 1 },
+    { kind: "waiting-foreman", reason: "asked", raisedAt: 1 },
+    {
+      kind: "blocked",
+      reason: { dependency: { target: "it_4c1a90be27", until: "merge", abandoned: false } },
+      raisedAt: 1,
+    },
+    { kind: "paused", reason: "paused", raisedAt: 1 },
+  ],
+  standing: {
+    red: { kind: "attention", reason: { "agent-stopped": { woken: 1 } }, raisedAt: 1 },
+    wait: { what: "load test on the test server", at: 1, until: 2 },
+  },
+} as ItemView;
 
 const top = (page: Page) => page.locator(".px-item__top");
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Item" });
@@ -142,6 +180,105 @@ for (const [name, place, phone] of [
           await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
         ).toBeLessThanOrEqual(0);
       });
+
+    for (const [width, height, most] of (phone
+      ? place === "page"
+        ? [[390, 844, 396]]
+        : []
+      : place === "page"
+        ? [
+            [1280, 600, 274],
+            [640, 400, 174],
+          ]
+        : [
+            [1280, 600, 270],
+            [640, 400, 180],
+          ]) as [number, number, number][])
+      test(`the content keeps half the height at ${width} x ${height}`, async ({ fake, page }) => {
+        await page.setViewportSize({ width, height });
+        await open(page, fake);
+        fake.setItem(full);
+        fake.emit(event(ID));
+        await expect(top(page).getByText("Agent stopped")).toBeAttached();
+        const from = page.locator(place === "page" ? ".px-header" : ".px-dialog");
+        const room = async () =>
+          (await end(tabs(page))) - (place === "page" ? await end(from) : await y(from));
+        expect(await room()).toBeLessThanOrEqual(most);
+        await scroll(page, 900);
+        expect(await room()).toBeLessThanOrEqual(most);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+        ).toBeLessThanOrEqual(0);
+        const last = top(page).locator(".px-ihead__meta .px-info").last();
+        await last.focus();
+        await expect
+          .poll(() =>
+            last.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }),
+          )
+          .toBe(true);
+      });
+
+    test("one main button, the number opens the list, oldest first; both popups lie over the app bar", async ({
+      fake,
+      page,
+    }) => {
+      await open(page, fake);
+      fake.setItem(full);
+      fake.emit(event(ID));
+      const actions = page.locator(".px-ihead__actions");
+      const number = actions.getByRole("button", { name: "2 things wait for you" });
+      await expect(number).toBeVisible();
+      await expect(actions.locator(".px-btn--primary").first()).toHaveText("Open thread");
+      await number.click();
+      const list = page.getByRole("dialog", { name: "2 things wait for you" });
+      await expect(list.locator("strong")).toHaveText(["Open thread", "Review design"]);
+      await expect(list).toContainText("Which columns?");
+      await page.keyboard.press("Escape");
+      await expect(list).toHaveCount(0);
+      await expect(number).toBeFocused();
+      await more(page).click();
+      const menu = page.getByRole("menu", { name: "More", exact: true });
+      await expect(menu.getByRole("menuitem").first()).toHaveText("Request restart");
+      const seen = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          whole: r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+          hit: el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 10)),
+          layer: Number(getComputedStyle(el.parentElement as Element).zIndex),
+        };
+      });
+      expect(seen).toMatchObject({ whole: true, hit: true });
+      expect(seen.layer).toBeGreaterThan(20);
+      const url = page.url();
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await itemStays(page, url);
+      await expect(more(page)).toBeFocused();
+      await number.click();
+      await list.getByRole("button", { name: /^Review design/ }).click();
+      await expect(page).toHaveURL(/doc=design/);
+    });
+
+    test("a cut title opens by press and by Enter", async ({ fake, page }) => {
+      if (!phone) await page.setViewportSize({ width: 700, height: 600 });
+      await open(page, fake);
+      const h1 = page.locator('.px-item h1[tabindex="-1"]');
+      await expect(h1.getByRole("button")).toHaveCount(0);
+      fake.setItem({ ...full, title: `${full.title} and ${full.title}` });
+      fake.emit(event(ID));
+      const title = h1.getByRole("button");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      const cut = (await h1.boundingBox())?.height ?? 0;
+      await title.click();
+      await expect(title).toHaveAttribute("aria-expanded", "true");
+      expect((await h1.boundingBox())?.height).toBeGreaterThan(cut);
+      await page.keyboard.press("Enter");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      expect((await h1.boundingBox())?.height).toBe(cut);
+    });
 
     test("Page Down scrolls without a click", async ({ fake, page }) => {
       await open(page, fake);
@@ -269,10 +406,9 @@ for (const [name, place, phone] of [
         review: { ...long.review, rejections: 3, heldSince: flag.roundCap().raisedAt },
       });
       fake.emit(event(ID));
-      const override = top(page).getByRole("button", { name: "Override" });
-      await expect(override).toBeVisible();
+      await expect(top(page).getByText("Review limit reached")).toBeVisible();
       await scroll(page, 900);
-      await override.click();
+      await choose(page, "Override");
       const reason = page.getByRole("dialog").last().getByRole("textbox").first();
       await reason.fill("Because");
       expect(await scrimOnTop(page)).toBe(true);
@@ -282,7 +418,7 @@ for (const [name, place, phone] of [
       await page.keyboard.press("Escape");
       await expect(reason).toHaveCount(0);
       await itemStays(page, url);
-      await expect(override).toBeFocused();
+      await expect(more(page)).toBeFocused();
       expect(await at(page)).toBe(900);
     });
 
@@ -294,10 +430,7 @@ for (const [name, place, phone] of [
       fake.setItem({ ...long, status, moves });
       fake.emit(event(ID));
       await expect(top(page).getByText("In Progress", { exact: true })).toBeVisible();
-      const button = phone
-        ? page.getByRole("button", { name: "More", exact: true }).last()
-        : top(page).getByRole("button", { name: "Move to…" });
-      await button.click();
+      await choose(page, "Move to…");
       const menu = page.getByRole("menu", { name: "Move to" });
       await expect(menu.getByRole("menuitemradio").first()).toBeVisible();
       if (phone) expect(await scrimOnTop(page)).toBe(true);
@@ -316,7 +449,7 @@ for (const [name, place, phone] of [
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
       await itemStays(page, url);
-      await expect(button).toBeFocused();
+      await expect(more(page)).toBeFocused();
     });
 
     if (place === "page")

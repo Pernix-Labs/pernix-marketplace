@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
 import { itemFor, movesFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { expect, test } from "./test";
 
 const ID = "it_0000000001";
@@ -72,7 +73,7 @@ test("plain Edit opens the form with the heading focused and no field focused", 
 }) => {
   fake.setItem(draft());
   await ready(page, fake, ITEM);
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await choose(page, "Edit");
   await expect(page).toHaveURL(`${fake.url}${EDIT}`);
   await expect(page.getByRole("heading", { level: 1, name: `Edit ${ID}` })).toBeFocused();
   expect(await page.evaluate(() => scrollY)).toBe(0);

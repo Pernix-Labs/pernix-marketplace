@@ -36,6 +36,7 @@ import {
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { nestedControls } from "./nested";
 import { expect, test } from "./test";
 
@@ -181,7 +182,9 @@ for (const [v, button, title] of DIALOGS)
     fake.setItem(v);
     if (v === ASSIGN.gone) await page.clock.setFixedTime(SYS_NOW);
     await open({ page, fake, isMobile }, at(v), v.title);
-    await page.locator("main").getByRole("button", { name: button, exact: true }).first().click();
+    if (/^(Approve merge|Show changes)$/.test(button))
+      await page.locator("main").getByRole("button", { name: button, exact: true }).first().click();
+    else await choose(page, button);
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
     await firstFocus(page, title);
     await clean(page, title);
@@ -218,7 +221,7 @@ for (const [scenario, to, title] of MOVES)
       }),
     }));
     await open({ page, fake, isMobile }, `/items/${e.id}`, e.title);
-    await page.getByRole("button", { name: isMobile ? "More" : "Move to" }).click();
+    await choose(page, "Move to…");
     const row = page.getByRole("menuitemradio", { name: new RegExp(`^${to}`) });
     await expect(row).toBeVisible();
     await clean(page, "Move to");

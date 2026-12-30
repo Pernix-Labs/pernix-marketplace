@@ -71,18 +71,13 @@ html:has(.px-item__top) {
 .px-ihead {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-}
-.px-ihead__row,
-.px-ihead__title {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-.px-ihead__title {
-  flex: 1;
   gap: var(--space-2);
+}
+.px-ihead__line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
 }
 .px-ihead__meta {
   display: flex;
@@ -95,10 +90,34 @@ html:has(.px-item__top) {
   font: var(--type-mono-12);
 }
 .px-ihead__h1 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   color: var(--ink);
   font: var(--type-heading-16);
   overflow-wrap: anywhere;
+}
+.px-ihead__text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.px-ihead__text--whole {
+  -webkit-line-clamp: none;
+}
+.px-ihead__cut {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  user-select: text;
 }
 .px-ihead__state {
   display: inline-flex;
@@ -136,8 +155,66 @@ html:has(.px-item__top) {
 }
 .px-ihead__actions {
   display: flex;
-  flex-direction: column;
+  flex: none;
+  align-items: center;
   gap: var(--space-2);
+}
+.px-split {
+  display: inline-flex;
+  gap: 1px;
+}
+.px-split > .px-btn:not(:last-child) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.px-split > .px-btn:not(:first-child) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.px-ihead__caret .px-icon {
+  width: 14px;
+  height: 14px;
+}
+.px-over {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+}
+.px-item > .px-over > :is(.px-menu, .px-popover) {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  width: 264px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--elevation-2);
+  pointer-events: auto;
+}
+.px-over .px-menu__helper {
+  color: var(--ink-2);
+}
+.px-ihead__wait {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-0-5);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.px-ihead__wait strong {
+  color: var(--ink);
+  font: var(--type-label-13-strong);
+}
+button.px-ihead__wait:hover,
+button.px-ihead__wait:focus-visible {
+  background: var(--fill-hover);
 }
 
 .px-item__notice > .px-banner .px-banner__action {
@@ -375,16 +452,11 @@ html:has(.px-item__top) {
 }
 
 @media (min-width: 640px) {
-  .px-ihead__row {
-    flex-direction: row;
-    align-items: flex-end;
-    gap: var(--space-6);
+  .px-ihead__line {
+    gap: var(--space-4);
   }
   .px-ihead__h1 {
     font: var(--type-title-20);
-  }
-  .px-ihead__actions {
-    flex-direction: row;
   }
   .px-item__cols {
     display: flex;
@@ -410,6 +482,63 @@ html:has(.px-item__top) {
   }
   .px-dep__gate {
     flex: none;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .px-ihead__line--wide {
+    flex-wrap: wrap;
+  }
+  .px-ihead__line--wide > .px-ihead__h1,
+  .px-ihead__line--wide > .px-ihead__actions {
+    flex: 1 1 100%;
+  }
+  .px-ihead__actions > .px-btn,
+  .px-split,
+  .px-split > .px-btn:first-child:not(:last-child) {
+    flex: 1;
+  }
+  .px-over .px-menu__item,
+  .px-ihead__wait {
+    min-height: 44px;
+  }
+}
+@media (max-height: 640px) {
+  .px-ihead__h1 {
+    font: var(--type-heading-16);
+  }
+  .px-ihead__text:not(.px-ihead__text--whole) {
+    -webkit-line-clamp: 1;
+  }
+}
+@media (min-width: 640px) and (max-height: 480px) {
+  .px-item__top {
+    gap: var(--space-3);
+  }
+  .px-ihead__meta {
+    flex-wrap: nowrap;
+    overflow: auto hidden;
+    /* Room for the touch area and the focus ring, which the scroll box cuts. */
+    margin-block: -10px;
+    padding-block: 10px;
+    scroll-padding-inline: 40px;
+    scrollbar-width: none;
+  }
+  .px-ihead__meta > * {
+    flex: none;
+  }
+  /* A gradient over the row, no mask: a mask cuts off the tooltip with the link. */
+  .px-ihead__meta::after {
+    content: "";
+    position: sticky;
+    right: 0;
+    z-index: 62;
+    flex: none;
+    align-self: stretch;
+    width: 40px;
+    margin-left: calc(-1 * var(--space-2));
+    background: linear-gradient(to right, transparent, var(--top-bg));
+    pointer-events: none;
   }
 }
 

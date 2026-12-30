@@ -29,6 +29,7 @@ import {
   UNREAD,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, entry, expectEntry, more } from "./menu";
 import { agentPicker } from "./picker";
 import { collectErrors, expect, test } from "./test";
 
@@ -372,8 +373,9 @@ test.describe("tampered item dialogs", () => {
     page,
   }) => {
     await open(page, fake);
-    const restore = page.getByRole("button", { name: "Restore sealed version" });
-    await tabTo(page, restore);
+    await tabTo(page, more(page));
+    await page.keyboard.press("Enter");
+    await expect(entry(page, "Restore sealed version")).toBeFocused();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Restore sealed version?" });
     await expect(dialog).toBeVisible();
@@ -385,7 +387,7 @@ test.describe("tampered item dialogs", () => {
     }
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(restore).toBeFocused();
+    await expect(more(page)).toBeFocused();
     expect(fake.requests.filter((r) => r.startsWith("POST ") && r.includes("/seal/"))).toEqual([]);
   });
 });
@@ -793,10 +795,10 @@ test.describe("docs, reports and annotation", () => {
       name: "Override",
       v: capped(),
       path: `/items/${capped().id}`,
-      trigger: (page: Page) => headerButton(page, "Override"),
+      trigger: more,
       confirm: "Override",
       focus: (page: Page) => dialog(page).getByRole("textbox", { name: "Reason" }),
-      done: (page: Page) => expect(headerButton(page, "Override")).toHaveCount(0),
+      done: (page: Page) => expectEntry(page, "Override", false),
     },
   ];
 
@@ -808,14 +810,21 @@ test.describe("docs, reports and annotation", () => {
       if (d.v) fake.setItem(d.v);
       await open(page, fake, d.path);
       const trigger = d.trigger(page);
+      const press = async () => {
+        await page.keyboard.press("Enter");
+        if (d.name !== "Override") return;
+        await page.keyboard.press("End");
+        await expect(entry(page, "Override")).toBeFocused();
+        await page.keyboard.press("Enter");
+      };
       await trigger.focus();
-      await page.keyboard.press("Enter");
+      await press();
       await expect(d.focus(page)).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(dialog(page)).toHaveCount(0);
       await expect(trigger).toBeFocused();
 
-      await page.keyboard.press("Enter");
+      await press();
       await expect(d.focus(page)).toBeFocused();
       if (d.name === "Override") await page.keyboard.type("One more round");
       const release = fake.hold(`/api/items/${d.v?.id ?? SPEC}/commands`);
@@ -1161,10 +1170,10 @@ test.describe("W4 pages: Needs you, Project, System, Assignments", () => {
 
     fake.setItem(ASSIGN.gone);
     await item(page, ASSIGN.gone.id, isMobile);
-    await action(page, "Drop assignment").click();
+    await choose(page, "Drop assignment");
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(action(page, "Drop assignment")).toBeFocused();
+    await expect(more(page)).toBeFocused();
 
     await VIEWS[3].go(page, fake, isMobile);
     const agent = agentPicker(startCard(page), "Agent");

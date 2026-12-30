@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { BoardEntry } from "../src/api";
 import { boardOf, itemOf, type MoveScenario, movesFor, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ expected: string[] }>({
@@ -89,7 +90,7 @@ test("item page More opens the Move to sheet with no extra item read", async ({ 
   await ready(page, fake, `/items/${e.id}`);
   await expect(page.locator("main h1")).toHaveText(e.title);
   const n = reads(fake, `GET /api/items/${e.id}`);
-  await page.getByRole("button", { name: "More" }).click();
+  await choose(page, "Move to…");
   const sheet = page.getByRole("dialog", { name: "Move to…" });
   await expectRows(sheet);
   await sheet.getByRole("menuitemradio", { name: /^Specifying/ }).click();

@@ -12,7 +12,7 @@ import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
 // web-nav F1: the item's project link opens the project by its Orca key, never the first by name.
-test("F1: the header project link of a pernix-e2e-sandbox item opens pernix-e2e-sandbox", async ({
+test("F1: the project link of a pernix-e2e-sandbox item opens pernix-e2e-sandbox", async ({
   fake,
   page,
 }) => {
@@ -21,13 +21,18 @@ test("F1: the header project link of a pernix-e2e-sandbox item opens pernix-e2e-
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/items/it_00000000f1");
   await expect(page.getByRole("heading", { level: 1, name: "Sandbox item" })).toBeVisible();
-  await page.locator(".px-ihead").getByRole("link", { name: "pernix-e2e-sandbox" }).click();
+  await projectLink(page).click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("pernix-e2e-sandbox");
   await expect(page.getByRole("heading", { name: "Claude-Forvox-PA" })).toHaveCount(0);
 });
 
 const SANDBOX = "pernix-e2e-sandbox";
+const projectLink = (page: Page) =>
+  page
+    .locator(".px-panel")
+    .filter({ has: page.getByRole("heading", { name: "Details", exact: true }) })
+    .getByRole("link", { name: SANDBOX });
 const FORVOX = "Claude-Forvox-PA";
 
 async function open(page: Page, fake: Fake, path: string) {
@@ -399,10 +404,8 @@ test("P157 desktop: no breadcrumb, one Back that opens the project board", async
   await openItem(page, fake);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
   const head = page.locator(".px-ihead");
-  await expect(head.getByRole("link", { name: SANDBOX })).toHaveAttribute(
-    "href",
-    "/projects/orca-1",
-  );
+  await expect(head.getByRole("link", { name: SANDBOX })).toHaveCount(0);
+  await expect(projectLink(page)).toHaveAttribute("href", "/projects/orca-1");
   await expect(head.getByText(ITEM)).toHaveCount(1);
   const back = page.getByRole("button", { name: "Back" });
   await expect(back).toHaveCount(1);
@@ -432,7 +435,7 @@ test("item -> item by a dependency link: the Back chevron opens the project boar
   await expect(page.locator(".px-card").first()).toBeVisible();
 });
 
-test("F10 mobile: the project is a link under the title; Back on a deep load goes to the project board", async ({
+test("F10 mobile: the project is a link in Details; Back on a deep load goes to the project board", async ({
   fake,
   page,
   isMobile,
@@ -440,7 +443,7 @@ test("F10 mobile: the project is a link under the title; Back on a deep load goe
   test.skip(!isMobile, "mobile item header (390x844)");
   await page.setViewportSize({ width: 390, height: 844 });
   await openItem(page, fake);
-  const link = page.locator(".px-ihead").getByRole("link", { name: SANDBOX });
+  const link = projectLink(page);
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", "/projects/orca-1");
   await page.getByRole("button", { name: "Back" }).click();

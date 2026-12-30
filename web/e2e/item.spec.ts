@@ -21,6 +21,7 @@ import {
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, entry, expectEntry, more, openMenu } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: string[] }>({
@@ -127,9 +128,8 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       moves: movesFor("draft"),
     }),
     async check(page) {
-      const narrow = (page.viewportSize()?.width ?? 0) < 640;
       await expect(page.getByRole("button", { name: "Move to Planned" })).toBeVisible();
-      await expect(page.getByRole("button", { name: narrow ? "More" : "Move to…" })).toBeVisible();
+      await expectEntry(page, "Move to…");
       await expect(page.getByRole("link", { name: "Choose agent" })).toHaveCount(0);
     },
   },
@@ -161,7 +161,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       moves: refusedPlanned(["description-set"]),
     }),
     async check(page) {
-      await expect(page.getByRole("link", { name: "Edit" })).toBeVisible();
+      await expectEntry(page, "Edit");
       await expect(page.getByRole("link", { name: "Choose agent" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
       await expect(
@@ -182,7 +182,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
         page.getByRole("button", { name: "Reason: The agent waits for your answer." }),
       ).toBeVisible();
       await expect(page.getByRole("link", { name: "Open assignments" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Override" })).toHaveCount(0);
+      await expectEntry(page, "Override", false);
     },
   },
   {
@@ -262,12 +262,9 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       await expect(
         page.getByText("This item is read-only. Start a follow-up item to continue."),
       ).toBeVisible();
-      await expect(page.getByRole("link", { name: "New follow-up" })).toHaveAttribute(
-        "href",
-        "/items/new?from=it_0000000001",
-      );
-      await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
+      const followUp = page.locator(".px-ihead").getByRole("link", { name: "New follow-up" });
+      await expect(followUp).toHaveAttribute("href", "/items/new?from=it_0000000001");
+      await expect(more(page)).toHaveCount(0);
     },
   },
   {
@@ -287,7 +284,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
         page.getByText("Closed by you. “Not needed” This item is read-only."),
       ).toBeVisible();
       await expect(page.getByRole("link", { name: "Open it_0000000002" })).toBeVisible();
-      await expect(page.getByRole("button", { name: /^Move to/ })).toHaveCount(0);
+      await expect(more(page)).toHaveCount(0);
     },
   },
   {
@@ -370,7 +367,7 @@ test("state: dark", async ({ fake, page }) => {
 test("Edit opens /items/<id>/edit", async ({ fake, page }) => {
   fake.setItem(view({ status: "planned", moves: movesFor("planned") }));
   await ready(page, fake, "/items/it_0000000001");
-  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await choose(page, "Edit");
   await expect(page).toHaveURL(`${fake.url}/items/it_0000000001/edit`);
   await expect(h1(page)).toHaveText("Edit it_0000000001");
 });
@@ -452,7 +449,6 @@ test("Loading while the item read is held", async ({ fake, page }) => {
 test("header move applies Applied.itemView at once; opening Move to sends no item read", async ({
   fake,
   page,
-  isMobile,
 }) => {
   const v = view({ moves: movesFor("in-progress") });
   fake.setItem(v);
@@ -464,7 +460,7 @@ test("header move applies Applied.itemView at once; opening Move to sends no ite
   await expect(h1(page)).toHaveText("State item");
   const get = "GET /api/items/it_0000000001";
   const n = reads(fake, get);
-  await page.getByRole("button", { name: isMobile ? "More" : "Move to…" }).click();
+  await choose(page, "Move to…");
   const list = page.getByRole("menu", { name: "Move to" });
   await list.getByRole("menuitemradio", { name: /^Code Review/ }).click();
   await expect(h1(page)).toHaveText("Applied title");
@@ -628,13 +624,12 @@ const depLink = (page: Page) => page.locator(".px-dep").getByRole("link", { name
 test("item -> item: a move on A answering after leaving for B leaves B alone", async ({
   fake,
   page,
-  isMobile,
 }) => {
   fake.setItem(withDep());
   await ready(page, fake, "/items/it_0000000001");
   await expect(h1(page)).toHaveText("State item");
   const release = fake.hold("/api/items/it_0000000001/commands");
-  await page.getByRole("button", { name: isMobile ? "More" : "Move to…" }).click();
+  await choose(page, "Move to…");
   await page
     .getByRole("menu", { name: "Move to" })
     .getByRole("menuitemradio", { name: /^Code Review/ })
@@ -663,7 +658,7 @@ test("item -> item: focus lands on the next item's h1, not body", async ({ fake,
   await expect(h1(page)).toBeFocused();
 });
 
-test("the header project link navigates in place, no page reload", async ({ fake, page }) => {
+test("the project link in Details navigates in place, no page reload", async ({ fake, page }) => {
   fake.setSystem(withProjects());
   fake.setItem(view({ project: "pernix-e2e-sandbox" }));
   await ready(page, fake, "/items/it_0000000001");
@@ -671,7 +666,7 @@ test("the header project link navigates in place, no page reload", async ({ fake
   await page.evaluate(() => {
     (window as unknown as { kept: boolean }).kept = true;
   });
-  await page.locator(".px-ihead").getByRole("link", { name: "pernix-e2e-sandbox" }).click();
+  await page.locator(".px-item").getByRole("link", { name: "pernix-e2e-sandbox" }).click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
 });
@@ -715,14 +710,10 @@ test("Move to Planned decides its dialog from the settled view, not the rendered
   expect(reads(fake, "POST /api/items/it_0000000001/commands")).toBe(0);
 });
 
-test("going offline closes the header Move to and sends nothing", async ({
-  fake,
-  page,
-  isMobile,
-}) => {
+test("going offline closes the header Move to and sends nothing", async ({ fake, page }) => {
   fake.setItem(view({ moves: movesFor("in-progress") }));
   await ready(page, fake, "/items/it_0000000001");
-  await page.getByRole("button", { name: isMobile ? "More" : "Move to…" }).click();
+  await choose(page, "Move to…");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu).toBeVisible();
   fake.down(true);
@@ -745,10 +736,18 @@ test("PR panel checks, Open PR, Open run", async ({ fake, page }) => {
       await expect(a).toHaveAttribute("target", "_blank");
     }
   }
-  const open = page.getByRole("link", { name: "Open PR" });
-  await expect(open).toBeVisible();
-  await expect(open).toHaveAttribute("href", PR_URL);
-  await expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  await page.evaluate(() => {
+    const w = window as unknown as { opened: unknown[] };
+    w.opened = [];
+    window.open = (...a) => {
+      w.opened.push(a);
+      return null;
+    };
+  });
+  await choose(page, "Open PR");
+  expect(await page.evaluate(() => (window as unknown as { opened: unknown[] }).opened)).toEqual([
+    [PR_URL, "_blank", "noopener"],
+  ]);
   const failed = page.getByRole("status").filter({ hasText: "CI failed on test" });
   await expect(failed).toContainText("The change broke the build.");
   await expect(failed.getByRole("link", { name: "Open run" })).toHaveAttribute("href", RUN_URL);
@@ -762,7 +761,7 @@ test("PR panel checks, Open PR, Open run", async ({ fake, page }) => {
   await expect(plain).toContainText("The change broke the build.");
   await expect(plain).not.toContainText("CI failed on");
   await expect(page.getByRole("link", { name: "Open run" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Open PR" })).toHaveCount(0);
+  await expectEntry(page, "Open PR", false);
 });
 
 const TID = "it_7a3e000001";
@@ -821,7 +820,7 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
   await changes.getByRole("button", { name: "Close" }).click();
   await expect(changes).toHaveCount(0);
 
-  await page.getByRole("button", { name: RESTORE }).click();
+  await choose(page, RESTORE);
   const dialog = page.getByRole("dialog", { name: "Restore sealed version?" });
   await expect(dialog).toContainText(`${TID} “Tampered fixture”`);
   await expect(dialog).toContainText(`4 file(s) with the sealed version: ${files}.`);
@@ -829,9 +828,9 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
   const confirm = dialog.getByRole("button", { name: RESTORE });
   const tampered = async () => {
     await expect(notice).toBeVisible();
-    await expect(
-      page.locator(".px-ihead__actions").getByRole("button", { name: RESTORE }),
-    ).toBeVisible();
+    // The dialog covers the menu; on this closed item only Restore gives it a "⋯".
+    await expect(more(page)).toBeVisible();
+    await expect(page.locator(".px-ihead")).toContainText("Tampered");
   };
 
   // Refusals keep the dialog open and the page tampered; each Confirm is exactly one POST.
@@ -874,7 +873,7 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
   release();
   await expect(dialog).toHaveCount(0);
   await expect(notice).toHaveCount(0);
-  await expect(page.getByRole("button", { name: RESTORE })).toHaveCount(0);
+  await expect(more(page)).toHaveCount(0);
   await expect(page.locator('.px-item > .px-sr-only[aria-live="polite"]')).toHaveText(
     "Sealed version restored.",
   );
@@ -890,10 +889,12 @@ test("tampered show changes and restore", async ({ fake, page, allowed }) => {
 test("tampered: offline disables Restore", async ({ fake, page }) => {
   fake.setItem(tamperedItem());
   await ready(page, fake, `/items/${TID}`);
-  const restore = page.getByRole("button", { name: RESTORE });
+  await openMenu(page);
+  const restore = entry(page, RESTORE);
   await expect(restore).toBeEnabled();
   fake.down(true);
-  await expect(restore).toBeDisabled();
+  await expect(restore).toHaveAttribute("aria-disabled", "true");
+  await expect(restore).toContainText("Reconnect to send.");
   expect(restores(fake)).toBe(0);
 });
 

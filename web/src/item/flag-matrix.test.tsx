@@ -22,7 +22,7 @@ vi.mock("../live", async (orig) => ({
   useLive: () => ({ writable: true, system: null, board: live.board }),
   useBoard: () => null,
 }));
-const { Header } = await import("./Header");
+const { doingsOf, Header } = await import("./Header");
 const { Notice } = await import("./Notice");
 const { Details } = await import("./Details");
 const { chipInfo, draftInfo, foremanSteps, topLabel } = await import("./chips");
@@ -284,6 +284,21 @@ const coord = (c: string, removed: boolean): DagCoordView => ({
   removed,
   escalatedAt: 5,
 });
+const docs = (...waiting: string[]) =>
+  ["requirements", "design", "test-cases", "tasks"].map((k) => ({
+    gate: waiting.includes(k) ? "pending-review" : "draft",
+    current: null,
+    submittedAt: null,
+    approval: null,
+    changesOn: null,
+  })) as ItemView["docs"];
+const asking = {
+  id: "th_0123456789",
+  title: "Which one?",
+  state: "open",
+  at: 0,
+  posts: [{ author: { agent: { handle: "term_1" } }, at: 1, needsReply: true, bodyHtml: "Which?" }],
+} as unknown as ItemView["threads"][number];
 const edges = (type: ItemType): ItemView["moves"] =>
   movesFor("planned").map((m) =>
     m.to === (type === "spec" ? "specifying" : "in-progress")
@@ -370,10 +385,18 @@ function viewOf(c: Cell, o: Partial<ItemView> = {}): ItemView {
           }
         : undefined,
     flags: [{ kind: c.kind, reason: reasonOf(c.name), raisedAt: 0 }],
+    // What waits is read from the item itself, not from its flag.
+    threads: c.name === "thread-turn" ? [asking] : [],
+    docs: c.name.startsWith("doc-approval ") ? docs(c.name.split(" ")[1]) : base.docs,
     ...o,
   };
 }
 
+/** The "⋯" menu, which the server render leaves closed. */
+const menuOf = (v: ItemView) => {
+  const { steps, item, rare } = doingsOf(v, v.writable, true, null).menu;
+  return [...steps, ...item, ...rare];
+};
 const plain = (s: string) =>
   s
     .replace(/<[^>]+>/g, "")
@@ -409,9 +432,11 @@ function page(view: ItemView, mobile = false) {
   const s = header + notice + renderToString(<Details view={view} system={null} />);
   const offered = [...s.matchAll(/<(button|a)\b([^>]*)>(.*?)<\/\1>/gs)]
     .filter((m) => !/\sdisabled(?=[\s=>]|$)/.test(m[2]))
-    .map((m) => plain(m[3]));
+    .map((m) => plain(m[3]))
+    .concat(menuOf(view).flatMap((d) => (d.disabled ? [] : [d.label])));
   return {
     text: plain(s),
+    primary: s.match(/px-btn--primary(?![^"]*px-ihead__caret)/g)?.length ?? 0,
     notice: plain(notice),
     header,
     chips: chipsIn(header),
@@ -429,6 +454,7 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     const got = page(viewOf(c));
     for (const part of want.text?.split("|") ?? []) expect(count(got.text, part)).toBe(1);
     expect(got.header, "a sentence in the header").not.toMatch(/<p[ >]/);
+    expect(got.primary, "primary buttons, notice included").toBeLessThanOrEqual(1);
     const always: Act[] = ACCEPTS.Start(c)
       ? ["Start"]
       : c.status === "draft"
@@ -500,20 +526,10 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       cond: "",
     };
     const system = { sync: { ownLogins: ["octo"] } } as Parameters<typeof Header>[0]["system"];
-    const off = (login: string) =>
-      /disabled[^>]*>Restore sealed version/.test(
-        renderToString(
-          <Header
-            view={viewOf(c, { login, writable: false })}
-            mobile={false}
-            canMove={false}
-            system={system}
-            now={0}
-            set={() => {}}
-            fresh={async () => null}
-          />,
-        ),
-      );
+    const off = (login: string) => {
+      const v = viewOf(c, { login, writable: false });
+      return !!doingsOf(v, false, true, system).menu.rare.find((d) => d.id === "restore")?.disabled;
+    };
     expect([off("octo"), off("other")]).toEqual([false, true]);
   });
 
@@ -585,7 +601,7 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     }
   });
 
-  test("Start waits on a dependency behind an older item limit: the tooltip is the daemon's refusal", () => {
+  test("Start waits on a dependency behind an older item limit: the reason in the menu is the daemon's refusal", () => {
     const c: Cell = {
       name: "dependency start",
       kind: "blocked",
@@ -594,24 +610,14 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       cond: "",
     };
     const flags: Flag[] = [{ kind: "blocked", reason: "capacity", raisedAt: 0 }];
-    const start = (v: ItemView) =>
-      renderToString(
-        <Header
-          view={v}
-          mobile={false}
-          canMove
-          system={null}
-          now={0}
-          set={() => {}}
-          fresh={async () => null}
-        />,
-      ).match(/<button[^>]*>Start</)?.[0];
-    expect(start(viewOf(c, { flags }))).toMatch(
-      new RegExp(`disabled[^>]*title="Waits until ${X} is Done."`),
-    );
-    const requested = viewOf({ ...c, name: "start-requested" });
-    expect(start(requested)).toMatch(
-      /disabled[^>]*title="Waits for the foreman to start the agent."/,
+    const start = (v: ItemView) => doingsOf(v, true, true, null).menu.steps[0];
+    expect(start(viewOf(c, { flags }))).toEqual({
+      id: "start",
+      label: "Start",
+      disabled: `Waits until ${X} is Done.`,
+    });
+    expect(start(viewOf({ ...c, name: "start-requested" }))?.disabled).toBe(
+      "Waits for the foreman to start the agent.",
     );
   });
 });
@@ -823,6 +829,21 @@ describe("chip list: several chips and the parts around them", () => {
   };
   const flag = (kind: Flag["kind"], reason: FlagReason): Flag => ({ kind, reason, raisedAt: 0 });
 
+  test("a thread and a design wait: one primary button, the older one", () => {
+    const wait = [
+      flag("waiting-human", { "doc-approval": "design" }),
+      flag("waiting-human", { "thread-turn": "th_0123456789" }),
+    ];
+    const v = viewOf(
+      { ...c, status: "specifying", cond: "" },
+      { flags: wait, threads: [asking], docs: docs("design") },
+    );
+    const got = page(v);
+    expect(got.primary).toBe(1);
+    expect(got.header).toMatch(/px-btn--primary[^>]*>Review design</);
+    expect(got.header).toContain('aria-label="2 things wait for you"');
+  });
+
   test("the order: red, second red, you, foreman, blocked, paused, Merged, Inactive for", () => {
     const flags = [
       flag("paused", "paused"),
@@ -877,14 +898,6 @@ describe("chip list: states beside the one flag", () => {
   const asked = { wait: { what: "foreman", at: 0, until } } as ItemView["standing"];
   const ASKED = "The coordinator asked the foreman and waits until 15:00.";
   const ENV = "The QA environment is not ready. The foreman has to fix it.";
-  const docs = (...waiting: string[]) =>
-    ["requirements", "design", "test-cases", "tasks"].map((k) => ({
-      gate: waiting.includes(k) ? "pending-review" : "draft",
-      current: null,
-      submittedAt: null,
-      approval: null,
-      changesOn: null,
-    })) as ItemView["docs"];
   const envRun = (waived: boolean): Partial<ItemView> => {
     const qa = item("it_0123456789").qa;
     const waiver = waived ? { reason: "Staging is down", followUp: "it_0000000002" } : null;

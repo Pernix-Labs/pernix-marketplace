@@ -59,8 +59,6 @@ const { Details } = await import("./Details");
 const { StageCard, nextStageText } = await import("./StageCard");
 const { ItemPage } = await import("./ItemPage");
 const { ItemRoute } = await import("./lazy");
-const { prefetch } = await import("../board/drag");
-const { prefetchForm } = await import("../form/lazy");
 
 const ID = "it_0123456789";
 const html = (v: VNode) => renderToString(v);
@@ -324,35 +322,7 @@ describe("header actions per status", () => {
   test("no Edit when the item is not writable", () => {
     expect(actionsFor(v({ status: "in-progress", writable: false }), false, true)).toEqual([]);
   });
-  test("Edit links to /items/<id>/edit and prefetches the form on pointerenter and focus", () => {
-    const seen: Record<string, unknown>[] = [];
-    const prev = options.vnode;
-    options.vnode = (n) => {
-      if (typeof n.type === "function") seen.push(n.props);
-      prev?.(n);
-    };
-    let s: string;
-    try {
-      s = html(
-        <Header
-          view={v({ status: "planned" })}
-          mobile
-          canMove={false}
-          system={null}
-          now={0}
-          set={() => {}}
-          fresh={async () => null}
-        />,
-      );
-    } finally {
-      options.vnode = prev;
-    }
-    expect(s).toContain(`href="/items/${ID}/edit"`);
-    const edit = seen.find((p) => p.children === "Edit");
-    expect(edit?.onPointerEnter).toBe(prefetchForm);
-    expect(edit?.onFocus).toBe(prefetchForm);
-  });
-  test("renders chips, h1 and Move to…; W3/W4 actions absent", () => {
+  test("renders chips, h1 and the menu; no project link, W3/W4 actions absent", () => {
     const s = html(
       <Header
         view={v({ title: "Watch command" })}
@@ -364,10 +334,10 @@ describe("header actions per status", () => {
         fresh={async () => null}
       />,
     );
-    expect(s).toContain('<h1 class="px-ihead__h1" tabindex="-1">Watch command</h1>');
-    expect(s).not.toContain("/projects/"); // F1: no project rows, no key, no project link
-    expect(s).toContain("Move to…");
-    expect(s).toContain(">Edit<");
+    expect(s).toContain(
+      '<h1 class="px-ihead__h1" tabindex="-1"><span class="px-ihead__text">Watch command</span></h1>',
+    );
+    expect(s).toContain('aria-label="More"');
     for (const no of ["Start", "Approve merge", "Review", "Open PR", "Restore"])
       expect(s).not.toContain(`>${no}<`);
   });
@@ -391,49 +361,23 @@ describe("header actions per status", () => {
       '<span class="px-status px-status--abandoned">Abandoned</span>',
     );
   });
-  test("F1: the project link goes by the Orca key of the item's project name", () => {
-    const link = (projects: { key: string; name: string }[]) =>
-      html(
-        <Header
-          view={v({ project: "sandbox" })}
-          mobile={false}
-          canMove
-          system={{ ...system, projects }}
-          now={0}
-          set={() => {}}
-          fresh={async () => null}
-        />,
-      );
-    expect(link([{ key: "orca-1", name: "sandbox" }])).toContain('href="/projects/orca-1"');
-    expect(link([{ key: "sandbox", name: "other" }])).not.toContain("/projects/");
-    const both = link([
-      { key: "sandbox", name: "other" },
-      { key: "orca-1", name: "sandbox" },
-    ]);
-    expect(both).toContain('href="/projects/orca-1">sandbox<');
-    expect(both).not.toContain(">other<");
-  });
-  test("P157: one labelled Back, no breadcrumb, the project linked under the title, desktop and mobile", () => {
-    const head = (mobile: boolean, projects: { key: string; name: string }[]) =>
-      html(
+  test("P157: one labelled Back, no breadcrumb, no project link; on a phone Back and id are in the app bar", () => {
+    for (const mobile of [false, true]) {
+      const s = html(
         <Header
           view={v({ project: "sandbox" })}
           mobile={mobile}
           canMove
-          system={{ ...system, projects }}
+          system={{ ...system, projects: [{ key: "orca-1", name: "sandbox" }] }}
           now={0}
           set={() => {}}
           fresh={async () => null}
         />,
       );
-    for (const mobile of [false, true]) {
-      const s = head(mobile, [{ key: "orca-1", name: "sandbox" }]);
       expect(s).not.toContain('aria-label="Breadcrumb"');
-      // Mobile Back is in MobileHeader.
       expect(s.split('aria-label="Back"')).toHaveLength(mobile ? 1 : 2);
-      expect(s).toContain(`<span class="px-ihead__id">${ID}</span>`);
-      expect(s).toMatch(/<\/h1><a href="\/projects\/orca-1"[^>]*>sandbox<\/a>/);
-      expect(head(mobile, [])).toMatch(/<\/h1><span>sandbox<\/span>/);
+      expect(s.includes(`<span class="px-ihead__id">${ID}</span>`)).toBe(!mobile);
+      expect(s).not.toContain("/projects/");
     }
   });
   test("Draft: Move to Planned from targetsOf(view) when planned is allowed", () => {
@@ -452,36 +396,22 @@ describe("header actions per status", () => {
     expect(draft(movesFor("draft"))).toContain("Move to Planned");
     expect(draft(movesFor("draft", "preconditions"))).not.toContain("Move to Planned");
   });
-  test("move controls prefetch Move to on pointerenter and focus; no load state before a gesture", () => {
-    const seen: Record<string, unknown>[] = [];
-    const prev = options.vnode;
-    options.vnode = (n) => {
-      if (n.type !== "button" && typeof n.type === "function") seen.push(n.props);
-      prev?.(n);
-    };
-    let s: string;
-    try {
-      s = html(
-        <Header
-          view={v({ status: "in-progress" })}
-          mobile={false}
-          canMove
-          system={null}
-          now={0}
-          set={() => {}}
-          fresh={async () => null}
-        />,
-      );
-    } finally {
-      options.vnode = prev;
-    }
-    const btn = seen.find((p) => p.children === "Move to…");
-    expect(btn?.onPointerEnter).toBe(prefetch);
-    expect(btn?.onFocus).toBe(prefetch);
+  test("no load state before a gesture", () => {
+    const s = html(
+      <Header
+        view={v({ status: "in-progress" })}
+        mobile={false}
+        canMove
+        system={null}
+        now={0}
+        set={() => {}}
+        fresh={async () => null}
+      />,
+    );
     expect(s).not.toContain("Loading Move to");
     expect(s).not.toContain("Can't load Move to");
   });
-  test("terminal: no actions", () => {
+  test("terminal: no main button, no menu", () => {
     const s = html(
       <Header
         view={v({ status: "done" })}
@@ -493,7 +423,8 @@ describe("header actions per status", () => {
         fresh={async () => null}
       />,
     );
-    expect(s).not.toContain("px-ihead__actions");
+    expect(s).not.toContain("px-btn--primary");
+    expect(s).not.toContain('aria-label="More"');
   });
 });
 

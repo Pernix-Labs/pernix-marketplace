@@ -25,6 +25,7 @@ import {
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { expect, test } from "./test";
 
 const ID = "it_0123456789";
@@ -432,8 +433,7 @@ const W5_STATES: State[] = [
     name: "DAG override dialog",
     setup: async (page, fake) => {
       await signIn(page, fake, `/items/${dagCapped.id}`);
-      const override = page.locator(".px-ihead__actions button", { hasText: /^Override$/ });
-      await override.click();
+      await choose(page, "Override");
       await expect(page.getByRole("dialog")).toContainText("Override the DAG cap?");
     },
   },
@@ -441,9 +441,7 @@ const W5_STATES: State[] = [
     name: "revoke confirm",
     setup: async (page, fake) => {
       await signIn(page, fake, `/items/${prGranted.id}`);
-      await page
-        .locator(".px-ihead__actions button", { hasText: /^Take back merge approval$/ })
-        .click();
+      await choose(page, "Take back merge approval");
       await expect(page.getByRole("dialog")).toContainText("Take back merge approval?");
     },
   },

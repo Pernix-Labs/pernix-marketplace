@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
 import { AT, caseReviewed, flag, item, ONE_OFF, reviewed, SPEC, spec } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { expectEntry } from "./menu";
 import { expect, test } from "./test";
 
 const T0 = 1_795_000_000_000;
@@ -136,9 +137,7 @@ test.describe("06 states", () => {
     const box = await banner.boundingBox();
     const cards = await card(page, "Code Review").boundingBox();
     expect(box && cards && box.y < cards.y, "banner above the cards").toBe(true);
-    await expect(
-      page.locator(".px-ihead__actions button", { hasText: /^Override$/ }),
-    ).toBeVisible();
+    await expectEntry(page, "Override");
     await banner.getByRole("link", { name: "Open review-1.md" }).click();
     await expect(page).toHaveURL(`${BASE}?report=${AT.review1}`);
   });

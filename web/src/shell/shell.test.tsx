@@ -268,7 +268,6 @@ describe("mobile", () => {
     const html = render({}, "/items/it_0123456789", true);
     expect(html).toContain('aria-label="Back"');
     expect(html).toContain("it_0123456789");
-    expect(html).toContain('id="px-header-slot"');
     expect(html).not.toContain("px-tabbar");
   });
 

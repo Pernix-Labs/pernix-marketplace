@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { AT, capped, merging, SPEC } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { entry, openMenu } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 // An aborted chunk logs one resource error per load attempt.
@@ -185,9 +186,11 @@ test.describe("gesture chunks", () => {
       const seen = loads(page, re);
       await page.route(re, (r) => r.abort());
       await signIn(page, fake, `/items/${v.id}`);
-      await expect(headerButton(page, label)).toBeVisible();
+      if (label === "Override") await openMenu(page);
+      const button = label === "Override" ? entry(page, label) : headerButton(page, label);
+      await expect(button).toBeVisible();
       expect(seen).toEqual([]);
-      await headerButton(page, label).click();
+      await button.click();
       const alert = page.getByRole("alert").filter({ hasText: "Can't load this dialog" });
       await expect(alert).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);

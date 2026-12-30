@@ -1,5 +1,5 @@
-import { createPortal } from "preact";
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { createPortal, type RefObject, type VNode } from "preact";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
   Board,
   DocKind,
@@ -13,39 +13,34 @@ import type {
   SystemStatus,
 } from "../api";
 import { canStart, isGone, itemAssigned, offReason, sendApplied } from "../assign/model";
-import { sortedFlags, standingChip } from "../board/Card";
+import { sortedFlags, standingChip, waitText } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
 import { useConsultations, useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
 import { Link, navigate } from "../router";
-import { HEADER_SLOT } from "../shell/HeaderSlot";
 import { canRestart, closing, docNeeded, flagReasonText, limitsOf } from "../text/flags";
-import {
-  docName,
-  isStanding,
-  projectHref,
-  projectKey,
-  type Seg,
-  segsText,
-  statusText,
-  typeLabel,
-} from "../text/labels";
+import { isStanding, projectKey, type Seg, segsText, statusText, typeLabel } from "../text/labels";
 import { assertNever } from "../text/never";
 import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
 import { FlagChip, Info, waitHref } from "../ui/FlagChip";
+import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { Menu, type MenuItem } from "../ui/Menu";
+import { Popover } from "../ui/Popover";
 import { StatusChip } from "../ui/StatusChip";
+import { TermLink } from "../ui/TermLink";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
 import { type ChipCtx, chipInfo, draftInfo, topLabel } from "./chips";
 import type { Answer, Kind } from "./confirm";
 import { LinkTip } from "./LinkTip";
 import { InDialog } from "./lazy";
+import { type Doing, type Main, mainAction } from "./mainAction";
 import { part } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
@@ -203,6 +198,94 @@ export function actionsFor(
   return out;
 }
 
+export function doingsOf(
+  v: ItemView,
+  canMove: boolean,
+  writable: boolean,
+  system: SystemStatus | null,
+): Main {
+  return mainAction(v, {
+    canMove,
+    planned:
+      canMove &&
+      v.status === "draft" &&
+      targetsOf(v).some((t) => t.to === "planned" && t.kind === "allowed"),
+    held: waitsOnDeps(v) ?? (v.startRequest ? flagReasonText("start-requested") : undefined),
+    offline: offReason(v, writable, system),
+  });
+}
+
+/** Holds a popup below its button, outside the top: the top lies under the app bar. */
+function Over({ anchor, children }: { anchor: RefObject<HTMLElement | null>; children: VNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Set in render too: the popup reads its place before an effect here runs.
+  const at = () => {
+    const r = anchor.current?.getBoundingClientRect();
+    return (
+      r && {
+        top: `${r.top}px`,
+        left: `${r.left}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+      }
+    );
+  };
+  useLayoutEffect(() => {
+    const top = anchor.current?.closest(".px-item__top");
+    const place = () => {
+      if (box.current) Object.assign(box.current.style, at());
+    };
+    // Capture: before the popup reads its place.
+    addEventListener("resize", place, true);
+    const size = new ResizeObserver(place);
+    if (top) size.observe(top);
+    return () => {
+      removeEventListener("resize", place, true);
+      size.disconnect();
+    };
+  }, []);
+  return (
+    <div ref={box} class="px-over" style={at()}>
+      {children}
+    </div>
+  );
+}
+
+function Title({ text }: { text: string }) {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  const [cut, setCut] = useState(false);
+  const [whole, setWhole] = useState(false);
+  useLayoutEffect(() => setWhole(false), [text]);
+  useLayoutEffect(() => {
+    if (whole || !h1.current) return;
+    const read = () => {
+      const t = h1.current?.querySelector(".px-ihead__text");
+      if (t) setCut(t.scrollHeight > t.clientHeight + 1);
+    };
+    read();
+    const size = new ResizeObserver(read);
+    size.observe(h1.current);
+    return () => size.disconnect();
+  }, [text, whole]);
+  const t = <span class={`px-ihead__text${whole ? " px-ihead__text--whole" : ""}`}>{text}</span>;
+  return (
+    <h1 ref={h1} class="px-ihead__h1" tabindex={-1}>
+      {cut ? (
+        <button
+          type="button"
+          class="px-ihead__cut"
+          aria-expanded={whole}
+          onClick={() => getSelection()?.toString() || setWhole(!whole)}
+        >
+          {t}
+        </button>
+      ) : (
+        t
+      )}
+    </h1>
+  );
+}
+
 export function Header({
   view: v,
   mobile,
@@ -229,13 +312,13 @@ export function Header({
     move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
   const [open, setOpen] = useState<Open | null>(null);
   const [failed, setFailed] = useState<{ g: Gesture; report: PreconditionReport } | null>(null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [ui, setUi] = useState<MoveUi | null>(null);
   const [lazy, setLazy] = useState<"loading" | "failed" | null>(null);
   const [mod, setMod] = useState<typeof import("./confirm") | null>(null);
   const [ask, setAskState] = useState<Ask | null>(null);
   const [lost, setLost] = useState<Kind | null>(null);
   const [starting, setStarting] = useState(false);
+  const [pop, setPop] = useState<"menu" | "waiting" | null>(null);
   const askRef = useRef(ask);
   // The ref moves with the setter, so a reply landing before the next render sees a close.
   const setAsk = (a: Ask | null) => {
@@ -245,10 +328,8 @@ export function Header({
   const pending = useRef<(() => void) | null>(null);
   const head = useRef<HTMLDivElement>(null);
   const tips = useRef<{ refresh(): void; stop(): void } | null>(null);
-  // In the dialog the shell header sits inert behind the sheet, so More stays inline.
-  useEffect(() => {
-    if (!dialog) setSlot(document.getElementById(HEADER_SLOT));
-  }, []);
+  const dots = useRef<HTMLButtonElement>(null);
+  const caret = useRef<HTMLButtonElement>(null);
 
   const seeded = () => beginMove(v.id, v.status, { item: v, onApplied: set, fresh });
   const openRef = useRef(open);
@@ -297,14 +378,9 @@ export function Header({
     const run = pending.current;
     if (run) withUi(run);
   };
-  const moveTo = (e: MouseEvent) => {
-    const anchor = e.currentTarget as HTMLElement;
-    withUi(() => setOpen({ g: seeded(), anchor }));
-  };
-  const toPlanned = (e: MouseEvent) => {
-    if (planned?.kind !== "allowed") return;
-    const anchor = e.currentTarget as HTMLElement;
-    withUi(() => void planTo(anchor));
+  const moveTo = (anchor: HTMLElement) => withUi(() => setOpen({ g: seeded(), anchor }));
+  const toPlanned = (anchor: HTMLElement) => {
+    if (planned?.kind === "allowed") withUi(() => void planTo(anchor));
   };
   const planTo = async (anchor: HTMLElement) => {
     const g = seeded();
@@ -323,10 +399,8 @@ export function Header({
     open?.g.close();
     setOpen(null);
   };
-  const drop = (e: MouseEvent) => {
-    const anchor = e.currentTarget as HTMLElement;
+  const drop = (anchor: HTMLElement) =>
     withUi(() => setOpen({ g: seeded(), anchor, to: "planned" }));
-  };
   const start = async (kind: "start" | "restart") => {
     setStarting(true);
     const say = announcement.set;
@@ -372,149 +446,125 @@ export function Header({
   };
 
   const size = mobile ? "touch" : "sm";
-  const pr = prView(v);
+  const { main, waiting, menu } = doingsOf(v, canMove, writable, system);
   const missing = failedFor(v);
-  const has = actionsFor(v, canMove, planned?.kind === "allowed", missing);
-  const sa = startAction(v);
-  const off = offReason(v, writable, system);
-  const held = waitsOnDeps(v) ?? (v.startRequest && flagReasonText("start-requested"));
   const human = humanActions(v);
-  const moveEl = has.includes("move") && (
-    <Button
-      key="move"
-      variant="secondary"
-      size={size}
-      onClick={moveTo}
-      onPointerEnter={prefetch}
-      onFocus={prefetch}
+  const hrefOf = (d: Doing): string | undefined => {
+    switch (d.id) {
+      case "thread":
+        return `/items/${v.id}/threads?thread=${d.thread}`;
+      case "review":
+        return `/items/${v.id}/docs?doc=${d.doc}`;
+      case "agent":
+        return `/items/${v.id}/edit#agent`;
+      case "edit":
+        return `/items/${v.id}/edit`;
+      case "system":
+        return "/system";
+      default:
+        return undefined;
+    }
+  };
+  const run = (d: Doing, anchor: HTMLElement) => {
+    switch (d.id) {
+      case "start":
+      case "restart":
+        return void start(d.id);
+      case "planned":
+        return toPlanned(anchor);
+      case "move":
+        return moveTo(anchor);
+      case "drop":
+        return drop(anchor);
+      case "merge":
+      case "revoke":
+      case "restore":
+        return openAsk(d.id);
+      case "override":
+        return openAsk(human.cap ? "override" : "dag");
+      case "pr": {
+        const href = prView(v)?.prHref;
+        if (href) window.open(href, "_blank", "noopener");
+        return;
+      }
+      default: {
+        const href = hrefOf(d);
+        if (href) navigate(href);
+      }
+    }
+  };
+  const warm = (...ds: Doing[]) => {
+    for (const { id } of ds)
+      if (id === "move" || id === "planned" || id === "drop") prefetch();
+      else if (id === "agent" || id === "edit") prefetchForm();
+      else if (id === "merge") confirm.prefetch();
+  };
+  const sending = (d: Doing) => starting && (d.id === "start" || d.id === "restart");
+  const primary = (d: Doing) => {
+    const href = hrefOf(d);
+    const on = { onPointerEnter: () => warm(d), onFocus: () => warm(d) };
+    return href ? (
+      <Link class={`px-btn px-btn--primary px-btn--${size}`} href={href} {...on}>
+        {d.label}
+      </Link>
+    ) : (
+      <Button
+        variant="primary"
+        size={size}
+        aria-busy={sending(d)}
+        disabled={!!d.disabled || sending(d)}
+        title={d.disabled}
+        onClick={(e) => run(d, e.currentTarget)}
+        {...on}
+      >
+        {d.label}
+      </Button>
+    );
+  };
+  const groups = [menu.steps, menu.item, menu.rare]
+    .filter((g) => g.length > 0)
+    .map((g) => ({
+      items: g.map(
+        (d): MenuItem => ({
+          label: d.label,
+          helper: d.disabled ?? d.helper,
+          disabled: !!d.disabled || sending(d),
+          onSelect: () => dots.current && run(d, dots.current),
+        }),
+      ),
+    }));
+  const inMenu = [...menu.steps, ...menu.item, ...menu.rare];
+  const many = waiting.length > 1 ? `${waiting.length} things wait for you` : null;
+  const split = many !== null && waiting.some((w) => w.action);
+  const list = many && (
+    <button
+      ref={caret}
+      type="button"
+      class={`px-btn px-btn--${split ? "primary" : "secondary"} px-btn--${size} px-ihead__caret`}
+      aria-label={many}
+      aria-haspopup="dialog"
+      aria-expanded={pop === "waiting"}
+      onClick={() => setPop(pop === "waiting" ? null : "waiting")}
     >
-      Move to…
-    </Button>
+      {split ? waiting.length : many}
+      <Icon name="chevron-down" />
+    </button>
   );
-  const editEl = has.includes("edit") && (
+  const followUp = v.status === "done" && (
     <Link
-      key="edit"
       class={`px-btn px-btn--secondary px-btn--${size}`}
-      href={`/items/${v.id}/edit`}
+      href={`/items/new?from=${v.id}`}
       onPointerEnter={prefetchForm}
       onFocus={prefetchForm}
     >
-      Edit
+      New follow-up
     </Link>
   );
-  const askButton = (
-    kind: Kind,
-    variant: "primary" | "secondary" | "danger",
-    label: string,
-    disabled?: boolean,
-  ) => (
-    <Button
-      key={kind}
-      variant={variant}
-      size={size}
-      disabled={disabled}
-      onClick={() => openAsk(kind)}
-      onPointerEnter={confirm.prefetch}
-      onFocus={confirm.prefetch}
-    >
-      {label}
-    </Button>
-  );
-  const resolving = [
-    ...human.review.map((d) => (
-      <Link
-        key={`review-${d}`}
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/docs?doc=${d}`}
-      >
-        Review {docName(d)}
-      </Link>
-    )),
-    human.merge && askButton("merge", "primary", "Approve merge"),
-    ...human.threads.map((t) => (
-      <Link
-        key={`thread-${t}`}
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/threads?thread=${t}`}
-      >
-        Open thread
-      </Link>
-    )),
-    human.openSystem && (
-      <Link key="system" class={`px-btn px-btn--primary px-btn--${size}`} href="/system">
-        Open system
-      </Link>
-    ),
-  ];
-  const actions = [
-    ...resolving,
-    sa && (
-      <Button
-        key="start"
-        variant={sa === "restart" && human.review.length ? "secondary" : "primary"}
-        size={size}
-        aria-busy={starting || !!v.startRequest}
-        disabled={!!off || starting || !!held}
-        title={off ?? held}
-        onClick={() => start(sa)}
-      >
-        {sa === "start" ? "Start" : "Request restart"}
-      </Button>
-    ),
-    stuck(v) && !v.pr?.merged && (
-      <Button
-        key="drop"
-        variant="secondary"
-        size={size}
-        disabled={!canMove}
-        title={off}
-        onClick={drop}
-        onPointerEnter={prefetch}
-        onFocus={prefetch}
-      >
-        Drop assignment
-      </Button>
-    ),
-    has.includes("agent") && (
-      <Link
-        key="agent"
-        class={`px-btn px-btn--primary px-btn--${size}`}
-        href={`/items/${v.id}/edit#agent`}
-        onPointerEnter={prefetchForm}
-        onFocus={prefetchForm}
-      >
-        Choose agent
-      </Link>
-    ),
-    has.includes("planned") && (
-      <Button
-        key="planned"
-        variant="primary"
-        size={size}
-        onClick={toPlanned}
-        onPointerEnter={prefetch}
-        onFocus={prefetch}
-      >
-        Move to Planned
-      </Button>
-    ),
-    ...(v.status === "draft" ? [editEl, moveEl] : [moveEl, editEl]),
-    has.includes("pr") && pr?.prHref && (
-      <a
-        key="pr"
-        class={`px-btn px-btn--secondary px-btn--${size}`}
-        href={pr.prHref}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Open PR
-      </a>
-    ),
-    human.revoke && askButton("revoke", "secondary", "Take back merge approval"),
-    human.cap && askButton("override", "danger", "Override"),
-    human.dag && askButton("dag", "danger", "Override"),
-    human.restore && askButton("restore", "danger", "Restore sealed version", !!off),
-  ].filter(Boolean);
+  const wide = !!main || !!many || followUp;
+  const gone = (pop === "waiting" && !many) || (pop === "menu" && groups.length === 0);
+  useEffect(() => {
+    if (gone) setPop(null);
+  }, [gone]);
   const st = v.standing;
   const raised =
     st?.red && !v.flags.some((f) => isStanding(f.reason)) ? [...v.flags, st.red] : v.flags;
@@ -523,7 +573,7 @@ export function Header({
   const ctx: ChipCtx = {
     entries: board?.entries,
     inProgress: board?.inProgress ?? system?.inProgress,
-    main: sa === "restart" ? "restart" : null,
+    main: main?.id,
     expert,
   };
   const chips = flags
@@ -559,22 +609,46 @@ export function Header({
   }, [tipped]);
   useEffect(() => tips.current?.refresh());
   const pkey = projectKey(v.project, system);
-  const phref = pkey === null ? undefined : projectHref(pkey);
-  const pname = v.project;
-  const more = mobile && move && (
-    <IconButton
-      icon="more"
-      label="More"
-      size="touch"
-      onClick={() => withUi(() => setOpen({ g: seeded() }))}
-      onPointerEnter={prefetch}
-      onFocus={prefetch}
-    />
-  );
   // Not in the top: its layer lies under the app bar.
   const layer = head.current?.closest(".px-item");
   const over = (
     <>
+      {pop === "menu" && groups.length > 0 && (
+        <Over anchor={dots}>
+          <Menu label="More" groups={groups} opener={dots} onClose={() => setPop(null)} />
+        </Over>
+      )}
+      {pop === "waiting" && many && (
+        <Over anchor={caret}>
+          <Popover label={many} opener={caret} onClose={() => setPop(null)}>
+            {waiting.map((w, i) => {
+              const d = w.action;
+              const term = v.waits?.find((x) => x.since === w.since && waitText(x) === w.text);
+              return d ? (
+                <button
+                  key={d.thread ?? d.doc ?? d.id}
+                  type="button"
+                  class="px-ihead__wait"
+                  onPointerEnter={() => warm(d)}
+                  onFocus={() => warm(d)}
+                  onClick={() => {
+                    setPop(null);
+                    if (caret.current) run(d, caret.current);
+                  }}
+                >
+                  <strong>{d.label}</strong>
+                  <span>{w.text}</span>
+                </button>
+              ) : (
+                <div key={term?.terminal ?? i} class="px-ihead__wait">
+                  <strong>{w.text}</strong>
+                  {term && <TermLink handle={term.terminal} />}
+                </div>
+              );
+            })}
+          </Popover>
+        </Over>
+      )}
       {mod && ask && (
         <mod.ConfirmAction
           kind={ask.kind}
@@ -609,51 +683,73 @@ export function Header({
   );
   return (
     <div class="px-ihead" ref={head}>
-      <div class="px-ihead__row">
-        <div class="px-ihead__title">
-          <div class="px-ihead__meta">
-            {!mobile && !dialog && (
-              <IconButton
-                icon="chevron-left"
-                label="Back"
-                size="sm"
-                onClick={() =>
-                  navigate(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
-                }
-              />
-            )}
-            {!dialog && (
-              <Copyable text={v.id}>
-                <span class="px-ihead__id">{v.id}</span>
-              </Copyable>
-            )}
-            <TypeChip type={v.type} label={typeLabel(v.type)} />
-            <span class="px-ihead__state">
-              <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
-              {draft && <Info text={draft} />}
-            </span>
-            {chips.map(({ dep, info, ...c }) => (
-              <FlagChip
-                key={c.label}
-                {...c}
-                info={info}
-                tail={
-                  dep && info && <LinkTip key={dep} id={dep} text={afterId(info, dep, board)} />
-                }
-              />
-            ))}
-            {closing(v) && <FlagChip kind="quiet" label="Merged" age="" />}
-            {still && <FlagChip kind="quiet" {...still} />}
-            {dialog && more}
-          </div>
-          <h1 class="px-ihead__h1" tabindex={-1}>
-            {v.title}
-          </h1>
-          {phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>}
-        </div>
-        {actions.length > 0 && <div class="px-ihead__actions">{actions}</div>}
+      <div class="px-ihead__meta">
+        {!mobile && !dialog && (
+          <IconButton
+            icon="chevron-left"
+            label="Back"
+            size="sm"
+            onClick={() =>
+              navigate(pkey === null ? "/board" : `/board?project=${encodeURIComponent(pkey)}`)
+            }
+          />
+        )}
+        {!mobile && !dialog && (
+          <Copyable text={v.id}>
+            <span class="px-ihead__id">{v.id}</span>
+          </Copyable>
+        )}
+        <TypeChip type={v.type} label={typeLabel(v.type)} />
+        <span class="px-ihead__state">
+          <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
+          {draft && <Info text={draft} />}
+        </span>
+        {chips.map(({ dep, info, ...c }) => (
+          <FlagChip
+            key={c.label}
+            {...c}
+            info={info}
+            tail={dep && info && <LinkTip key={dep} id={dep} text={afterId(info, dep, board)} />}
+          />
+        ))}
+        {closing(v) && <FlagChip kind="quiet" label="Merged" age="" />}
+        {still && <FlagChip kind="quiet" {...still} />}
       </div>
-      {more && slot && createPortal(more, slot)}
+      <div class={`px-ihead__line${wide ? " px-ihead__line--wide" : ""}`}>
+        <Title text={v.title} key={v.id} />
+        {(wide || groups.length > 0) && (
+          <div class="px-ihead__actions">
+            {split ? (
+              <span class="px-split">
+                {main && primary(main)}
+                {list}
+              </span>
+            ) : (
+              <>
+                {main && primary(main)}
+                {list}
+              </>
+            )}
+            {followUp}
+            {groups.length > 0 && (
+              <button
+                ref={dots}
+                type="button"
+                class={`px-iconbtn px-iconbtn--ghost px-iconbtn--${size}`}
+                aria-label="More"
+                title="More"
+                aria-haspopup="menu"
+                aria-expanded={pop === "menu"}
+                onClick={() => setPop(pop === "menu" ? null : "menu")}
+                onPointerEnter={() => warm(...inMenu)}
+                onFocus={() => warm(...inMenu)}
+              >
+                <Icon name="more" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {lazy === "loading" && (
         <Banner
           tone="info"

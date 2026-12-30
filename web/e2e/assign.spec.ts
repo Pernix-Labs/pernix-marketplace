@@ -10,6 +10,7 @@ import {
   systemHealthy,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, entry, expectEntry, openMenu } from "./menu";
 import { agentPicker } from "./picker";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -97,8 +98,11 @@ test("Start -> request-start; banner, busy Start and locked pickers come from th
   await expect(said(page)).toHaveText("Start requested.");
   await expect(banner(page)).toContainText("Start requested");
   await expect(banner(page)).toContainText("Waiting for the foreman to start Claude · Opus.");
-  await expect(action(page, "Start")).toBeDisabled();
-  await expect(action(page, "Start")).toHaveAttribute("aria-busy", "true");
+  await expect(action(page, "Start")).toHaveCount(0);
+  await openMenu(page);
+  await expect(entry(page, "Start")).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Start")).toContainText("Waits for the foreman to start the agent.");
+  await page.keyboard.press("Escape");
   await expect(card(page, "Start").getByLabel("Agent", { exact: true })).toHaveAttribute(
     "aria-readonly",
     "true",
@@ -224,7 +228,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
     `/items/${ASSIGN.gone.id}/history`,
   );
   await expect(action(page, "Request restart")).toHaveClass(/px-btn--primary/);
-  await expect(action(page, "Drop assignment")).toHaveClass(/px-btn--secondary/);
+  await expectEntry(page, "Drop assignment");
   await action(page, "Request restart").click();
   await expect.poll(() => sent(fake, ASSIGN.gone.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Restart requested.");
@@ -263,7 +267,7 @@ test("Run failed: after Request restart, Cancel request is on every tab and send
 
 test("Drop assignment opens the Move back to Planned confirm", async ({ fake, page, isMobile }) => {
   await open(page, fake, ASSIGN.gone, isMobile);
-  await action(page, "Drop assignment").click();
+  await choose(page, "Drop assignment");
   const d = page.getByRole("dialog", { name: `Move ${ASSIGN.gone.id} back to Planned?` });
   await expect(d).toBeVisible();
   await expect(d).toContainText("This drops the current assignment.");
@@ -292,7 +296,7 @@ test("Run failed in QA: no restart, Drop assignment says the cost and sends the 
     "The agent's run failed. Drop the assignment to start again from Planned. The branch and any open pull request stay.",
   );
   await expect(action(page, "Request restart")).toHaveCount(0);
-  await action(page, "Drop assignment").click();
+  await choose(page, "Drop assignment");
   const d = page.getByRole("dialog", { name: `Move ${v.id} back to Planned?` });
   await expect(d).toContainText("This drops the current assignment.");
   await d.getByRole("button", { name: "Move to Planned" }).click();
@@ -318,8 +322,8 @@ test("Run failed after the merge: no drop on any tab, and the chip Merged", asyn
     await page.goto(`/items/${v.id}${path}`);
     await expect(banner(page)).toContainText("The agent's run failed.");
     await expect(page.locator(".px-ihead .px-flag", { hasText: "Merged" })).toBeVisible();
-    await expect(action(page, "Move to…")).toBeVisible();
-    await expect(action(page, "Drop assignment")).toHaveCount(0);
+    await expectEntry(page, "Move to…");
+    await expectEntry(page, "Drop assignment", false);
     await expect(page.getByText("Drop the assignment")).toHaveCount(0);
   }
 });
@@ -408,7 +412,10 @@ test("offline disables Start, Cancel request, pickers, Request restart and Drop 
   fake.down(true);
   await expect(action(page, "Request restart")).toBeDisabled();
   await expect(action(page, "Request restart")).toHaveAttribute("title", "Reconnect to send.");
-  await expect(action(page, "Drop assignment")).toBeDisabled();
+  await openMenu(page);
+  await expect(entry(page, "Drop assignment")).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Drop assignment")).toContainText("Reconnect to send.");
+  await page.keyboard.press("Escape");
   fake.down(false);
   await expect(action(page, "Request restart")).toBeEnabled({ timeout: 15_000 });
   expect(fake.commands()).toEqual([]);
@@ -440,7 +447,11 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
   });
   push(fake, { ...ASSIGN.ready, startRequest: { by: "system", at: 0, restart: false } }, "sse-1");
   await expect(banner(page)).toContainText("Start requested");
-  await expect(action(page, "Start")).toBeDisabled();
+  await expect(action(page, "Start")).toHaveCount(0);
+  await openMenu(page);
+  await expect(entry(page, "Start")).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Start")).toContainText("Waits for the foreman to start the agent.");
+  await page.keyboard.press("Escape");
   push(fake, { ...ASSIGN.working, id: ASSIGN.ready.id }, "sse-2");
   await expect(banner(page)).toHaveCount(0);
   await expect(card(page, "Current assignment")).toContainText("working · ");

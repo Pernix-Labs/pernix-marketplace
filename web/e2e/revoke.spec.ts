@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { prGranted, prMerged, prUnset, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, expectEntry } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -18,8 +19,7 @@ const test = shared.extend<{ allowed: RegExp[] }>({
 });
 
 const dialog = (page: Page) => page.getByRole("dialog");
-const takeBack = (page: Page) =>
-  page.locator(".px-ihead__actions button", { hasText: /^Take back merge approval$/ });
+const TAKE_BACK = "Take back merge approval";
 const revokes = (fake: Fake) => fake.commands().filter((c) => c.body?.kind === "revoke-merge");
 
 async function open(page: Page, fake: Fake, id: string) {
@@ -30,7 +30,7 @@ async function open(page: Page, fake: Fake, id: string) {
 
 async function ask(page: Page, fake: Fake) {
   await open(page, fake, prGranted.id);
-  await takeBack(page).click();
+  await choose(page, TAKE_BACK);
   await expect(dialog(page)).toContainText("Take back merge approval?");
 }
 
@@ -39,17 +39,16 @@ test("Take back shown when permission set, hidden when merged, terminal or unset
   page,
 }) => {
   await open(page, fake, prGranted.id);
-  await expect(takeBack(page)).toHaveCount(1);
-  await expect(takeBack(page)).toHaveClass(/px-btn--secondary/);
+  await expectEntry(page, TAKE_BACK);
   for (const id of [prMerged.id, prUnset.id]) {
     await page.goto(`/items/${id}`);
     await expect(page.locator(".px-ihead")).toBeVisible();
-    await expect(takeBack(page)).toHaveCount(0);
+    await expectEntry(page, TAKE_BACK, false);
   }
   fake.setItem({ ...prGranted, status: "done" });
   await page.goto(`/items/${prGranted.id}`);
   await expect(page.locator(".px-ihead")).toBeVisible();
-  await expect(takeBack(page)).toHaveCount(0);
+  await expectEntry(page, TAKE_BACK, false);
 });
 
 test("confirm sends revoke-merge with one key; control goes; history reads Merge permission revoked", async ({
@@ -64,7 +63,7 @@ test("confirm sends revoke-merge with one key; control goes; history reads Merge
   await dialog(page).getByRole("button", { name: "Take back merge approval" }).click();
   await expect(page.locator(".px-toasts")).toContainText("Merge approval taken back.");
   await expect(dialog(page)).toHaveCount(0);
-  await expect(takeBack(page)).toHaveCount(0);
+  await expectEntry(page, TAKE_BACK, false);
   const sent = revokes(fake);
   expect(sent.map((c) => c.body)).toEqual([{ kind: "revoke-merge" }]);
   expect(sent[0].key).toBeTruthy();
@@ -102,7 +101,7 @@ test.describe(() => {
     );
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
     await page.reload();
-    await expect(takeBack(page)).toHaveCount(1);
+    await expectEntry(page, TAKE_BACK);
   });
 
   test("fake refuses revoke-merge after merge", async ({ fake, page }) => {

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { BoardEntry, Status } from "../src/api";
 import { boardOf, itemOf } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { expectEntry } from "./menu";
 import { expect, test } from "./test";
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 0) < 640;
@@ -81,12 +82,10 @@ test("offline with data: item page hides Move to", async ({ fake, page }) => {
   const e = setup(fake);
   await page.clock.install();
   await ready(page, fake, `/items/${e.id}`);
-  const move = page.getByRole("button", { name: "Move to…" });
-  await expect(move).toBeVisible();
+  await expectEntry(page, "Move to…");
   await offline(page, fake);
   await expect(page.locator("main h1")).toHaveText(e.title);
-  await expect(move).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "More" })).toHaveCount(0);
+  await expectEntry(page, "Move to…", false);
 });
 
 test("session ended: board stays read-only", async ({ fake, page }) => {
@@ -105,16 +104,14 @@ test("session ended: board stays read-only", async ({ fake, page }) => {
 test("session ended: item page stays read-only", async ({ fake, page }) => {
   const e = setup(fake);
   await ready(page, fake, `/items/${e.id}`);
-  const move = page.getByRole("button", { name: "Move to…" });
-  await expect(move).toBeVisible();
+  await expectEntry(page, "Move to…");
   fake.endSessions();
   const dialog = page.getByRole("dialog", { name: "Your session ended" });
   await expect(dialog).toContainText(DV1);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("main h1")).toHaveText(e.title);
-  await expect(move).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "More" })).toHaveCount(0);
+  await expectEntry(page, "Move to…", false);
 });
 
 test("reconnecting rolls back a failing in-flight move", async ({ fake, page }) => {
