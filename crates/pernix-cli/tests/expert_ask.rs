@@ -1870,24 +1870,14 @@ fn a_running_ask_keeps_its_unrecorded_terminal() {
 
 /// The foreman adds "Mongo DBA" for all projects on this computer; returns its `rev`.
 fn add_global(w: &W) -> String {
-    let o = w.run(
-        &w.foreman(),
-        &[
-            "expert",
-            "add",
-            "Mongo DBA",
-            "--global",
-            "--about",
-            "Documents",
-            "--persona",
-            "You are a Mongo DBA.",
-            "--model",
-            "opus-5.5",
-            "--effort",
-            "medium",
-        ],
+    common::web_add_global(
+        &w.d,
+        "g1",
+        "Mongo DBA",
+        "Documents",
+        "You are a Mongo DBA.",
+        &json!({"agent": {"agent": "claude", "model": "opus-5.5", "effort": "medium"}}),
     );
-    assert_eq!(code(&o), Some(0), "{}", dump(&o));
     let o = w.run(
         &w.foreman(),
         &["--json", "expert", "show", "Mongo DBA", "--global"],

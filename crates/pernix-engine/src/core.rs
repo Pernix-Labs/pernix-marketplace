@@ -3372,6 +3372,13 @@ impl Core {
             return Err(CoreError::BadRequest("command"));
         }
         pernix_rules::project::authorize(cmd, actor).map_err(crate::project::refused)?;
+        // New experts belong to projects (expert-projects R10.8): only the web form adds a global one.
+        if matches!(cmd, C::AddExpert { .. }) && channel != Channel::Ui {
+            return Err(CoreError::ExpertSave(wire::ExpertSaveRefusal {
+                code: wire::ExpertSaveCode::NoNewGlobal,
+                projects: vec![],
+            }));
+        }
         // A broken `experts` is the server's state, not the request's: one answer for all three.
         if self.settings.experts_bad {
             return Err(CoreError::Unavailable("experts"));

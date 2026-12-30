@@ -459,7 +459,7 @@ pub struct ExpertWrite {
     #[arg(long)]
     pub reason: Option<String>,
     /// The expert for all projects on this computer, not the project's
-    #[arg(long, conflicts_with = "project")]
+    #[arg(long, conflicts_with = "project", help = crate::expert::GLOBAL_HELP)]
     pub global: bool,
     /// A project the expert joins (repeatable)
     #[arg(long = "add-project", value_name = "key", value_parser = de::<ProjectKey>, help = crate::expert::ADD_PROJECT_HELP)]

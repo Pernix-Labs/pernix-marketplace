@@ -1127,6 +1127,8 @@ const GLOBAL_NOTE: &str = "Projects you did not choose can no longer use this ex
 const PARTIAL_HEAD: &str = "Saved only in some projects.";
 const PART_HEAD: &str = "Saved only in part. The edit was not saved.";
 const NOTHING_SAVED: &str = "Nothing was saved.";
+const NEW_GLOBAL: &str =
+    "New experts belong to projects. Choose them with --add-project <project>.";
 const SAVE_PATH: &str = "/api/experts/save";
 const ALL_PATH: &str = "/api/experts/all";
 
@@ -1136,6 +1138,7 @@ pub(crate) const ADD_PROJECT_HELP: &str = "A project the expert joins (repeatabl
 pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
 pub(crate) const REMOVE_PROJECT_HELP: &str = "A project the expert leaves (repeatable). The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
 pub(crate) const REMOVE_HELP: &str = "Remove an expert from the project, or from every project with --all-projects. The expert is removed from <project>. Its saved text stays in the repo and in its git history. A project that is not on this computer keeps its copy.";
+pub(crate) const GLOBAL_HELP: &str = "The expert for all projects on this computer, not the project's. A new one is refused: choose projects with --add-project.";
 pub(crate) const ALL_PROJECTS_HELP: &str = "Remove the expert from every project on this computer. A project that is not on this computer keeps its copy.";
 
 /// What a save's texts and refusals name: the expert's name and id, and what the command did.
@@ -1477,10 +1480,7 @@ fn refused_save(
             let _ = writeln!(err, "Run the same command again with --key {key}.");
         }
         ExpertSaveCode::NoNewGlobal => {
-            let _ = writeln!(
-                err,
-                "New experts belong to projects. Choose them with --add-project <project>."
-            );
+            let _ = writeln!(err, "{NEW_GLOBAL}");
         }
         ExpertSaveCode::NotInProject => {
             for p in &projects {
@@ -2244,7 +2244,17 @@ fn send(
         Scope::Project(key) => format!("/api/project/commands?project={}", build::pct(key)),
         Scope::Global => "/api/experts/commands".to_owned(),
     };
-    let body = d.answer(Method::Post, &path, &json, Some(&k), err)?;
+    let (head, reply) = d.reply(Method::Post, &path, &json, Some(&k), err)?;
+    if head.status != 200
+        && let Ok(v) = serde_json::from_slice::<Value>(&reply)
+        && let Ok(e) = Error::deserialize(&v)
+        && let ErrorDetail::ExpertSave(r) = &e.detail
+        && r.code == ExpertSaveCode::NoNewGlobal
+    {
+        let _ = writeln!(err, "{NEW_GLOBAL}");
+        return Err(exit::of_error(&e));
+    }
+    let body = d.ok_body(&path, &head, reply, err)?;
     if global.json {
         return line(out, &String::from_utf8_lossy(&body));
     }
