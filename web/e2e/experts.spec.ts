@@ -138,6 +138,7 @@ test("creates an expert by hand, without the prompt box", async ({ fake, page })
   expect(sent(fake)).toEqual([
     {
       kind: "add-expert",
+      git: true,
       name: "Release Notes",
       description: "Ask it about release notes",
       instructions: "You write release notes in plain words.",
@@ -501,6 +502,7 @@ test("All projects on this computer lists global experts, and New expert saves o
   expect(globalCommands(fake)).toEqual([
     {
       kind: "add-expert",
+      git: true,
       name: "Redis Notes",
       description: "Ask it about Redis",
       instructions: "You explain Redis.",
@@ -543,6 +545,7 @@ test("Copy adds the expert to the chosen project and keeps the global one", asyn
   expect(sent(fake)).toEqual([
     {
       kind: "add-expert",
+      git: true,
       name: "Mongo DBA",
       description: "Ask it about document models",
       instructions: "You are a MongoDB DBA. Answer with the document shape to use.",
@@ -682,6 +685,7 @@ test("an agent with no models is saved without one, and its locked fields stay s
   expect(sent(fake)).toEqual([
     {
       kind: "add-expert",
+      git: true,
       name: "Schema Advisor",
       description: "Ask it about schemas",
       instructions: "You review schemas.",
