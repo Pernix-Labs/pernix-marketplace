@@ -515,6 +515,9 @@ pub struct ExpertList {
     /// Only the experts for all projects on this computer
     #[arg(long, conflicts_with_all = ["project", "item"])]
     pub global: bool,
+    /// Every expert once, with its id and each project it is in, across all projects here
+    #[arg(long, conflicts_with_all = ["project", "item", "global"])]
+    pub all: bool,
 }
 
 #[derive(Debug, Args)]

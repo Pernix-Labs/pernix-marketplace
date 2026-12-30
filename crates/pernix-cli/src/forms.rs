@@ -324,6 +324,10 @@ pub const FORMS: &[Form] = &[
     // global-experts D8: `show` and `list` read the lookup of the project, the item or the global ones.
     f(&["expert", "show"], EXPERTS),
     f(&["expert", "list"], EXPERTS),
+    // expert-projects D10: `list --all` reads every expert in one request; a project `list` and
+    // `show` read the copies and places of each expert from it too.
+    f(&["expert", "list"], EXPERTS_ALL),
+    f(&["expert", "show"], EXPERTS_ALL),
     // expert-settings D9: `show` reads availability too; the route needs a row, and `list` is its own.
     f(&["expert", "list"], EXPERT_AVAILABILITY),
     // it_6ecb454421 D11: `list --item` reads the item's experts; the three verbs post them.

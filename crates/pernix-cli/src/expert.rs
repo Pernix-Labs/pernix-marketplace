@@ -9,10 +9,10 @@ use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 
 use pernix_model::wire::{
-    AgentMatrixView, ConsultSessionView, Did, Error, ErrorDetail, ErrorKind, ExpertAvailability,
-    ExpertDraft, ExpertElsewhere, ExpertLookup, ExpertReason, ExpertSaveCode, ExpertSaveRefusal,
-    ExpertSaved, ExpertView, ExpertsAll, ProjectCommand, ProjectRefusal, ProjectSaved, ReasonView,
-    SaveCode,
+    AgentMatrixView, ConsultSessionView, CopyState, CopyView, Did, Error, ErrorDetail, ErrorKind,
+    ExpertAvailability, ExpertDraft, ExpertElsewhere, ExpertEverywhere, ExpertLookup, ExpertReason,
+    ExpertSaveCode, ExpertSaveRefusal, ExpertSaved, ExpertView, ExpertsAll, LeftPlace,
+    ProjectCommand, ProjectRefusal, ProjectSaved, ReasonView, SaveCode,
 };
 use pernix_model::{
     AgentName, ConsultId, EXPERT_AGENTS, Effort, ItemId, ModelName, PERSONA_MAX, ProjectEventId,
@@ -295,6 +295,17 @@ fn show(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    // An id names its expert from any place, with no project (expert-projects D10, R13.4).
+    if n.item.is_none()
+        && !n.global
+        && let Some(id) = expert_id(&n.name)
+    {
+        let av = all_value(d, err)?;
+        let all = all_of(&av, err)?;
+        if let Some(x) = all.experts.iter().find(|x| x.expert.id == id) {
+            return show_by_id(x, &read_states(d), global, out);
+        }
+    }
     let read = source_of(n.item, scope, err)?;
     let v = lookup_value(d, &read.query(), err)?;
     let rows = rows_of(&v, err)?;
@@ -303,6 +314,15 @@ fn show(
         .filter(|r| pernix_model::same_name(row_name(r), &n.name))
         .collect();
     let states = read_states(d);
+    // A project read adds each expert's copies and places from GET /api/experts/all (D10).
+    let av = match &read {
+        Source::Scope(Scope::Project(_)) => Some(all_value(d, err)?),
+        _ => None,
+    };
+    let all = match &av {
+        Some(v) => Some(all_of(v, err)?),
+        None => None,
+    };
     let row = match hits.as_slice() {
         [] => {
             let global = matches!(read, Source::Scope(Scope::Global));
@@ -321,8 +341,9 @@ fn show(
         }
     };
     if global.json {
-        return line(out, &to_json(&row_json(row, &states)));
+        return line(out, &to_json(&row_json_in(row, &states, all.as_ref())));
     }
+    let lines = lines_in(row, all.as_ref(), true);
     match row {
         ExpertLookup::Elsewhere(x) => show_elsewhere(x, out),
         ExpertLookup::Global(e) => show_expert(
@@ -330,6 +351,8 @@ fn show(
             &availability_of(e, &states),
             "all projects on this computer",
             "",
+            &lines,
+            shown_id(n, e),
             out,
         ),
         ExpertLookup::Project { expert: e, .. } => {
@@ -347,10 +370,47 @@ fn show(
                 &availability_of(e, &states),
                 "this project",
                 &prefix,
+                &lines,
+                shown_id(n, e),
                 out,
             )
         }
     }
+}
+
+/// `show` of an expert named by its id (expert-projects D10): its projects, from any place.
+fn show_by_id(
+    x: &ExpertEverywhere<'_>,
+    states: &States,
+    global: &Global,
+    out: &mut dyn Write,
+) -> Result<(), u8> {
+    if global.json {
+        let scope = if x.global { "global" } else { "project" };
+        return line(
+            out,
+            &to_json(&with_projects(listed_json(&x.expert, states, scope), x)),
+        );
+    }
+    let scope = if x.global {
+        "all projects on this computer"
+    } else {
+        "its projects"
+    };
+    show_expert(
+        &x.expert,
+        &availability_of(&x.expert, states),
+        scope,
+        "",
+        &project_lines(x, true),
+        Some(x.expert.id),
+        out,
+    )
+}
+
+/// The id `show` prints for `e` (R13.2): every `show` but the one of `--item`, which keeps its text.
+fn shown_id(n: &ExpertShow, e: &ExpertView<'_>) -> Option<ProjectEventId> {
+    n.item.is_none().then_some(e.id)
 }
 
 /// Whether an expert for all projects on this computer is named `name`.
@@ -368,6 +428,8 @@ fn show_expert(
     availability: &Availability,
     scope: &str,
     prefix: &str,
+    lines: &[String],
+    id: Option<ProjectEventId>,
     out: &mut dyn Write,
 ) -> Result<(), u8> {
     let mut s = prefix.to_owned();
@@ -376,9 +438,18 @@ fn show_expert(
     let _ = writeln!(s, "Ask it about: {}", e.description);
     let _ = writeln!(s, "Agent: {}", agent_line(e));
     let _ = writeln!(s, "Changed by {} at {}", actor(&e.by), utc(e.at));
+    if let Some(id) = id {
+        let _ = writeln!(s, "Id: {id}");
+    }
     let _ = writeln!(s, "Rev: {}", e.rev);
     if let Some(r) = &e.reason {
         let _ = writeln!(s, "Reason: {r}");
+    }
+    if !lines.is_empty() {
+        s.push_str("Projects:\n");
+        for l in lines {
+            let _ = writeln!(s, "  {l}");
+        }
     }
     match &e.instructions {
         Some(t) => {
@@ -454,6 +525,9 @@ fn list(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    if l.all {
+        return list_all(d, global, out, err);
+    }
     let read = source_of(l.item, scope, err)?;
     let v = lookup_value(d, &read.query(), err)?;
     let rows = rows_of(&v, err)?;
@@ -461,8 +535,20 @@ fn list(
     if let Some(item) = l.item {
         return expert_assign::list_item(d, item, &rows, &states, global, out, err);
     }
+    // A project read adds each expert's copies and places from GET /api/experts/all (D10).
+    let av = match &read {
+        Source::Scope(Scope::Project(_)) => Some(all_value(d, err)?),
+        _ => None,
+    };
+    let all = match &av {
+        Some(v) => Some(all_of(v, err)?),
+        None => None,
+    };
     if global.json {
-        let listed: Vec<Value> = rows.iter().map(|r| row_json(r, &states)).collect();
+        let listed: Vec<Value> = rows
+            .iter()
+            .map(|r| row_json_in(r, &states, all.as_ref()))
+            .collect();
         return line(out, &to_json(&listed));
     }
     let mut s = String::new();
@@ -487,10 +573,194 @@ fn list(
     } else {
         s.push_str("Others:\n");
         for r in &rows {
-            let _ = writeln!(s, "  {}", row_line(r, "", &states));
+            let _ = writeln!(s, "  {}", listed_row(r, &states));
+            for text in lines_in(r, all.as_ref(), false) {
+                let _ = writeln!(s, "    {text}");
+            }
         }
     }
     write_out(out, &s)
+}
+
+/// `list --all` (expert-projects D10): every expert once with its id, then its project lines, then
+/// the projects whose experts can't be read. `--json` is the body of `GET /api/experts/all` as sent.
+fn list_all(
+    d: &Daemon,
+    global: &Global,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), u8> {
+    let body = d.answer(Method::Get, ALL_PATH, &[], None, err)?;
+    if global.json {
+        let text = std::str::from_utf8(&body).map_err(|_| project::internal(err))?;
+        return line(out, text);
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
+    let all = ExpertsAll::deserialize(&v).map_err(|_| project::internal(err))?;
+    let states = read_states(d);
+    let mut s = String::from(
+        "Experts. Ask with: pernix expert ask \"<name>\" --item <id> \"<question>\"\n",
+    );
+    if all.experts.is_empty() {
+        s.push_str("No experts on this computer. Only the human or the foreman can add one.\n");
+    } else {
+        s.push_str("Others:\n");
+        for x in &all.experts {
+            let _ = writeln!(s, "  {}", listed_line(&x.expert, x.global, &states));
+            for text in project_lines(x, false) {
+                let _ = writeln!(s, "    {text}");
+            }
+        }
+    }
+    if !all.unreadable.is_empty() {
+        s.push_str("Can't read the experts of:\n");
+        for u in &all.unreadable {
+            let _ = writeln!(
+                s,
+                "  {}: {}",
+                plain(u.project.as_str()),
+                reason_text(&u.reason)
+            );
+        }
+    }
+    write_out(out, &s)
+}
+
+/// The `GET /api/experts/all` body of `d`, parsed.
+fn all_value(d: &Daemon, err: &mut dyn Write) -> Result<Value, u8> {
+    let body = d.answer(Method::Get, ALL_PATH, &[], None, err)?;
+    serde_json::from_slice(&body).map_err(|_| project::internal(err))
+}
+
+/// The parsed `GET /api/experts/all` of `v`.
+fn all_of<'a>(v: &'a Value, err: &mut dyn Write) -> Result<ExpertsAll<'a>, u8> {
+    ExpertsAll::deserialize(v).map_err(|_| project::internal(err))
+}
+
+/// The expert of `all` a lookup row names; None for an expert known only elsewhere.
+fn everywhere_for<'a, 'b>(
+    all: Option<&'a ExpertsAll<'b>>,
+    r: &ExpertLookup<'_>,
+) -> Option<&'a ExpertEverywhere<'b>> {
+    let id = match r {
+        ExpertLookup::Project { expert: e, .. } | ExpertLookup::Global(e) => e.id,
+        ExpertLookup::Elsewhere(_) => return None,
+    };
+    all?.experts.iter().find(|x| x.expert.id == id)
+}
+
+/// The project lines of a lookup row, empty without a read of `all` (D10).
+fn lines_in(r: &ExpertLookup<'_>, all: Option<&ExpertsAll<'_>>, by: bool) -> Vec<String> {
+    everywhere_for(all, r)
+        .map(|x| project_lines(x, by))
+        .unwrap_or_default()
+}
+
+/// `row_json` with the fields of expert-projects D9 in a project read.
+fn row_json_in(r: &ExpertLookup<'_>, states: &States, all: Option<&ExpertsAll<'_>>) -> Value {
+    match everywhere_for(all, r) {
+        Some(x) => with_projects(row_json(r, states), x),
+        None => row_json(r, states),
+    }
+}
+
+/// `v` with the fields of expert-projects D9 that a project read adds: `global`, `copies`, `left`.
+fn with_projects(mut v: Value, x: &ExpertEverywhere<'_>) -> Value {
+    if let Value::Object(m) = &mut v {
+        m.insert("global".into(), json!(x.global));
+        m.insert("copies".into(), json!(x.copies));
+        m.insert("left".into(), json!(x.left));
+    }
+    v
+}
+
+/// The lines under one expert (expert-projects D10): each copy with its state, the place where it
+/// is not live, and "text still in the repo" where a repo keeps its text. `by`: a copy also names its
+/// author and time (`show`).
+pub(crate) fn project_lines(e: &ExpertEverywhere<'_>, by: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for c in &e.copies {
+        out.push(copy_line(c, by));
+        if c.text_in_repo && !c.git {
+            out.push(text_line(c.project.as_str()));
+        }
+    }
+    for l in &e.left {
+        if let (LeftPlace::Off, Some(m)) = (l.place, &l.computer) {
+            out.push(format!(
+                "{}: only on {}",
+                plain(l.project.as_str()),
+                plain(m)
+            ));
+        }
+        if l.text_in_repo {
+            out.push(text_line(l.project.as_str()));
+        }
+    }
+    out
+}
+
+/// One copy's line: `alpha: in git`, `beta: only on this computer`, with its state and reason.
+fn copy_line(c: &CopyView<'_>, by: bool) -> String {
+    let place = if c.git {
+        "in git"
+    } else {
+        "only on this computer"
+    };
+    let mut s = format!("{}: {place}", plain(c.project.as_str()));
+    if !c.here {
+        s.push_str(", the project is not here now");
+    } else {
+        let why = c.reason.as_ref().map(reason_text);
+        match c.state {
+            CopyState::InStep => {}
+            CopyState::Later => push_reason(&mut s, ", gets the last change later", why),
+            CopyState::NameTaken => push_reason(&mut s, ", not updated", why),
+        }
+    }
+    if by {
+        let _ = write!(s, ", changed by {} at {}", actor(&c.by), utc(c.at));
+    }
+    s
+}
+
+/// `head`, then the reason after a colon when there is one.
+fn push_reason(s: &mut String, head: &str, why: Option<String>) {
+    s.push_str(head);
+    if let Some(r) = why {
+        let _ = write!(s, ": {r}");
+    }
+}
+
+fn text_line(project: &str) -> String {
+    format!("text still in the repo of {}", plain(project))
+}
+
+/// The head line of an expert a listing shows (expert-projects R13.2): its name, its id, the scope
+/// when it is for all projects, the mark of an agent that can't run, and its description.
+fn listed_line(e: &ExpertView<'_>, global: bool, states: &States) -> String {
+    let scope = if global {
+        " (all projects on this computer)"
+    } else {
+        ""
+    };
+    format!(
+        "{} ({}){scope}{}: {}",
+        plain(e.name),
+        e.id,
+        mark(&availability_of(e, states)),
+        plain(&e.description)
+    )
+}
+
+/// One row of the project or `--global` list: [`listed_line`] for a listed expert, `row_line`
+/// for one only on another computer (no id here).
+fn listed_row(r: &ExpertLookup<'_>, states: &States) -> String {
+    match r {
+        ExpertLookup::Project { expert: e, .. } => listed_line(e, false, states),
+        ExpertLookup::Global(e) => listed_line(e, true, states),
+        ExpertLookup::Elsewhere(_) => row_line(r, "", states),
+    }
 }
 
 /// One lookup row of `list`: its name, the scope or computer it names, `sug` (a suggestion reason
@@ -2098,7 +2368,7 @@ pub(crate) fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
 mod tests {
     use std::borrow::Cow;
 
-    use pernix_model::wire::{ActorView, ExpertAdded};
+    use pernix_model::wire::{ActorView, ExpertAdded, LeftView};
     use pernix_model::{Millis, ProjectEventId};
 
     use super::*;
@@ -2230,6 +2500,269 @@ mod tests {
         assert!(text.starts_with("Experts can't run on foo. Use "), "{text}");
         for name in EXPERT_AGENTS {
             assert!(text.contains(name), "{text}");
+        }
+    }
+
+    fn key(p: &str) -> ProjectKey {
+        pernix_model::text::parse_project_key(p).expect("key")
+    }
+
+    /// expert-projects R13.2: `listed_line` builds the head line of a listed expert in one place;
+    /// an expert only on another computer has no id here, and `row_line` (`--item`) is unchanged.
+    #[test]
+    fn listed_rows_name_each_expert_with_its_id() {
+        let states: States = BTreeMap::new();
+        let mut signed_out: States = BTreeMap::new();
+        signed_out.insert("claude".to_owned(), ExpertAvailability::SignedOut);
+        let mongo = view(7, "Mongo DBA");
+        let id = mongo.id.to_string();
+        assert_eq!(
+            listed_line(&mongo, false, &states),
+            format!("Mongo DBA ({id}): Schema design")
+        );
+        assert_eq!(
+            listed_line(&mongo, true, &states),
+            format!("Mongo DBA ({id}) (all projects on this computer): Schema design")
+        );
+        assert_eq!(
+            listed_line(&mongo, false, &signed_out),
+            format!("Mongo DBA ({id}) (can't run: claude is signed out): Schema design")
+        );
+        let tabbed = view(7, "Mongo\tDBA");
+        assert_eq!(
+            listed_line(&tabbed, false, &states),
+            format!("Mongo DBA ({id}): Schema design")
+        );
+        let project = ExpertLookup::Project {
+            expert: mongo.clone(),
+            copies: vec![],
+        };
+        assert_eq!(
+            listed_row(&project, &states),
+            format!("Mongo DBA ({id}): Schema design")
+        );
+        assert_eq!(
+            listed_row(&ExpertLookup::Global(mongo.clone()), &states),
+            format!("Mongo DBA ({id}) (all projects on this computer): Schema design")
+        );
+        let elsewhere = ExpertLookup::Elsewhere(ExpertElsewhere {
+            name: "Mongo DBA".into(),
+            machine: "mac-7f3a".into(),
+            agent: pernix_model::RoleAgent::builtin(),
+            last_asked: None,
+            global: false,
+        });
+        assert_eq!(
+            listed_row(&elsewhere, &states),
+            "Mongo DBA (only on mac-7f3a)"
+        );
+        assert_eq!(row_line(&project, "", &states), "Mongo DBA: Schema design");
+    }
+
+    fn copy(
+        project: &str,
+        here: bool,
+        git: bool,
+        state: CopyState,
+        reason: Option<ReasonView>,
+        text_in_repo: bool,
+    ) -> CopyView<'static> {
+        CopyView {
+            project: key(project),
+            here,
+            git,
+            state,
+            reason,
+            by: ActorView::Human,
+            at: Millis(0),
+            text_in_repo,
+        }
+    }
+
+    fn why(code: ExpertReason, repo: Option<&str>, text: &str) -> Option<ReasonView> {
+        Some(ReasonView {
+            code,
+            repo: repo.map(Into::into),
+            text: text.into(),
+        })
+    }
+
+    fn everywhere(
+        copies: Vec<CopyView<'static>>,
+        left: Vec<LeftView>,
+    ) -> ExpertEverywhere<'static> {
+        ExpertEverywhere {
+            expert: view(1, "DBA"),
+            global: false,
+            copies,
+            left,
+        }
+    }
+
+    /// Every state and place of a copy gives its line (D10), with the text after it.
+    #[test]
+    fn project_lines_name_each_state_and_place() {
+        let taken = "another expert there is already named \"DBA\"";
+        let cases = [
+            (
+                copy("alpha", true, true, CopyState::InStep, None, false),
+                vec!["alpha: in git"],
+            ),
+            (
+                copy("beta", true, false, CopyState::InStep, None, false),
+                vec!["beta: only on this computer"],
+            ),
+            (
+                copy(
+                    "gamma",
+                    true,
+                    true,
+                    CopyState::Later,
+                    why(ExpertReason::RepoOpening, Some("ra"), ""),
+                    false,
+                ),
+                vec![
+                    "gamma: in git, gets the last change later: repo ra is still opening. Try again in a moment",
+                ],
+            ),
+            (
+                copy(
+                    "delta",
+                    true,
+                    true,
+                    CopyState::NameTaken,
+                    why(ExpertReason::NameTaken, None, taken),
+                    false,
+                ),
+                vec!["delta: in git, not updated: another expert there is already named \"DBA\""],
+            ),
+            (
+                copy(
+                    "beta",
+                    true,
+                    false,
+                    CopyState::Later,
+                    why(ExpertReason::PlaceFirst, None, "waits until git is off"),
+                    true,
+                ),
+                vec![
+                    "beta: only on this computer, gets the last change later: waits until git is off",
+                    "text still in the repo of beta",
+                ],
+            ),
+            (
+                copy("old-app", false, false, CopyState::InStep, None, false),
+                vec!["old-app: only on this computer, the project is not here now"],
+            ),
+            (
+                copy(
+                    "old-git",
+                    false,
+                    true,
+                    CopyState::Later,
+                    why(
+                        ExpertReason::ProjectNotHere,
+                        None,
+                        "the project is not on this computer",
+                    ),
+                    false,
+                ),
+                vec!["old-git: in git, the project is not here now"],
+            ),
+        ];
+        for (c, want) in cases {
+            let got = project_lines(&everywhere(vec![c], vec![]), false);
+            assert_eq!(got, want);
+        }
+    }
+
+    /// `show` adds the author and time of each copy, `list` does not.
+    #[test]
+    fn project_lines_show_author_and_time_of_a_copy() {
+        let c = copy("alpha", true, true, CopyState::InStep, None, false);
+        let got = project_lines(&everywhere(vec![c], vec![]), true);
+        assert_eq!(
+            got,
+            vec![format!(
+                "alpha: in git, changed by human at {}",
+                utc(Millis(0))
+            )]
+        );
+    }
+
+    /// Places where the expert is not live: `off` names its computer, `removed` names nothing, and
+    /// a repo that keeps the text says so (R3.10, G2).
+    #[test]
+    fn project_lines_name_the_place_a_copy_left() {
+        let left = |place, computer: Option<&str>, text_in_repo| LeftView {
+            project: key("zeta"),
+            place,
+            computer: computer.map(Into::into),
+            text_in_repo,
+        };
+        let cases = [
+            (
+                left(LeftPlace::Off, Some("mac-b"), true),
+                vec!["zeta: only on mac-b", "text still in the repo of zeta"],
+            ),
+            (
+                left(LeftPlace::Removed, None, true),
+                vec!["text still in the repo of zeta"],
+            ),
+            (left(LeftPlace::Removed, None, false), vec![]),
+        ];
+        for (l, want) in cases {
+            let got = project_lines(&everywhere(vec![], vec![l]), false);
+            assert_eq!(got, want);
+        }
+    }
+
+    /// Names with a line break or tab print on one line (`plain`).
+    #[test]
+    fn project_lines_keep_one_line_per_name() {
+        let left = LeftView {
+            project: key("zeta"),
+            place: LeftPlace::Off,
+            computer: Some("mac\tb\nc".into()),
+            text_in_repo: false,
+        };
+        let got = project_lines(&everywhere(vec![], vec![left]), false);
+        assert_eq!(got, vec!["zeta: only on mac b c"]);
+    }
+
+    /// Every reason code has a text in a copy's line (D6): the reason is never printed empty.
+    #[test]
+    fn project_lines_give_every_reason_a_text() {
+        let codes = [
+            ExpertReason::ProjectNotHere,
+            ExpertReason::NoRepo,
+            ExpertReason::RepoOpening,
+            ExpertReason::RepoClosed,
+            ExpertReason::RepoReadOnly,
+            ExpertReason::DataUnreadable,
+            ExpertReason::NamesUnreadable,
+            ExpertReason::NameTaken,
+            ExpertReason::LocalStore,
+            ExpertReason::PlaceFirst,
+            ExpertReason::WriteFailed,
+            ExpertReason::RepoListIncomplete,
+            ExpertReason::ComputerNameMissing,
+        ];
+        for code in codes {
+            let c = copy(
+                "alpha",
+                true,
+                true,
+                CopyState::Later,
+                why(code, Some("ra"), "text"),
+                false,
+            );
+            let got = project_lines(&everywhere(vec![c], vec![]), false);
+            let prefix = "alpha: in git, gets the last change later: ";
+            assert!(
+                got[0].starts_with(prefix) && got[0].len() > prefix.len(),
+                "{code:?}: {got:?}"
+            );
         }
     }
 }
