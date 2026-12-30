@@ -146,6 +146,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
         "/items/it_0000000001/edit#agent",
       );
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
+      await expectEntry(page, "Move to Planned", false);
       await expect(page.locator(".px-ihead")).toContainText("Waiting on you");
       await expect(
         page.getByRole("button", { name: "Reason: Missing before Planned: agent." }),

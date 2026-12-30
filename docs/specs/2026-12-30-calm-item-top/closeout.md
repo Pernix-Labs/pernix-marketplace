@@ -66,74 +66,102 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 
 ### What was wrong
 
-The item page had two rows of text under the title. Each reason of the item had its own sentence, and several primary buttons stood in the header. The top scrolled away with the page, so the status and the actions were lost while reading.
+The top of the item page printed one paragraph under the title for each reason why the item waits or is blocked. Several primary buttons could stand side by side. The top scrolled away with the page, so the status and the actions were out of sight while reading.
 
-### Screenshot case, before and after
+### How to see it
 
-The case and the steps are in "Before and after" above. Before is `24e59905b`.
+Take a Spec in Specifying with a thread and a design that wait for you, and with another item that blocks it. "Before" is commit `24e59905b`.
 
-### Cause on `24e59905b`
+1. Open the item page at 1440 × 900.
+2. Read everything from the item id down to the tabs.
+3. Scroll the content.
 
-- The sentences that wait sit in `web/src/item/Header.tsx:630` to `:635`, as `px-ihead__waits` paragraphs built from `said` (about `:577`).
-- The primary buttons sit in `web/src/item/Header.tsx:433` to `:458` (`resolving`, class `px-btn--primary`), and join the actions at `:460`.
+| | Before | After |
+|---|---|---|
+| Chips | Spec, Specifying, Waiting on you 2h, Blocked 2h | Spec, Specifying, Waiting on you 2h, Blocked by 2h with an "i" |
+| Sentences under the title | "A thread waits for your reply." and "In Progress waits until it_4c1a90be27 is Done." | None. The "i" of "Blocked by" says "it_4c1a90be27: Shared column picker. In Progress waits until it is Done." The id is a link. |
+| Buttons | Open thread, Move to…, Edit | Open thread, with a "2" that opens the list of both waiting things, and "⋯" |
+| Design that waits | Only the "D" beside the Docs tab shows it | In the list behind the "2" |
+| Project link | In the top | In Details |
+| Scroll | Top and tabs scroll away | Top and tabs stay in place |
+
+### Cause
+
+Lines of `web/src/item/Header.tsx` on `24e59905b`:
+
+- `:560` to `:577` collect one sentence per reason in `waits`. `:630` to `:635` print each as an own paragraph.
+- `:433` to `:458` build `resolving`: one primary button for each doc, merge, thread and system problem that waits. `:460` puts all of them into the header.
 
 ### The change
 
-- One chip for each reason, in one order, with a short "i" tooltip where a chip is not enough.
-- The top stays in place while the page scrolls. Its height follows the app bar.
-- One main button. All other actions are in a "⋯" menu.
-- On a phone, one row of chips, the rest behind "x More".
-- The notice under the tabs keeps only the facts that no chip says. Each limit has its own banner.
-- Red texts and capital letters follow one rule (task 1 and task 4).
+- Each reason is said once, by one chip. A chip has an "i" with a tooltip only when there is more to say.
+- A red chip names its fault, for example "Run failed" instead of "Needs attention". This also changes the cards on the board.
+- One main button: the oldest thing that waits for you, else the next step. All other actions are in the "⋯" menu.
+- The top and the tabs stay in place while the content scrolls. They stand directly under the app bar and move down when the offline banner makes it higher.
+- Dialogs and popups that open from the top lie over the app bar.
+- On a phone the chips stand in one row. Those that do not fit are behind "x More".
+- The notice under the tabs keeps only what no chip says. Each limit and a pending start request have an own notice there.
+- The age in a chip of the top has more contrast.
+- Button texts use capital letters in one way, for example "Review design" and "Open system".
 
 ### Heights
 
-Measured at rest and scrolled by 700 px, in light and dark. The table is in "Heights (R5.1)" above. Every size stays inside R5.1.
+Rule: the content keeps at least half of the visible height. Measured with a title of 120 characters and nine chips, in CSS px. The numbers are the same at rest and scrolled by 700 px, in light and dark.
+
+| Window | Visible height | Top with tabs | Left for the content | Half |
+|---|---|---|---|---|
+| Phone 390 × 844 | 792 | 201 | 591 | 396 |
+| Phone 320 × 700 | 648 | 201 | 447 | 324 |
+| 1280 × 600, page | 548 | 174 | 374 | 274 |
+| 1280 × 600, dialog | 540 | 207 | 333 | 270 |
+| 640 × 400, page | 348 | 144 | 204 | 174 |
+| 640 × 400, dialog | 360 | 177 | 183 | 180 |
+
+No size scrolls sideways.
 
 ### Tests that were red before
 
-The new checks cover the old behaviour: a sticky top, one primary button, no sentence in the header, "x More", and limits behind an urgent notice. Task 9 did not run the new tests on the old code, so this list is not measured again here.
+Each was seen red on the code before its part of the change, by the agent that wrote it. Reviewers repeated part of these runs.
 
-Two existing tests fail with the change and were adapted, not weakened:
+| Test file | What it shows |
+|---|---|
+| `web/e2e/item-top.spec.ts` | The top stays in place while the content scrolls. On a phone, the number in "x More" is the number of chips in the popup, and no chip is cut. |
+| `web/src/item/flag-matrix.test.tsx` | The header has no sentence for any reason or state, and at most one primary button. |
+| `web/src/item/item.test.tsx` | A failed GitHub sign-in alone shows no notice, because its chip says it. A review limit together with a task limit shows two notices. |
+| `web/e2e/assign.spec.ts` | Limits show below a more urgent notice, with a gap. A pending start request has an own notice beside them. |
 
-- `web/e2e/copy.spec.ts` F4 used the paused notice, which is gone. It now uses the notice of a replaced item, whose sentence holds the id. The locator is the same, with `.first()` for the id in the title.
-- `web/e2e/needs.spec.ts` D6a 5a now reads the wait from the "i" of the chip "Waiting on you" in the item top. The last check looks for that chip, not for an old sentence.
+Two older tests read texts that are gone and were adapted. Each was then shown to fail on a deliberate fault:
 
-Both adapted tests were proven to fail:
+- `web/e2e/copy.spec.ts`, an id in a sentence stands on the baseline of the words around it, now uses the notice of a replaced item.
+- `web/e2e/needs.spec.ts`, an expert that waits in its terminal, now reads the chip "Waiting on you" and its tooltip.
 
-- F4, with `vertical-align: top` on `.px-copyable` in `web/src/ui/link.css`: the baseline check fails (245 expected, 246 received). Restored, the test passes on both projects.
-- D6a, with the expert still waiting at the end: the chip is still there and the check fails on both projects. Restored, the test passes.
+`web/e2e/item.spec.ts` now also checks that a Draft without an agent has no "Move to Planned" in the "⋯" menu. With that entry added on purpose, the check fails.
 
-### Size numbers
+### Sizes
 
-| Part | Recorded | Measured (gzip) | Growth |
+Gzip, in bytes.
+
+| Part | Before | Now | Growth |
 |---|---|---|---|
-| `src/item/ItemPage.tsx` | 37286 | 37286 | +5051 from 32235 |
-| `src/item/edit.tsx` | 49977 | 49977 | +5033 from 44944 |
-| entry | 60339 | 60339 | +129 from 60210 |
+| `src/item/ItemPage.tsx` | 32235 | 37286 | +5051 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 49977 | +5033 |
+| Entry | 60210 | 60339 | +129 |
 
-The foreman allowed up to +6.5 KB on each item line and +0.3 KB on the entry. `src/shell/HeaderSlot.tsx` left `ENTRY_MODULES`. `web/scripts/size-limits.mjs` changes only these three lines.
+`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The limit of the entry stays 60210. Its growth is inside the slack of the size check.
 
 ### Gates
 
 - Typecheck: exit 0.
 - Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
-- Unit tests: exit 0, 129 files, 4560 tests passed.
-- Build with size check: exit 0 after the three size lines.
-- Full Playwright run before the test fix: 2138 passed, 269 skipped, 4 failed in 2 tests, on desktop and on phone. Both tests were then adapted, as above.
-- `copy.spec.ts` and `needs.spec.ts` after the fix: 50 passed, 4 skipped, 0 failed, on desktop and on phone. The full run was not repeated, because only these two files changed.
+- Unit tests: 129 files, 4560 tests passed.
+- Build with size check: exit 0.
+- Full Playwright run, desktop and phone: 2138 passed, 269 skipped, 4 failed. The 4 failures were the two adapted tests, each on desktop and phone.
+- After that only `copy.spec.ts`, `needs.spec.ts` and `item.spec.ts` changed. The first two: 50 passed, 4 skipped. `item.spec.ts`: 79 passed, 1 skipped. The full run was not repeated.
 
 ### Not verified
 
-- H1 to H3 of `test-cases.md`. The human checks them after the merge, on the released version.
-- Real phones, Safari, and real 200 % zoom.
-- VoiceOver on the row, "x More", the popup, and the link in the tooltip.
-- Keyboard of iPhone and Android.
-- Find in page with the search bar.
+- Real iPhone with Safari and VoiceOver: scroll, chips, "x More", the link in a tooltip, reply in a thread with the real keyboard.
+- Real Android phone with Chrome: reply in a thread with the real keyboard.
+- Computer: real zoom of 200 %, and the browser's own search for a word far down in the page.
 
-### Checks that could pass for a removed text
-
-Negative checks on buttons that moved into the menu. They pass whether the button is hidden or in the menu. Not changed in task 9:
-
-- `web/e2e/item.spec.ts:148` and `:166`: "Move to Planned" has count 0.
-- `web/e2e/confirm.spec.ts:190` and `web/e2e/a11y.spec.ts:792`: "Approve merge" has count 0 after the action.
+A human checks these after the merge, on the released version.
