@@ -1519,6 +1519,7 @@ pub(crate) fn write_of(
         held,
         repos,
         summary,
+        partial: (!r.complete).then_some(true),
     }
 }
 

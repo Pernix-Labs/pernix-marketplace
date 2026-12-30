@@ -3431,6 +3431,7 @@ impl Core {
             held: 0,
             repos: 0,
             summary: "Saved.".into(),
+            partial: None,
         };
         let key = settings::global_key();
         let fold =

@@ -72,6 +72,31 @@ test("remove asks first, then drops the row", async ({ fake, page }) => {
   expect(removed).toEqual([{ kind: "rm-expert", expert: settingsExperts()[0].id }]);
 });
 
+test("a removal that reached only some projects is an info toast, not a success", async ({
+  fake,
+  page,
+}) => {
+  seed(fake);
+  fake.onProjectCommand(() => ({
+    status: 200,
+    body: {
+      id: "pe_0000000001",
+      held: 1,
+      repos: 2,
+      summary: "Saved in alpha. Not yet in beta: repo rb is still opening.",
+      partial: true,
+    },
+  }));
+  await open(page, fake);
+  await row(page, "PostgreSQL DBA").getByRole("button", { name: "Remove", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Remove PostgreSQL DBA?" })
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(page.locator(".px-toast--info")).toContainText("Not yet in beta");
+  await expect(page.locator(".px-toast--success")).toHaveCount(0);
+});
+
 test("mark goes once the tab is visible again and the agent is back", async ({ fake, page }) => {
   seed(fake);
   let claude = "signed-out";

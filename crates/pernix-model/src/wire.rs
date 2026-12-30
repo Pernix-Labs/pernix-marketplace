@@ -4016,6 +4016,10 @@ pub struct ProjectWriteResult {
     pub held: u32,
     pub repos: u32,
     pub summary: Box<str>,
+    /// True when an expert save is not complete (expert-projects R12.6). Absent when complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub partial: Option<bool>,
 }
 
 /// `POST /api/project/migrate` body (D10), CLI only, no `ts`.

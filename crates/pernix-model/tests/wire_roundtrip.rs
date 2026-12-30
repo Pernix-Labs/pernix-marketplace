@@ -2443,6 +2443,7 @@ fn project_wire_round_trip() {
             held: 1,
             repos: 2,
             summary: "Saved in 1 of 2 repos; the rest get it at the next sync.".into(),
+            partial: None,
         }
     );
     for (body, cmd) in [
