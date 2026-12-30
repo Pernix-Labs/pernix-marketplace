@@ -2873,6 +2873,301 @@ fn partial_add_over_the_daemon_finishes_with_the_same_key() {
     assert_eq!(id_kept, id_beta);
 }
 
+/// Two projects, both with a repo open here: `KEY` and `beta`.
+#[cfg(unix)]
+fn two_world(tag: &str) -> (Daemon, PathBuf, PathBuf) {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, _orca, main) = common::start_world_two(tag, |d, _| {
+        let mut p = fixture("project.list.json");
+        p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+        p["projects"][1]["displayName"] = json!(beta);
+        p["projects"][1]["sourceRepoIds"] = json!([common::SECOND_REPO]);
+        std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    });
+    served(&d, &fakes);
+    agents_until(&d, &fakes, "orca");
+    until("beta served", || {
+        pernix(&d, &fakes, &["project", "show", "--project", beta], &[])
+            .status
+            .code()
+            == Some(0)
+    });
+    (d, fakes, main)
+}
+
+/// The run must fail with `code`; returns its stdout and stderr.
+#[cfg(unix)]
+fn refused_both(
+    d: &Daemon,
+    fakes: &Path,
+    env: &[(&str, &str)],
+    args: &[&str],
+    code: i32,
+) -> (String, String) {
+    let o = pernix(d, fakes, args, env);
+    assert_eq!(
+        o.status.code(),
+        Some(code),
+        "pernix {args:?}\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    (
+        String::from_utf8(o.stdout).expect("utf-8 stdout"),
+        String::from_utf8(o.stderr).expect("utf-8 stderr"),
+    )
+}
+
+/// The one JSON body of a `--json` refusal on stdout: one line feed at its end, no other.
+#[cfg(unix)]
+fn json_body(stdout: &str) -> Value {
+    let body = stdout.strip_suffix('\n').expect("a line feed at the end");
+    assert!(!body.contains('\n'), "one line: {stdout}");
+    serde_json::from_str(body).expect("json")
+}
+
+/// D6, R12.3, R12.13, R13.3: a refused save with `--json` prints the daemon's error body on
+/// stdout, one line; the text stays on stderr and the exit is as before. Without `--json` stdout
+/// stays empty. A repeated key with another request prints its body too.
+#[cfg(unix)]
+#[test]
+fn refused_saves_print_the_body_with_json() {
+    let beta = common::SECOND_PROJECT;
+    let (d, fakes, main) = two_world("expert-refused-json");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    let git_key = format!("{KEY}=on");
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--git",
+            &git_key,
+        ]),
+        0,
+    );
+    let listed: Value = serde_json::from_str(&expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["--json", "expert", "list"]),
+        0,
+    ))
+    .expect("json");
+    let id = listed[0]["id"].as_str().expect("id").to_owned();
+
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "--json",
+            "expert",
+            "add",
+            "Dana",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+        ]),
+        10,
+    );
+    let body = json_body(&out);
+    assert_eq!(body["detail"]["expert-save"]["code"], "name-taken", "{out}");
+    assert_eq!(
+        body["detail"]["expert-save"]["projects"][0]["project"], KEY,
+        "{out}"
+    );
+    assert_eq!(
+        err,
+        "Another expert is already named \"Dana\" in project-1. Nothing was saved.\n"
+    );
+    let (plain_out, _) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &ex(&["expert", "add", "Dana", "--about", "a", "--persona", "b"]),
+        10,
+    );
+    assert_eq!(plain_out, "", "without --json stdout stays empty");
+
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--json",
+            "expert",
+            "edit",
+            &id,
+            "--git",
+            &format!("{beta}=on"),
+        ],
+        10,
+    );
+    let body = json_body(&out);
+    assert_eq!(
+        body["detail"]["expert-save"]["code"], "not-in-project",
+        "{out}"
+    );
+    assert_eq!(
+        body["detail"]["expert-save"]["projects"][0]["project"], beta,
+        "{out}"
+    );
+    assert_eq!(
+        err,
+        "The expert is no longer in beta. Nothing was saved. Add it with --add-project beta.\n"
+    );
+
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "edit", &id, "--rm-project", KEY],
+        10,
+    );
+    let body = json_body(&out);
+    assert_eq!(body["detail"]["expert-save"]["code"], "no-project", "{out}");
+    assert!(
+        err.contains(&format!("pernix expert rm {id} --all-projects")),
+        "{err}"
+    );
+
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &["--json", "expert", "edit", &id, "--add-project", "nowhere"],
+        18,
+    );
+    let body = json_body(&out);
+    assert_eq!(
+        body["detail"]["expert-save"]["code"], "not-writable",
+        "{out}"
+    );
+    assert_eq!(
+        body["detail"]["expert-save"]["projects"][0]["project"], "nowhere",
+        "{out}"
+    );
+    assert_eq!(
+        body["detail"]["expert-save"]["projects"][0]["reason"]["code"], "project-not-here",
+        "{out}"
+    );
+    assert!(err.ends_with("Nothing was saved.\n"), "{err}");
+
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--json",
+            "expert",
+            "add",
+            "--global",
+            "Frank",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+        ],
+        10,
+    );
+    let body = json_body(&out);
+    assert_eq!(
+        body["detail"]["expert-save"]["code"], "no-new-global",
+        "{out}"
+    );
+    assert_eq!(
+        err,
+        "New experts belong to projects. Choose them with --add-project <project>.\n"
+    );
+
+    deny_experts(&main, true);
+    let (out, err) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "--json",
+            "expert",
+            "add",
+            "Eve",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--git",
+            &git_key,
+        ]),
+        18,
+    );
+    deny_experts(&main, false);
+    let body = json_body(&out);
+    assert_eq!(
+        body["detail"]["expert-save"]["code"], "nothing-saved",
+        "{out}"
+    );
+    assert_eq!(
+        body["detail"]["expert-save"]["projects"][0]["project"], KEY,
+        "{out}"
+    );
+    assert_eq!(
+        body["detail"]["expert-save"]["projects"][0]["reason"]["code"], "write-failed",
+        "{out}"
+    );
+    assert!(err.starts_with("Nothing was saved.\n"), "{err}");
+
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--key",
+            "rep-1",
+            "expert",
+            "add",
+            "Gina",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--project",
+            beta,
+        ],
+        0,
+    );
+    let (out, _) = refused_both(
+        &d,
+        &fakes,
+        &env,
+        &[
+            "--key",
+            "rep-1",
+            "--json",
+            "expert",
+            "add",
+            "Hal",
+            "--about",
+            "a",
+            "--persona",
+            "b",
+            "--project",
+            beta,
+        ],
+        10,
+    );
+    let body = json_body(&out);
+    assert!(body["message"].as_str().is_some(), "{out}");
+}
+
 /// D10: `show` of an id no expert has is the unknown-expert line and exit 16, with a project or
 /// with none. An expert whose name has the form of an id is still found by its name.
 #[test]

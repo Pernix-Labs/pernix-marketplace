@@ -1513,6 +1513,9 @@ fn post_save(
     // shortcut: a save body is plain JSON, its serialize has no failing path.
     let json = serde_json::to_vec(body).unwrap_or_default();
     let (head, reply) = d.reply(Method::Post, SAVE_PATH, &json, Some(&*k), err)?;
+    if head.status != 200 && global.json {
+        error_body(out, &reply)?;
+    }
     if head.status != 200
         && let Ok(v) = serde_json::from_slice::<Value>(&reply)
         && let Ok(e) = Error::deserialize(&v)
@@ -2253,6 +2256,9 @@ fn send(
         && let ErrorDetail::ExpertSave(r) = &e.detail
         && r.code == ExpertSaveCode::NoNewGlobal
     {
+        if global.json {
+            error_body(out, &reply)?;
+        }
         let _ = writeln!(err, "{NEW_GLOBAL}");
         return Err(exit::of_error(&e));
     }
@@ -2385,6 +2391,15 @@ pub(crate) fn to_json<T: serde::Serialize>(v: &T) -> String {
 
 pub(crate) fn line(out: &mut dyn Write, s: &str) -> Result<(), u8> {
     writeln!(out, "{s}").map_err(|_| Local::Local.code())
+}
+
+/// A refusal's JSON error body on stdout with `--json` (R12.3, R13.3): one line, the body as it
+/// came. A body that is no JSON prints nothing.
+fn error_body(out: &mut dyn Write, body: &[u8]) -> Result<(), u8> {
+    match serde_json::from_slice::<Value>(body) {
+        Ok(_) => line(out, String::from_utf8_lossy(body).trim_end_matches('\n')),
+        Err(_) => Ok(()),
+    }
 }
 
 pub(crate) fn write_out(out: &mut dyn Write, s: &str) -> Result<(), u8> {
