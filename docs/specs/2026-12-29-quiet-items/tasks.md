@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-29T21:23:38Z
+updatedAt: 2026-12-30T00:28:11Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -136,7 +136,7 @@ The full workspace suite runs in CI.
   - Evidence for the PR body, F18: hand output before and after, cause as file:line, name of the red test with its output.
   - Acceptance: both checks of step 1 green. One commit with nothing of 2 to 7 in it, green alone.
 
-- [ ] 2 Outdated docs: back to draft, or one decision
+- [x] 2 Outdated docs: back to draft, or one decision
   - Deps: 1
   - Files: crates/pernix-model/src/docs.rs, crates/pernix-model/src/history.rs, crates/pernix-model/src/command.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-store/src/lines.rs, crates/pernix-store/src/text.rs, crates/pernix-store/tests/format.rs, crates/pernix-store/tests/roundtrip.rs, crates/pernix-rules/src/docs.rs, crates/pernix-rules/src/transition.rs, crates/pernix-rules/src/table.rs, crates/pernix-rules/src/lib.rs, crates/pernix-rules/src/idem.rs, crates/pernix-rules/tests/docs.rs, crates/pernix-rules/tests/support/mod.rs, crates/pernix-api/src/errors.rs, crates/pernix-api/src/routes.rs, crates/pernix-engine/src/kind.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/migrate.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/line.rs, crates/pernix-cli/tests/commands.rs, crates/pernix-cli/tests/parity.rs, web/src/api/Op.ts, web/src/api/Action.ts, web/src/api/CmdTag.ts, web/src/api/CommandKind.ts, web/src/api/RuleError.ts, web/src/api/DocState.ts, web/src/api/Outdated.ts, web/src/api/index.ts, web/src/text/history.ts, web/src/text/history.test.ts, web/src/text/rules.ts, web/src/text/rules.test.ts
   - Agent: claude:claude-haiku-5-5:high
