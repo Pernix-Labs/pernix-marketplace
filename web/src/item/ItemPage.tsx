@@ -16,6 +16,7 @@ import { Tabs } from "../ui/Tabs";
 import { Details } from "./Details";
 import { Header } from "./Header";
 import { HistoryList } from "./HistoryList";
+import { ItemTop } from "./ItemTop";
 import { ItemLoadError, ItemSkeleton, takeSkeletonFocus } from "./lazy";
 import { MissingNote } from "./MissingNote";
 import { Notice } from "./Notice";
@@ -189,20 +190,22 @@ export function ItemPage({ params }: { params: Params }) {
       <div class="px-sr-only" role="status" aria-live="polite">
         {said}
       </div>
-      <Header
-        view={view}
-        mobile={mobile}
-        canMove={canMove}
-        system={system}
-        now={now}
-        set={set}
-        fresh={fresh}
-      />
+      <ItemTop id={id} tab={params.at ?? tab}>
+        <Header
+          view={view}
+          mobile={mobile}
+          canMove={canMove}
+          system={system}
+          now={now}
+          set={set}
+          fresh={fresh}
+        />
+        <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
+          <Tabs label="Item" size={mobile ? "touch" : "md"} tabs={tabs} />
+        </div>
+      </ItemTop>
       <Notice view={view} mobile={mobile} set={set} fresh={fresh} />
       <MissingNote list={view.missingExperts} mobile={mobile} />
-      <div class="px-item__tabs" onPointerOver={warm} onFocusCapture={warm}>
-        <Tabs label="Item" size={mobile ? "touch" : "md"} tabs={tabs} />
-      </div>
       {mobile ? (
         <div class="px-item__main">
           {lazyPanel ??

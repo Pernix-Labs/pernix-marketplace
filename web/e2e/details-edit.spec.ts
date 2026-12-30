@@ -611,8 +611,14 @@ test.describe("in a dialog, a popup flips when its kept side loses its room", ()
   }) => {
     await dialog(page, fake, 300);
     const trigger = value(page.locator(".px-item-dlg"), "Priority", "Not set");
-    await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await trigger.click();
+    // The middle of the window, where the menu fits on neither side: the fixed top may cover it, so by keyboard.
+    await trigger.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const body = document.querySelector(".px-dialog__body") as HTMLElement;
+      body.scrollTop += r.top + r.height / 2 - innerHeight / 2;
+      (el as HTMLElement).focus({ preventScroll: true });
+    });
+    await page.keyboard.press("Enter");
     const menu = page.getByRole("menu", { name: "Priority" });
     await expect(menu).toBeVisible();
     const options = () =>

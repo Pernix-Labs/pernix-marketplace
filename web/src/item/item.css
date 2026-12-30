@@ -1,3 +1,62 @@
+.px-item__top {
+  --top-bg: var(--canvas);
+  --top-side: var(--space-4);
+  --top-pad: var(--space-4);
+  position: sticky;
+  top: calc(52px + env(safe-area-inset-top));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* Takes back the padding of .px-item, so the box stands the same at rest and scrolled. */
+  margin-top: calc(-1 * var(--top-pad));
+  padding-top: var(--top-pad);
+  background: var(--top-bg);
+  /* Covers the side padding; a negative margin would widen the scroll area. */
+  box-shadow:
+    calc(-1 * var(--top-side)) 0 0 var(--top-bg),
+    var(--top-side) 0 0 var(--top-bg);
+}
+/* What the top holds is always in view: focus on it never scrolls the content. */
+.px-item__top * {
+  scroll-margin-top: calc(-1 * (var(--px-item-top, 0px) + 60px));
+}
+html:has(.px-item__top) {
+  scroll-padding-top: calc(52px + env(safe-area-inset-top) + var(--px-item-top, 0px));
+}
+:is(.px-dialog__body, .px-sheet__body):has(.px-item__top) {
+  scroll-padding-top: var(--px-item-top, 0px);
+}
+@media (min-width: 640px) {
+  .px-item__top {
+    --top-side: var(--space-8);
+    --top-pad: var(--space-6);
+    gap: var(--space-4);
+  }
+}
+.px-dialog__body .px-item__top {
+  --top-bg: var(--surface);
+  --top-side: var(--space-6);
+  --top-pad: var(--space-2);
+  top: calc(-1 * var(--space-2));
+}
+.px-sheet__body .px-item__top {
+  --top-bg: var(--surface);
+  --top-pad: var(--space-1);
+  top: calc(-1 * var(--space-1));
+}
+@media (pointer: coarse) {
+  .px-item[data-typing] .px-item__top {
+    position: static;
+  }
+  html:has(.px-item[data-typing]) {
+    scroll-padding-top: calc(52px + env(safe-area-inset-top));
+  }
+  :is(.px-dialog__body, .px-sheet__body):has(.px-item[data-typing]) {
+    scroll-padding-top: 0;
+  }
+}
+
 .px-item__main,
 .px-item__side {
   display: flex;

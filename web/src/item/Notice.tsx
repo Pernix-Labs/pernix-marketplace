@@ -31,6 +31,7 @@ import { Copyable } from "../ui/Copyable";
 import { Segs, TermLink } from "../ui/TermLink";
 import { Who } from "../ui/Who";
 import { dayText } from "./HistoryList";
+import { keepLine, scrollerOf } from "./ItemTop";
 import { lwwNotice } from "./lww";
 import { changes, useGesture } from "./panels";
 import { prView } from "./pr";
@@ -351,13 +352,14 @@ export function Notice({
   const n = noticeFor(view, board?.entries.find((e) => e.id === sup)?.title, board, now, expert);
   // D20: a wait that comes or goes keeps the line the reader reads in place.
   const slot = useRef<HTMLDivElement>(null);
-  const seen = useRef<{ key: string; h: number } | null>(null);
+  const seen = useRef<{ key: string; h: number; sc?: HTMLElement } | null>(null);
   const key = view.waits?.map((w) => w.terminal).join(" ") ?? "";
   useLayoutEffect(() => {
     const h = slot.current?.offsetHeight ?? 0;
     const was = seen.current;
-    seen.current = { key, h };
-    if (was && was.key !== key && scrollY > 0 && h !== was.h) scrollBy(0, h - was.h);
+    const sc = slot.current ? scrollerOf(slot.current) : was?.sc;
+    seen.current = { key, h, sc };
+    if (sc && was && was.key !== key) keepLine(sc, h - was.h);
   });
   if (!n) return null;
   const size = mobile ? "mobile" : "desktop";

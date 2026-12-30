@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { itemFor, post, thread } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { collectErrors, expect, test as shared } from "./test";
@@ -175,4 +175,47 @@ test.describe("compose chunk gone after an update", () => {
     await expect(reply(page)).toHaveValue("keep me");
     expect(await marked(page)).toBe(true);
   });
+});
+
+// R5.3: the keyboard takes half of the phone; the top lets go, so field and button stay free.
+test.describe("typing on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  for (const [place, path] of [
+    ["page", `${BASE}?thread=${TH}`],
+    ["dialog", `/board?item=${ID}&tab=threads&thread=${TH}`],
+  ])
+    test(`${place}: field and Reply are free, one tap sends, then the top is back`, async ({
+      fake,
+      page,
+    }) => {
+      await open(page, fake, path);
+      const top = page.locator(".px-item__top");
+      const position = () => top.evaluate((el) => getComputedStyle(el).position);
+      await expect(reply(page)).toBeVisible();
+      expect(await position()).toBe("sticky");
+      await reply(page).tap();
+      await expect(editor(page)).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 450 });
+      await reply(page).pressSequentially("one\ntwo\nthree");
+      expect(await position()).toBe("static");
+      const free = (l: Locator) =>
+        l.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.top >= 0 && r.bottom < innerHeight + 1 && el.contains(hit);
+        });
+      await reply(page).scrollIntoViewIfNeeded();
+      await expect.poll(() => free(reply(page))).toBe(true);
+      const send = page.getByRole("button", { name: "Reply", exact: true });
+      await send.scrollIntoViewIfNeeded();
+      await expect.poll(() => free(send)).toBe(true);
+      // By coordinates: one press where the button stands, without a retry.
+      const b = await send.boundingBox();
+      if (!b) throw new Error("no Reply button");
+      await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      await expect.poll(() => fake.commands().length).toBe(1);
+      await page.locator(".px-thread").getByRole("article").first().tap();
+      await expect.poll(position).toBe("sticky");
+      expect(fake.commands()).toHaveLength(1);
+    });
 });
