@@ -475,10 +475,9 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       const links = (x: ItemView) => page(x).offered.filter((a) => a.startsWith("Open "));
       for (const mobile of [false, true]) {
         const got = page({ ...v, startRequest, flags }, mobile);
-        if (!/cap/.test(c.name))
-          expect([got.text, ...got.chips.map((x) => x.tip)].join(" ")).toMatch(
-            /for the foreman to start|The foreman has to start the agent/,
-          );
+        expect([got.text, ...got.chips.map((x) => x.tip)].join(" ")).toMatch(
+          /for the foreman to start|The foreman has to start the agent/,
+        );
         const others = SAYS[c.name](c).acts ?? [];
         const want = others.filter(
           (a) => a !== "Start" && a !== "Request restart" && a !== "Cancel request",

@@ -1,13 +1,11 @@
-import type { DocKind, FlagReason, ItemView, Pre } from "../api";
-import { isGone } from "../assign/model";
+import type { DocKind, ItemView } from "../api";
 import { KINDS } from "../board/Card";
-import { targetsOf } from "../move/flow";
 import { canRestart, docNeeded } from "../text/flags";
 import { docLabel, docName } from "../text/labels";
 import { asks } from "../threads/model";
 import { RECONNECT, titleOf } from "../threads/title";
 import { terminalWaits } from "./chips";
-import { actionsFor, humanActions, startAction, terminal } from "./Header";
+import { actionsFor, failedFor, humanActions, startAction, stuck, terminal } from "./Header";
 
 export type Doing = {
   id:
@@ -34,7 +32,7 @@ export type Doing = {
   helper?: string;
 };
 
-export type Waiting = {
+type Waiting = {
   what: "thread" | "doc" | "merge" | "terminal";
   since: number;
   text: string;
@@ -55,13 +53,6 @@ export type Main = {
 };
 
 const DROP_HELP = "To start again from Planned. The branch and any open pull request stay.";
-const RESTART: FlagReason[] = ["dispatch-failed", "dispatch-lost", "no-heartbeat"];
-
-const missingFor = (v: ItemView): readonly Pre[] => {
-  const t =
-    v.status === "draft" && v.writable ? targetsOf(v).find((x) => x.to === "planned") : undefined;
-  return t?.kind === "rejected" ? (t.missing ?? []) : [];
-};
 
 function waitingOf(v: ItemView, merge: boolean): Waiting[] {
   // An item can be abandoned with open threads and docs: nothing waits on it any more.
@@ -100,7 +91,7 @@ function waitingOf(v: ItemView, merge: boolean): Waiting[] {
 
 export function mainAction(v: ItemView, o: MainOpts): Main {
   const start = startAction(v);
-  const has = actionsFor(v, o.canMove, o.planned, missingFor(v));
+  const has = actionsFor(v, o.canMove, o.planned, failedFor(v));
   const h = humanActions(v);
   const waiting = waitingOf(v, h.merge).sort((a, b) => a.since - b.since);
   const ciAuth = v.flags.some((f) => f.reason === "ci-auth");
@@ -142,11 +133,7 @@ export function mainAction(v: ItemView, o: MainOpts): Main {
   const rare: Doing[] = [];
   if (h.revoke) rare.push({ id: "revoke", label: "Take back merge approval" });
   if (h.cap || h.dag) rare.push({ id: "override", label: "Override" });
-  if (
-    !terminal(v) &&
-    !v.pr?.merged &&
-    (isGone(v) || v.flags.some((f) => RESTART.includes(f.reason)))
-  )
+  if (stuck(v) && !v.pr?.merged)
     rare.push({
       id: "drop",
       label: "Drop assignment",

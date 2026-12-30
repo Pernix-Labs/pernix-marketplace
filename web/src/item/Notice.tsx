@@ -181,8 +181,8 @@ function requestNotice(v: ItemView): NoticeData | null {
   };
 }
 
-/** The first notice that holds, in order: urgent ones, limits, start request, then the rest. */
-export function noticeFor(
+/** The one notice of an item without a limit or a start request: urgent ones, then the rest. */
+function noticeFor(
   v: ItemView,
   replacedTitle?: string,
   board?: Board | null,
@@ -190,10 +190,6 @@ export function noticeFor(
 ): NoticeData | null {
   const urgent = urgentNotice(v, board, now);
   if (urgent) return urgent;
-  const limit = limitsOf(v).reasons[0];
-  if (limit) return limitNotice(v, limit);
-  const req = requestNotice(v);
-  if (req) return req;
   const lww = lwwNotice(v);
   if (lww)
     return {

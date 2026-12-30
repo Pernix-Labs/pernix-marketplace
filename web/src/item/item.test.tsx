@@ -50,7 +50,8 @@ vi.mock("../client/routes", async (orig) => ({
   }),
 }));
 
-const { Notice, noticeFor, noticesFor } = await import("./Notice");
+const { Notice, noticesFor } = await import("./Notice");
+const noticeFor = (...a: Parameters<typeof noticesFor>) => noticesFor(...a)[0] ?? null;
 const { actionsFor, Header } = await import("./Header");
 const { HistoryList, dayText } = await import("./HistoryList");
 const { dayTimeText } = await import("../assign/model");

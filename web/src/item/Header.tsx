@@ -67,15 +67,19 @@ export function humanActions(v: ItemView) {
   const review: DocKind[] = [];
   let merge = false;
   const limits = limitsOf(v);
-  const threads: string[] = [];
   let openSystem = false;
   for (const { reason: r } of v.flags) {
     if (typeof r === "object") {
       if ("doc-approval" in r) {
         if (docNeeded(r["doc-approval"], v)) review.push(r["doc-approval"]);
-      } else if ("thread-turn" in r) threads.push(r["thread-turn"]);
-      else if (
-        !("dependency" in r || "round-cap" in r || "expert-waiting" in r || "agent-stopped" in r)
+      } else if (
+        !(
+          "dependency" in r ||
+          "round-cap" in r ||
+          "thread-turn" in r ||
+          "expert-waiting" in r ||
+          "agent-stopped" in r
+        )
       )
         assertNever(r, "");
       continue;
@@ -121,13 +125,12 @@ export function humanActions(v: ItemView) {
     dag: !ro && limits.dag,
     revoke,
     restore: sealView(v)?.restore === true,
-    threads,
     openSystem,
   };
 }
 
 /** Every precondition a refused Move to Planned lists as failed. */
-function failedFor(v: ItemView): readonly Pre[] {
+export function failedFor(v: ItemView): readonly Pre[] {
   const t =
     v.status === "draft" && v.writable ? targetsOf(v).find((t) => t.to === "planned") : undefined;
   return t?.kind === "rejected" ? (t.missing ?? []) : [];
@@ -139,7 +142,7 @@ const expertWait = (v: ItemView): string | undefined => {
   return undefined;
 };
 
-export function useExpertName(v: ItemView): string | undefined {
+function useExpertName(v: ItemView): string | undefined {
   const wait = expertWait(v);
   const list = useConsultations(v.id, wait !== undefined);
   return list?.find((s) => s.id === wait)?.expertName;
@@ -157,7 +160,7 @@ export type StartAction = "start" | "restart" | null;
 const RESTART = new Set<FlagReason>(["dispatch-failed", "dispatch-lost", "no-heartbeat"]);
 
 /** The open assignment's run is dead or silent: a restart or a drop helps. */
-const stuck = (v: ItemView) =>
+export const stuck = (v: ItemView) =>
   !terminal(v) && (isGone(v) || v.flags.some((f) => RESTART.has(f.reason)));
 
 /** The daemon refuses a start request on this, but not on the item limit. */

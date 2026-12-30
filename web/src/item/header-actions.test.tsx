@@ -200,7 +200,6 @@ describe("flags -> header actions", () => {
       dag: false,
       revoke: false,
       restore: false,
-      threads: [],
       openSystem: false,
     });
     const s = html(all);

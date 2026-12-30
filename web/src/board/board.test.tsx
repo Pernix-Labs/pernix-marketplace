@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ASSIGN, system } from "../../e2e/fake/fixtures";
 import type { BoardEntry, Flag, Needs, SystemStatus } from "../api";
 import type { Result } from "../client/http";
-import { noticeFor } from "../item/Notice";
+import { noticesFor } from "../item/Notice";
 import { type Conn, live } from "../live";
 import { beginMove, type Target } from "../move/flow";
 import { needItem } from "../move/MoveTo";
@@ -289,9 +289,9 @@ describe("Card", () => {
     const red = applyFilters([conflict, gone, nobody], { ...EMPTY, flags: ["attention"] });
     expect(red.map((e) => e.id)).toEqual(["g", "n"]);
     const page = { ...ASSIGN.working, flags: [at("pr-conflict")] };
-    expect(noticeFor(page)).toBeNull();
+    expect(noticesFor(page)).toEqual([]);
     const both = { ...page, flags: [at("pr-conflict"), at("ci-auth")] };
-    expect(noticeFor(both)).toBeNull();
+    expect(noticesFor(both)).toEqual([]);
   });
 
   test("Replaced comes after the flags", () => {
