@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-30T01:33:38Z
+updatedAt: 2026-12-30T03:51:40Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -170,7 +170,7 @@ The full workspace suite runs in CI.
   - Gate: Rust gates, crates `pernix-model`, `pernix-store`, `pernix-rules`, `pernix-api`, `pernix-engine`, `pernix-cli`, `pernix-daemon`. Web gates 1 to 5.
   - Acceptance: every row of R11.1 to R11.4 is a row of a test. No timer, message or label reaches a running Pernix yet, except R8.2 to R8.4 and `close`.
 
-- [ ] 4 Engine: who works, timers, wake-ups, fields for board and CLI
+- [x] 4 Engine: who works, timers, wake-ups, fields for board and CLI
   - Deps: 3
   - Files: crates/pernix-model/src/flag.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-rules/src/quiet.rs, crates/pernix-rules/src/flags.rs, crates/pernix-rules/tests/quiet.rs, crates/pernix-engine/src/quiet.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/liveness.rs, crates/pernix-engine/src/waits.rs, crates/pernix-engine/src/watch.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/tests/quiet.rs, crates/pernix-engine/tests/consult.rs, crates/pernix-engine/tests/liveness.rs, crates/pernix-api/src/bell.rs, web/src/api/BoardEntry.ts, web/src/api/ItemView.ts, web/src/api/FlagReason.ts, web/src/api/Standing.ts, web/src/api/StandingWait.ts, web/src/api/index.ts, web/src/text/flags.ts
   - Agent: claude:opus:medium
