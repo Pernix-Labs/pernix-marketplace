@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T19:35:28Z
+updatedAt: 2026-12-30T20:29:56Z
 approvedAt: 2026-12-30T15:24:49Z
 ---
 
@@ -120,7 +120,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: look of the header, chips, buttons, what the notice says, the height limits of R5.1.
   - Acceptance: each point of R4.1 to R4.5 and R4.7 to R4.10 holds in page and dialog, light and dark. A tall header of today may still take much room: 5 and 6 solve that.
 
-- [ ] 4 Chips and tooltips of the top, sentences go
+- [x] 4 Chips and tooltips of the top, sentences go
   - Deps: 2, 3
   - Files: web/src/ui/FlagChip.tsx, web/src/ui/atoms.css, web/src/item/LinkTip.tsx, web/src/board/tips.ts, web/src/board/board.css, web/src/item/Header.tsx, web/src/item/Notice.tsx, web/src/item/item.css, web/src/item/flag-matrix.test.tsx, web/src/item/item.test.tsx, web/src/item/header-actions.test.tsx, web/e2e/item-top.spec.ts, web/e2e/card-tips.spec.ts
   - Agent: claude:opus:medium
