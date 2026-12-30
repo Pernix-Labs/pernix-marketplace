@@ -82,6 +82,8 @@ pub const ITEM_EXPERTS: (&str, &str) = ("GET", "/api/items/{id}/experts");
 pub const ITEM_EXPERTS_POST: (&str, &str) = ("POST", "/api/items/{id}/experts");
 pub const EXPERTS: (&str, &str) = ("GET", "/api/experts");
 pub const EXPERT_COMMANDS: (&str, &str) = ("POST", "/api/experts/commands");
+pub const EXPERT_SAVE: (&str, &str) = ("POST", "/api/experts/save");
+pub const EXPERTS_ALL: (&str, &str) = ("GET", "/api/experts/all");
 pub const PAUSES: (&str, &str) = ("POST", "/api/pauses");
 pub const PAUSES_RESUME: (&str, &str) = ("POST", "/api/pauses/resume");
 pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
@@ -305,17 +307,20 @@ pub const FORMS: &[Form] = &[
     p(&["project", "context", "rm"], "remove-context"),
     p(&["project", "context", "note"], "add-note"),
     p(&["project", "role-agent"], "set-role-agent"),
-    // experts D7: writes on the project commands route; `show` and `list` read the project.
+    // expert-projects D10: add, edit, rm and copy of a project save over `POST /api/experts/save`.
     // Add, edit and rm also read the agent matrix and the project before they write: the
     // routes the table already has, not rows of their own.
-    p(&["expert", "add"], "add-expert"),
-    p(&["expert", "edit"], "edit-expert"),
-    p(&["expert", "rm"], "rm-expert"),
-    // global-experts D4, D9: `--global` writes take the global route; `copy` adds to the project.
+    f(&["expert", "add"], EXPERT_SAVE),
+    f(&["expert", "edit"], EXPERT_SAVE),
+    f(&["expert", "rm"], EXPERT_SAVE),
+    f(&["expert", "copy"], EXPERT_SAVE),
+    // expert-projects D10: an id of `edit` and `rm` is read from the list of all experts.
+    f(&["expert", "edit"], EXPERTS_ALL),
+    f(&["expert", "rm"], EXPERTS_ALL),
+    // global-experts D4, D9: `--global` writes take the global route.
     ge(&["expert", "add"], "add-expert"),
     ge(&["expert", "edit"], "edit-expert"),
     ge(&["expert", "rm"], "rm-expert"),
-    p(&["expert", "copy"], "add-expert"),
     // global-experts D8: `show` and `list` read the lookup of the project, the item or the global ones.
     f(&["expert", "show"], EXPERTS),
     f(&["expert", "list"], EXPERTS),

@@ -3538,6 +3538,8 @@ pub struct ProjectSaved {
     pub text_in_repo: bool,
     pub held: u32,
     pub repos: u32,
+    /// The name in the `off` line of this save, from a repo that took it. None for every other change.
+    pub computer: Option<Box<str>>,
 }
 
 /// Answer of an expert save (expert-projects D5).

@@ -1208,3 +1208,71 @@ pub fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
+
+// ---- two projects (expert-projects task 15 follow-up) ----
+
+/// Orca repo and project key of the second project of [`start_world_two`]; the first is `REPO`
+/// and the expert tests' `KEY`.
+pub const SECOND_REPO: &str = "r2";
+pub const SECOND_PROJECT: &str = "beta";
+
+/// [`start_world_with`] over two repos: `REPO` is project `KEY`, `SECOND_REPO` is project
+/// `SECOND_PROJECT`, a clone of the same seed. `prep` writes the project list before the start.
+pub fn start_world_two(
+    tag: &str,
+    prep: impl FnOnce(&Daemon, &Path),
+) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    use serde_json::json;
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
+    let bare2 = d.scratch.bare("remote2.git");
+    let second = d.scratch.clone(&bare2, "second");
+    d.scratch
+        .ok(&second, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&second);
+    support::world::orca_world(
+        &d,
+        &[FM, WORKER],
+        &[
+            support::world::RepoRow {
+                id: support::world::REPO,
+                path: &main,
+                kind: "git",
+            },
+            support::world::RepoRow {
+                id: SECOND_REPO,
+                path: &second,
+                kind: "git",
+            },
+        ],
+    );
+    let path = d.fixtures.join("terminal.list.json");
+    let mut t: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("terminals")).expect("json");
+    for row in t["terminals"].as_array_mut().expect("rows") {
+        if row["handle"] == support::world::handle(WORKER).as_str() {
+            row["worktreeId"] = json!(format!("r1::{WORKTREE}"));
+        }
+    }
+    std::fs::write(&path, t.to_string()).expect("terminals");
+    let mut runs = support::world::fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(support::world::handle(FM));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    prep(&d, &main);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes dir");
+    std::fs::create_dir_all(d.scratch.root.join("tmp")).expect("tmp dir");
+    wait_repo(&d, &fakes, support::world::REPO);
+    let orca = support::fake_orca(&d.scratch.root.join("worker"));
+    (d, fakes, orca, main)
+}

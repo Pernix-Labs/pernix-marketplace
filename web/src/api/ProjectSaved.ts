@@ -10,4 +10,8 @@ export type ProjectSaved = { project: string, did: Did, code: SaveCode, reason: 
 /**
  * None after a removal.
  */
-git: boolean | null, textInRepo: boolean, held: number, repos: number, };
+git: boolean | null, textInRepo: boolean, held: number, repos: number, 
+/**
+ * The name in the `off` line of this save, from a repo that took it. None for every other change.
+ */
+computer: string | null, };

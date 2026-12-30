@@ -2920,6 +2920,26 @@ fn one_save_edits_adds_removes_and_switches() {
         .collect();
     let on = (Some(true), true);
     assert_eq!(git_now, [(Some(false), true), on, (None, true), on]);
+    // The name is the one in the `off` line of alpha's repo; no other change names one (R3.6).
+    let here = core.slots()[0].repo.as_ref().unwrap().machine().unwrap();
+    let computers: Vec<_> = done.projects.iter().map(|p| p.computer.clone()).collect();
+    assert_eq!(computers, [Some(here.as_str().into()), None, None, None]);
+    let again = vec![
+        git("alpha", false),
+        git("beta", true),
+        leave("gamma"),
+        put("delta", true),
+    ];
+    let retry = save(
+        &mut core,
+        "s2",
+        &change(Some(x), None, Some("persona v2"), again),
+    )
+    .unwrap();
+    assert_eq!(
+        retry.projects[0].computer, computers[0],
+        "a repeated key names it too"
+    );
     // The repos left have no new text, the others have only the new one.
     assert_eq!(
         [0, 1, 2, 3].map(|ix| hits(&core, ix, "persona v2")),
