@@ -16,9 +16,6 @@ use crate::core::Core;
 use crate::project::line_key;
 use crate::settings;
 
-/// The rules' names, for `expert_all.rs`, which imports them from here.
-pub(crate) use pernix_rules::project::{expert_id as expert_of, text_version as version};
-
 /// The line that carries the text of `src` to project `key` (D4 step 3). A marked line has
 /// the text but not the edit: the line is built from its mark, so every computer writes the
 /// same bytes. Any other line is the original edit with `project` and `expert` set.
