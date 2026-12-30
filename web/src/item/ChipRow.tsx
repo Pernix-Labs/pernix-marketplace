@@ -170,7 +170,7 @@ export function ChipRow({
           ref={more}
           type="button"
           class="px-chips__more"
-          aria-label={`${rest.length} More chips`}
+          aria-label={`${rest.length} More ${rest.length === 1 ? "chip" : "chips"}`}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
@@ -185,7 +185,13 @@ export function ChipRow({
         createPortal(
           <Over anchor={row}>
             <Popover label="More chips" opener={more} onClose={() => setOpen(false)}>
-              <div ref={list} class="px-chips__list">
+              {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: hears the clicks of the links in it, Enter on a link is a click too */}
+              <div
+                ref={list}
+                class="px-chips__list"
+                // Link prevents the default only when it goes to its target here, not in a new tab.
+                onClick={(e) => e.defaultPrevented && setOpen(false)}
+              >
                 {rest.map(chip)}
               </div>
             </Popover>

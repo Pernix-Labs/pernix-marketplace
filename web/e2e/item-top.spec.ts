@@ -716,10 +716,37 @@ for (const place of ["page", "dialog"] as const)
         expect(await names(popChips(page))).toEqual(
           width === 390 ? ["Paused"] : ["Code Review", "Paused"],
         );
+        await expect(moreChips(page)).toHaveAccessibleName(
+          width === 390 ? "1 More chip" : "2 More chips",
+        );
         await expect(page.locator(".px-ihead__meta .px-sr-only")).toHaveCount(
           (await icon.count()) ? 0 : 1,
         );
       });
+
+      for (const by of ["tap", "Enter"] as const)
+        test(`the thread chip in the popup opens the thread and closes the popup, by ${by}`, async ({
+          context,
+          fake,
+          page,
+        }) => {
+          await show(page, fake, most);
+          await moreChips(page).tap();
+          const chip = popup(page).getByRole("link", { name: /^Waiting on you/ });
+          const url = page.url();
+          const tab = context.waitForEvent("page");
+          await chip.click({ modifiers: ["ControlOrMeta"] });
+          await (await tab).close();
+          await expect(popup(page)).toBeVisible();
+          await itemStays(page, url);
+          if (by === "tap") await chip.tap();
+          else await chip.press("Enter");
+          await expect(page).toHaveURL(/[?&]thread=th_0000000100(&|$)/);
+          await expect(popup(page)).toHaveCount(0);
+          await expect(
+            place === "page" ? page.locator(".px-ihead h1") : moreChips(page),
+          ).toBeFocused();
+        });
 
       test("a tap on an i opens its tooltip in the row and in the popup, which stays open", async ({
         fake,
