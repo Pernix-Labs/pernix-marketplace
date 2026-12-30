@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T05:32:54Z
+updatedAt: 2026-12-30T06:53:29Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -249,7 +249,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: `crates/pernix-daemon/tests/project.rs`: one table of saves with codes and projects, a git choice that changes nothing and one for a copy on another computer included; one read of `/all` as human and as agent, instructions only for the first.
   - Gate: Rust gate, `pernix-model`, `pernix-api` (`--lib`), `pernix-rules` (`--test project`), `pernix-engine` (`--test project --test consult --test settings --test watch`), `pernix-daemon` (`--test project --test routes --test item_experts --test events`), `pernix-cli` (`--lib --test expert --test transport --test parity --test project --test commands`). Web: typecheck, lint, vitest `src/system`.
 
-- [ ] 14 A global expert becomes one of chosen projects
+- [x] 14 A global expert becomes one of chosen projects
   - Deps: 13
   - Files: crates/pernix-engine/src/expert_save.rs, crates/pernix-engine/src/core.rs, crates/pernix-daemon/tests/project.rs
   - Agent: claude:claude-haiku-5-5:high
