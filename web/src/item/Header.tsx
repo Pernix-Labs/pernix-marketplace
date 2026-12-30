@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type {
   DocKind,
   EventView,
+  Flag,
   FlagKind,
   FlagReason,
   ItemView,
@@ -12,8 +13,15 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
-import { canStart, isGone, itemAssigned, offReason, sendApplied } from "../assign/model";
-import { sortedFlags } from "../board/Card";
+import {
+  canStart,
+  isGone,
+  itemAssigned,
+  offReason,
+  openAssignment,
+  sendApplied,
+} from "../assign/model";
+import { sortedFlags, standingChip, stoppedInfo } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
 import { useLive } from "../live";
@@ -34,13 +42,14 @@ import {
   docLabel,
   projectHref,
   projectKey,
+  reasonLabel,
   type Seg,
   segsText,
   statusText,
   typeLabel,
 } from "../text/labels";
 import { assertNever } from "../text/never";
-import { age } from "../time";
+import { age, hhmm } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
@@ -243,6 +252,8 @@ export function Header({
     setAskState(a);
   };
   const pending = useRef<(() => void) | null>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const tips = useRef<{ refresh(): void; stop(): void } | null>(null);
   // In the dialog the shell header sits inert behind the sheet, so More stays inline.
   useEffect(() => {
     if (!dialog) setSlot(document.getElementById(HEADER_SLOT));
@@ -514,7 +525,35 @@ export function Header({
     human.dag && askButton("dag", "danger", "Override"),
     human.restore && askButton("restore", "danger", "Restore sealed version", !!off),
   ].filter(Boolean);
-  const flags = sortedFlags(v.flags, itemAssigned(v));
+  const st = v.standing;
+  const raised =
+    st?.red && !v.flags.some((f) => reasonLabel(f.reason)) ? [...v.flags, st.red] : v.flags;
+  const flags = sortedFlags(raised, itemAssigned(v), st?.foremanLate);
+  const still = standingChip(st, now);
+  const holder = openAssignment(v)?.actor;
+  const agent = typeof holder === "object" ? holder.agent.agent : v.agent;
+  const infoOf = (f: Flag) =>
+    f.kind === "waiting-foreman" && st?.wait?.what === "foreman"
+      ? `The coordinator asked the foreman and waits until ${hhmm(st.wait.until)}.`
+      : stoppedInfo(f, agent);
+  const tipped = !!still?.info || flags.some(infoOf);
+  useEffect(() => {
+    const el = head.current;
+    if (!el || !tipped) return;
+    let gone = false;
+    void import("../board/tips").then(
+      ({ attachTips }) => {
+        if (!gone) tips.current = attachTips(el, ".px-ihead");
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+      tips.current?.stop();
+      tips.current = null;
+    };
+  }, [tipped]);
+  useEffect(() => tips.current?.refresh());
   const inNotice = noticed(v, board);
   const say = (reason: FlagReason, kind?: FlagKind) =>
     flagReasonSegs(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
@@ -531,6 +570,7 @@ export function Header({
     for (const f of v.flags)
       if (typeof f.reason === "object" && "expert-waiting" in f.reason)
         said.delete(segsText(say(f.reason, f.kind)));
+  if (st?.wait?.what === "foreman") said.delete(segsText(say("asked")));
   // A closed item that shows any reason says the merge once, here, whichever reason is shown.
   if (closing(v) && (v.flags.length > 0 || inNotice)) said.set(CLOSING, [CLOSING]);
   said.delete("");
@@ -550,7 +590,7 @@ export function Header({
     />
   );
   return (
-    <div class="px-ihead">
+    <div class="px-ihead" ref={head}>
       <div class="px-ihead__row">
         <div class="px-ihead__title">
           <div class="px-ihead__meta">
@@ -573,13 +613,15 @@ export function Header({
             <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
             {flags.map((f) => (
               <FlagChip
-                key={f.kind}
+                key={f.label}
                 kind={f.look}
                 label={f.label}
                 age={age(f.raisedAt, now)}
                 href={f.kind === "waiting-human" ? waitHref(v.id, v.flags) : null}
+                info={infoOf(f)}
               />
             ))}
+            {still && <FlagChip kind="quiet" {...still} />}
             {dialog && more}
           </div>
           <h1 class="px-ihead__h1" tabindex={-1}>

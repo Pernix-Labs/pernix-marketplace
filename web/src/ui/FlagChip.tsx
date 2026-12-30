@@ -1,5 +1,6 @@
 import type { Flag, FlagKind } from "../api";
 import { Link } from "../router";
+import { Icon } from "./Icon";
 
 /** Where the "Waiting on you" chip goes: the thread of the oldest `waiting-human` flag, if that flag is a thread turn; else null (chip keeps today's behaviour). */
 export function waitHref(id: string, flags: readonly Flag[]): string | null {
@@ -17,11 +18,14 @@ export function FlagChip({
   label,
   age,
   href,
+  info,
 }: {
   kind: FlagKind | "quiet";
   label: string;
   age: string;
   href?: string | null;
+  /** What the chip leaves out: an "i" at its end shows it as a tooltip (board/tips.ts). */
+  info?: string;
 }) {
   const body = [
     <span key="d" class="px-flag__dot" aria-hidden="true" />,
@@ -29,6 +33,11 @@ export function FlagChip({
     <span key="a" class="px-flag__age">
       {age}
     </span>,
+    info && (
+      <button key="i" type="button" class="px-info" data-tip={info} aria-label={`Reason: ${info}`}>
+        <Icon name="info" />
+      </button>
+    ),
   ];
   if (!href) return <span class={`px-flag px-flag--${kind}`}>{body}</span>;
   return (

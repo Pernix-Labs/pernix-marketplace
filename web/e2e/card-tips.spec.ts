@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { boardOf } from "./fake/fixtures";
+import { boardOf, entry, itemFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
@@ -371,4 +371,44 @@ test("arrows pressed right after Tab keep their tooltip while the board still sc
   await page.mouse.wheel(-40, 0);
   await expect.poll(left).not.toBe(before);
   await expect(tip(page)).toBeHidden();
+});
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+
+  test('a tap on the "i" of a chip shows its text and opens nothing; in the item dialog Escape closes only the tooltip', async ({
+    fake,
+    page,
+  }) => {
+    const id = "it_0000000001";
+    const standing = { wait: { until: Date.now(), what: "load test" } };
+    fake.setItem(itemFor("in-progress", { id, standing }));
+    await ready(page, fake, {
+      ...boardOf(0),
+      entries: [{ ...entry(1), id, status: "in-progress", standing }],
+    });
+    const info = (host: string) => page.locator(`${host} .px-info`);
+    const tapped = async (host: string) => {
+      await expect
+        .poll(async () => {
+          await info(host).tap();
+          return tip(page).count();
+        })
+        .toBe(1);
+      await expect(tip(page)).toHaveText("Load test");
+    };
+
+    await tapped(".px-card");
+    await expect(page).toHaveURL(/\/board$/);
+    await expect(page.locator(".px-ihead")).toHaveCount(0);
+
+    await page.locator(".px-card__title").tap();
+    await expect(page.locator(".px-ihead")).toBeVisible();
+    await tapped(".px-ihead");
+    await page.keyboard.press("Escape");
+    await expect(tip(page)).toHaveCount(0);
+    await expect(page.locator(".px-ihead")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".px-ihead")).toHaveCount(0);
+  });
 });

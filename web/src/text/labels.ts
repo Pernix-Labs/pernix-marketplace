@@ -5,6 +5,7 @@ import type {
   Effort,
   Flag,
   FlagKind,
+  FlagReason,
   ItemType,
   Outcome,
   Priority,
@@ -65,6 +66,14 @@ export function flagLabel(k: FlagKind): string {
       return assertNever(k, String(k));
   }
 }
+
+/** Chip text of a reason that says by itself who has to act (quiet-items R10.10); null: the text of its kind. */
+export const reasonLabel = (r: FlagReason): string | null =>
+  r === "no-agent"
+    ? "No agent"
+    : typeof r === "object" && "agent-stopped" in r
+      ? "Agent stopped"
+      : null;
 
 /** Label of an `attention` flag shown without red (no human needed); null: loud. The one decision. */
 export function quietLabel(f: Flag, assigned: boolean): string | null {
@@ -195,7 +204,7 @@ export function agentLabel(agent: string): string {
 
 const CLAUDE_MODEL = /^(?:claude-)?([a-z]+)((?:[-.]\d{1,2})*)(?:-\d{8})?$/;
 const GPT_MODEL = /^gpt-(\d[\w.]*)((?:-[a-z]+)*)$/;
-const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+export const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 /** Short model name for a card (R3.10, R3.11): no model shows the agent's name. */
 export function modelLabel(agent: string, model: string | null | undefined): string {

@@ -42,7 +42,7 @@ export function Column(p: ColumnProps) {
           return (
             c && (
               <li key={id}>
-                <Card entry={c.entry} sig={c.sig} now={c.entry.flags.length > 0 ? now : 0} />
+                <Card entry={c.entry} sig={c.sig} now={now} />
               </li>
             )
           );

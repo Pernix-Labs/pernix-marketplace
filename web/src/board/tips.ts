@@ -6,7 +6,10 @@ const EDGE = 8;
 const sameRect = (a: DOMRect, b: DOMRect | null) =>
   !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 
-export function attachTips(root: HTMLElement): { refresh(): void; stop(): void } {
+export function attachTips(
+  root: HTMLElement,
+  host = ".px-card",
+): { refresh(): void; stop(): void } {
   const ac = new AbortController();
   const { signal } = ac;
   let tip: HTMLDivElement | null = null;
@@ -75,7 +78,7 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
       if (near(e.clientX, e.clientY)) return;
       const hits = document.elementsFromPoint(e.clientX, e.clientY);
       // Only the top layer counts: a menu or toast may lie over the card.
-      const card = hits[0]?.closest(".px-card");
+      const card = hits[0]?.closest(host);
       const icon =
         card &&
         root.contains(card) &&
@@ -94,7 +97,7 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
   document.addEventListener(
     "focusin",
     (e) => {
-      if (anchor && !anchor.closest(".px-card")?.contains(e.target as Node)) close();
+      if (anchor && !anchor.closest(host)?.contains(e.target as Node)) close();
     },
     { signal },
   );
@@ -130,9 +133,12 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape") return;
+      // Its own layer: this Escape does not also close a dialog around the "i".
+      if (anchor?.matches(".px-info")) e.preventDefault();
+      close();
     },
-    { signal },
+    { capture: true, signal },
   );
   root.addEventListener(
     "keydown",
@@ -165,10 +171,30 @@ export function attachTips(root: HTMLElement): { refresh(): void; stop(): void }
     },
     { signal },
   );
+  const infoOf = (e: Event) => (e.target as Element).closest<HTMLElement>(`:is(${host}) .px-info`);
+  root.addEventListener(
+    "click",
+    (e) => {
+      const i = infoOf(e);
+      if (i) show(i);
+    },
+    { signal },
+  );
+  root.addEventListener(
+    "focusin",
+    (e) => {
+      const i = infoOf(e);
+      if (!i?.matches(":focus-visible")) return;
+      show(i);
+      follow = true;
+    },
+    { signal },
+  );
   root.addEventListener(
     "focusout",
     (e) => {
-      const card = anchor?.closest(".px-card");
+      if (anchor && e.target === anchor) return close();
+      const card = anchor?.closest(host);
       if (card && !card.contains(e.relatedTarget as Node | null)) close();
     },
     { signal },
