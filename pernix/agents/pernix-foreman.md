@@ -82,6 +82,10 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `pr`: `by=system` `merged at <sha7>` -> the sequence of C's final `worker_done` ([C traffic](#c-traffic)); not in yet -> end the turn, it runs on arrival. Only it and the start sweep move it to Done. CI green, verdict pending -> [PR verdict](#pr-verdict).
 - `dag`: `escalated` -> `pernix spec event <id> override --coord <c> --reason "<text>"` within your authority, else a thread to the human.
 - `attention`: dead worker -> halt rule ([C traffic](#c-traffic)); after a reboot -> Reboot ([Resume](#resume)).
+- `nudge` `Waiting on foreman`: do the open step the coordinator waits for, then end the turn.
+- `nudge` `Agent stopped`: look at the agent's terminal, then restart or replace it ([Starting items](#starting-items)).
+- `nudge` `Pernix can't wake this agent`: type to the agent: `orca terminal send --terminal <handle> --text "<words>" --enter --json`.
+- `nudge` `Waits until` `foreman`, the second in a row: check that the coordinator's question is still open in Orca.
 - `message`: [Messages](#messages).
 - `message-answer`: read the message again, go on with it.
 - Other kinds: read, no action.
