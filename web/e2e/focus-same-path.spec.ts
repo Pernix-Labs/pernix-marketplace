@@ -55,7 +55,7 @@ test("a posted new thread moves focus to the item heading", async ({ fake, page 
 
 test("Open <doc> of a missing doc moves focus to the item heading", async ({ fake, page }) => {
   await open(page, fake, `${ITEM}/docs?doc=test-cases`);
-  await page.getByRole("link", { name: "Open Design" }).click();
+  await page.getByRole("link", { name: "Open design" }).click();
   await expect(page).toHaveURL(/doc=design$/);
   await expect(heading(page)).toBeFocused();
 });

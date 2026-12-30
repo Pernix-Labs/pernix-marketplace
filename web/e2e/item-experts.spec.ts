@@ -217,7 +217,7 @@ test("a Required switch shows the tag, a note on the page and in the approve dia
     .getByRole("link", { name: "Docs", exact: true })
     .click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  const approve = dialog(page, "Approve Design?");
+  const approve = dialog(page, "Approve design?");
   await expect(approve.getByText(NOTE)).toBeVisible();
 
   // The answer lands: the item rereads on `consultation` and the note goes from page and dialog.

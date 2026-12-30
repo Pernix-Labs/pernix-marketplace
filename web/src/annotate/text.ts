@@ -29,7 +29,7 @@ export const LINES_HINT = "Arrow keys choose lines, Shift extends, Enter adds a 
 export const NOT_FOUND = "File not found";
 export const NOT_MARKDOWN = "This file can't be annotated.";
 export const DOWNLOAD = "Download";
-export const TO_OVERVIEW = "Go to Overview";
+export const TO_OVERVIEW = "Go to overview";
 export const CLOSE = "Close";
 export const LOAD_FAILED = "Couldn't load this file.";
 export const gutterLabel = (from: number, to: number) => `Lines ${from} to ${to}`;

@@ -150,7 +150,7 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
   expect(h).toContain(
     "Claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Test cases and Tasks.",
   );
-  expect(h).toMatch(/href="\/items\/it_0123456789\/docs\?doc=design"[^>]*>Open Design/);
+  expect(h).toMatch(/href="\/items\/it_0123456789\/docs\?doc=design"[^>]*>Open design/);
   expect(h).not.toContain("px-dochead__head");
   const none = spec(ds("missing", "r"), ds("missing", "d"), ds("missing", "t"));
   const r = tab(none);
@@ -169,7 +169,7 @@ test("Task: the docs switch holds only Test cases, its empty state names it (R3.
 test("Task: no spec docs, link to Overview", () => {
   const h = tab({ ...item(ID), docs: null });
   expect(h).toContain("This item has no spec docs.");
-  expect(h).toMatch(/href="\/items\/it_0123456789"[^>]*>Go to Overview/);
+  expect(h).toMatch(/href="\/items\/it_0123456789"[^>]*>Go to overview/);
   expect(h).not.toContain("px-docswitch");
 });
 

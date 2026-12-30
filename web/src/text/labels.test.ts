@@ -22,14 +22,17 @@ import {
   agentModel,
   categoryLabel,
   docLabel,
+  docName,
   effortLabel,
   flagLabel,
   gateLabel,
+  isStanding,
   modelLabel,
   pernixProjects,
   priorityLabel,
   projectKey,
   projectLabel,
+  reasonLabel,
   repoLabel,
   sizeLabel,
   stageLabel,
@@ -236,4 +239,32 @@ test.each([
   ["claude", "default", "Claude"],
 ])("agentModel(%s, %s) is %s", (agent, model, want) => {
   expect(agentModel(agent, model)).toBe(want);
+});
+
+// Chip list, table 2: the red reasons name their fault; the rest of the reasons have no red text here.
+test("red reasons name their fault, the others have no red text", () => {
+  expect(reasonLabel("dispatch-failed")).toBe("Run failed");
+  expect(reasonLabel("dispatch-lost")).toBe("Run lost");
+  expect(reasonLabel("terminal-gone")).toBe("Terminal gone");
+  expect(reasonLabel("no-heartbeat")).toBe("No sign of life");
+  expect(reasonLabel("agent-unreachable")).toBe("Agent not reachable");
+  expect(reasonLabel("ci-auth")).toBe("GitHub sign-in fails");
+  expect(reasonLabel("pr-conflict")).toBe("Merge conflict");
+  expect(reasonLabel("no-agent")).toBe("No agent");
+  expect(reasonLabel({ "agent-stopped": {} })).toBe("Agent stopped");
+  expect(reasonLabel("capacity")).toBeNull();
+});
+
+test("isStanding: only agent stopped and no agent stand at the top of an item", () => {
+  expect(isStanding("no-agent")).toBe(true);
+  expect(isStanding({ "agent-stopped": {} })).toBe(true);
+  expect(isStanding("dispatch-failed")).toBe(false);
+  expect(isStanding("pr-conflict")).toBe(false);
+  expect(isStanding("capacity")).toBe(false);
+});
+
+test("docName is the doc label in lower case, a status keeps its capital", () => {
+  expect(docName("requirements")).toBe("requirements");
+  expect(docName("test-cases")).toBe("test cases");
+  expect(statusLabel("planned")).toBe("Planned");
 });

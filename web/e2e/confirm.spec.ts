@@ -87,13 +87,13 @@ test.describe("Approve doc", () => {
     expect(lazy, "confirm chunk loads on the gesture only").toEqual([]);
 
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(dialog(page)).toContainText("Approve Design?");
+    await expect(dialog(page)).toContainText("Approve design?");
     await expect(dialog(page)).toContainText("You are approving Design version 0000000");
     expect(lazy.length).toBeGreaterThan(0);
     expect(fake.commands()).toEqual([]);
 
     const release = fake.hold(`/api/items/${SPEC}/commands`);
-    await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+    await dialog(page).getByRole("button", { name: "Approve design" }).click();
     await expect(dialog(page).getByRole("button", { name: "Approving…" })).toBeDisabled();
     await expect(page.locator(".px-dochead__head")).toContainText("Pending review");
     await expect(page.locator(".px-docswitch .px-pip").nth(1)).toHaveClass(
@@ -128,7 +128,7 @@ test.describe("Approve doc", () => {
       await expect(dialog(page)).toContainText("version 0000000");
       // A new version lands with no doc event: only the refusal can bring it on screen.
       const a = fake.swapDoc("design");
-      await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+      await dialog(page).getByRole("button", { name: "Approve design" }).click();
       await expect(dialog(page)).toHaveCount(0);
       await expect(page.getByRole("alert")).toContainText(
         "Design changed since you read it. A newer version is shown. Review it before approving.",
@@ -149,9 +149,9 @@ test.describe("Approve doc", () => {
     const keys = await failOnce(page);
     await signIn(page, fake, DOCS);
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+    await dialog(page).getByRole("button", { name: "Approve design" }).click();
     await expect(dialog(page)).toContainText("Couldn't approve. Try again.");
-    await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+    await dialog(page).getByRole("button", { name: "Approve design" }).click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.locator(".px-dochead__head")).toContainText("DesignApproved");
     expect(keys).toHaveLength(2);

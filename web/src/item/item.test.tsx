@@ -555,7 +555,7 @@ describe("who has to act (quiet-items R10)", () => {
     [
       "an older red reason: both chips",
       { flags: [failed], standing: { red: stopped } },
-      ["Needs attention 50m", "Agent stopped 35m"],
+      ["Run failed 50m", "Agent stopped 35m"],
       ["Woken at 14:00, without a result."],
       "Needs attention",
     ],
@@ -754,7 +754,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
     expect(n?.body).toMatch(
       /^No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\.$/,
     );
-    expect(n?.action).toEqual({ label: "Open History", href: `/items/${ASSIGN.gone.id}/history` });
+    expect(n?.action).toEqual({ label: "Open history", href: `/items/${ASSIGN.gone.id}/history` });
   });
   test("liveness gone without the flag, and the flag without liveness, both raise it", () => {
     expect(title({ ...ASSIGN.gone, flags: [] })).toBe("Claude's terminal is gone");

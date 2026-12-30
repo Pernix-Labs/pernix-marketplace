@@ -90,7 +90,7 @@ export function Overview({
           now={now}
           limit={3}
           title="Recent history"
-          meta={<Link href={`/items/${v.id}/history`}>All in History</Link>}
+          meta={<Link href={`/items/${v.id}/history`}>All in history</Link>}
         />
       )}
     </>

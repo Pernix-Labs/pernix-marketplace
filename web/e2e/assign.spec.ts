@@ -215,7 +215,7 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await expect(banner(page)).toContainText(
     /No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\./,
   );
-  await expect(banner(page).getByRole("link", { name: "Open History" })).toHaveAttribute(
+  await expect(banner(page).getByRole("link", { name: "Open history" })).toHaveAttribute(
     "href",
     `/items/${ASSIGN.gone.id}/history`,
   );

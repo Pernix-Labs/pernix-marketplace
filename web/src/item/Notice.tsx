@@ -21,7 +21,7 @@ import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
-import { agentLabel, agentModel, quietLabel, reasonLabel } from "../text/labels";
+import { agentLabel, agentModel, isStanding, quietLabel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";
 import { age, hhmm, useNow } from "../time";
 import { AgentTag } from "../ui/Assignee";
@@ -91,7 +91,7 @@ function goneNotice(v: ItemView): NoticeData {
     tone: "error",
     title: `${agent ? agentLabel(agent) : "The agent"}'s terminal is gone`,
     body: `No heartbeat since ${hhmm(at)}.${closing(v) ? "" : stays}`,
-    action: { label: "Open History", href: `/items/${v.id}/history` },
+    action: { label: "Open history", href: `/items/${v.id}/history` },
   };
 }
 
@@ -108,7 +108,7 @@ export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
   if (v.waits?.length) return "agent-blocked";
   const assigned = itemAssigned(v);
-  const flags = v.flags.filter((f) => reasonLabel(f.reason) === null);
+  const flags = v.flags.filter((f) => !isStanding(f.reason));
   const flag =
     flags.find((f) => f.kind === "attention" && quietLabel(f, assigned) === null) ??
     flags.find((f) => f.kind === "paused") ??

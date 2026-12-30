@@ -172,7 +172,7 @@ for (const scheme of ["light", "dark"] as const) {
       .getByRole("link", { name: "Docs", exact: true })
       .click();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Approve Design?" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Approve design?" })).toBeVisible();
     await scan(page, "approve dialog with missing expert note", scheme);
   });
 

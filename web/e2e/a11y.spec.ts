@@ -751,7 +751,7 @@ test.describe("docs, reports and annotation", () => {
     await tabTo(page, page.getByRole("button", { name: "Approve", exact: true }));
     await page.keyboard.press("Enter");
     await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
-    await tabTo(page, dialog(page).getByRole("button", { name: "Approve Design" }));
+    await tabTo(page, dialog(page).getByRole("button", { name: "Approve design" }));
     await page.keyboard.press("Enter");
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.locator(".px-dochead__head")).toContainText("DesignApproved");
@@ -776,7 +776,7 @@ test.describe("docs, reports and annotation", () => {
       v: null,
       path: DOCS,
       trigger: (page: Page) => page.getByRole("button", { name: "Approve", exact: true }),
-      confirm: "Approve Design",
+      confirm: "Approve design",
       focus: (page: Page) => dialog(page).getByRole("button", { name: "Cancel" }),
       done: (page: Page) => expect(live(page, "Design approved.")).toBeAttached(),
     },

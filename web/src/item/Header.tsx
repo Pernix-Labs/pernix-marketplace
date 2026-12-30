@@ -39,10 +39,10 @@ import {
   limitsOf,
 } from "../text/flags";
 import {
-  docLabel,
+  docName,
+  isStanding,
   projectHref,
   projectKey,
-  reasonLabel,
   type Seg,
   segsText,
   statusText,
@@ -437,7 +437,7 @@ export function Header({
         class={`px-btn px-btn--primary px-btn--${size}`}
         href={`/items/${v.id}/docs?doc=${d}`}
       >
-        Review {docLabel(d)}
+        Review {docName(d)}
       </Link>
     )),
     human.merge && askButton("merge", "primary", "Approve merge"),
@@ -452,7 +452,7 @@ export function Header({
     )),
     human.openSystem && (
       <Link key="system" class={`px-btn px-btn--primary px-btn--${size}`} href="/system">
-        Open System
+        Open system
       </Link>
     ),
   ];
@@ -527,7 +527,7 @@ export function Header({
   ].filter(Boolean);
   const st = v.standing;
   const raised =
-    st?.red && !v.flags.some((f) => reasonLabel(f.reason)) ? [...v.flags, st.red] : v.flags;
+    st?.red && !v.flags.some((f) => isStanding(f.reason)) ? [...v.flags, st.red] : v.flags;
   const flags = sortedFlags(raised, itemAssigned(v), st?.foremanLate);
   const still = standingChip(st, now);
   const holder = openAssignment(v)?.actor;

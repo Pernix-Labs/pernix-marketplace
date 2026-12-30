@@ -164,7 +164,7 @@ describe("flags -> header actions", () => {
     });
     const s = html(all);
     expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
-    expect(s).toContain(">Review Design<");
+    expect(s).toContain(">Review design<");
     expect(s).toMatch(/px-btn--primary[^>]*>Approve merge</);
     expect(s).toMatch(/px-btn--danger[^>]*>Override</);
   });
@@ -734,7 +734,7 @@ describe("L3: the action that resolves the wait comes first", () => {
   };
   test("Review, Approve merge, then Move to… and Edit, then Override", () => {
     const got = labels(all);
-    expect(got.indexOf("Review Design")).toBe(0);
+    expect(got.indexOf("Review design")).toBe(0);
     expect(got.indexOf("Approve merge")).toBe(1);
     expect(got.indexOf("Move to…")).toBeGreaterThan(1);
     expect(got.indexOf("Edit")).toBeGreaterThan(1);
@@ -797,7 +797,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       reason: { "doc-approval": "design" },
       at: { status: "specifying" },
       text: "Design waits for approval.",
-      action: "Review Design",
+      action: "Review design",
     },
     "thread-turn": {
       kind: "waiting-human",
@@ -899,7 +899,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "ci-auth": {
       kind: "attention",
       text: "GitHub sign-in fails, so CI results are not read.",
-      action: "Open System",
+      action: "Open system",
     },
     "agent-unreachable": {
       kind: "attention",
@@ -922,7 +922,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "ci-stalled": {
       kind: "attention",
       text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
-      action: "Open System",
+      action: "Open system",
     },
   };
   const all = Object.entries(rows).map(([tag, r]) => ({ ...r, tag }));

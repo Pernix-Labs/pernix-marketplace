@@ -372,6 +372,7 @@ describe("who has to act (quiet-items R10)", () => {
   const stopped = red({ "agent-stopped": { woken: WOKEN } }, 35);
   const never = red({ "agent-stopped": {} }, 35);
   const none = red("no-agent", 480);
+  const failed = red("dispatch-failed", 12);
   const conflict = red("pr-conflict", 60);
   const step = flag("waiting-foreman", 42);
   type Row = [string, Partial<BoardEntry>, string[], string];
@@ -425,6 +426,12 @@ describe("who has to act (quiet-items R10)", () => {
       { flags: [flag("attention", 50)], standing: { red: stopped } },
       ["attention: Needs attention 50m"],
       "Needs attention 50m",
+    ],
+    [
+      "a failed run names its fault",
+      { flags: [failed], standing: { red: failed } },
+      ["attention: Run failed 12m"],
+      "Run failed 12m",
     ],
     [
       "a grey reason gives way to the red one",

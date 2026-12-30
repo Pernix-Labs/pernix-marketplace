@@ -162,7 +162,7 @@ test.describe("gesture chunks", () => {
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     const alert = page.getByRole("alert").filter({ hasText: "Couldn't open." });
     await expect(alert).toBeVisible();
-    const confirm = page.getByRole("dialog", { name: "Approve Design?" });
+    const confirm = page.getByRole("dialog", { name: "Approve design?" });
     await expect(confirm).toHaveCount(0);
     expect(fake.commands()).toEqual([]);
     await page.unroute(re);

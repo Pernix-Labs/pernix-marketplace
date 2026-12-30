@@ -123,11 +123,11 @@ type Act =
   | "Accept report"
   | "Move to Planned"
   | "Restore sealed version"
-  | "Review Design"
-  | "Review Test cases"
+  | "Review design"
+  | "Review test cases"
   | "Open thread"
   | "Open assignments"
-  | "Open System";
+  | "Open system";
 const ACCEPTS: Record<Act, (c: Cell) => boolean> = {
   Start: (c) =>
     c.status === "planned" && !c.name.startsWith("dependency") && c.name !== "start-requested",
@@ -146,11 +146,11 @@ const ACCEPTS: Record<Act, (c: Cell) => boolean> = {
   "Accept report": (c) => c.name === "spike-review" && c.status === "in-progress",
   "Move to Planned": (c) => c.status === "draft",
   "Restore sealed version": (c) => c.name === "seal-mismatch",
-  "Review Design": () => true,
-  "Review Test cases": (c) => c.cond !== "skipped",
+  "Review design": () => true,
+  "Review test cases": (c) => c.cond !== "skipped",
   "Open thread": () => true,
   "Open assignments": () => true,
-  "Open System": () => true,
+  "Open system": () => true,
 };
 
 const X = "it_1111111111";
@@ -196,12 +196,12 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   capacity: () => ({ text: "In-progress item limit reached.", acts: ["Start"] }),
   "doc-approval design": () => ({
     text: "The Design doc waits for your approval.",
-    acts: ["Review Design"],
+    acts: ["Review design"],
   }),
   "doc-approval test-cases": (c) =>
     c.cond === "skipped"
       ? { text: "QA is skipped, so the test cases need no approval." }
-      : { text: "The Test cases doc waits for your approval.", acts: ["Review Test cases"] },
+      : { text: "The Test cases doc waits for your approval.", acts: ["Review test cases"] },
   "thread-turn": () => ({ text: "A thread waits for your reply.", acts: ["Open thread"] }),
   "merge-permission": (c) =>
     closed(c)
@@ -264,11 +264,11 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
       : { text: "The Spike report can be accepted once the Spike is In Progress." },
   "ci-auth": () => ({
     text: "GitHub sign-in fails, so CI results are not read.",
-    acts: ["Open System"],
+    acts: ["Open system"],
   }),
   "ci-stalled": () => ({
     text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
-    acts: ["Open System"],
+    acts: ["Open system"],
   }),
   "agent-unreachable": () => ({
     text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
@@ -453,12 +453,12 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     (_, c) => {
       const got = page(viewOf(c, { writable: false }));
       const links: Act[] = [
-        "Review Design",
-        "Review Test cases",
+        "Review design",
+        "Review test cases",
         "Open thread",
         "Open assignments",
       ];
-      expect(got.acts.filter((a) => !links.includes(a) && a !== "Open System")).toEqual([]);
+      expect(got.acts.filter((a) => !links.includes(a) && a !== "Open system")).toEqual([]);
       expect([...got.waits, got.notice].join(" ")).not.toMatch(
         /\b[Yy]ou(r)?\b|Remove or replace|Drop the assignment|Accept report|Ask the foreman/,
       );

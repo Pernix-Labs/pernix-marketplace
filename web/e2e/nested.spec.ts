@@ -233,9 +233,9 @@ for (const [scenario, to, title] of MOVES)
 test("Approve doc dialog", async ({ page, fake, isMobile }) => {
   await open({ page, fake, isMobile }, `/items/${SPEC}/docs?doc=design`, spec.title);
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Approve Design?" })).toBeVisible();
-  await firstFocus(page, "Approve Design?");
-  await clean(page, "Approve Design?");
+  await expect(page.getByRole("dialog", { name: "Approve design?" })).toBeVisible();
+  await firstFocus(page, "Approve design?");
+  await clean(page, "Approve design?");
 });
 
 test("project tabs and dialogs", async ({ page, fake, isMobile }) => {

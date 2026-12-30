@@ -120,7 +120,7 @@ test("03 PR · merge waits for you: Approve merge in the header", async ({ fake,
 
 test("header Review <doc> links to that doc", async ({ fake, page }) => {
   await signIn(page, fake, spec);
-  const review = page.locator(".px-ihead__actions").getByRole("link", { name: "Review Design" });
+  const review = page.locator(".px-ihead__actions").getByRole("link", { name: "Review design" });
   await expect(review).toHaveAttribute("href", `/items/${SPEC}/docs?doc=design`);
   await review.click();
   await expect(page).toHaveURL(`/items/${SPEC}/docs?doc=design`);

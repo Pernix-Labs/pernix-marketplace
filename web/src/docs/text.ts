@@ -1,5 +1,5 @@
 import type { DocKind } from "../api";
-import { docLabel, idSeg, type Seg } from "../text/labels";
+import { docLabel, docName, idSeg, type Seg } from "../text/labels";
 import { gateText } from "../text/review";
 import { age, hhmm } from "../time";
 import type { DocView } from "./model";
@@ -35,10 +35,10 @@ export const afterTitle = (d: DocKind, prev: DocKind) =>
   `${docLabel(d)} comes after ${docLabel(prev)}`;
 export const afterBody = (d: DocKind, prev: DocKind, who: string) =>
   `${who} writes ${docLabel(d)} once ${docLabel(prev)} is approved. Approval goes Requirements, then Design, then Test cases and Tasks.`;
-export const openDoc = (d: DocKind) => `Open ${docLabel(d)}`;
+export const openDoc = (d: DocKind) => `Open ${docName(d)}`;
 export const noDoc = (d: DocKind) => `No ${docLabel(d).toLowerCase()} yet.`;
 export const NO_DOCS = "This item has no spec docs.";
-export const TO_OVERVIEW = "Go to Overview";
+export const TO_OVERVIEW = "Go to overview";
 export const LOAD_FAILED = "Couldn't load this doc.";
 
 export const APPROVE = "Approve";
@@ -46,13 +46,13 @@ export const REQUEST_CHANGES = "Request changes";
 export const approvedText = (d: DocKind) => `${docLabel(d)} approved.`;
 export const MISMATCH = "A newer version is shown. Review it before approving.";
 
-export const confirmTitle = (d: DocKind) => `Approve ${docLabel(d)}?`;
+export const confirmTitle = (d: DocKind) => `Approve ${docName(d)}?`;
 export const confirmBody = (d: DocKind, hash: string): Seg[] => [
   `You are approving ${docLabel(d)} version `,
   idSeg(hash, hash7(hash)),
   ", the version shown. The daemon records it as approved by you in the UI. If the doc changed since it was shown, nothing is approved.",
 ];
-export const confirmButton = (d: DocKind) => `Approve ${docLabel(d)}`;
+export const confirmButton = (d: DocKind) => `Approve ${docName(d)}`;
 export const APPROVING = "Approving…";
 export const APPROVE_FAILED = "Couldn't approve. Try again.";
 export const OPEN_FAILED = "Couldn't open.";
