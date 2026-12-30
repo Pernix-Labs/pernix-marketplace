@@ -4379,3 +4379,161 @@ fn experts_all_offers_a_project_with_one_bad_repo_and_names_it() {
     assert_eq!(bad[0]["reason"]["code"], "repo-closed", "{all}");
     assert_eq!(bad[0]["reason"]["repo"], "rb", "{all}");
 }
+
+// ---- rework of task 13: ids of repeated keys, reasons of edits ----
+
+/// expert-projects D5 (rework 13): the old route answers with the id of the line that has its
+/// key, also for a repeated key: the add, an edit and a removal.
+#[test]
+fn old_route_answers_with_the_line_of_its_key() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let repos = [("pernix", main.as_path())];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let add = ProjectCommand::AddExpert {
+        name: "PostgreSQL DBA".into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: None,
+        git: Some(true),
+    };
+    let edit = |expert: ProjectEventId, description: &str| ProjectCommand::EditExpert {
+        expert,
+        name: None,
+        description: Some(description.into()),
+        instructions: None,
+        agent: None,
+        reason: None,
+    };
+    let a1 = h(&mut core, "x1", add.clone());
+    env.tick();
+    let e2 = h(&mut core, "x2", edit(a1.id, "Indexes"));
+    env.tick();
+    h(&mut core, "x3", edit(a1.id, "Plans"));
+    // A repeat answers with the line of its key, not with the newest text.
+    assert_eq!(h(&mut core, "x1", add).id, a1.id);
+    assert_eq!(h(&mut core, "x2", edit(a1.id, "Indexes")).id, e2.id);
+    env.tick();
+    let rm = ProjectCommand::RmExpert {
+        expert: a1.id,
+        reason: None,
+    };
+    let r4 = h(&mut core, "x4", rm.clone());
+    assert_ne!(
+        r4.id, a1.id,
+        "the answer is the removal line, not the expert"
+    );
+    assert_eq!(h(&mut core, "x4", rm).id, r4.id);
+}
+
+/// expert-projects D1 (rework 13): an edit without a reason has none, in its line and in the
+/// history. The reason of the add stays with the add.
+#[test]
+fn old_route_edit_without_reason_has_none() {
+    let env = Env::new();
+    let main = env.s.repo("r");
+    let repos = [("pernix", main.as_path())];
+    let mut core = env.core(&repos, "data", "alice");
+    core.observe_projects(&snap(&[("proj", &["pernix"])]));
+    let add = ProjectCommand::AddExpert {
+        name: "PostgreSQL DBA".into(),
+        description: "Schema design".into(),
+        instructions: "You are a DBA.".into(),
+        agent: None,
+        reason: Some("design needs a DBA".into()),
+        git: Some(true),
+    };
+    let a1 = h(&mut core, "x1", add);
+    env.tick();
+    let edit = ProjectCommand::EditExpert {
+        expert: a1.id,
+        name: None,
+        description: Some("Indexes".into()),
+        instructions: None,
+        agent: None,
+        reason: None,
+    };
+    h(&mut core, "x2", edit);
+    let state = v(&core);
+    let x = &state["experts"][0];
+    assert!(x["reason"].is_null(), "{x}");
+    assert_eq!(x["added"]["reason"], "design needs a DBA", "{x}");
+    let hist = history(&core, "proj");
+    assert!(hist[0]["expert"]["reason"].is_null(), "{hist}");
+    assert_eq!(hist[1]["expert"]["reason"], "design needs a DBA", "{hist}");
+}
+
+/// expert-projects D1, D5 (rework 13): the same on the save route. A repeat of the edit keeps
+/// its answer and writes no reason.
+#[test]
+fn save_route_edit_without_reason_has_none() {
+    let env = Env::new();
+    let main = env.s.repo("alpha");
+    let mut core = env.core(&[("alpha", main.as_path())], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["alpha"])]));
+    let add = ExpertSave::Save {
+        expert: None,
+        name: Some("DBA".into()),
+        description: Some("Indexes".into()),
+        instructions: Some("persona v1".into()),
+        agent: None,
+        reason: Some("design needs a DBA".into()),
+        projects: vec![put("alpha", true)],
+    };
+    let x = save(&mut core, "s1", &add).unwrap().expert;
+    env.tick();
+    let edit = change(Some(x), None, Some("persona v2"), vec![]);
+    save(&mut core, "s2", &edit).unwrap();
+    let state = view(&core, "alpha", false).unwrap();
+    let e = &state["experts"][0];
+    assert!(e["reason"].is_null(), "{e}");
+    assert_eq!(e["added"]["reason"], "design needs a DBA", "{e}");
+    let hist = history(&core, "alpha");
+    assert!(hist[0]["expert"]["reason"].is_null(), "{hist}");
+    assert_eq!(hist[1]["expert"]["reason"], "design needs a DBA", "{hist}");
+}
+
+/// expert-projects D1, D2 (rework 13): a git on whose text is an older edit shows no reason in
+/// the history. The expert keeps the reason of its text in the list.
+#[test]
+fn history_hides_reason_of_place_line_with_older_text() {
+    let env = Env::new();
+    let main = env.s.repo("alpha");
+    let mut core = env.core(&[("alpha", main.as_path())], "data", "alice");
+    core.observe_projects(&snap(&[("alpha", &["alpha"])]));
+    let add = ExpertSave::Save {
+        expert: None,
+        name: Some("DBA".into()),
+        description: Some("Indexes".into()),
+        instructions: Some("persona v1".into()),
+        agent: None,
+        reason: Some("design needs a DBA".into()),
+        projects: vec![put("alpha", true)],
+    };
+    let x = save(&mut core, "s1", &add).unwrap().expert;
+    env.tick();
+    save(
+        &mut core,
+        "s2",
+        &change(Some(x), None, None, vec![git("alpha", false)]),
+    )
+    .unwrap();
+    env.tick();
+    save(
+        &mut core,
+        "s3",
+        &change(Some(x), None, None, vec![git("alpha", true)]),
+    )
+    .unwrap();
+    let hist = history(&core, "alpha");
+    assert!(hist[0]["expert"]["reason"].is_null(), "{hist}");
+    let state = view(&core, "alpha", false).unwrap();
+    assert_eq!(
+        state["experts"][0]["reason"], "design needs a DBA",
+        "{state}"
+    );
+    let last = hist.as_array().unwrap().last().unwrap();
+    assert_eq!(last["expert"]["reason"], "design needs a DBA", "{hist}");
+}

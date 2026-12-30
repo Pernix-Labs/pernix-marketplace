@@ -761,13 +761,8 @@ impl Core {
             let saved = self
                 .expert_save(&save, k, actor, channel)
                 .map_err(|e| self.old_error(key, e))?;
-            // The id of the text just written: its line, as an edit or an add has (R12.8 retry).
-            let id = match cmd {
-                ProjectCommand::RmExpert { .. } => saved.expert,
-                _ => self
-                    .newest_text(saved.expert)
-                    .map_or(saved.expert, |e| crate::expert_sync::version(e).1),
-            };
+            // The id of the line that has the key here: the add, the edit or the removal (R12.8).
+            let id = self.line_of_key(key, k).unwrap_or(saved.expert);
             return Ok(crate::expert_save::write_of(&saved, key, id));
         }
         let members = self.write_members(key).map_err(|(e, _)| e)?;
@@ -779,6 +774,14 @@ impl Core {
         };
         self.fan_out(&members, &ev)?;
         Ok(self.write_result(&members, *key, ev.id))
+    }
+
+    /// The id of the line with key `k` in `key`, in the repos or the local store.
+    fn line_of_key(&self, key: &ProjectKey, k: IdemKey) -> Option<ProjectEventId> {
+        all(&self.projects)
+            .chain(&self.settings.local_experts)
+            .find(|e| e.project == *key && e.k == k)
+            .map(|e| e.id)
     }
 
     /// The answer of the old route (`POST /api/project/commands`) for an expert save refused as
@@ -1147,6 +1150,14 @@ impl Core {
                         && def.is_none()
                     {
                         x.reason = reason.as_deref().map(Cow::Borrowed);
+                    }
+                    // A place line that repeats an older text shows no reason in the history;
+                    // the stored line keeps it (rework 13).
+                    if let Some(x) = v.expert.as_mut()
+                        && def.is_some()
+                        && matches!(mark_of(e), Some(ExpertMark::On { at, .. }) if at < e.at)
+                    {
+                        x.reason = None;
                     }
                     // A local line is this computer's own copy: its `on` mark does not come from git.
                     let local = self

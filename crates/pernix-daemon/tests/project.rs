@@ -407,9 +407,9 @@ async fn old_edit_of_local_copy_writes_no_text_to_repo() {
     assert_eq!(v["experts"][0]["instructions"], "persona v2", "{v}");
 }
 
-/// expert-projects D11, R2.9 (task 14): the old route `POST /api/project/commands` answers an
+/// expert-projects D11, R2.9 (task 13): the old route `POST /api/project/commands` answers an
 /// expert refusal as `origin/main` did. Each body is what `origin/main` (aef9a6a56) answers for
-/// the same request, taken from a scratch copy of that tree with the same world (task 14 notes).
+/// the same request, taken from a scratch copy of that tree with the same world (task 13 notes).
 #[tokio::test(flavor = "current_thread")]
 async fn old_route_refusals_are_todays() {
     let (d, session) = world("old-refusals").await;
@@ -507,7 +507,7 @@ async fn old_route_refusals_are_todays() {
     );
 }
 
-/// expert-projects D5, R12.8 (task 14): an agent that is no foreman is refused on the save
+/// expert-projects D5, R12.8 (task 13): an agent that is no foreman is refused on the save
 /// route with 403, and nothing is written.
 #[tokio::test(flavor = "current_thread")]
 async fn expert_save_refuses_agent_and_writes_nothing() {
@@ -540,7 +540,7 @@ fn experts_file(root: &std::path::Path) -> Option<std::path::PathBuf> {
     None
 }
 
-/// expert-projects D5 (task 14): a git choice for a copy that only another computer has is
+/// expert-projects D5 (task 13): a git choice for a copy that only another computer has is
 /// `not-in-project`, and nothing is written, for git on and for git off.
 #[tokio::test(flavor = "current_thread")]
 async fn git_choice_for_another_computers_copy_is_not_in_project() {
@@ -657,7 +657,7 @@ async fn world_two(tag: &str) -> (Daemon, String) {
     panic!("projects never served");
 }
 
-/// expert-projects D9, R14.7 (task 14): a save over two projects sends `event: project` for each
+/// expert-projects D9, R14.7 (task 13): a save over two projects sends `event: project` for each
 /// of them. One is in its repo, the other is a local copy only.
 #[tokio::test(flavor = "current_thread")]
 async fn save_sends_project_frame_for_each_project() {
