@@ -2,20 +2,20 @@
 
 Expert agents other agents consult about an item. A project expert is a stored definition (name, "Ask it about" description, instructions, one agent unit). An asking agent runs `pernix expert ask`, the CLI starts the expert in its own Orca terminal in a worktree of the item's repo (see [Where the expert works](#where-the-expert-works)) and types the question, and pernixd records each turn on the item. A doc quotes an answer in a `Consulted` block that `pernix expert verify` checks against the record. The human and the foreman manage experts in Settings or the CLI, and a prompt box fills in a new expert with a headless `claude -p` or `codex exec` run.
 
-Spec: [2026-12-24-experts](../specs/2026-12-24-experts/requirements.md), design in its [design.md](../specs/2026-12-24-experts/design.md). Settings and prompt box: [2026-12-26-expert-settings](../specs/2026-12-26-expert-settings/requirements.md), [design.md](../specs/2026-12-26-expert-settings/design.md). Assignment to an item: [2026-12-26-expert-assign](../specs/2026-12-26-expert-assign/requirements.md), [design.md](../specs/2026-12-26-expert-assign/design.md). Expert agents beyond claude: [2026-12-26-expert-agents](../specs/2026-12-26-expert-agents/design.md). AI help agent: [2026-12-26-assist-agent](../specs/2026-12-26-assist-agent/design.md). Required consultation: [2026-12-26-required-consult](../specs/2026-12-26-required-consult/design.md). Project data it extends: [project store](project-store.md). Item store: [store](store.md).
+Spec: [2026-12-24-experts](../specs/2026-12-24-experts/requirements.md), design in its [design.md](../specs/2026-12-24-experts/design.md). Settings and prompt box: [2026-12-26-expert-settings](../specs/2026-12-26-expert-settings/requirements.md), [design.md](../specs/2026-12-26-expert-settings/design.md). Assignment to an item: [2026-12-26-expert-assign](../specs/2026-12-26-expert-assign/requirements.md), [design.md](../specs/2026-12-26-expert-assign/design.md). Expert agents beyond claude: [2026-12-26-expert-agents](../specs/2026-12-26-expert-agents/design.md). AI help agent: [2026-12-26-assist-agent](../specs/2026-12-26-assist-agent/design.md). Required consultation: [2026-12-26-required-consult](../specs/2026-12-26-required-consult/design.md). One expert in several projects: [2026-12-29-expert-projects](../specs/2026-12-29-expert-projects/requirements.md), design in its [design.md](../specs/2026-12-29-expert-projects/design.md). Project data it extends: [project store](project-store.md). Item store: [store](store.md).
 
 ## Components
 
 | Component | Where | Role |
 |---|---|---|
-| Model | `crates/pernix-model/src/expert.rs`, `consult.rs`, `wire.rs`, `expert_run.rs`, `toml.rs` | `ExpertDef { name, description, persona, agent: RoleAgent, reason }`. `ExpertName` 1-60 chars, unique per project case-insensitively (`same`). `DESCRIPTION_MAX` 200 chars, `PERSONA_MAX` 100 KB. `EXPERT_AGENTS` = `claude`, `codex`, `opencode`, `antigravity` (Orca's ids; `agy` is stored as `antigravity`). `ProjectOp::Expert { expert, def, reason }`: no `expert` adds, `expert` with `def` edits, `expert` without `def` removes. `ConsultLine`: `started`, `sent`, `stop`, `ended` (`answered`, or `failed`: `closed`, `stopped`, `not-sent`, `no-answer`), keyed by `cs_` id and turn. Views `ExpertView` (`added`: creator, time and reason from the add event, kept by edits), `ExpertDraft`, `ExpertAvailability` (`ok`, `not-installed`, `signed-out`, `unknown`), `ConsultSessionView`, `ConsultTurnView`, `ConsultLive`, `ConsultFileView`. `expert_run.rs`: names and line format of `<data>/expert-chats` and `<data>/expert-run`, written by the CLI and read by the sweep. `toml.rs`: `toml_string` for codex's instructions. |
+| Model | `crates/pernix-model/src/expert.rs`, `consult.rs`, `wire.rs`, `expert_run.rs`, `toml.rs` | `ExpertDef { name, description, persona, agent: RoleAgent, reason }`. `ExpertName` 1-60 chars, unique per project case-insensitively (`same`). `DESCRIPTION_MAX` 200 chars, `PERSONA_MAX` 100 KB. `EXPERT_AGENTS` = `claude`, `codex`, `opencode`, `antigravity` (Orca's ids; `agy` is stored as `antigravity`). `ProjectOp::Expert { expert, def, reason }`: no `expert` adds, `expert` with `def` edits, `expert` without `def` removes. `ExpertMark` (`crates/pernix-model/src/expert_mark.rs`) is the place mark in `origin`: `On { rev, at, by }` or `Off { machine }`. `ConsultLine`: `started`, `sent`, `stop`, `ended` (`answered`, or `failed`: `closed`, `stopped`, `not-sent`, `no-answer`), keyed by `cs_` id and turn. Views `ExpertView` (`added`: creator, time and reason from the add event, kept by edits), `ExpertDraft`, `ExpertAvailability` (`ok`, `not-installed`, `signed-out`, `unknown`), `ConsultSessionView`, `ConsultTurnView`, `ConsultLive`, `ConsultFileView`. `expert_run.rs`: names and line format of `<data>/expert-chats` and `<data>/expert-run`, written by the CLI and read by the sweep. `toml.rs`: `toml_string` for codex's instructions. |
 | Rules | `crates/pernix-rules/src/project.rs`, `consult.rs` | Pure. `project::fold` reads `events.jsonl` plus `experts.jsonl`. Expert commands: human or foreman only (`RuleError::ExpertsWho`), unique name, agent with a start command. `consult::check`: item not sealed (a seal first ends open turns as `failed: stopped`), expert live, one open turn per session, `sent` and `ended` need an open `started`, first `ended` wins; a later `ended` is stored only when it is the first with a changed files list, as a copy of the first plus that list. `turn_end` decides a turn ended from the Orca agent row, `live` says answering or waiting. |
-| Store | `crates/pernix-store/src/project.rs`, `item_io.rs`, `layout.rs` | `<login>/project/experts.jsonl` holds `expert` project events. `items/<id>/consultations.jsonl` holds `ConsultLine`s, appended by `append_consult` on the journal path, `Sealed` on a sealed item. Lines stay out of `Item`; `load_consults` reads them leniently on purpose: a line it cannot decode (a line kind or value from a newer pernixd) is skipped and unknown keys are ignored, so a newer line never hides an item's other chats. Both merge by line union. `assist.rs`: the prompt-box run (`find`, `Run`, `signed_in`, `clear_leftover`), see [Prompt box](#prompt-box). |
-| Engine | `crates/pernix-engine/src/consult.rs`, `project.rs`, `expert_run.rs` | Records every line through `consult::check`, builds session views, and watches this machine's expert terminals: saves a turn end no CLI saw, raises the `ExpertWaiting` flag (`waiting: human`) while a turn waits in its terminal, closes terminals (after a stop, when the asker's terminal is gone, and every terminal of a sealed item, also one a merge sealed; never after a failed `terminal send` into a live terminal, recorded `failed: not-sent`, whose terminal waits for the next question). `ask` or `wait`, not pernixd, closes the terminal of a lost question (D9a below). `expert_run.rs` deletes the agy files a gone `ask` left (Agy's file below). Expert instructions leave pernixd only in the expert-start reply and in views for the human and the foreman (D7a). |
+| Store | `crates/pernix-store/src/project.rs`, `item_io.rs`, `layout.rs` | `<login>/project/experts.jsonl` holds `expert` project events, with the place mark in `origin`. `settings.json` `localExperts` holds the local copies ([store](store.md#local-expert-copies)). `items/<id>/consultations.jsonl` holds `ConsultLine`s, appended by `append_consult` on the journal path, `Sealed` on a sealed item. Lines stay out of `Item`; `load_consults` reads them leniently on purpose: a line it cannot decode (a line kind or value from a newer pernixd) is skipped and unknown keys are ignored, so a newer line never hides an item's other chats. Both merge by line union. `assist.rs`: the prompt-box run (`find`, `Run`, `signed_in`, `clear_leftover`), see [Prompt box](#prompt-box). |
+| Engine | `crates/pernix-engine/src/consult.rs`, `project.rs`, `expert_run.rs`, `expert_save.rs`, `expert_sync.rs` | `expert_save.rs` runs one save over projects ([Save](#save)), `expert_sync.rs` holds and syncs copies ([Repair and hold](#repair-and-hold)). Records every line through `consult::check`, builds session views, and watches this machine's expert terminals: saves a turn end no CLI saw, raises the `ExpertWaiting` flag (`waiting: human`) while a turn waits in its terminal, closes terminals (after a stop, when the asker's terminal is gone, and every terminal of a sealed item, also one a merge sealed; never after a failed `terminal send` into a live terminal, recorded `failed: not-sent`, whose terminal waits for the next question). `ask` or `wait`, not pernixd, closes the terminal of a lost question (D9a below). `expert_run.rs` deletes the agy files a gone `ask` left (Agy's file below). Expert instructions leave pernixd only in the expert-start reply and in views for the human and the foreman (D7a). |
 | Events | `crates/pernix-engine/src/events.rs` | `EventLog::consultation`: item `ev` frame kind `consultation` to UI streams. No history line and no `Meta`, so `pernix watch` and the doorbell never see it. |
-| API | `crates/pernix-api/src/consult.rs`, `project.rs` | `GET /api/items/{id}/consultations` (both listeners; `?session=<cs>` returns that chat only). `POST /api/items/{id}/consultations` (CLI, one line per `Idempotency-Key`). `POST /api/items/{id}/consultations/{cs}/stop` (both listeners; the asker or the human). `POST /api/items/{id}/expert-start` (CLI): the expert with its instructions for one start, and `worktree`, Orca's id of the request's `folder` (none when Orca does not know it, after one fresh Orca read). `GET /api/project` gains `experts`; `POST /api/project/commands` gains `add-expert`, `edit-expert` (also renames), `rm-expert`. `assist.rs`: `POST /api/experts/draft` and `GET /api/experts/availability` (both listeners, human or foreman), error kinds `draft-busy` (409), `ai-help-agent` (409) and `agent-missing` (503). `GET|PUT /api/settings/ai-help` and `GET /api/settings/ai-help/state` (both listeners). |
+| API | `crates/pernix-api/src/consult.rs`, `project.rs` | `GET /api/items/{id}/consultations` (both listeners; `?session=<cs>` returns that chat only). `POST /api/items/{id}/consultations` (CLI, one line per `Idempotency-Key`). `POST /api/items/{id}/consultations/{cs}/stop` (both listeners; the asker or the human). `POST /api/items/{id}/expert-start` (CLI): the expert with its instructions for one start, and `worktree`, Orca's id of the request's `folder` (none when Orca does not know it, after one fresh Orca read). `GET /api/project` gains `experts`; `POST /api/project/commands` keeps `add-expert`, `edit-expert` (also renames) and `rm-expert`, which call the save below. `POST /api/experts/save` (one save over projects, `Idempotency-Key`) and `GET /api/experts/all` (every expert with its copies), both listeners. `assist.rs`: `POST /api/experts/draft` and `GET /api/experts/availability` (both listeners, human or foreman), error kinds `draft-busy` (409), `ai-help-agent` (409) and `agent-missing` (503). `GET|PUT /api/settings/ai-help` and `GET /api/settings/ai-help/state` (both listeners). |
 | Orca | `crates/pernix-orca/src/schema.rs`, `focus.rs` | Agent rows gain `address`, `stateStartedAt`, `lastAssistantMessage` and `programStatus.message`. `Focus::close` sends socket `terminal.close` for a handle a `started` line of this machine records. |
-| CLI | `crates/pernix-cli/src/expert.rs`, `expert_ask.rs`, `expert_assign.rs`, `role.rs`, `http.rs`, `exit.rs` | `pernix expert add`, `edit` (`--name` renames), `draft`, `rm`, `show`, `list`, `log`, `verify`, `copy` (`expert.rs`). `--global` on `add`, `edit`, `rm`, `list` and `show` takes the global experts. `list` and `show` read `GET /api/experts/availability`: text `(can't run: <reason>)`, `--json` `availability: {state, reason}`; `ask`, `wait`, `stop` (`expert_ask.rs`). `role::expert_command` builds the start command from `EXPERT_LAUNCH`, one entry per agent (see [Expert agents](#expert-agents)): `expert_frame` before the instructions, model, effort, the human's Orca permission flags, `; exit`. Windows refused. `http::request` refuses every write except render, read-now and watch acks while `PERNIX_EXPERT_RUN` is set (exit 10). `settings ai-help` (`--agent`, `--model`, `--effort`, `--unset`) sets the prompt-box agent. |
+| CLI | `crates/pernix-cli/src/expert.rs`, `expert_ask.rs`, `expert_assign.rs`, `role.rs`, `http.rs`, `exit.rs` | `pernix expert add`, `edit` (`--name` renames), `draft`, `rm`, `show`, `list`, `log`, `verify`, `copy` (`expert.rs`). `--global` on `add`, `edit`, `rm`, `list` and `show` takes the global experts. `edit` takes `--add-project`, `--rm-project` and `--git`, `rm` takes `--all-projects`, `list` takes `--all` ([CLI](#cli)). `list` and `show` read `GET /api/experts/availability`: text `(can't run: <reason>)`, `--json` `availability: {state, reason}`; `ask`, `wait`, `stop` (`expert_ask.rs`). `role::expert_command` builds the start command from `EXPERT_LAUNCH`, one entry per agent (see [Expert agents](#expert-agents)): `expert_frame` before the instructions, model, effort, the human's Orca permission flags, `; exit`. Windows refused. `http::request` refuses every write except render, read-now and watch acks while `PERNIX_EXPERT_RUN` is set (exit 10). `settings ai-help` (`--agent`, `--model`, `--effort`, `--unset`) sets the prompt-box agent. |
 | Web | `web/src/item/Experts.tsx`, `item/ExpertAssign.tsx`, `item/ExpertChats.tsx`, `item/Notice.tsx`, `project/History.tsx`, `text/flags.ts`, `system/Experts.tsx`, `system/ExpertForm.tsx`, `system/expertFields.ts`, `system/AiHelp.tsx` | Item Expert chats list and session dialog (Open terminal, Stop), the waiting notice (joins the agent waits list while the item has `waits`), Project History lines for `expert-added`, `expert-edited`, `expert-removed`. Settings AI help row (`AiHelp.tsx`): the prompt-box agent and its sign-in state. Settings Experts group: rows with "Added by" and the can't-run mark, New and Edit form (loaded lazily, prompt box in New only), Remove confirm, the "All projects on this computer" choice for global experts and their Copy to project window. `ExpertChats.tsx` labels a global expert's chat from another computer "Expert from <computer>". `expertFields.ts`: Fill in writes only fields the person has not changed. |
 | Manuals | `src/pernix/skills/pernix/experts.md`, `src/pernix/agents/*.src.md` | How to ask, wait and quote. Role agents get one line pointing to it. |
 
@@ -75,17 +75,123 @@ One table, `EXPERT_LAUNCH` in `crates/pernix-cli/src/role.rs`, one entry per nam
 - **Lost first question (D9a).** opencode 2.6.7 can take a first question that was sent after idle and lose it: its input box is not ready when idle and the boot row say it is. `ask` waits `settle` after idle before it types. `ask` and `wait` run one rule on every turn: a turn is lost when more than 10 s passed since the send, Orca reports idle without a blocked reason, and the row read again is still the `done` from before the send. A lost turn is recorded `failed: not-sent` (exit 53) and its terminal closes after that record. The question is never sent twice: the next ask meets a new agent.
 - **No answer (R2.6).** A turn whose row reads `done` after the send with no text is `failed: no-answer` (exit 53). The terminal stays open and a follow-up goes to it. `pernix_rules::consult::turn_end` decides it for every agent. The text names the agent and points to its terminal, and copies nothing from the screen.
 
+## Projects
+
+One expert has one id in every project. Each project keeps its own `expert` lines in its repo, and this computer may keep local copies in `settings.json`. Two questions are answered from these lines: where the expert is, per project (place), and which text it has, over all projects (text).
+
+### Place and text
+
+- **Place.** The newest place choice of a project decides. A place choice is an add line, a removal line, or a line with an `on` or `off` mark. A plain edit is no choice. For each project, in order:
+  1. The newest `on` line in the repos of the project: **in git**, whatever a local copy says.
+  2. A local copy newer than every add, removal and `on` line in the repos: **local**. An `off` line never ends a local copy.
+  3. Else the newest repo line or local removal decides: **off** (git off in the repo) or **removed**.
+- **Text.** The newest edit over all projects wins as a whole. Its version is the `(at, id)` of the edit. A line that repeats an edit carries that edit's version in its mark.
+- **Place mark.** The line's `origin` holds JSON. `{"place":"on","rev":"pe_…","at":"…","by":"…"}` marks a place choice in git or local, and `rev`, `at` and `by` name the edit whose text the line repeats. `{"place":"off","machine":"m-7f3a"}` marks git off, where `machine` is Pernix's name of this computer (`Slot::machine()`, never the hostname). A mark counts only when all its fields are valid and it fits the line: `on` needs text, `off` needs a removal. Else the line counts as plain, which is never an error. Unknown keys inside the JSON are ignored.
+- **Why `origin`.** Every project line already has `origin`, and pernixd v0.0.31 reads and keeps it. The marks need no new key and no new file in the repo.
+
+### Local copies
+
+- Key `localExperts` in `<data>/settings.json`: lines of the same shapes, oldest first, with the real project name. A local add line, or a text line with an `on` mark, means "here, local". No `off` lines are kept here. Store: [store](store.md#local-expert-copies).
+- Loaded with the settings at start, before the first repair.
+- A damaged entry is kept in the raw array, skipped and logged with its index and reason, never its text. A value that is not an array gives no local copies and refuses writes with `local-store`, and the value stays.
+- One save writes all its local lines in one write. A copy of a project that is not on this computer stays and shows as `here: false`.
+
+### Repair and hold
+
+- **Repair** copies each missing line to the repos of its project. A line is there when project, id, `k` and `at` match. A line with text of an expert whose place is local or off is not copied to another repo. Lines without text are.
+- **Hold.** A text is held back from the repos of its project while both hold: not all repos of the project can be read, and the newest place line in the local store is newer than the newest place line in the readable repos. While held, no line with text of that expert goes to any repo of the project. Lines without text, other experts and local copies still go. The hold ends with the trigger that makes the last unreadable repo readable: it opens, or its data is read again. No timer. The copy shows `later` with the reason code of that repo.
+- Orca lists the repos of a project. A repo Orca does not list is not counted (L8).
+
+### Sync
+
+After each repair and each expert save, `sync_experts` brings every live copy to the newest text:
+
+- A copy in git gets an edit line in the repos of its project. A local copy gets the edit in the local store.
+- A copy whose name is taken there, or whose names can't be read, waits as `later` and follows when the name is free.
+- Sync never adds a project, never carries a removal and never writes a repo for a local copy. A held copy gets nothing.
+- A carried line has the edit's id, `k`, time and author, and no `origin`. It names its expert (`expert: X`), so it is never read as a place choice.
+
+## Save
+
+`POST /api/experts/save` with `Idempotency-Key`, on both listeners, for the human and the foreman. The body is one `ExpertSave`:
+
+- `save`: `expert` (absent for a new expert), `name`, `description`, `instructions`, `agent`, `reason` (absent keeps the value) and `projects`, a list of `add {project, git?}`, `remove {project}` and `git {project, git}`. An absent `git` on `add` means off. `add` and `git` are separate, so a git choice never adds a project.
+- `remove`: `expert` and `project`. Absent `project` means everywhere this computer knows the expert.
+- Unknown fields are refused, and a project named twice is refused.
+
+Checks run before any write: rights, fields, the name in each project concerned, writability of each project added, removed or switched, a valid name of this computer for each git off, the last project, and a git choice for a project the expert is not in. A refusal lists every project concerned.
+
+Writes, in order:
+
+1. The local store, in one write.
+2. The repos of each project: an edit, `on`, `off` or removal line. Each project is `done`, `later` or `failed` on its own.
+3. The global expert ends or gets the edit, last.
+
+A save that switches git off or removes a project, and also edits, runs in two parts. Part A writes the leaving changes with the text as it is now. Part B writes the edit, adds and git on, and starts only when every `off` and removal line is in every git repo of its project. A text never reaches a repo that the save wanted to leave.
+
+**Results.** Per project: `did` (`edited`, `added`, `removed`, `git-on`, `git-off`, `unchanged`), `code` (`done`, `later`, `failed`), `reason`, `git`, `textInRepo`, `held`, `repos`, and the `computer` of an `off` line. The save is `complete` when every project is `done` and the edit is in some store. `editSaved` says whether the edit's text is in some store. `nothing-saved` is the answer when no project is `done` and the edit is in no store.
+
+**Same key.** Every line of a save has the request's key as `k`. A repeat finds the lines with that key and writes only what is missing. A request that differs from the first under the same key is `idempotency-conflict`.
+
+| Refusal | HTTP | CLI exit | When |
+|---|---|---|---|
+| `name-taken` | 409 | 10 | another expert of that name is in a project concerned |
+| `not-in-project` | 409 | 10 | a git choice for a project the expert is not in here |
+| `no-project` | 409 | 10 | the save would leave the expert in no project here, without removing it |
+| `not-writable` | 503 | 18 | a project can't be changed now, with its reason. Nothing is saved |
+| `nothing-saved` | 503 | 18 | no project is `done` and the edit is in no store |
+| `idempotency-conflict` | | 10 | the same key with another request |
+
+Reason codes, one list for refusals, results and `list`:
+
+| Reason | When |
+|---|---|
+| `project-not-here` | Orca here does not list the project |
+| `no-repo` | the project has no repo Pernix can use here |
+| `repo-opening` | the first fetch of a repo still runs |
+| `repo-closed` | the repo needs a login, has no git, can't be read or is not open |
+| `repo-read-only` | the data is from a newer Pernix |
+| `data-unreadable` | the project data can't be read |
+| `repo-list-incomplete` | Orca's list of repos is incomplete, so a removal or git off waits for the full list |
+| `computer-name-missing` | this computer has no valid Pernix name for a git off (`pernix.machine`) |
+| `names-unreadable` | a local copy waits with a new name, and the names of the other experts can't be read |
+| `name-taken` | another expert in the project already has the name |
+| `local-store` | `settings.json` can't be read or written |
+| `place-first` | an edit, add or git on waits for a git off or removal of the same save |
+| `write-failed` | a repo refused the write |
+
+## CLI
+
+```text
+pernix expert add <name> --about … --persona … [--project <key>] [--add-project <key>]... [--git [<key>=]<on|off>]...
+pernix expert edit <expert> [--project <key> | --global] [fields] [--add-project <key>]... [--rm-project <key>]... [--git [<key>=]<on|off>]...
+pernix expert rm <expert> [--project <key> | --all-projects | --global] [--reason <text>]
+pernix expert list [--project <key> | --all | --global | --item <id>]
+pernix expert show <expert> [--project <key> | --global | --item <id>]
+```
+
+- `<expert>` is a name or an id (`pe_…`). An id that exists goes first. Two experts with one name are refused, and the refusal lists both ids.
+- `--project`, or the project of the current directory, says which expert a name means. `show` and `edit` with an id need no project.
+- `add` keeps git off unless `--git on`. `--git on` without a key is for the project of `--project`. `--git <key>=on` names another project. `copy` puts the expert into git.
+- `rm` without a flag removes from the current project only, and says so. `--all-projects` removes the expert from every project on this computer. A project that is not on this computer keeps its copy.
+- `edit --rm-project` may not take the expert's last project: it is refused with `no-project`. `rm` may.
+- `list --all` prints each expert once, with its id and its projects. `list` and `show` print the id.
+- Lines of `list` and `show`, one per project under the expert: `alpha: in git`, `beta: only on this computer`, `gamma: in git, gets the last change later: <reason>`, `delta: in git, not updated: another expert there is already named "DBA"`, `old-app: only on this computer, the project is not here now`, `text still in the repo of zeta`. `show` adds the author and time of each copy.
+- **Exit.** 0 when the save is `complete`. 54 when it reached only some projects: `Saved only in some projects.` on stderr, then the command to run again with the printed `--key`. With `--json` the key goes to stderr. 18 when nothing was saved. 10 for the refusals of the table above. 16 for an unknown expert id in `show`, `edit` and `rm`.
+- **Texts.** Printed after the results, once for each project they name: the local-only note of a new local copy, the git on note, the git off note with the name of the `off` line's computer, the note that a removal keeps the text in the repo, and the note of a whole removal (`A project that is not on this computer keeps its copy.`). The global note (`Projects you did not choose can no longer use this expert.`) follows a global expert's move into projects.
+- A save with `editSaved: false` starts with `Saved only in part. The edit was not saved.`
+
 ## Global experts
 
-A global expert is one expert for all projects on this computer. It is an `expert` project event with the project key `global` (`settings::global_key`), kept in `<data>/settings.json` under `experts`: an array, oldest first, every change with `by`, `at` and `reason`. Nothing is written to a repo. Sync is by copy only (`pernix expert copy`).
+A global expert is one expert for all projects on this computer. It is an `expert` project event with the project key `global` (`settings::global_key`), kept in `<data>/settings.json` under `experts`: an array, oldest first, every change with `by`, `at` and `reason`. It is written to no repo until it goes into a project. `pernix expert edit <name> --global --add-project <key>` moves it there with its id. `pernix expert copy <name>` makes a new project expert with git on. The global expert itself never syncs.
 
 - **Storage**: an entry that can't be read is logged and kept, and the next save keeps it. An `experts` value that is not an array is logged, gives no global experts, and refuses writes. A pernixd of v0.0.28 ignores the key and keeps it on save.
-- **Lookup**: `pernix_rules::expert::find` (pure), served by `GET /api/experts` with `?item=<id>`, `?project=<key>` or `?scope=global`. Order: the live project expert of the item's project, else the live global expert here, else an expert that the item's record shows only on another computer. Two live experts of one scope are `Ambiguous` and never fall through.
-- **Elsewhere**: a global `started` line is from another computer when its `rev` is not in the global history here and its `machine` is not this clone's name. The machine name alone is no test, because each data clone has its own. `rev` alone is no test either: a lost `settings.json` would show this computer as another.
+- **Which expert a name means**: `pernix_rules::expert::find` (pure), served by `GET /api/experts` with `?item=<id>`, `?project=<key>` or `?scope=global`. Order: the live project expert of the item's project, else the live global expert here, else an expert elsewhere (see the next bullet). Two live experts of one scope are `Ambiguous` and never fall through.
+- **Experts elsewhere**: `chat_holder` and `row_state` (`crates/pernix-rules/src/expert.rs`) decide. A project expert is elsewhere when its place here is off and an `off` line names another computer that holds it. A global `started` line is from another computer when its `rev` is not in the global history here and its `machine` is not this clone's name. Neither test works alone: the machine name is the same in a lost data clone, and `rev` alone would show this computer as another after a lost `settings.json`.
 - **rev**: a global `started` line carries `rev`, the id of the expert's last add or edit event. `ConsultPost::Started` requires it for a global expert and answers 400 without it. The global history keeps every event, so `rev` finds the expert after a rename, edit or removal.
 - **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
 - **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
-- **Protocol**: `PROTOCOL` 15 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
+- **Protocol**: `PROTOCOL` 16 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
 
 ## Assigned experts
 
@@ -93,7 +199,7 @@ The human or the foreman assigns experts to an item, for the whole item or one p
 
 - **Storage**: `items/<id>/experts.jsonl`, lines `assigned {expert, part}`, `changed {from, expert, part}`, `unassigned {expert}`, each with key, time, author and channel, plus the expert's name and agent unit, and `computer` for a global expert (`ExpertAssignLine`, `crates/pernix-model/src/expert_assign.rs`), and `approved-without` (below). Read leniently, merged by line union. No new `history.jsonl` op: an older pernixd skips the file and keeps it. Lines show in the item History only.
 - **Fold and checks**: `crates/pernix-rules/src/expert_assign.rs`. `fold` orders lines by (time, key), one row per expert, last line wins. `check`: human or foreman, item not Done or Abandoned, expert assignable, not assigned twice, part on the item (`parts_of`: Whole always; a Spec adds Requirements, Design, Tasks and Test cases unless QA is skipped; a Task adds Test cases when QA is declared yes). `suggest`: whole words of title, then description, against the expert's name and "Ask it about", a fixed list of everyday words skipped.
-- **Row state**: `row_state` (`crates/pernix-engine/src/item_experts.rs`), by id: project history first (live `here`, else `removed-project`), then this computer's global history (live `here`, else `removed-computer`), else `only-on` with the computer the line stored. A computer name never decides. An assigned expert never asked on the item still gets `only-on` from its line, because the shared lookup knows another computer only from consultation lines.
+- **Row state**: `row_state` (`crates/pernix-rules/src/expert.rs`), by id. The project's history first. A live place is `here`. An off place with another computer named is `only-on` with that computer (the stored one when it is among them, else the newest). Otherwise it is `removed-project`. Then this computer's global history: live `here`, else `removed-computer`. Else `only-on` with the computer the row stored. A computer name never decides: an id in a history does.
 - **Assignable**: live project experts, then live global experts here, each name once, from `pernix_rules::expert::all`. An expert elsewhere is not assignable. Change of an `only-on` row keeps that expert and its stored computer.
 - **Routes**: `GET /api/items/{id}/experts` gives `{assigned, suggested, choices, parts}`; `assigned` rows carry `state`, `computer` for `only-on`, and the asked count (global turns matched by `rev`). `POST /api/items/{id}/experts` `{op: assign|change|unassign}` with `Idempotency-Key`. UI event `item-experts`; the panel also reads again on project events and on the plain `resync` that a global expert change sends.
 - **Start lines**: `prompt::expert_lines` writes one line per `here` expert of the whole item and of the role's part (product Requirements, architect Design, qa Test cases, teamlead Tasks). `only-on` and `removed-*` rows get none. Assignee prompts carry them before STANDARDS, `RoleStartPlan.experts` carries them to `pernix role start`.
@@ -119,12 +225,32 @@ The human or the foreman assigns experts to an item, for the whole item or one p
 
 ## Compatibility
 
-No store `SCHEMA` bump and no write gate (D10): `experts.jsonl` and `consultations.jsonl` are files an older pernixd never reads (item load opens named files only, project load reads `events.jsonl` only). The seal hashes every file, old and new pernixd alike. A machine on an older pernixd neither shows nor breaks on experts.
+No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` events of projects, and `origin` holds the place marks. `PROTOCOL` 16: a CLI and a pernixd of different protocols refuse at `/healthz`.
+
+- pernixd v0.0.31 reads `experts.jsonl` and the `origin` key of its lines, and carries them on. It never reads `localExperts`, and it keeps that key and other unknown settings keys on save. Its effects on mixed computers are L1 to L4.
+- `consultations.jsonl` is read by item load only. The seal hashes every file, old and new pernixd alike.
 
 ## Limits
 
 - Expert agents `claude`, `codex`, `opencode`, `antigravity`, not on Windows. opencode has no sign-in check: providers also come from env and cloud logins, and `opencode auth list` cannot say signed out, so its sign-in is unknown and a signed-out opencode shows in its terminal (`waiting`) or as no answer. agy's tools come from one list (`AGY_DEFAULT_TOOLS`) for roles and experts: an agy release that renames or removes a tool breaks both at once, seen as no answer or a hanging turn, with no automatic check. Run a real expert per agent after an agy or opencode update.
 - AI help runs `claude` or `codex` only; codex needs a version whose `exec` takes the D3 flags (exit 2 otherwise: `too-old`).
 - Upper limit of a prompt-box run: 5 minutes, for both agents.
-- Global experts never sync between computers (copy into a project is the way).
+- A global expert never syncs between computers. Its copy in a project syncs as a project expert ([Projects](#projects)).
 - The write guard is in the `pernix` CLI, keyed on `PERNIX_EXPERT_RUN` that the start command sets (D9), not in pernixd.
+
+## Known limits
+
+| No. | What must happen | What the person sees | How to put it right |
+|---|---|---|---|
+| L1 | A pernixd v0.0.31 web shows the place mark of an expert line in project history | The line is labelled "Imported from plan.md" | Nothing is lost. Update pernix on that computer |
+| L2 | Two computers add the same project for one expert id without knowing of each other | v0.0.31 shows an older text, or "removed". This build uses both lines | Update both computers to this build |
+| L3 | An edit is made without knowing of a removal or of git off | v0.0.31 shows the expert as live where it is removed or off (R11.5). The new text is in the repo | Update to this build. Remove the expert or switch git off again if still wanted |
+| L4 | A person removes an expert that v0.0.31 shows as live (L3) | It is a real, newer removal. It also ends the local copy | Add the expert again with `pernix expert add` if it is wanted |
+| L5 | Two computers switch git off for one project without knowing of each other | Each computer names only one of them, in a row or a refusal. Both have a copy | Check both copies with `pernix expert list --all` on each computer. Remove the copy that is not wanted with `pernix expert rm <expert> --project <key>` |
+| L6 | Local copies get many edits | `settings.json` grows with each edit. Measured: 26 MB after 50 edits of 100 KB text in 5 projects | Remove local copies that are not needed with `pernix expert rm`. No other fix now |
+| L7 | A removal or git off on another computer leaves no local line here, or a removal here can't store its local line | No hold applies here. A failed local write is logged, and the removal still says `done` | Run the same command again with the printed `--key`: the missing line is written. If the log names `local-store`, check `settings.json` in the data folder |
+| L8 | Orca lists fewer repos of a project than it has, and does not say so | Pernix counts only the listed repos. A text can reach the other repos, and no hold applies | Check that Orca lists every repo of the project. The next repair or `pernix repo sync <repo>` then counts them |
+| L9 | A new expert reaches one repo of a project, and that repo is closed when the command is repeated with its key | Pernix can't see the first expert, and creates a second one with the same name. Both show once the repo is open | Remove one of them by id: `pernix expert rm <id> --project <key>` |
+| L10 | A computer adds an expert again with a local copy, while another computer's `on` line for it is older than that add, and the command is repeated with its key | Repeating the command switches git off in that project. No text leaks: the `off` line has none | Add the expert to git again: `pernix expert edit <expert> --project <key> --git on` |
+| L11 | A git choice that is already so changes nothing and leaves no record of its key. The same command is sent again after another computer switched git off | The command counts as new: the expert and its text are in git again. The CLI names a key only for an incomplete save | Switch git off again: `pernix expert edit <expert> --project <key> --git off`. Committed text can't be fully taken back |
+| L12 | One save takes an expert out of its last project and adds it to another, and the add fails | The expert is in no list until the same command is repeated with the printed key. Its text is still in the stored data | Repeat the same command with the printed `--key` |

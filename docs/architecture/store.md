@@ -156,3 +156,12 @@ gh api repos/<owner>/<repo>/rulesets --method POST --input ruleset.json
 ```
 
 Pernix's local guard (`no-hand-edits`, a pre-tool hook in every harness) refuses agent commands that write to `.pernix/` or push to `pernix` directly. A Bash `git push` stage, with or without `-C <dir>`, is refused when a word is `pernix`, `+pernix`, `refs/heads/pernix`, a refspec ending `:pernix` or `:refs/heads/pernix`, `--all` or `--mirror`. Reason: `pushes to the pernix branch go through pernixd`. The guard is a seat belt, not a security boundary: a command built at run time, a script or an alias passes. The daemon's own pushes do not pass through the hook. The ruleset is the protection on GitHub.
+
+## Local expert copies
+
+From [2026-12-29-expert-projects](../specs/2026-12-29-expert-projects/design.md) (D3).
+
+- **Stored in `<data>/settings.json`:** key `localExperts`, an array of expert lines, oldest first. Each line uses the codec of project lines (`expert_to_json` and `expert_from_json`), and its project is the real project name.
+- **Damaged entry:** kept in the raw array, skipped and logged with its index and reason, never its text. A value that is not an array gives no local copies, refuses writes with `local-store`, and stays as it is.
+- **Writes:** one save writes all its local lines in one `save_settings`. Every change of any setting writes the whole file, so the file grows with each edit of a local copy ([experts](experts.md#known-limits), L6).
+- **Older pernixd:** v0.0.31 never reads the key and keeps it on save.

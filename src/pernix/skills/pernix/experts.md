@@ -8,8 +8,14 @@ Experts need Orca and can't change the board.
 - Human or foreman: `pernix expert draft "<need>"` fills in fields and saves nothing; `pernix expert edit <name> --name <new>` renames. `list` and `show` mark an expert that can't run, with the reason.
 - Foreman assigns experts to an item: `pernix expert assign <name> --item <id> [--part <part>] [--required <yes|no>]`, `pernix expert change <name> --item <id> [--to <name>] [--part <part>] [--required <yes|no>]`, `pernix expert unassign <name> --item <id>`.
 - Human or foreman: `--global` on `add`, `edit`, `rm`, `list` or `show` takes the experts for all projects on this computer, never with `--project`. `pernix expert copy <name> [--project [<key>]]` adds one of them to a project. `--project` without a key takes the project of the current directory.
-- A project expert wins over a global expert of the same name. An expert that lives only on <computer> can't be asked here: run `pernix expert copy <name>` on that computer.
+- A project expert wins over a global expert of the same name.
+- Human or foreman, one expert in several projects: `pernix expert edit <name> --git <key>=on|off` puts it into git or takes it out there in that project. `--add-project <key>` and `--rm-project <key>` join or leave a project. `--git <key>=on|off` sets the choice of a project named in the same call. `pernix expert rm <name> --all-projects` removes it from every project here. `pernix expert list --all` shows each expert once, with its id and projects.
+- Git on: everyone who can read the repo can read the expert. Git off: new changes stay on this computer, and the text saved so far stays in the repo.
+- An expert that lives only on <computer> can't be asked here: `<name> lives only on <computer>. Ask from that computer, or switch git on for <project> there: pernix expert edit "<name>" --git <project>=on`.
 - Exit 52 `expert-changed-files`: keep or undo the changed files. `wait` lists every file changed since the question, your own changes too. `"changed_while_working":null`: not known, check `git status`. Exit 53 `expert-unavailable`: no answer; ask again.
+- Exit 54 `partial`: a save reached only some projects. Run the same command again with the `--key <key>` it prints. With `--json` the key is on stderr.
+- Exit 18: nothing was saved. Read the reason, then repeat with the printed key when one is printed.
+- Exit 16: no expert with that id.
 - Quote answers only in a `Consulted` block with the expert name and `cs_<id>#<turn>`:
 
 ```markdown
