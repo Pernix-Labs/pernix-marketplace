@@ -5,7 +5,6 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use common::support::world::{handle, human, ok, one_repo, seed_session};
 use common::support::{Daemon, T0};
@@ -2037,6 +2036,8 @@ fn item_wait_exit_codes() {
         &["item", "wait", &x, "--for", "foreman", "--until", soon],
         10,
     );
+    // The label of a wait needs a coordinator that stands still: 60 s without a sign of life.
+    d.clock.advance(120_000);
     expect(
         &d,
         &fakes,
@@ -2054,13 +2055,6 @@ fn item_wait_exit_codes() {
         serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0))
             .expect("json");
     assert!(board["entries"].to_string().contains(&x), "{board}");
-    // The label of a wait needs a coordinator that stands still: 60 s without a sign of life.
-    d.clock.advance(120_000);
-    let t0 = Instant::now();
-    while standings(&d, &fakes, &x)[1]["wait"].is_null() {
-        assert!(t0.elapsed() < Duration::from_secs(20), "no wait shown");
-        std::thread::sleep(Duration::from_millis(20));
-    }
     for standing in standings(&d, &fakes, &x) {
         let wait = json!({"until": T0 + 3_600_000, "what": "load test"});
         assert_eq!(standing["wait"], wait);
