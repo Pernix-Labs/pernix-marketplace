@@ -5380,7 +5380,12 @@ fn whole_removal_of_a_local_copy_names_the_unread_repo() {
     let mut core = env.core_some_closed(&repos, "data", "alice");
     core.observe_projects(&snap(&lists));
     env.tick();
-    let removed = save(&mut core, "w5-b", &remove(x, None)).unwrap();
+    let whole = ExpertSave::Remove {
+        expert: x,
+        project: None,
+        reason: None,
+    };
+    let removed = save(&mut core, "w5-b", &whole).unwrap();
     let row = |key: &str| {
         removed
             .projects

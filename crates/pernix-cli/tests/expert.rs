@@ -3511,16 +3511,6 @@ fn refused_saves_print_the_body_with_json() {
         ]),
         0,
     );
-    let listed: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["--json", "expert", "list"]),
-        0,
-    ))
-    .expect("json");
-    let id = listed[0]["id"].as_str().expect("id").to_owned();
-
     let (out, err) = refused_both(
         &d,
         &fakes,
