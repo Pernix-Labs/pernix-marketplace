@@ -352,6 +352,7 @@ fn show(
             "all projects on this computer",
             "",
             &lines,
+            shown_id(n, e),
             out,
         ),
         ExpertLookup::Project { expert: e, .. } => {
@@ -370,6 +371,7 @@ fn show(
                 "this project",
                 &prefix,
                 &lines,
+                shown_id(n, e),
                 out,
             )
         }
@@ -401,8 +403,14 @@ fn show_by_id(
         scope,
         "",
         &project_lines(x, true),
+        Some(x.expert.id),
         out,
     )
+}
+
+/// The id `show` prints for `e` (R13.2): every `show` but the one of `--item`, which keeps its text.
+fn shown_id(n: &ExpertShow, e: &ExpertView<'_>) -> Option<ProjectEventId> {
+    n.item.is_none().then_some(e.id)
 }
 
 /// Whether an expert for all projects on this computer is named `name`.
@@ -421,6 +429,7 @@ fn show_expert(
     scope: &str,
     prefix: &str,
     lines: &[String],
+    id: Option<ProjectEventId>,
     out: &mut dyn Write,
 ) -> Result<(), u8> {
     let mut s = prefix.to_owned();
@@ -429,6 +438,9 @@ fn show_expert(
     let _ = writeln!(s, "Ask it about: {}", e.description);
     let _ = writeln!(s, "Agent: {}", agent_line(e));
     let _ = writeln!(s, "Changed by {} at {}", actor(&e.by), utc(e.at));
+    if let Some(id) = id {
+        let _ = writeln!(s, "Id: {id}");
+    }
     let _ = writeln!(s, "Rev: {}", e.rev);
     if let Some(r) = &e.reason {
         let _ = writeln!(s, "Reason: {r}");
@@ -561,7 +573,7 @@ fn list(
     } else {
         s.push_str("Others:\n");
         for r in &rows {
-            let _ = writeln!(s, "  {}", row_line(r, "", &states));
+            let _ = writeln!(s, "  {}", listed_row(r, &states));
             for text in lines_in(r, all.as_ref(), false) {
                 let _ = writeln!(s, "    {text}");
             }
@@ -594,19 +606,7 @@ fn list_all(
     } else {
         s.push_str("Others:\n");
         for x in &all.experts {
-            let scope = if x.global {
-                " (all projects on this computer)"
-            } else {
-                ""
-            };
-            let _ = writeln!(
-                s,
-                "  {} ({}){scope}{}: {}",
-                plain(x.expert.name),
-                x.expert.id,
-                mark(&availability_of(&x.expert, &states)),
-                plain(&x.expert.description)
-            );
+            let _ = writeln!(s, "  {}", listed_line(&x.expert, x.global, &states));
             for text in project_lines(x, false) {
                 let _ = writeln!(s, "    {text}");
             }
@@ -734,6 +734,33 @@ fn push_reason(s: &mut String, head: &str, why: Option<String>) {
 
 fn text_line(project: &str) -> String {
     format!("text still in the repo of {}", plain(project))
+}
+
+/// The head line of an expert a listing shows (expert-projects R13.2): its name, its id, the scope
+/// when it is for all projects, the mark of an agent that can't run, and its description.
+fn listed_line(e: &ExpertView<'_>, global: bool, states: &States) -> String {
+    let scope = if global {
+        " (all projects on this computer)"
+    } else {
+        ""
+    };
+    format!(
+        "{} ({}){scope}{}: {}",
+        plain(e.name),
+        e.id,
+        mark(&availability_of(e, states)),
+        plain(&e.description)
+    )
+}
+
+/// One row of the project or `--global` list: [`listed_line`] for a listed expert, `row_line`
+/// for one only on another computer (no id here).
+fn listed_row(r: &ExpertLookup<'_>, states: &States) -> String {
+    match r {
+        ExpertLookup::Project { expert: e, .. } => listed_line(e, false, states),
+        ExpertLookup::Global(e) => listed_line(e, true, states),
+        ExpertLookup::Elsewhere(_) => row_line(r, "", states),
+    }
 }
 
 /// One lookup row of `list`: its name, the scope or computer it names, `sug` (a suggestion reason
@@ -2478,6 +2505,58 @@ mod tests {
 
     fn key(p: &str) -> ProjectKey {
         pernix_model::text::parse_project_key(p).expect("key")
+    }
+
+    /// expert-projects R13.2: `listed_line` builds the head line of a listed expert in one place;
+    /// an expert only on another computer has no id here, and `row_line` (`--item`) is unchanged.
+    #[test]
+    fn listed_rows_name_each_expert_with_its_id() {
+        let states: States = BTreeMap::new();
+        let mut signed_out: States = BTreeMap::new();
+        signed_out.insert("claude".to_owned(), ExpertAvailability::SignedOut);
+        let mongo = view(7, "Mongo DBA");
+        let id = mongo.id.to_string();
+        assert_eq!(
+            listed_line(&mongo, false, &states),
+            format!("Mongo DBA ({id}): Schema design")
+        );
+        assert_eq!(
+            listed_line(&mongo, true, &states),
+            format!("Mongo DBA ({id}) (all projects on this computer): Schema design")
+        );
+        assert_eq!(
+            listed_line(&mongo, false, &signed_out),
+            format!("Mongo DBA ({id}) (can't run: claude is signed out): Schema design")
+        );
+        let tabbed = view(7, "Mongo\tDBA");
+        assert_eq!(
+            listed_line(&tabbed, false, &states),
+            format!("Mongo DBA ({id}): Schema design")
+        );
+        let project = ExpertLookup::Project {
+            expert: mongo.clone(),
+            copies: vec![],
+        };
+        assert_eq!(
+            listed_row(&project, &states),
+            format!("Mongo DBA ({id}): Schema design")
+        );
+        assert_eq!(
+            listed_row(&ExpertLookup::Global(mongo.clone()), &states),
+            format!("Mongo DBA ({id}) (all projects on this computer): Schema design")
+        );
+        let elsewhere = ExpertLookup::Elsewhere(ExpertElsewhere {
+            name: "Mongo DBA".into(),
+            machine: "mac-7f3a".into(),
+            agent: pernix_model::RoleAgent::builtin(),
+            last_asked: None,
+            global: false,
+        });
+        assert_eq!(
+            listed_row(&elsewhere, &states),
+            "Mongo DBA (only on mac-7f3a)"
+        );
+        assert_eq!(row_line(&project, "", &states), "Mongo DBA: Schema design");
     }
 
     fn copy(
