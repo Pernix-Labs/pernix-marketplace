@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:42:17Z
-updatedAt: 2026-12-30T00:28:11Z
+updatedAt: 2026-12-30T01:33:38Z
 approvedAt: 2026-12-29T19:46:38Z
 ---
 
@@ -153,7 +153,7 @@ The full workspace suite runs in CI.
   - Gate: Rust gates, crates `pernix-model`, `pernix-store`, `pernix-rules`, `pernix-api`, `pernix-engine`, `pernix-cli`, `pernix-daemon`. Web gates 1 to 5.
   - Acceptance: 11:17 of R11.1 holds: design back to draft, history names the cause. An item from before this change has no open decision.
 
-- [ ] 3 The quiet rule, pure
+- [x] 3 The quiet rule, pure
   - Deps: 2
   - Files: crates/pernix-model/src/item.rs, crates/pernix-model/src/flag.rs, crates/pernix-model/src/history.rs, crates/pernix-model/src/command.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-store/src/lines.rs, crates/pernix-store/src/text.rs, crates/pernix-store/tests/roundtrip.rs, crates/pernix-rules/src/quiet.rs, crates/pernix-rules/src/wait.rs, crates/pernix-rules/src/flags.rs, crates/pernix-rules/src/deps.rs, crates/pernix-rules/src/transition.rs, crates/pernix-rules/src/lib.rs, crates/pernix-rules/src/idem.rs, crates/pernix-rules/tests/quiet.rs, crates/pernix-rules/tests/wait.rs, crates/pernix-rules/tests/flags.rs, crates/pernix-rules/tests/types.rs, crates/pernix-rules/tests/support/mod.rs, crates/pernix-api/src/errors.rs, crates/pernix-engine/src/kind.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/src/core.rs, crates/pernix-cli/src/line.rs, web/src/api/Op.ts, web/src/api/Action.ts, web/src/api/CmdTag.ts, web/src/api/CommandKind.ts, web/src/api/RuleError.ts, web/src/api/FlagReason.ts, web/src/api/Nudge.ts, web/src/api/OpenStep.ts, web/src/api/index.ts, web/src/text/history.ts, web/src/text/history.test.ts, web/src/text/rules.ts, web/src/text/rules.test.ts, web/src/text/labels.ts, web/src/text/flags.ts, web/src/text/flags.test.ts, web/src/needs/waits.ts, web/src/item/Header.tsx, web/src/item/Notice.tsx, web/src/item/flag-matrix.test.tsx
   - Agent: claude:opus:medium
