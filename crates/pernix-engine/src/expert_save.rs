@@ -1132,7 +1132,7 @@ impl Core {
             return Some(r);
         }
         if need != Need::Any && !(writable && snap.projects.partial.is_none()) {
-            let text = "Orca's list of repos is incomplete. Pernix waits for the full list.".into();
+            let text = "Orca's list of repos is incomplete. Pernix waits for the full list".into();
             return Some(reason(ExpertReason::RepoListIncomplete, None, text));
         }
         (!writable).then(|| {

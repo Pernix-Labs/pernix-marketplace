@@ -106,11 +106,16 @@ export function refusedText(f: Fail): Seg[] | null {
   const d = f.error.detail;
   if ("expert-save" in d) {
     const lines = d["expert-save"].projects.flatMap((p) =>
-      p.reason ? [`${p.project} can't be changed now: ${p.reason.text}. Nothing was saved.`] : [],
+      p.reason ? [`${p.project} can't be changed now: ${p.reason.text}.`] : [],
     );
-    return lines.length ? [lines.join(" ")] : null;
+    return lines.length ? [`${lines.join(" ")} Nothing was saved.`] : null;
   }
-  if ("unavailable" in d && !d.unavailable.reason.includes("first fetch pending"))
+  // Only a sentence about a repo; other reasons are bare identifiers (`stopping`, `experts`).
+  if (
+    "unavailable" in d &&
+    d.unavailable.reason.startsWith("repo ") &&
+    !d.unavailable.reason.includes("first fetch pending")
+  )
     return [...refusal(f).text, " ", d.unavailable.reason];
   return null;
 }
