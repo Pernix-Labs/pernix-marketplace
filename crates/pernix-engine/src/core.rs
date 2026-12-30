@@ -2837,9 +2837,12 @@ impl Core {
         // Draft note events reach their author only, as on SSE (R3.9, R10.2).
         let mut order: Vec<usize> = (0..h.len())
             .filter(|&i| match crate::events::audience(item, i) {
+                // Waits and their early ends stand in everybody's History (quiet-items R5.5).
+                _ if matches!(h[i].op, Op::Waits { .. } | Op::WaitEnded { .. }) => true,
                 crate::events::Audience::All => true,
                 crate::events::Audience::Author(k) => Some(k) == me,
-                crate::events::Audience::Foreman => false,
+                // Only the watch keeps a message to the foreman from other agents.
+                crate::events::Audience::Foreman => true,
             })
             .collect();
         order.sort_by_key(|&i| h[i].at); // stable: file order breaks ties (R3.3)

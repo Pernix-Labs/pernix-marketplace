@@ -2663,6 +2663,16 @@ fn types_spike_qa_wire() {
     roundtrip!(FlagReason, FlagReason::CiAuth);
     roundtrip!(FlagReason, FlagReason::CiStalled);
     roundtrip!(FlagReason, FlagReason::AgentUnreachable);
+    for woken in [None, Some(Millis(5))] {
+        roundtrip!(FlagReason, FlagReason::AgentStopped { woken });
+    }
+    let nudge = Nudge {
+        to: NudgeTo::Foreman,
+        why: NudgeWhy::Late,
+        step: OpenStep::ApproveDoc(DocKind::Design),
+    };
+    roundtrip!(Op, Op::Nudge(nudge));
+    roundtrip!(CommandKind, CommandKind::RecordNudge(nudge));
     for (p, f) in [
         (Pre::QaDeclared, PreFailure::QaUndeclared),
         (Pre::SpikeReport, PreFailure::SpikeReportMissing),

@@ -24,9 +24,9 @@ use pernix_model::{
     AssignmentRecord, Attachment, CaseResult, Channel, CheckState, ContentHash, Dag, DagChange,
     DagCoord, DagVerdict, Dependency, DocKind, DocSet, DocState, Event, Field, GitSha, History, Id,
     Item, ItemType, LineRange, LwwLoss, MachineName, MediaType, MergeRefusal, Millis, Note, NoteId,
-    Op, Origin, Pause, Pick, Post, PrState, ReviewRound, RoleAgentChange, Round, RunReport, Skips,
-    SpikeAccept, SpikeState, Stage, StartRequest, Submission, TextError, TextField, ThreadState,
-    VerifyMode, Waiver, WorktreeFate,
+    Nudge, Op, Origin, Pause, Pick, Post, PrState, ReviewRound, RoleAgentChange, Round, RunReport,
+    Skips, SpikeAccept, SpikeState, Stage, StartRequest, Submission, TextError, TextField,
+    ThreadState, VerifyMode, Waiver, WorktreeFate,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -36,13 +36,14 @@ use crate::error::{Corruption, StoreError};
 use crate::text::{
     ActorText, Hex, KindText, OutcomeText, TimeText, approver_name, case_outcome_name,
     category_name, ci_name, decode_hex, doc_gate_name, doc_kind_name, effort_name, end_reason_name,
-    field_name, item_type_name, media_name, override_of_name, parse_actor, parse_approver,
-    parse_attachment_kind, parse_case_outcome, parse_category, parse_ci, parse_doc_gate,
-    parse_doc_kind, parse_effort, parse_end_reason, parse_field, parse_item_type, parse_media,
+    field_name, item_type_name, media_name, nudge_to_name, nudge_why_name, open_step_name,
+    override_of_name, parse_actor, parse_approver, parse_attachment_kind, parse_case_outcome,
+    parse_category, parse_ci, parse_doc_gate, parse_doc_kind, parse_effort, parse_end_reason,
+    parse_field, parse_item_type, parse_media, parse_nudge_to, parse_nudge_why, parse_open_step,
     parse_outcome, parse_override_of, parse_pr_verdict, parse_priority, parse_qa_phase, parse_size,
-    parse_stage, parse_status, parse_time, parse_until, parse_verdict, parse_via, pr_verdict_name,
-    priority_name, qa_phase_name, size_name, stage_name, status_name, until_name, verdict_name,
-    via_name,
+    parse_stage, parse_status, parse_time, parse_until, parse_verdict, parse_via, parse_wait_end,
+    pr_verdict_name, priority_name, qa_phase_name, size_name, stage_name, status_name, until_name,
+    verdict_name, via_name, wait_end_name,
 };
 
 type R<T> = Result<T, Corruption>;
@@ -741,6 +742,19 @@ enum OpDto<'a> {
         fits: bool,
         reason: S<'a>,
     },
+    Nudge {
+        to: S<'a>,
+        why: S<'a>,
+        step: S<'a>,
+    },
+    Waits {
+        what: S<'a>,
+        until: S<'a>,
+        again: bool,
+    },
+    WaitEnded {
+        why: S<'a>,
+    },
     PrVerdict {
         verdict: S<'a>,
     },
@@ -1043,6 +1057,19 @@ fn op_dto<'e>(
             doc: b(doc_kind_name(*doc)),
             fits: *fits,
             reason: b(reason),
+        },
+        Op::Nudge(n) => D::Nudge {
+            to: b(nudge_to_name(n.to)),
+            why: b(nudge_why_name(n.why)),
+            step: b(open_step_name(n.step)),
+        },
+        Op::Waits { what, until, again } => D::Waits {
+            what: b(what),
+            until: t(*until),
+            again: *again,
+        },
+        Op::WaitEnded { why } => D::WaitEnded {
+            why: b(wait_end_name(*why)),
         },
         // The item view builds these from `experts.jsonl`; `history.jsonl` never carries them (D7).
         Op::ExpertAssigned { .. }
@@ -1375,6 +1402,19 @@ fn op_model(
             doc: doc(&d)?,
             fits,
             reason: reason.text(check_reason)?,
+        },
+        D::Nudge { to, why, step } => Op::Nudge(Nudge {
+            to: to.name(parse_nudge_to)?,
+            why: why.name(parse_nudge_why)?,
+            step: step.name(parse_open_step)?,
+        }),
+        D::Waits { what, until, again } => Op::Waits {
+            what: what.text(check_reason)?,
+            until: until.time()?,
+            again,
+        },
+        D::WaitEnded { why } => Op::WaitEnded {
+            why: why.name(parse_wait_end)?,
         },
         D::PrVerdict { verdict } => Op::PrVerdict(verdict.name(parse_pr_verdict)?),
         D::Merged { sha } => Op::Merged(sha.sha()?),

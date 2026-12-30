@@ -13,6 +13,7 @@ use crate::own_model::{self, OWN_MODELS};
 use crate::role_agent::AI_HELP_AGENTS;
 use crate::status::{ItemType, Stage, Status};
 use crate::text::{AgentName, DispatchId, GitSha, ModelName, TextError};
+use crate::time::Millis;
 use crate::wire::ListenRefusal;
 
 /// Every rule failure. Data only; `Display` renders one English line.
@@ -238,6 +239,16 @@ pub enum RuleError {
         doc: DocKind,
         by: DocKind,
     },
+    /// Refusals of `pernix item wait` (quiet-items R5.2): nothing named, the time is over, too far
+    /// ahead, or no work runs on the item.
+    WaitForNothing,
+    WaitTimePassed,
+    WaitTooLong {
+        latest: Millis,
+    },
+    WaitNotActive {
+        status: Status,
+    },
     /// `pernix doc decide` on a doc with no open decision (R7.5, R7.12).
     NoDocDecision {
         doc: DocKind,
@@ -433,6 +444,18 @@ impl fmt::Display for RuleError {
                 by.name(),
                 doc.name(),
             ),
+            Self::WaitForNothing => f.write_str("say who or what you wait for"),
+            Self::WaitTimePassed => f.write_str("the time has passed"),
+            Self::WaitTooLong { latest } => {
+                let min = latest.0.div_euclid(60_000).rem_euclid(24 * 60);
+                write!(
+                    f,
+                    "at most 4 hours ahead: {:02}:{:02} UTC",
+                    min / 60,
+                    min % 60
+                )
+            }
+            Self::WaitNotActive { status } => write!(f, "the item is {status:?}"),
             Self::NoDocDecision { doc } => {
                 write!(f, "no decision is open on {}", doc.name())
             }
@@ -710,6 +733,9 @@ pub enum Action {
     PauseAgents,
     RecordClosed,
     DecideDoc,
+    Wait,
+    RecordNudge,
+    RecordWaitEnd,
 }
 
 /// Field named by the lock table (R2.3).

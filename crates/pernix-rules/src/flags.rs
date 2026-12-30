@@ -10,6 +10,7 @@ use crate::board::Board;
 use crate::deps::{EdgeState, ci_counts_green, edge_state};
 use crate::table::{linked_pr, live_pr, open_assignment};
 use crate::threads::{Turn, turn_at};
+use crate::wait;
 
 /// R7-1: time of the first conflict record since the last clear or PR link; entering PR if none.
 fn conflict_since(item: &Item) -> Millis {
@@ -36,8 +37,8 @@ fn cleared_at(item: &Item) -> Millis {
 /// No heartbeat this long after the open assignment started raises Attention (R13.5).
 pub const HEARTBEAT_GRACE: i64 = 300_000;
 
-/// Flags of `item` from the board, observations, running cap and `now` (R13.1).
-/// One flag per kind; when several reasons hold, a reason others do not handle beats one they
+/// Flags of `item` from the board, observations, running cap and `now` (R13.1): [`each_flag`],
+/// one flag per kind; when several reasons hold, a reason others do not handle beats one they
 /// handle ([`FlagReason::others_handle`]), and among equals the oldest `raised_at` wins.
 pub fn flags<B: Board>(
     item: &Item,
@@ -47,8 +48,21 @@ pub fn flags<B: Board>(
     now: Millis,
 ) -> FlagSet {
     let mut set = FlagSet::EMPTY;
+    each_flag(item, board, obs, cap, now, |f| set.insert(f));
+    set
+}
+
+/// Every reason that holds on `item`, also several of one kind (quiet-items C1).
+pub fn each_flag<B: Board>(
+    item: &Item,
+    board: &B,
+    obs: &Observations,
+    cap: u16,
+    now: Millis,
+    mut visit: impl FnMut(Flag),
+) {
     let mut raise = |kind, reason, raised_at| {
-        set.insert(Flag {
+        visit(Flag {
             kind,
             reason,
             raised_at,
@@ -61,7 +75,7 @@ pub fn flags<B: Board>(
         if let Some((SealCheck::Mismatch, at)) = obs.seal {
             raise(K::Tampered, R::SealMismatch, at);
         }
-        return set;
+        return;
     }
 
     // Blocked: unresolved edges gating the next gated move (R13.2, D8).
@@ -82,12 +96,20 @@ pub fn flags<B: Board>(
 
     // Doc approvals: Auto Approve routes to the foreman (R13.3, R13.4).
     let approve = item.auto_approve_resolved(board.auto_approve_default());
+    // quiet-items R8.2: a question to the human goes before the foreman's approval of a doc.
+    let asks_human = item
+        .threads
+        .iter()
+        .any(|t| t.state == ThreadState::Open && turn_at(t).0 == Turn::Human);
     for (doc, state) in DocKind::ALL
         .iter()
         .zip(item.docs.iter().flat_map(|d| d.iter()))
     {
         if state.gate == DocGate::PendingReview {
             let kind = if approve.contains(*doc) {
+                if asks_human {
+                    continue;
+                }
                 K::WaitingForeman
             } else {
                 K::WaitingHuman
@@ -221,7 +243,24 @@ pub fn flags<B: Board>(
         }
     }
 
-    set
+    if item.status.is_active() {
+        if let Some(w) = wait::running(item, now).filter(|w| w.what == wait::FOREMAN) {
+            raise(K::WaitingForeman, R::Asked, w.at);
+        }
+        if let Some(at) = closes_since(item) {
+            raise(K::WaitingForeman, R::Close, at);
+        }
+    }
+}
+
+/// Merged, or a Spike whose report is accepted: only closing the item is left (quiet-items R6.4).
+fn closes_since(item: &Item) -> Option<Millis> {
+    if let Some(a) = item.spike.as_ref().and_then(|s| s.accepted.as_ref()) {
+        return Some(a.at);
+    }
+    live_pr(item)?.merged?;
+    let merged = item.newest(|op| matches!(op, Op::Merged(_)));
+    Some(merged.map_or(item.status_since, |e| e.at))
 }
 
 /// Flag a pending start request raises (R3.8).

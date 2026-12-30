@@ -7,6 +7,7 @@ import type {
   EndReason,
   ItemPart,
   ItemView,
+  Nudge,
   Op,
   PrVerdict,
   RedCause,
@@ -15,6 +16,7 @@ import type {
 } from "../api";
 import { WAIT_ROLE_NAMES } from "../board/Card";
 import { lwwLine } from "../item/lww";
+import { hhmm } from "../time";
 import {
   agentLabel,
   agentModel,
@@ -137,6 +139,13 @@ export function opSegs(op: Op, item: ItemView): Seg[] {
   return idLine(op) ?? [opText(op, item)];
 }
 
+const NUDGE: Record<Nudge["why"], string> = {
+  quiet: "inactive for 15m",
+  "agent-stopped": "agent stopped",
+  "cannot-wake": "inactive for 15m, and this agent can't be woken",
+  late: "waiting on foreman for 15m",
+};
+
 export function opText(op: Op, item: ItemView): string {
   if (typeof op === "string") {
     switch (op) {
@@ -235,6 +244,15 @@ export function opText(op: Op, item: ItemView): string {
     const { doc, fits, reason } = op["doc-decided"];
     return `${docLabel(doc)} decision: ${fits ? "still fits" : "it matters"}${why(reason)}`;
   }
+  if ("nudge" in op) {
+    const { to, why } = op.nudge;
+    return `Pernix ${why === "quiet" || why === "late" ? "woke" : "told"} the ${to}: ${NUDGE[why]}`;
+  }
+  if ("waits" in op) return `Waits until ${hhmm(op.waits.until)}: ${op.waits.what}`;
+  if ("wait-ended" in op)
+    return op["wait-ended"].why === "later-turn"
+      ? "Wait ended early: the coordinator works again"
+      : "Wait ended early: a new coordinator started";
   if ("changes-requested" in op) {
     const d = op["changes-requested"].doc;
     return d ? `Changes requested on ${docLabel(d)}` : "Changes requested";

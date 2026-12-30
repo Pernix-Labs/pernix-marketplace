@@ -28,6 +28,7 @@ mod notes;
 mod pr;
 pub mod project;
 mod qa;
+pub mod quiet;
 pub mod render;
 mod restart;
 mod review;
@@ -39,11 +40,12 @@ mod table;
 pub mod tasks;
 mod threads;
 mod transition;
+pub mod wait;
 
 pub use board::{Board, Ctx, Summary};
-pub use deps::{EdgeState, ci_counts_green, edge_state, merge_ready};
+pub use deps::{EdgeState, ci_counts_green, edge_state, merge_ready, stopped_by_dependency};
 pub use fields::locks;
-pub use flags::{HEARTBEAT_GRACE, flags};
+pub use flags::{HEARTBEAT_GRACE, each_flag, flags};
 pub use idem::{Fingerprint, Fnv, fingerprint};
 pub use pr::{MAX_CHECKS, check_url};
 pub use review::ROUND_CAP;
@@ -155,6 +157,7 @@ enum Plan {
     Dispatch(assignment::DispatchPlan),
     RecordPr,
     Dag(dag::Plan),
+    Wait,
 }
 
 fn check<B: Board>(
@@ -244,6 +247,10 @@ fn check<B: Board>(
             Plan::RecordPr
         }
         C::Dag(d) => Plan::Dag(dag::check(item, d, by)?),
+        C::Wait { .. } | C::RecordNudge(_) | C::RecordWaitEnd { .. } => {
+            wait::check(item, kind, by, ctx.now)?;
+            Plan::Wait
+        }
     })
 }
 
@@ -272,6 +279,7 @@ fn commit(item: &mut Item, plan: Plan, kind: CommandKind, st: &Stamp) {
         }
         (Plan::Restart(p), CommandKind::Restart(a)) => restart::commit(item, p, a, st),
         (Plan::Dag(p), CommandKind::Dag(d)) => dag::commit(item, p, *d, st),
+        (Plan::Wait, k) => wait::commit(item, k, st),
         (Plan::Dispatch(p), CommandKind::RecordDispatch(s)) => {
             assignment::commit_dispatch(item, p, s, st);
         }

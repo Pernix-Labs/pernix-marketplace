@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use pernix_model::wire::{EventKind, WaitRole};
 use pernix_model::{
-    Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemPart, MissingExpert,
-    Op, PrVerdict, Status, Until, Verdict,
+    Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemPart, Millis,
+    MissingExpert, Nudge, NudgeWhy, Op, PrVerdict, Status, Until, Verdict, WaitEnd,
 };
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
@@ -74,6 +74,7 @@ pub const fn kind(op: &Op) -> EventKind {
         | Op::ExpertUnassigned { .. }
         | Op::DocApprovedWithout { .. } => K::ItemExperts,
         Op::StartBlocked(_) => K::StartBlocked,
+        Op::Nudge(_) | Op::Waits { .. } | Op::WaitEnded { .. } => K::Nudge,
     }
 }
 
@@ -127,6 +128,9 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
         titled(&item.title, out);
         return;
     }
+    if quiet(&item.title, item.status, before, op, out) {
+        return;
+    }
     out.push_str(&item.title);
     out.push_str(": ");
     // `fmt::Write` into a `String` cannot fail.
@@ -149,6 +153,15 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
             asked: false,
         } => write!(out, "{} back to draft: {} changed", doc.name(), by.name()),
         Op::DocOutdated { .. } => write!(out, "decision open"),
+        Op::Nudge(_) | Op::Waits { .. } => Ok(()),
+        Op::WaitEnded { why } => write!(
+            out,
+            "wait ended early: {}",
+            match why {
+                WaitEnd::LaterTurn => "the coordinator works again",
+                WaitEnd::NewCoordinator => "a new coordinator started",
+            }
+        ),
         Op::DocDecided { doc, fits, .. } => write!(
             out,
             "{} decision: {}",
@@ -436,6 +449,58 @@ pub fn submitted_missing(item: &Item, doc: DocKind, experts: &[MissingExpert], o
     titled(&item.title, out);
 }
 
+/// The line of a wake-up, of a message to the foreman or of a wait, in the board's words
+/// (quiet-items C3). False for every other op.
+fn quiet(title: &str, status: Status, before: &[Event], op: &Op, out: &mut String) -> bool {
+    match op {
+        Op::Nudge(n) => nudge(status, before, *n, out),
+        Op::Waits { what, until, .. } => {
+            let _ = write!(out, ": Waits until {}: {what}", clock(*until));
+        }
+        _ => return false,
+    }
+    titled(title, out);
+    true
+}
+
+/// State, then the open step.
+fn nudge(status: Status, before: &[Event], n: Nudge, out: &mut String) {
+    let _ = match n.why {
+        NudgeWhy::Quiet => write!(out, ": Inactive for 15m ({status:?})"),
+        NudgeWhy::CannotWake => write!(
+            out,
+            ": Inactive for 15m ({status:?}), Pernix can't wake this agent"
+        ),
+        NudgeWhy::Late => write!(out, ": Waiting on foreman for 15m ({status:?})"),
+        NudgeWhy::AgentStopped => {
+            let woken = before
+                .iter()
+                .filter_map(|e| match e.op {
+                    Op::Nudge(n) if matches!(n.why, NudgeWhy::Quiet | NudgeWhy::CannotWake) => {
+                        Some((e.at, e.seq, n.why))
+                    }
+                    _ => None,
+                })
+                .max_by_key(|w| (w.0, w.1));
+            match woken {
+                Some((at, _, NudgeWhy::Quiet)) => write!(
+                    out,
+                    ": Agent stopped ({status:?}), woken at {}, without a result",
+                    clock(at)
+                ),
+                _ => write!(out, ": Agent stopped ({status:?}), never woken"),
+            }
+        }
+    };
+    let _ = write!(out, ". Open step: {}", n.step);
+}
+
+/// `HH:MM UTC`: the daemon does not know the reader's time zone.
+fn clock(at: Millis) -> String {
+    let min = at.0.div_euclid(60_000).rem_euclid(24 * 60);
+    format!("{:02}:{:02} UTC", min / 60, min % 60)
+}
+
 /// Puts `title` in front of the text in `out` and cuts at `SUMMARY_MAX`. The title is shortened
 /// first, so the text after it stays whole (C3, required-consult D8).
 fn titled(title: &str, out: &mut String) {
@@ -527,5 +592,73 @@ mod tests {
             "{line}"
         );
         assert!(!line.contains(['\r', '\n']) && line.chars().count() <= SUMMARY_MAX);
+    }
+
+    /// quiet-items C3: the lines of a wake-up and of a wait stay one line, and only the title
+    /// gives way: status, step and `what` are whole.
+    #[test]
+    fn quiet_lines_shorten_the_title() {
+        let title = format!("{}\nend", "t".repeat(116));
+        let nudge = |why| {
+            Op::Nudge(Nudge {
+                to: pernix_model::NudgeTo::Foreman,
+                why,
+                step: pernix_model::OpenStep::DecideDoc(DocKind::Requirements),
+            })
+        };
+        let what = "w".repeat(120);
+        let step = "Open step: decide whether requirements still fits";
+        let at = Millis(14 * 3_600_000);
+        let (by, via) = (
+            pernix_model::ActorRef::System,
+            pernix_model::Channel::System,
+        );
+        let key = pernix_model::text::parse_idem_key("n").unwrap();
+        let mut woken = pernix_model::History::new();
+        woken.append(at, by, via, key, 0, nudge(NudgeWhy::Quiet));
+        for (before, op, tail) in [
+            (
+                &[][..],
+                nudge(NudgeWhy::Quiet),
+                format!(": Inactive for 15m (Specifying). {step}"),
+            ),
+            (
+                &[],
+                nudge(NudgeWhy::CannotWake),
+                format!(": Inactive for 15m (Specifying), Pernix can't wake this agent. {step}"),
+            ),
+            (
+                &[],
+                nudge(NudgeWhy::Late),
+                format!(": Waiting on foreman for 15m (Specifying). {step}"),
+            ),
+            (
+                &[],
+                nudge(NudgeWhy::AgentStopped),
+                format!(": Agent stopped (Specifying), never woken. {step}"),
+            ),
+            (
+                woken.as_slice(),
+                nudge(NudgeWhy::AgentStopped),
+                format!(
+                    ": Agent stopped (Specifying), woken at 14:00 UTC, without a result. {step}"
+                ),
+            ),
+            (
+                &[],
+                Op::Waits {
+                    what: what.as_str().into(),
+                    until: at,
+                    again: true,
+                },
+                format!(": Waits until 14:00 UTC: {what}"),
+            ),
+        ] {
+            let mut line = String::new();
+            assert!(quiet(&title, Status::Specifying, before, &op, &mut line));
+            assert!(line.ends_with(&tail), "{line}");
+            assert!(line.starts_with("ttt") && !line.contains('\n'), "{line}");
+            assert!(line.chars().count() <= SUMMARY_MAX, "{line}");
+        }
     }
 }

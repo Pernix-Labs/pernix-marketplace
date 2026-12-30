@@ -84,7 +84,9 @@ export function humanActions(v: ItemView) {
       if ("doc-approval" in r) {
         if (docNeeded(r["doc-approval"], v)) review.push(r["doc-approval"]);
       } else if ("thread-turn" in r) threads.push(r["thread-turn"]);
-      else if (!("dependency" in r || "round-cap" in r || "expert-waiting" in r))
+      else if (
+        !("dependency" in r || "round-cap" in r || "expert-waiting" in r || "agent-stopped" in r)
+      )
         assertNever(r, "");
       continue;
     }
@@ -113,6 +115,9 @@ export function humanActions(v: ItemView) {
       case "pr-conflict":
       case "spike-review":
       case "agent-unreachable":
+      case "no-agent":
+      case "asked":
+      case "close":
         break;
       default:
         assertNever(r, "");

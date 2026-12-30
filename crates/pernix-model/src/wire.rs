@@ -778,10 +778,13 @@ pub enum CmdTag {
     EditCategory,
     RecordClosed,
     DecideDoc,
+    Wait,
+    RecordNudge,
+    RecordWaitEnd,
 }
 
 impl CmdTag {
-    pub const COUNT: usize = Self::DecideDoc as usize + 1;
+    pub const COUNT: usize = Self::RecordWaitEnd as usize + 1;
 
     /// Every tag, declaration order (`ALL[i] as usize == i`).
     pub const ALL: [Self; Self::COUNT] = [
@@ -844,6 +847,9 @@ impl CmdTag {
         Self::EditCategory,
         Self::RecordClosed,
         Self::DecideDoc,
+        Self::Wait,
+        Self::RecordNudge,
+        Self::RecordWaitEnd,
     ];
 
     /// Exhaustive: a new `CommandKind` variant fails to compile here.
@@ -870,6 +876,9 @@ impl CmdTag {
             K::SubmitDoc { .. } => Self::SubmitDoc,
             K::ApproveDoc { .. } => Self::ApproveDoc,
             K::DecideDoc { .. } => Self::DecideDoc,
+            K::Wait { .. } => Self::Wait,
+            K::RecordNudge(_) => Self::RecordNudge,
+            K::RecordWaitEnd { .. } => Self::RecordWaitEnd,
             K::AddNote { .. } => Self::AddNote,
             K::EditNote { .. } => Self::EditNote,
             K::DeleteNote { .. } => Self::DeleteNote,
@@ -2387,6 +2396,8 @@ pub enum EventKind {
     Wait,
     /// The item's agent waits changed (wait-permission R1.1, R3.1): UI streams only, not history.
     ItemWaits,
+    /// Pernix woke an agent, or a wait was recorded or ended (quiet-items C3).
+    Nudge,
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -3688,7 +3699,7 @@ mod tests {
 
     #[test]
     fn cmd_tag_count() {
-        assert_eq!(CmdTag::COUNT, 59);
+        assert_eq!(CmdTag::COUNT, 62);
         for (i, t) in CmdTag::ALL.into_iter().enumerate() {
             assert_eq!(t as usize, i);
         }

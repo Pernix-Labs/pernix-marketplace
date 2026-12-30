@@ -12,9 +12,11 @@ import type { EffortEdit } from "./EffortEdit";
 import type { EndReason } from "./EndReason";
 import type { ItemType } from "./ItemType";
 import type { LineRange } from "./LineRange";
+import type { Millis } from "./Millis";
 import type { MoveArgs } from "./MoveArgs";
 import type { NewAttachment } from "./NewAttachment";
 import type { NewPost } from "./NewPost";
+import type { Nudge } from "./Nudge";
 import type { PrVerdict } from "./PrVerdict";
 import type { Priority } from "./Priority";
 import type { RestartArgs } from "./RestartArgs";
@@ -56,4 +58,4 @@ run: number, case: string, waiver: Waiver, } | { "kind": "record-ci", head: stri
 /**
  * The human's words; needed to change a human-set priority (R2.3).
  */
-quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, } | { "kind": "decide-doc", doc: DocKind, fits: boolean, reason: string, };
+quote: string | null, } | { "kind": "edit-size", size: Size, } | { "kind": "edit-category", category: Category, } | { "kind": "record-closed", closed: boolean, } | { "kind": "wait", what: string, until: Millis, } | { "kind": "record-nudge" } & Nudge | { "kind": "record-wait-end", why: "later-turn" | "new-coordinator", } | { "kind": "decide-doc", doc: DocKind, fits: boolean, reason: string, };

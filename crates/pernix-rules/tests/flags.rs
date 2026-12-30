@@ -150,6 +150,78 @@ fn doc_approval_routes_by_auto_approve() {
     assert_eq!(get(&item, FlagKind::WaitingForeman), None);
 }
 
+/// quiet-items R8.2 to R8.4: any open question to the human hides the foreman's label for a doc,
+/// and only that one.
+#[test]
+fn open_question_hides_the_foreman_label_for_a_doc() {
+    let mut item = fixture(ItemType::Spec, Status::Specifying);
+    pending_doc(&mut item, DocKind::Design, 400);
+    let doc = Some((FlagReason::DocApproval(DocKind::Design), Millis(400)));
+    assert_eq!(get(&item, FlagKind::WaitingForeman), doc);
+    item.threads.push(thread(1, ActorRef::Agent(0), 500));
+    let asked = Some((FlagReason::ThreadTurn(item.threads[0].id), Millis(500)));
+    assert_eq!(get(&item, FlagKind::WaitingForeman), None);
+    assert_eq!(get(&item, FlagKind::WaitingHuman), asked);
+    // Another foreman step keeps its label, although the doc is older.
+    item.review.held_since = Some(Millis(600));
+    let cap = Some((FlagReason::RoundCap(Stage::CodeReview), Millis(600)));
+    assert_eq!(get(&item, FlagKind::WaitingForeman), cap);
+    item.review.held_since = None;
+    // Answered or resolved: the doc still waits.
+    let open = item.threads[0].clone();
+    item.threads[0].state = ThreadState::Resolved {
+        by: ActorRef::Human,
+        at: Millis(600),
+        note: None,
+    };
+    assert_eq!(get(&item, FlagKind::WaitingForeman), doc);
+    item.threads[0] = open;
+    let answer = Post {
+        author: ActorRef::Human,
+        at: Millis(600),
+        needs_reply: false,
+        ..item.threads[0].posts[0].clone()
+    };
+    item.threads[0].posts.push(answer);
+    assert_eq!(get(&item, FlagKind::WaitingForeman), doc);
+}
+
+/// quiet-items R5.7, R6.4: `asked` while a wait for the foreman runs, `close` once only closing is
+/// left.
+#[test]
+fn asked_and_close_wait_on_foreman() {
+    let mut item = fixture(ItemType::Spec, Status::InProgress);
+    let (by, via) = (ActorRef::Agent(0), Channel::CliTerminal);
+    let wait = |what: &str, until| Op::Waits {
+        what: what.into(),
+        until,
+        again: false,
+    };
+    let mut log = |at: i64, op| {
+        item.history
+            .append(Millis(at), by, via, key(&format!("k{at}")), 0, op);
+        get(&item, FlagKind::WaitingForeman)
+    };
+    let after = Millis(NOW.0 + 1);
+    assert_eq!(log(200, wait("load test", after)), None);
+    let asked = |at| Some((FlagReason::Asked, Millis(at)));
+    assert_eq!(log(300, wait("foreman", after)), asked(300));
+    assert_eq!(log(400, wait("foreman", after)), asked(400));
+    let why = WaitEnd::LaterTurn;
+    assert_eq!(log(500, Op::WaitEnded { why }), None);
+    // Its time is over.
+    assert_eq!(log(600, wait("foreman", NOW)), None);
+
+    let mut item = fixture(ItemType::Spec, Status::Pr);
+    let merged = Op::Merged(sha(2));
+    item.history
+        .append(Millis(700), ActorRef::System, via, key("m"), 0, merged);
+    let close = |at| Some((FlagReason::Close, Millis(at)));
+    assert_eq!(get(&item, FlagKind::WaitingForeman), close(700));
+    let item = fixture(ItemType::Spike, Status::InProgress);
+    assert_eq!(get(&item, FlagKind::WaitingForeman), close(40));
+}
+
 #[test]
 fn thread_turn_human_on_open_threads_only() {
     let mut item = fixture(ItemType::Task, Status::InProgress);
@@ -309,6 +381,7 @@ fn pr_verdict_pending_waits_on_foreman() {
     let pr = item.pr.as_mut().unwrap();
     pr.verdict = PrVerdict::Pending;
     pr.verdict_at = None;
+    pr.merged = None;
     assert_eq!(
         get(&item, FlagKind::WaitingForeman),
         Some((FlagReason::PrVerdict, Millis(60)))

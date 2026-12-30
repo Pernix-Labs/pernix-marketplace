@@ -10,7 +10,8 @@ use pernix_model::wire::{
     ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
 };
 use pernix_model::{
-    ActorRef, Channel, Handle, Item, ItemId, Millis, MissingExpert, Op, ProjectKey, ThreadId, note,
+    ActorRef, Channel, Handle, Item, ItemId, Millis, MissingExpert, NudgeTo, Op, ProjectKey,
+    ThreadId, note,
 };
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
@@ -170,6 +171,11 @@ pub fn audience(item: &Item, ix: usize) -> Audience {
         Op::NoteAdded(id) | Op::NoteEdited { note: id, .. } => draft(*id),
         // Only drafts can be deleted.
         Op::NoteDeleted(n) => Some(Audience::Author(actor_key(item, n.author))),
+        // quiet-items C3, C4: a message to the foreman wakes no other agent. A first wait and an
+        // early end wake nobody: only the human's pages read them.
+        Op::Nudge(n) if n.to == NudgeTo::Foreman => Some(Audience::Foreman),
+        Op::Waits { again: true, .. } => Some(Audience::Foreman),
+        Op::Waits { .. } | Op::WaitEnded { .. } => Some(Audience::Author(ActorKey::Human)),
         _ => None,
     }
     .unwrap_or(Audience::All)

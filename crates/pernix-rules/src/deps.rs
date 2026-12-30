@@ -2,8 +2,8 @@
 //! readiness (R7, R11.5, requirements D1, D8, design D10).
 
 use pernix_model::{
-    Action, Ci, Dependency, Field, Item, ItemId, Op, PrState, PrVerdict, Pre, PreFailure,
-    PreconditionReport, Role, RowId, RuleError, Status, Until,
+    Action, Ci, Dependency, DocGate, DocKind, Field, Item, ItemId, Op, PrState, PrVerdict, Pre,
+    PreFailure, PreSet, PreconditionReport, Role, RowId, RuleError, Status, Until,
 };
 
 use crate::board::{Board, Ctx, Stamp};
@@ -303,4 +303,30 @@ pub fn merge_ready<B: Board>(item: &Item, board: &B) -> Result<(), PreconditionR
         ),
     ];
     report(RowId::T14, checks.into_iter())
+}
+
+/// The first required doc that is not approved, with its gate.
+pub fn first_open_doc(item: &Item) -> Option<(DocKind, DocGate)> {
+    crate::docs::required_docs(item)
+        .map(|d| {
+            let s = item.docs.as_deref().and_then(|s| s.get(d as usize));
+            (d, s.map_or(DocGate::Missing, |s| s.gate))
+        })
+        .find(|(_, gate)| *gate != DocGate::Approved)
+}
+
+/// An open dependency stops the next step itself (quiet-items R3.8): nothing is left to do until
+/// it is Done. The Blocked flag alone does not mean this.
+pub fn stopped_by_dependency<B: Board>(item: &Item, board: &B) -> bool {
+    match item.status {
+        Status::Specifying => {
+            first_unresolved(item, board, Until::Implement).is_some()
+                && first_open_doc(item).is_none()
+                && crate::docs::check_decisions(item, None).is_ok()
+        }
+        Status::Pr => {
+            merge_ready(item, board).is_err_and(|r| r.failed == PreSet::of(Pre::MergeEdges))
+        }
+        _ => false,
+    }
 }

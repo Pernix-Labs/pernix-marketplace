@@ -76,7 +76,8 @@ export function quietLabel(f: Flag, assigned: boolean): string | null {
       "doc-approval" in r ||
       "thread-turn" in r ||
       "round-cap" in r ||
-      "expert-waiting" in r
+      "expert-waiting" in r ||
+      "agent-stopped" in r
     )
       return null;
     return assertNever(r, "") || null;
@@ -105,6 +106,9 @@ export function quietLabel(f: Flag, assigned: boolean): string | null {
     case "start-requested":
     case "spike-review":
     case "dag-cap":
+    case "no-agent":
+    case "asked":
+    case "close":
       return null;
     default:
       return assertNever(r, "") || null;

@@ -12,6 +12,7 @@ import type {
   Status,
   TextField,
 } from "../api";
+import { hhmm } from "../time";
 import {
   docLabel,
   gateLabel,
@@ -179,6 +180,12 @@ export function actionText(a: Action): string {
       return "pause or resume agents";
     case "record-closed":
       return "record the pull request state";
+    case "wait":
+      return "record a wait";
+    case "record-nudge":
+      return "wake an agent";
+    case "record-wait-end":
+      return "end a wait";
     default:
       return assertNever(a, "do that");
   }
@@ -400,6 +407,10 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
         return "The foreman names a category: Feature, Bug, NFR or Chore.";
       case "line-count-required":
         return "Needs the file's line count.";
+      case "wait-for-nothing":
+        return "Say who or what you wait for.";
+      case "wait-time-passed":
+        return "The time has passed.";
       case "head-required":
         return "Name the head you reviewed.";
       case "unknown-case":
@@ -471,6 +482,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
     const { item, doc, by } = e["doc-decision-open"];
     return `${docLabel(doc)} waits for a decision: ${docLabel(by)} changed after it was approved. Decide with: pernix doc decide ${item} ${doc} --fits|--matters --reason <why>`;
   }
+  if ("wait-too-long" in e) return `At most 4 hours ahead: ${hhmm(e["wait-too-long"].latest)}.`;
+  if ("wait-not-active" in e) return `The item is ${statusLabel(e["wait-not-active"].status)}.`;
   if ("no-doc-decision" in e)
     return `No decision is open on ${docLabel(e["no-doc-decision"].doc)}.`;
   if ("report-exists" in e) return `Round ${e["report-exists"].round} already has a report.`;

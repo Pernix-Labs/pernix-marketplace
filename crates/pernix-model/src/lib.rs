@@ -96,8 +96,8 @@ pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };
 pub use history::{
-    AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
-    StartBlockedLine, StartBlockedOp,
+    AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Nudge, NudgeTo, NudgeWhy, Op,
+    OpenStep, OverrideOf, StartBlockedLine, StartBlockedOp, WaitEnd,
 };
 pub use id::{
     AttachmentId, ConsultId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId,

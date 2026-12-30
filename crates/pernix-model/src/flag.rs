@@ -65,6 +65,19 @@ pub enum FlagReason {
     AgentUnreachable,
     /// `waiting: human` while an expert's open turn waits in its terminal (experts D6a 5a).
     ExpertWaiting(ConsultId),
+    /// `attention`: nobody works on the item for too long (quiet-items R1.4). `woken`: when Pernix
+    /// woke the coordinator, left out when it can not wake him (R9.1).
+    AgentStopped {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        woken: Option<Millis>,
+    },
+    /// `attention`: an active item without an open assignment (quiet-items R4.1).
+    NoAgent,
+    /// `waiting: foreman` while the coordinator's wait for the foreman runs (quiet-items R5.7).
+    Asked,
+    /// `waiting: foreman` while a merged item or an accepted Spike is not Done (quiet-items R6.4).
+    Close,
 }
 
 impl FlagReason {
@@ -93,7 +106,11 @@ impl FlagReason {
             | Self::SpikeReview
             | Self::CiAuth
             | Self::AgentUnreachable
-            | Self::ExpertWaiting(_) => false,
+            | Self::ExpertWaiting(_)
+            | Self::AgentStopped { .. }
+            | Self::NoAgent
+            | Self::Asked
+            | Self::Close => false,
         }
     }
 }

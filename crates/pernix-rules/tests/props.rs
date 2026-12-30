@@ -20,8 +20,8 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// `VARIANTS` `CommandKind` variants (indices 0..=56) plus 2 extra `Move` slots.
-const KINDS: u8 = 59;
+/// `VARIANTS` `CommandKind` variants (indices 0..=59) plus 2 extra `Move` slots.
+const KINDS: u8 = 62;
 
 fn text(b: u8) -> Box<str> {
     ["", "x", "because", "a longer reason text"][usize::from(b % 4)].into()
@@ -344,6 +344,18 @@ fn kind(ix: u8, b: [u8; 4], item: &Item) -> CommandKind {
             fits: q.is_multiple_of(2),
             reason: text(r),
         },
+        57 => C::Wait {
+            what: text(r),
+            until: Millis(NOW.0 + 60_000 * i64::from(p)),
+        },
+        58 => C::RecordNudge(Nudge {
+            to: NudgeTo::Foreman,
+            why: NudgeWhy::Late,
+            step: OpenStep::ApproveDoc(doc(p)),
+        }),
+        59 => C::RecordWaitEnd {
+            why: WaitEnd::LaterTurn,
+        },
         34 => C::RecordMerged { sha: pr_head(p) },
         35 => C::RecordVerdict {
             verdict: [PrVerdict::Pending, PrVerdict::Changes, PrVerdict::Approved]
@@ -493,7 +505,7 @@ fn actor(ix: usize) -> Actor {
 }
 
 fn is_move(ix: u8) -> bool {
-    matches!(ix % KINDS, 0 | 56..)
+    matches!(ix % KINDS, 0 | 60..)
 }
 
 /// The item plus ids 2..=8 in mixed statuses, so targets, cites and follow-ups exist.
@@ -820,7 +832,7 @@ proptest! {
 }
 
 /// Number of `CommandKind` variants; `variant` maps each to its index.
-const VARIANTS: usize = 57;
+const VARIANTS: usize = 60;
 
 /// Index of `k`'s variant, matching `kind`'s `ix`. No wildcard: a new variant fails to
 /// compile here until it gets an index (and `kind` must then generate it).
@@ -884,6 +896,9 @@ fn variant(k: &CommandKind) -> usize {
         C::EditCategory { .. } => 54,
         C::RecordClosed { .. } => 55,
         C::DecideDoc { .. } => 56,
+        C::Wait { .. } => 57,
+        C::RecordNudge(_) => 58,
+        C::RecordWaitEnd { .. } => 59,
         // Not generated until spec-engine task 2 gives `Dag` its rules.
         C::Dag(_) => VARIANTS,
     }
@@ -901,10 +916,10 @@ fn every_kind_is_accepted() {
     // (accepted, tried) per variant index.
     let tally = RefCell::new([(0u32, 0u32); VARIANTS]);
     let strategy = (arb_item(), arb_steps(16));
-    // Four times the P3 cases: rare kinds (doc approval, review, QA run, waiver) stay covered
+    // Six times the P3 cases: rare kinds (doc approval, review, QA run, waiver) stay covered
     // as kinds grow; three was enough before the three priority, size and category kinds.
     let cfg = ProptestConfig {
-        cases: 4 * config().cases,
+        cases: 6 * config().cases,
         ..config()
     };
     proptest::test_runner::TestRunner::new(cfg)

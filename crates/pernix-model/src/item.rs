@@ -7,7 +7,7 @@ use crate::assignment::AssignmentRecord;
 use crate::attachment::Attachment;
 use crate::dag::Dag;
 use crate::docs::{DocKind, DocSet, DocState};
-use crate::history::{History, Op};
+use crate::history::{Event, History, Op};
 use crate::id::{AttachmentId, ItemId};
 use crate::note::{Note, Submission};
 use crate::pr::PrState;
@@ -95,6 +95,16 @@ impl Item {
             })
             .max_by_key(|(newest, _)| *newest)
             .is_some_and(|(_, human)| human)
+    }
+
+    /// The newest event `pick` takes: by event time, then later position. A merge appends the
+    /// other computer's lines, so file order is not time order.
+    pub fn newest(&self, pick: impl Fn(&Op) -> bool) -> Option<&Event> {
+        self.history
+            .as_slice()
+            .iter()
+            .filter(|e| pick(&e.op))
+            .max_by_key(|e| (e.at, e.seq))
     }
 
     /// Own value, else `default`, for every type (R9.1).
