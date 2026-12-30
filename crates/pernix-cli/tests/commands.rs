@@ -5,15 +5,16 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use common::support::Daemon;
 use common::support::world::{handle, human, ok, one_repo, seed_session};
-use common::{claim_env, env_ref, expect, pernix, world};
+use common::support::{Daemon, T0};
+use common::{claim_env, env_ref, expect, pernix, world, world_with};
 use pernix_model::wire::{
     Applied, Board, ItemPath, ItemView, LoginBound, Notes, OwnLogins, PushPolicy, ReadMark,
     Rendered, RepoSynced, Revoked, SessionToken, Staged, SystemStatus,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const A: &str = "a1"; // implementer
 const B: &str = "b2"; // reviewer
@@ -1864,6 +1865,16 @@ fn doc_decide_exit_codes() {
     w.ok(None, &["doc", "approve", &x, "design"]);
     // New requirements: the approved design asks for one decision.
     upload(&mut w, "requirements", "# R2\n");
+    let (show, list) = printed(&d, &fakes, &x);
+    let label = "Design may be outdated";
+    let line = format!(
+        "{label}: decide with `pernix doc decide {x} design --fits|--matters --reason <text>`"
+    );
+    assert!(show.lines().any(|l| l == line), "{show}");
+    assert!(list.contains(label), "{list}");
+    for standing in standings(&d, &fakes, &x) {
+        assert_eq!(standing["decisions"], json!(["design"]));
+    }
 
     expect(
         &d,
@@ -1935,7 +1946,16 @@ fn doc_decide_exit_codes() {
 /// The daemon's clock is `T0`, 2026-01-01T00:00:00Z (`TestClock`).
 #[test]
 fn item_wait_exit_codes() {
-    let (d, fakes) = world("cli-wait", &[A]);
+    let (d, fakes) = world_with("cli-wait", &[A], |d| {
+        // The recorded output time is long after `T0`: the agent would work for ever.
+        let p = d.fixtures.join("terminal.list.json");
+        let text = std::fs::read_to_string(&p).expect("terminals");
+        let mut v: Value = serde_json::from_str(&text).expect("json");
+        for t in v["terminals"].as_array_mut().expect("rows") {
+            t["lastOutputAt"] = json!(T0);
+        }
+        std::fs::write(&p, v.to_string()).expect("terminals");
+    });
     let mut w = walk(&d, &fakes);
     let e = claim_env(A);
     let e = env_ref(&e);
@@ -2034,4 +2054,52 @@ fn item_wait_exit_codes() {
         serde_json::from_str(&expect(&d, &fakes, &[], &["--json", "item", "list"], 0))
             .expect("json");
     assert!(board["entries"].to_string().contains(&x), "{board}");
+    // The label of a wait needs a coordinator that stands still: 60 s without a sign of life.
+    d.clock.advance(120_000);
+    let t0 = Instant::now();
+    while standings(&d, &fakes, &x)[1]["wait"].is_null() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "no wait shown");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    for standing in standings(&d, &fakes, &x) {
+        let wait = json!({"until": T0 + 3_600_000, "what": "load test"});
+        assert_eq!(standing["wait"], wait);
+    }
+    let (show, list) = printed(&d, &fakes, &x);
+    // Windows reads no `TZ`: there only the form is checked, not the hour.
+    let label = if cfg!(windows) {
+        ": load test"
+    } else {
+        "Waits until 06:30: load test"
+    };
+    for text in [show, list] {
+        assert!(text.contains("Waits until "), "{text}");
+        assert!(text.contains(label), "{text}");
+        assert!(!text.contains(" UTC"), "{text}");
+    }
+}
+
+/// `item show <x>` and the line of `x` in `item list`, as text, 5.5 hours east of UTC.
+fn printed(d: &Daemon, fakes: &Path, x: &str) -> (String, String) {
+    let tz = [("TZ", "XXX-05:30")];
+    let list = expect(d, fakes, &tz, &["item", "list"], 0);
+    let line = list.lines().find(|l| l.starts_with(x)).expect("list line");
+    (
+        expect(d, fakes, &tz, &["item", "show", x], 0),
+        line.to_owned(),
+    )
+}
+
+/// The `standing` field of `x` in `--json item show` and `--json item list`.
+fn standings(d: &Daemon, fakes: &Path, x: &str) -> [Value; 2] {
+    let json = |args: &[&str]| -> Value {
+        serde_json::from_str(&expect(d, fakes, &[], args, 0)).expect("json")
+    };
+    let show = json(&["--json", "item", "show", x]);
+    let list = json(&["--json", "item", "list"]);
+    let entry = list["entries"]
+        .as_array()
+        .and_then(|es| es.iter().find(|e| e["id"] == x))
+        .expect("board entry");
+    [show["standing"].clone(), entry["standing"].clone()]
 }
