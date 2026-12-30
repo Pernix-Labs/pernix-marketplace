@@ -94,15 +94,16 @@ Lines of `web/src/item/Header.tsx` on `24e59905b`:
 
 ### The change
 
-- Each reason is said once, by one chip. A chip has an "i" with a tooltip only when there is more to say.
-- A red chip names its fault, for example "Run failed" instead of "Needs attention". This also changes the cards on the board.
-- One main button: the oldest thing that waits for you, else the next step. All other actions are in the "⋯" menu.
-- The top and the tabs stay in place while the content scrolls. They stand directly under the app bar and move down when the offline banner makes it higher.
-- Dialogs and popups that open from the top lie over the app bar.
+- The top has no sentences any more. Chips say why the item waits or is blocked. A chip has an "i" with a tooltip only when there is more to say.
+- A red chip for a failure names it, for example "Run failed" instead of "Needs attention". This also changes the cards on the board.
+- One main button: the oldest waiting thing that has an action in Pernix, else the next step, if there is one. An agent that waits in its terminal has no action in Pernix. When two or more things wait, a button with their number opens the list of all.
+- The other actions are in the "⋯" menu. Only "New follow-up" on a Done item has its own button.
+- The top and the tabs stay in place while the content scrolls. On the item page they stand directly under the app bar and move down when the offline banner makes it higher. On a touch device the top scrolls with the page while someone types in the content.
+- Dialogs, menus and lists that open from the top lie over the app bar. The tooltip of "Blocked by" opens below its chip.
 - On a phone the chips stand in one row. Those that do not fit are behind "x More".
-- The notice under the tabs keeps only what no chip says. Each limit and a pending start request have an own notice there.
-- The age in a chip of the top has more contrast.
-- Button texts use capital letters in one way, for example "Review design" and "Open system".
+- The notice under the tabs no longer repeats most chips. It stays where it adds a fact or an action, for example for a tampered item, a gone terminal, a waiting agent, a review, QA or task limit and a pending start request. Each of these limits and the start request have their own notice.
+- The age in most chips of the top has more contrast. In "Waiting on you" it is unchanged.
+- Some button texts lost a capital letter, for example "Review design" and "Open system".
 
 ### Heights
 
