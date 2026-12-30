@@ -42,9 +42,8 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
     ),
 ];
 
-/// Routes whose CLI command comes later, with the reason (expert-projects D10). Task 15 gives
-/// each a form and takes it out of this list: `routes_waiting_for_a_command_have_no_form` fails
-/// until it does.
+/// Routes whose CLI command comes later, with the reason. None now. A route that has a form must
+/// not be in this list: `routes_waiting_for_a_command_have_no_form` checks it.
 const WAITING: [(&str, &str, &str); 0] = [];
 
 /// spec-engine R15.5: CLI-only spec forms (words, group).

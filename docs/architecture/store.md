@@ -114,7 +114,7 @@ No key when the value is `None`. Load fills no default: a missing `priority` sta
 
 ## Own model names
 
-Own-model agents (OpenCode, Codex, Antigravity, `crates/pernix-model/src/own_model.rs`) take names the agent's own pattern accepts, listed by Orca or not. A name outside the old shape `[a-z0-9.-]{1,32}` is stored as a token: `px-` + 29 base32 chars of its SHA-256, computed in `crates/pernix-model/src/models.rs`. In memory, on the wire and on screen the name is used; every stored field holds the token: `item.md` `model:`, history lines, DAG picks, actors, role agents, experts, consultations, and `settings.json` `roleAgents`, `aiHelp` and `experts`. The names behind the tokens are kept in:
+Own-model agents (OpenCode, Codex, Antigravity, `crates/pernix-model/src/own_model.rs`) take names the agent's own pattern accepts, listed by Orca or not. A name outside the old shape `[a-z0-9.-]{1,32}` is stored as a token: `px-` + 29 base32 chars of its SHA-256, computed in `crates/pernix-model/src/models.rs`. In memory, on the wire and on screen the name is used; every stored field holds the token: `item.md` `model:`, history lines, DAG picks, actors, role agents, experts, consultations, and `settings.json` `roleAgents`, `aiHelp`, `experts` and `localExperts`. The names behind the tokens are kept in:
 
 - `<login>/project/models.jsonl`, one `{"name":..}` line per name, append-only, merged by line union. A repo's writes add the line in the same journal write as the token.
 - `settings.json` `modelNames`: every wide name any global entry used. Never shrinks.
