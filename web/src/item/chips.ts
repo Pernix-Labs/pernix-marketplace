@@ -11,6 +11,8 @@ export type ChipCtx = {
   entries?: readonly { id: string; title: string }[];
   inProgress?: InProgressView;
   main?: Doing["id"] | null;
+  /** Name of the expert that waits, once loaded. */
+  expert?: string;
 };
 
 const GATE: Record<Until, string> = { start: "Start", implement: "In Progress", merge: "Merge" };
@@ -96,14 +98,54 @@ export function foremanSteps(v: ItemView, first?: FlagReason): string[] {
       add(stepOf({ "doc-approval": d }, v));
   });
   if (v.startRequest) add(stepOf("start-requested", v));
+  // Same condition as the `qa-env` flag (pernix-rules flags.rs).
+  if (
+    v.status === "qa" &&
+    v.qa.runs
+      .at(-1)
+      ?.cases.some(
+        (c) => typeof c.outcome === "object" && c.outcome.fail === "env" && c.waiver === null,
+      )
+  )
+    add(stepOf("qa-env", v));
   if (v.standing?.wait?.what === "foreman") add(askedText(v));
   if (closing(v)) add(DONE);
   return out;
 }
 
-function waitInfo(v: ItemView): string | undefined {
-  const w = [...(v.waits ?? [])].sort((a, b) => a.since - b.since)[0];
-  return w ? `${waitText(w)}.` : undefined;
+type TerminalWait = { since: number; text: string };
+
+/** The waits a terminal flag is about, oldest first; without an entry in `v.waits`, the flag itself. */
+function waitsOf(f: Flag, v: ItemView, expert = "An expert"): TerminalWait[] {
+  const r = f.reason;
+  const ofExpert = typeof r === "object" && "expert-waiting" in r;
+  if (!ofExpert && r !== "agent-blocked") return [];
+  const own = (v.waits ?? [])
+    .filter((w) => (w.role === "expert") === ofExpert)
+    .map((w) => ({ since: w.since, text: waitText(w) }))
+    .sort((a, b) => a.since - b.since);
+  if (own.length > 0) return own;
+  return [{ since: f.raisedAt, text: `${ofExpert ? expert : "The agent"} waits for your answer` }];
+}
+
+/** Everything that waits in a terminal: `v.waits`, and a flag that has no entry there. */
+export function terminalWaits(v: ItemView): TerminalWait[] {
+  const all = (v.waits ?? []).map((w) => ({ since: w.since, text: waitText(w) }));
+  const missing = v.flags
+    .flatMap((f) => waitsOf(f, v))
+    .filter((w) => !all.some((a) => a.text === w.text && a.since === w.since));
+  return [...all, ...missing];
+}
+
+function waitInfo(f: Flag, v: ItemView, ctx: ChipCtx): string | undefined {
+  const w = waitsOf(f, v, ctx.expert)[0];
+  return w ? `${w.text}.` : undefined;
+}
+
+/** As the header: the open assignment's agent, else the item's. */
+function agentOf(v: ItemView): string | null {
+  const holder = openAssignment(v)?.actor;
+  return typeof holder === "object" ? holder.agent.agent : v.agent;
 }
 
 function taskInfo(v: ItemView): string | undefined {
@@ -123,8 +165,8 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
     if ("doc-approval" in r)
       return f.kind === "waiting-foreman" ? foremanSteps(v, r).join(" ") : undefined;
     if ("thread-turn" in r) return undefined;
-    if ("expert-waiting" in r) return waitInfo(v);
-    if ("agent-stopped" in r) return stoppedInfo(f, v.agent);
+    if ("expert-waiting" in r) return waitInfo(f, v, ctx);
+    if ("agent-stopped" in r) return stoppedInfo(f, agentOf(v));
     if ("round-cap" in r)
       return capHolds(v, r["round-cap"])
         ? "The foreman has to decide how it continues."
@@ -142,7 +184,7 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
     case "no-agent":
       return undefined;
     case "agent-blocked":
-      return waitInfo(v);
+      return waitInfo(f, v, ctx);
     case "pr-verdict":
     case "qa-env":
     case "start-requested":
@@ -174,7 +216,7 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
         ? "The agent has to resolve it."
         : "No agent is assigned to resolve it.";
     case "agent-unreachable":
-      return "Messages do not arrive. Check the agent's terminal.";
+      return `Messages do not arrive.${v.writable !== false ? " Check the agent's terminal." : ""}`;
     case "ci-auth":
       return "Test results of the pull request are not read.";
     case "ci-stalled":

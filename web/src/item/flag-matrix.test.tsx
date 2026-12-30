@@ -13,7 +13,7 @@ import type {
   Status,
 } from "../api";
 import { itemAssigned } from "../assign/model";
-import { sortedFlags } from "../board/Card";
+import { sortedFlags, standingChip } from "../board/Card";
 import { hhmm } from "../time";
 
 vi.mock("../live", async (orig) => ({
@@ -24,7 +24,7 @@ vi.mock("../live", async (orig) => ({
 const { Header } = await import("./Header");
 const { Notice } = await import("./Notice");
 const { Details } = await import("./Details");
-const { chipInfo, topLabel } = await import("./chips");
+const { chipInfo, draftInfo, foremanSteps, topLabel } = await import("./chips");
 const { mainAction } = await import("./mainAction");
 
 /** `merged` stays on an item moved back; `skipped`: the stage the reason is about is skipped. */
@@ -726,7 +726,7 @@ const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
   "thread-turn": () => ({ chip: HUMAN }),
   "merge-permission": (c) => ({ chip: closed(c) ? "Merged" : HUMAN }),
   proposal: () => ({ chip: HUMAN }),
-  "agent-blocked": () => ({ chip: HUMAN }),
+  "agent-blocked": () => ({ chip: HUMAN, tip: "The agent waits for your answer." }),
   "pr-verdict": (c) => ({
     chip: FOREMAN,
     tip: closed(c) ? TIP_DONE : "The foreman has to review the pull request.",
@@ -783,7 +783,7 @@ const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
     chip: "Agent not reachable",
     tip: "Messages do not arrive. Check the agent's terminal.",
   }),
-  "expert-waiting": () => ({ chip: HUMAN }),
+  "expert-waiting": () => ({ chip: HUMAN, tip: "An expert waits for your answer." }),
   "agent-stopped": () => ({ chip: "Agent stopped", tip: `Woken at ${hhmm(0)}, without a result.` }),
   "no-agent": () => ({ chip: "No agent" }),
   asked: (c) => ({
@@ -811,6 +811,164 @@ describe("chip list: the chip text and tooltip of every reason and state", () =>
     expect(chip).toBe(want.chip);
     expect(chipInfo(f, v, { inProgress: { count: 3, limit: 3 }, main: main?.id ?? null })).toBe(
       want.tip,
+    );
+  });
+});
+
+describe("chip list: states beside the one flag", () => {
+  const cell = (name: Name, o: Partial<Cell> = {}): Cell => ({
+    name,
+    kind: RAISED[name][0]?.kind ?? "attention",
+    type: "spec",
+    status: "in-progress",
+    cond: "",
+    ...o,
+  });
+  type Ctx = Parameters<typeof chipInfo>[2];
+  const tip = (c: Cell, o: Partial<ItemView> = {}, ctx: Ctx = {}) => {
+    const v = viewOf(c, o);
+    return chipInfo(v.flags[0] as Flag, v, ctx);
+  };
+  const until = new Date(2026, 0, 1, 15, 0).getTime();
+  const asked = { wait: { what: "foreman", at: 0, until } } as ItemView["standing"];
+  const ASKED = "The coordinator asked the foreman and waits until 15:00.";
+  const ENV = "The QA environment is not ready. The foreman has to fix it.";
+  const docs = (...waiting: string[]) =>
+    ["requirements", "design", "test-cases", "tasks"].map((k) => ({
+      gate: waiting.includes(k) ? "pending-review" : "draft",
+      current: null,
+      submittedAt: null,
+      approval: null,
+      changesOn: null,
+    })) as ItemView["docs"];
+  const envRun = (waived: boolean): Partial<ItemView> => {
+    const qa = item("it_0123456789").qa;
+    const waiver = waived ? { reason: "Staging is down", followUp: "it_0000000002" } : null;
+    const cases = [{ case: "cases/env.md", outcome: { fail: "env" }, waiver }];
+    const run = { attachment: "at_1", by: "human", head: "bbbbbbb2cccc", at: 0, cases };
+    return { qa: { ...qa, runs: [run] } as ItemView["qa"] };
+  };
+
+  test.each([
+    ["dispatch-failed", "The agent needs a restart."],
+    ["dispatch-lost", "The agent needs a restart."],
+    ["no-heartbeat", "The agent may need a restart."],
+  ] as [Name, string][])("%s: the restart is said unless its button is main", (name, text) => {
+    expect(tip(cell(name), {}, { main: "thread" })).toBe(text);
+    expect(tip(cell(name), {}, { main: "restart" })).toBeUndefined();
+    expect(tip(cell(name, { status: "code-review" }), {}, { main: "thread" })).toBeUndefined();
+  });
+
+  test("a dependency says the other item's title", () => {
+    const entries = [{ id: X, title: "Shared column picker" }];
+    const say = (c: Cell) => tip(c, {}, { entries });
+    expect(say(cell("dependency implement"))).toBe(
+      "Shared column picker. In Progress waits until it is Done.",
+    );
+    expect(say(cell("dependency implement abandoned"))).toBe(
+      "Shared column picker was abandoned. Remove or replace this dependency.",
+    );
+    expect(say(cell("dependency merge", { status: "pr", cond: "merged" }))).toBe(
+      "Shared column picker is not Done.",
+    );
+  });
+
+  test("a doc of the foreman, then his other steps, each once", () => {
+    const c = cell("doc-approval design", { kind: "waiting-foreman" });
+    const o: Partial<ItemView> = {
+      autoApprove: ["design", "tasks"],
+      docs: docs("design", "tasks"),
+      standing: asked,
+    };
+    expect(tip(c, { autoApprove: ["design"], docs: docs("design") })).toBe(
+      "The foreman has to approve the design.",
+    );
+    expect(tip(c, o)).toBe(
+      `The foreman has to approve the design. The foreman has to approve the tasks. ${ASKED}`,
+    );
+  });
+
+  test("an open QA environment failure is a step behind another flag, a waived or old one is not", () => {
+    const c = cell("asked", { status: "qa" });
+    expect(tip(c, { ...envRun(false), standing: asked })).toBe(`${ASKED} ${ENV}`);
+    expect(tip(c, { ...envRun(true), standing: asked })).toBe(ASKED);
+    expect(foremanSteps(viewOf(c, { ...envRun(false), status: "in-progress" }))).toEqual([]);
+    expect(tip(cell("qa-env", { status: "qa" }), envRun(false))).toBe(ENV);
+  });
+
+  test("an agent in its terminal is named, the oldest wait of the flag's kind", () => {
+    const wait = (o: Partial<AgentWait>): AgentWait => ({
+      role: "architect",
+      agent: "claude",
+      kind: "permission",
+      since: 2,
+      terminal: "term_3f1c9a2e-0000-4000-8000-000000000001",
+      ...o,
+    });
+    const dba = wait({ role: "expert", name: "PostgreSQL DBA", kind: "sign-in", since: 1 });
+    const waits = [wait({}), dba];
+    expect(tip(cell("agent-blocked"), { waits })).toBe("Architect waits for your permission.");
+    expect(tip(cell("expert-waiting"), { waits })).toBe("PostgreSQL DBA waits for you to sign in.");
+    expect(tip(cell("agent-blocked"), { waits: [dba] })).toBe("The agent waits for your answer.");
+  });
+
+  test("Agent stopped names the agent of the open assignment, not the one of the item", () => {
+    const flags: Flag[] = [{ kind: "attention", reason: { "agent-stopped": {} }, raisedAt: 0 }];
+    const actor = { agent: { handle: "term_1", agent: "opencode", model: "m", foreman: false } };
+    const assignments = [{ ...assignment(), actor }] as ItemView["assignments"];
+    const c = cell("agent-stopped");
+    expect(tip(c, { flags, agent: "claude", assignments })).toBe(
+      "Never woken: Pernix can't wake OpenCode.",
+    );
+    expect(tip(c, { flags, agent: "claude", assignments: [] })).toBe(
+      "Never woken: Pernix can't wake Claude.",
+    );
+  });
+
+  test("Merge conflict without an agent is red and says so", () => {
+    const v = viewOf(cell("pr-conflict"), { assignments: [] });
+    const f = sortedFlags(v.flags, itemAssigned(v))[0];
+    expect([f?.look, f?.label]).toEqual(["attention", "Merge conflict"]);
+    expect(chipInfo(v.flags[0] as Flag, v)).toBe("No agent is assigned to resolve it.");
+  });
+
+  test("an item of another login gets no advice", () => {
+    const other = { writable: false };
+    expect(tip(cell("agent-unreachable"), other)).toBe("Messages do not arrive.");
+    expect(tip(cell("dependency start abandoned"), other)).toBe("It was abandoned.");
+    expect(tip(cell("paused"), other)).toBe("Last pushed: 4e1b9c0.");
+    expect(tip(cell("paused"), { ...other, assignments: [] })).toBeUndefined();
+    expect(tip(cell("spike-review", { type: "spike" }), other)).toBe(
+      "The foreman can accept the report on the Overview tab.",
+    );
+  });
+
+  test("a late foreman is red with the tooltip of the blue chip", () => {
+    const v = viewOf(cell("asked"), { standing: { ...asked, foremanLate: true } });
+    const f = sortedFlags(v.flags, itemAssigned(v), v.standing?.foremanLate)[0];
+    expect([f?.look, f?.label]).toEqual(["attention", FOREMAN]);
+    expect(chipInfo(v.flags[0] as Flag, v)).toBe(ASKED);
+  });
+
+  test("the grey states: Inactive for has no tooltip, Waits until says what for", () => {
+    expect(standingChip({ quietSince: 0 }, 20 * 60_000)).toEqual({
+      label: "Inactive for",
+      age: "20m",
+    });
+    const wait = { what: "load test on the test server", at: 0, until };
+    expect(standingChip({ wait } as ItemView["standing"], 0)).toEqual({
+      label: "Waits until",
+      age: "15:00",
+      info: "Load test on the test server",
+    });
+  });
+
+  test("a Draft says only what it misses", () => {
+    expect(draftInfo([])).toBeUndefined();
+    expect(draftInfo(["model-set"])).toBe("Missing before Planned: model.");
+    expect(draftInfo(["agent-set", "model-set"])).toBe("Missing before Planned: agent and model.");
+    expect(draftInfo(["description-set", "agent-set", "model-set"])).toBe(
+      "Missing before Planned: description, agent and model.",
     );
   });
 });

@@ -179,6 +179,68 @@ describe("mainAction: what waits, the main action, the menu", () => {
     expect(r.main).toEqual({ id: "start", label: "Start", disabled: OFFLINE });
   });
 
+  test("offline disables only what today's buttons disable: links and Approve merge stay on", () => {
+    const off = { ...NO_OPTS, canMove: false, offline: OFFLINE };
+    const failed = flag("attention", "dispatch-failed");
+    const mains: [Partial<ItemView>, string, string | undefined][] = [
+      [{ threads: [asking("t1", 3)] }, "Open thread", undefined],
+      [{ docs: pending({ design: 5 }) }, "Review design", undefined],
+      [{ flags: [flag("attention", "ci-auth")] }, "Open system", undefined],
+      [{ flags: [failed] }, "Request restart", OFFLINE],
+    ];
+    for (const [o, label, disabled] of mains) {
+      const { main } = mainAction(base(o), off);
+      expect([main?.label, main?.disabled]).toEqual([label, disabled]);
+    }
+    const rare = mainAction(base({ flags: [failed] }), off).menu.rare;
+    expect(rare.find((d) => d.id === "drop")?.disabled).toBe(OFFLINE);
+  });
+
+  test("Open system: main for ci-auth, in the menu for ci-stalled", () => {
+    const auth = mainAction(base({ flags: [flag("attention", "ci-auth")] }), NO_OPTS);
+    expect(auth.main?.id).toBe("system");
+    expect(auth.menu.steps).toEqual([]);
+    const stalled = mainAction(base({ flags: [flag("attention", "ci-stalled")] }), NO_OPTS);
+    expect(stalled.main).toBeNull();
+    expect(stalled.menu.steps).toEqual([{ id: "system", label: "Open system" }]);
+  });
+
+  test("Drop assignment is enabled, and says what it does only where no restart is possible", () => {
+    const dropIn = (status: Status) =>
+      mainAction(
+        base({ status, flags: [flag("attention", "dispatch-failed")] }),
+        NO_OPTS,
+      ).menu.rare.find((d) => d.id === "drop");
+    expect(dropIn("code-review")).toEqual({
+      id: "drop",
+      label: "Drop assignment",
+      helper: "To start again from Planned. The branch and any open pull request stay.",
+    });
+    expect(dropIn("in-progress")).toEqual({ id: "drop", label: "Drop assignment" });
+  });
+
+  test("a terminal wait known only from its flag is in the list, since the flag", () => {
+    const expert = flag("waiting-human", { "expert-waiting": "cs_0123456789" }, 4);
+    const blocked = flag("waiting-human", "agent-blocked", 4);
+    const wait: AgentWait = {
+      role: "expert",
+      name: "DBA",
+      agent: "claude",
+      kind: "permission",
+      since: 2,
+      terminal: "term_3f1c9a2e-0000-4000-8000-000000000001",
+    };
+    const list = (o: Partial<ItemView>) => mainAction(base(o), NO_OPTS).waiting;
+    const own = { what: "terminal", since: 2, text: "DBA waits for your permission" };
+    const agentWaits = { what: "terminal", since: 4, text: "The agent waits for your answer" };
+    expect(list({ flags: [blocked] })).toEqual([agentWaits]);
+    expect(list({ flags: [expert] })).toEqual([
+      { what: "terminal", since: 4, text: "An expert waits for your answer" },
+    ]);
+    expect(list({ flags: [expert], waits: [wait] })).toEqual([own]);
+    expect(list({ flags: [blocked], waits: [wait] })).toEqual([own, agentWaits]);
+  });
+
   test("a Draft with planned allowed: Move to Planned is main", () => {
     const v = base({ status: "draft", moves: movesFor("draft") });
     expect(mainAction(v, { ...NO_OPTS, planned: true }).main?.label).toBe("Move to Planned");
@@ -206,6 +268,7 @@ const F6: [string, () => { v: ItemView; o?: Partial<MainOpts> }][] = [
   ],
   ["Open thread", () => ({ v: base({ threads: [asking("t1", 1)] }) })],
   ["Open system", () => ({ v: base({ flags: [flag("attention", "ci-auth")] }) })],
+  ["Open system", () => ({ v: base({ flags: [flag("attention", "ci-stalled")] }) })],
   ["Start", () => ({ v: base({ status: "planned" }), o: { planned: true, held: WAIT } })],
   ["Request restart", () => ({ v: base({ flags: [flag("attention", "dispatch-failed")] }) })],
   [

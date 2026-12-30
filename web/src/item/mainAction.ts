@@ -1,11 +1,12 @@
 import type { DocKind, FlagReason, ItemView, Pre } from "../api";
 import { isGone } from "../assign/model";
-import { KINDS, waitText } from "../board/Card";
+import { KINDS } from "../board/Card";
 import { targetsOf } from "../move/flow";
-import { docNeeded } from "../text/flags";
+import { canRestart, docNeeded } from "../text/flags";
 import { docLabel, docName } from "../text/labels";
 import { asks } from "../threads/model";
-import { titleOf } from "../threads/title";
+import { RECONNECT, titleOf } from "../threads/title";
+import { terminalWaits } from "./chips";
 import { actionsFor, humanActions, startAction, terminal } from "./Header";
 
 export type Doing = {
@@ -29,6 +30,8 @@ export type Doing = {
   doc?: DocKind;
   thread?: string;
   disabled?: string;
+  /** What the action does, on an enabled entry. */
+  helper?: string;
 };
 
 export type Waiting = {
@@ -89,7 +92,7 @@ function waitingOf(v: ItemView, merge: boolean): Waiting[] {
       text: "The pull request",
       action: { id: "merge", label: "Approve merge" },
     });
-  for (const w of v.waits ?? []) out.push({ what: "terminal", since: w.since, text: waitText(w) });
+  for (const w of terminalWaits(v)) out.push({ what: "terminal", ...w });
   return out;
 }
 
@@ -98,7 +101,7 @@ export function mainAction(v: ItemView, o: MainOpts): Main {
   const has = actionsFor(v, o.canMove, o.planned, missingFor(v));
   const h = humanActions(v);
   const waiting = waitingOf(v, h.merge).sort((a, b) => a.since - b.since);
-  const system = v.flags.some((f) => f.reason === "ci-auth");
+  const ciAuth = v.flags.some((f) => f.reason === "ci-auth");
 
   const restartDo: Doing | null =
     start === "restart"
@@ -112,23 +115,21 @@ export function mainAction(v: ItemView, o: MainOpts): Main {
   const plannedDo: Doing | null = has.includes("planned")
     ? { id: "planned", label: "Move to Planned" }
     : null;
-  const systemDo: Doing | null = system ? { id: "system", label: "Open system" } : null;
+  const systemDo: Doing | null = h.openSystem ? { id: "system", label: "Open system" } : null;
   const reviewDos: Doing[] = h.review
     .filter((d) => !waiting.some((w) => w.action?.doc === d))
     .map((d) => ({ id: "review", label: `Review ${docName(d)}`, doc: d }));
 
-  const pick =
+  const main: Doing | null =
     waiting.find((w) => w.action)?.action ??
     (start === "restart" && !o.held ? restartDo : null) ??
-    systemDo ??
+    (ciAuth ? systemDo : null) ??
     agentDo ??
     plannedDo ??
     (start === "start" && !o.held ? startDo : null);
-  const main: Doing | null =
-    pick && o.offline !== undefined ? { ...pick, disabled: o.offline } : pick;
 
   const steps = [restartDo, startDo, agentDo, plannedDo, systemDo, ...reviewDos].filter(
-    (d): d is Doing => d !== null && d !== pick,
+    (d): d is Doing => d !== null && d !== main,
   );
 
   const item: Doing[] = [];
@@ -147,7 +148,8 @@ export function mainAction(v: ItemView, o: MainOpts): Main {
     rare.push({
       id: "drop",
       label: "Drop assignment",
-      disabled: o.canMove ? undefined : (o.offline ?? DROP_HELP),
+      disabled: o.canMove ? undefined : (o.offline ?? RECONNECT),
+      helper: canRestart(v.status) ? undefined : DROP_HELP,
     });
   if (h.restore) rare.push({ id: "restore", label: "Restore sealed version", disabled: o.offline });
 
