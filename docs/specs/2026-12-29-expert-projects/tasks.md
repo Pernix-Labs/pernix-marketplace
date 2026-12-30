@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2026-12-29T16:37:00Z
-updatedAt: 2026-12-30T11:31:52Z
+updatedAt: 2026-12-30T12:04:41Z
 approvedAt: 2026-12-29T16:39:38Z
 ---
 
@@ -306,7 +306,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Tests: existing `experts.spec.ts`: body has `git: true`, for Create and for Copy.
   - Gate: Web gate, e2e `experts.spec.ts`.
 
-- [ ] 18 Documents
+- [x] 18 Documents
   - Deps: 16, 17
   - Files: docs/architecture/experts.md, docs/architecture/project-store.md, docs/architecture/store.md, src/pernix/skills/pernix/experts.md, src/pernix/skills/pernix/SKILL.src.md, pernix/skills/pernix/experts.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/experts.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/experts.md, pernix/opencode/skills/pernix/SKILL.md
   - Agent: claude:claude-haiku-5-5:high
