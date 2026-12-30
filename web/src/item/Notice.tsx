@@ -15,7 +15,7 @@ import { isGone, itemAssigned, offReason, openAssignment, sendApplied } from "..
 import { waitText } from "../board/Card";
 import { ResumeAction } from "../board/PausedBanner";
 import { prefetchForm } from "../form/lazy";
-import { useBoard, useConsultations, useLive } from "../live";
+import { useBoard, useLive } from "../live";
 import { announcement } from "../move/flow";
 import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
@@ -30,6 +30,7 @@ import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
 import { Segs, TermLink } from "../ui/TermLink";
 import { Who } from "../ui/Who";
+import { useExpertName } from "./Header";
 import { dayText } from "./HistoryList";
 import { keepLine, scrollerOf } from "./ItemTop";
 import { lwwNotice } from "./lww";
@@ -96,14 +97,8 @@ function goneNotice(v: ItemView): NoticeData {
   };
 }
 
-const expertWait = (v: ItemView): string | undefined => {
-  for (const { reason: r } of v.flags)
-    if (typeof r === "object" && "expert-waiting" in r) return r["expert-waiting"];
-  return undefined;
-};
-
-/** The one reason the notice explains; the header says the others. */
-export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
+/** The one reason the notice explains. */
+function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (sealView(v)) return "seal-mismatch";
   if (isGone(v)) return "terminal-gone";
   if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
@@ -116,12 +111,6 @@ export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
     flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason) ??
     flags.find((f) => f.kind === "attention");
   return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
-}
-
-function useExpertName(v: ItemView): string | undefined {
-  const wait = expertWait(v);
-  const list = useConsultations(v.id, wait !== undefined);
-  return list?.find((s) => s.id === wait)?.expertName;
 }
 
 function waitsNotice(waits: AgentWait[], now: number): NoticeData {

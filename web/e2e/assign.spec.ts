@@ -36,7 +36,11 @@ const card = (page: Page, title: string) =>
 const action = (page: Page, name: string) =>
   page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 const banner = (page: Page) => page.locator(".px-item__notice > .px-banner");
-const waits = (page: Page) => page.locator(".px-ihead__waits");
+const why = (page: Page, chip: string, text: string) =>
+  page.locator(".px-ihead .px-flag", { hasText: chip }).getByRole("button", {
+    name: `Reason: ${text}`,
+    exact: true,
+  });
 const said = (page: Page) => page.locator('.px-item > [aria-live="polite"]');
 const toasts = (page: Page) => page.locator(".px-toasts");
 const sent = (fake: Fake, id: string) =>
@@ -297,7 +301,7 @@ test("Run failed in QA: no restart, Drop assignment says the cost and sends the 
     .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
 });
 
-test("Run failed after the merge: no drop on any tab, and who finishes the item", async ({
+test("Run failed after the merge: no drop on any tab, and the chip Merged", async ({
   fake,
   page,
   isMobile,
@@ -313,9 +317,7 @@ test("Run failed after the merge: no drop on any tab, and who finishes the item"
   for (const path of ["/assignments", "", "/threads"]) {
     await page.goto(`/items/${v.id}${path}`);
     await expect(banner(page)).toContainText("The agent's run failed.");
-    await expect(page.locator(".px-ihead")).toContainText(
-      "The pull request is merged. The foreman cleans up and moves the item to Done.",
-    );
+    await expect(page.locator(".px-ihead .px-flag", { hasText: "Merged" })).toBeVisible();
     await expect(action(page, "Move to…")).toBeVisible();
     await expect(action(page, "Drop assignment")).toHaveCount(0);
     await expect(page.getByText("Drop the assignment")).toHaveCount(0);
@@ -335,9 +337,13 @@ test("Spike report: the sentence on every tab leads to Accept report, which send
   await open(page, fake, v, isMobile);
   for (const path of ["/history", "/threads"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(waits(page)).toHaveText(
-      "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
-    );
+    await expect(
+      why(
+        page,
+        "Waiting on foreman",
+        "You or the foreman can accept the report on the Overview tab.",
+      ),
+    ).toHaveCount(1);
   }
   await page.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("button", { name: "Accept report" }).click();
@@ -523,7 +529,7 @@ test.describe("start preconditions", () => {
   });
 });
 
-test("CL10: the header limit sentence follows each board read's count/limit (R7.5, F2, F11)", async ({
+test("CL10: the tooltip of the limit chip follows each board read's count/limit (R7.5, F2, F11)", async ({
   fake,
   page,
   isMobile,
@@ -535,10 +541,10 @@ test("CL10: the header limit sentence follows each board read's count/limit (R7.
   };
   fake.setBoard({ ...board, inProgress: { count: 3, limit: 5 } });
   await open(page, fake, v, isMobile);
-  await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
+  await expect(why(page, "Item limit reached", "3 of 5 items are in progress.")).toHaveCount(1);
   fake.setBoard({ ...board, inProgress: { count: 4, limit: 6 } });
   push(fake, v, "k-ip");
-  await expect(waits(page)).toHaveText("In-progress item limit reached (4/6).");
+  await expect(why(page, "Item limit reached", "4 of 6 items are in progress.")).toHaveCount(1);
 });
 
 test("CL10: a capacity-blocked item names the in-progress limit once on every tab (R7.4)", async ({
@@ -558,8 +564,8 @@ test("CL10: a capacity-blocked item names the in-progress limit once on every ta
   for (const path of ["/assignments", "", "/threads", "/reports", "/history"]) {
     await page.goto(`/items/${v.id}${path}`);
     if (path === "/assignments") await expect(card(page, "Start")).toBeVisible();
-    await expect(page.getByText("In-progress item limit reached")).toHaveCount(1);
-    await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
+    await expect(page.getByText("Item limit reached")).toHaveCount(1);
+    await expect(why(page, "Item limit reached", "3 of 5 items are in progress.")).toHaveCount(1);
   }
 });
 

@@ -202,6 +202,7 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
     case "terminal-gone":
       return v.type === "spike" ? undefined : "The branch and its pushed commits stay.";
     case "paused": {
+      if (closing(v)) return undefined;
       const sha = openAssignment(v)?.lastPushed;
       const parts = [
         v.writable !== false ? "Ask the foreman to resume it." : undefined,

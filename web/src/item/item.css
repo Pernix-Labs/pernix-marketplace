@@ -100,10 +100,39 @@ html:has(.px-item__top) {
   font: var(--type-heading-16);
   overflow-wrap: anywhere;
 }
-.px-ihead__waits {
-  margin: 0;
-  color: var(--ink-2);
-  font: var(--type-body-14);
+.px-ihead__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.px-linktip {
+  display: inline-flex;
+}
+.px-linktip .px-info {
+  z-index: 61;
+}
+.px-linktip__box {
+  white-space: normal;
+  pointer-events: auto;
+}
+/* Widens from the "i" to the box: the mouse stays inside on a straight way to the link, and the chips beside stay free. */
+.px-linktip__box::before {
+  content: "";
+  position: absolute;
+  inset: -20px 0 100%;
+  clip-path: polygon(calc(var(--i) - 8px) 0, calc(var(--i) + 8px) 0, 100% 100%, 0 100%);
+}
+.px-linktip__box a {
+  position: relative;
+  color: inherit;
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .px-linktip__box a::after {
+    content: "";
+    position: absolute;
+    inset: -14px 0;
+  }
 }
 .px-ihead__actions {
   display: flex;

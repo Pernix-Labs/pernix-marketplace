@@ -1,10 +1,9 @@
 import { createPortal } from "preact";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type {
+  Board,
   DocKind,
   EventView,
-  Flag,
-  FlagKind,
   FlagReason,
   ItemView,
   Pre,
@@ -13,31 +12,16 @@ import type {
   Status,
   SystemStatus,
 } from "../api";
-import {
-  canStart,
-  isGone,
-  itemAssigned,
-  offReason,
-  openAssignment,
-  sendApplied,
-} from "../assign/model";
-import { sortedFlags, standingChip, stoppedInfo } from "../board/Card";
+import { canStart, isGone, itemAssigned, offReason, sendApplied } from "../assign/model";
+import { sortedFlags, standingChip } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
-import { useLive } from "../live";
+import { useConsultations, useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
 import { dialogFor } from "../move/needs";
 import { Link, navigate } from "../router";
 import { HEADER_SLOT } from "../shell/HeaderSlot";
-import {
-  CLOSING,
-  canRestart,
-  closing,
-  docNeeded,
-  flagReasonSegs,
-  flagReasonText,
-  limitsOf,
-} from "../text/flags";
+import { canRestart, closing, docNeeded, flagReasonText, limitsOf } from "../text/flags";
 import {
   docName,
   isStanding,
@@ -49,19 +33,19 @@ import {
   typeLabel,
 } from "../text/labels";
 import { assertNever } from "../text/never";
-import { age, hhmm } from "../time";
+import { age } from "../time";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Copyable } from "../ui/Copyable";
-import { FlagChip, waitHref } from "../ui/FlagChip";
+import { FlagChip, Info, waitHref } from "../ui/FlagChip";
 import { IconButton } from "../ui/IconButton";
 import { StatusChip } from "../ui/StatusChip";
-import { Segs } from "../ui/TermLink";
 import { TypeChip } from "../ui/TypeChip";
 import { toast } from "../ui/toasts";
+import { type ChipCtx, chipInfo, draftInfo, topLabel } from "./chips";
 import type { Answer, Kind } from "./confirm";
+import { LinkTip } from "./LinkTip";
 import { InDialog } from "./lazy";
-import { noticed } from "./Notice";
 import { part } from "./panels";
 import { prView } from "./pr";
 import { sealView } from "./seal";
@@ -152,18 +136,24 @@ function failedFor(v: ItemView): readonly Pre[] {
   return t?.kind === "rejected" ? (t.missing ?? []) : [];
 }
 
-/** The line under the title that says what a Draft still needs before Move to Planned. */
-function needLine(failed: readonly Pre[]): string | null {
-  const parts = [
-    failed.includes("description-set") && "add a description",
-    failed.includes("agent-set") && "choose an agent",
-    failed.includes("model-set") && "choose a model",
-  ].filter((x): x is string => typeof x === "string");
-  if (parts.length === 0) return null;
-  const list =
-    parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-  return `Before it can move to Planned, ${list}.`;
+const expertWait = (v: ItemView): string | undefined => {
+  for (const { reason: r } of v.flags)
+    if (typeof r === "object" && "expert-waiting" in r) return r["expert-waiting"];
+  return undefined;
+};
+
+export function useExpertName(v: ItemView): string | undefined {
+  const wait = expertWait(v);
+  const list = useConsultations(v.id, wait !== undefined);
+  return list?.find((s) => s.id === wait)?.expertName;
 }
+
+function afterId(info: string, id: string, board: Board | null): string {
+  const titled = board?.entries.some((e) => e.id === id);
+  // Without a title the sentence can start with "It", which the id replaces.
+  return !titled && info.startsWith("It ") ? info.slice(2) : `: ${info}`;
+}
+
 export type StartAction = "start" | "restart" | null;
 
 /** Reasons a restart of the open assignment resolves, besides a gone terminal. */
@@ -233,6 +223,7 @@ export function Header({
 }) {
   const { writable, board } = useLive();
   const dialog = useContext(InDialog);
+  const expert = useExpertName(v);
   const move = canMove && !terminal(v);
   const planned =
     move && v.status === "draft" ? targetsOf(v).find((t) => t.to === "planned") : undefined;
@@ -384,7 +375,6 @@ export function Header({
   const pr = prView(v);
   const missing = failedFor(v);
   const has = actionsFor(v, canMove, planned?.kind === "allowed", missing);
-  const need = needLine(missing);
   const sa = startAction(v);
   const off = offReason(v, writable, system);
   const held = waitsOnDeps(v) ?? (v.startRequest && flagReasonText("start-requested"));
@@ -530,13 +520,27 @@ export function Header({
     st?.red && !v.flags.some((f) => isStanding(f.reason)) ? [...v.flags, st.red] : v.flags;
   const flags = sortedFlags(raised, itemAssigned(v), st?.foremanLate);
   const still = standingChip(st, now);
-  const holder = openAssignment(v)?.actor;
-  const agent = typeof holder === "object" ? holder.agent.agent : v.agent;
-  const infoOf = (f: Flag) =>
-    f.kind === "waiting-foreman" && st?.wait?.what === "foreman"
-      ? `The coordinator asked the foreman and waits until ${hhmm(st.wait.until)}.`
-      : stoppedInfo(f, agent);
-  const tipped = !!still?.info || flags.some(infoOf);
+  const ctx: ChipCtx = {
+    entries: board?.entries,
+    inProgress: board?.inProgress ?? system?.inProgress,
+    main: sa === "restart" ? "restart" : null,
+    expert,
+  };
+  const chips = flags
+    .filter((f) => !(f.reason === "merge-permission" && closing(v)))
+    .map((f) => ({
+      kind: f.look,
+      label: topLabel(f.reason, v) ?? f.label,
+      age: age(f.raisedAt, now),
+      href: f.kind === "waiting-human" ? waitHref(v.id, v.flags) : null,
+      info: chipInfo(f, v, ctx),
+      dep:
+        typeof f.reason === "object" && "dependency" in f.reason
+          ? f.reason.dependency.target
+          : undefined,
+    }));
+  const draft = draftInfo(missing);
+  const tipped = !!draft || !!still?.info || chips.some((c) => c.info && !c.dep);
   useEffect(() => {
     const el = head.current;
     if (!el || !tipped) return;
@@ -554,28 +558,6 @@ export function Header({
     };
   }, [tipped]);
   useEffect(() => tips.current?.refresh());
-  const inNotice = noticed(v, board);
-  const say = (reason: FlagReason, kind?: FlagKind) =>
-    flagReasonSegs(reason, { ...v, kind, inProgress: board?.inProgress ?? system?.inProgress });
-  const said = new Map(
-    [
-      ...v.flags.map((f) => say(f.reason, f.kind)),
-      ...limitsOf(v).reasons.map((r) => say(r)),
-      ...(v.startRequest ? [say("start-requested")] : []),
-    ].map((s) => [segsText(s), s]),
-  );
-  if (inNotice) said.delete(segsText(say(inNotice)));
-  // D19: an expert's wait joins the notice's list, so its own sentence goes too.
-  if (inNotice === "agent-blocked" && v.waits?.some((w) => w.role === "expert"))
-    for (const f of v.flags)
-      if (typeof f.reason === "object" && "expert-waiting" in f.reason)
-        said.delete(segsText(say(f.reason, f.kind)));
-  if (st?.wait?.what === "foreman") said.delete(segsText(say("asked")));
-  // A closed item that shows any reason says the merge once, here, whichever reason is shown.
-  if (closing(v) && (v.flags.length > 0 || inNotice)) said.set(CLOSING, [CLOSING]);
-  said.delete("");
-  const waits = [...said.values()];
-
   const pkey = projectKey(v.project, system);
   const phref = pkey === null ? undefined : projectHref(pkey);
   const pname = v.project;
@@ -646,29 +628,27 @@ export function Header({
               </Copyable>
             )}
             <TypeChip type={v.type} label={typeLabel(v.type)} />
-            <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
-            {flags.map((f) => (
+            <span class="px-ihead__state">
+              <StatusChip status={v.status} label={statusText(v.status, v.outcome)} />
+              {draft && <Info text={draft} />}
+            </span>
+            {chips.map(({ dep, info, ...c }) => (
               <FlagChip
-                key={f.label}
-                kind={f.look}
-                label={f.label}
-                age={age(f.raisedAt, now)}
-                href={f.kind === "waiting-human" ? waitHref(v.id, v.flags) : null}
-                info={infoOf(f)}
+                key={c.label}
+                {...c}
+                info={info}
+                tail={
+                  dep && info && <LinkTip key={dep} id={dep} text={afterId(info, dep, board)} />
+                }
               />
             ))}
+            {closing(v) && <FlagChip kind="quiet" label="Merged" age="" />}
             {still && <FlagChip kind="quiet" {...still} />}
             {dialog && more}
           </div>
           <h1 class="px-ihead__h1" tabindex={-1}>
             {v.title}
           </h1>
-          {waits.map((t) => (
-            <p key={segsText(t)} class="px-ihead__waits">
-              <Segs segs={t} />
-            </p>
-          ))}
-          {need && <p class="px-ihead__waits">{need}</p>}
           {phref === undefined ? <span>{pname}</span> : <Link href={phref}>{pname}</Link>}
         </div>
         {actions.length > 0 && <div class="px-ihead__actions">{actions}</div>}

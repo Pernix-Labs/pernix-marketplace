@@ -352,3 +352,90 @@ for (const [name, place, phone] of [
         });
   });
 }
+
+const OTHER = "it_4c1a90be27";
+const blocked = itemFor("specifying", {
+  id: ID,
+  flags: [
+    {
+      kind: "blocked",
+      reason: { dependency: { target: OTHER, until: "implement", abandoned: false } },
+      raisedAt: 0,
+    },
+  ],
+});
+const reason = (page: Page) => page.getByRole("button", { name: `Reason: ${OTHER}: In Progress` });
+const linkBox = (page: Page) => page.locator(".px-linktip__box");
+const otherLink = (page: Page) => linkBox(page).getByRole("link", { name: OTHER });
+for (const place of ["page", "dialog"] as const) {
+  test.describe(`"Blocked by" on the ${place}`, () => {
+    test.beforeEach(async ({ fake, page }) => {
+      fake.setItem(blocked);
+      fake.setItem(itemFor("in-progress", { id: OTHER, title: "Shared column picker" }));
+      await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+      await page.goto(place === "page" ? `/items/${ID}` : `/board?item=${ID}`);
+      await expect(reason(page)).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+    });
+    const opened = (page: Page) => expect(page).toHaveURL(new RegExp(`/items/${OTHER}$`));
+
+    test("the mouse goes from the i to the id, and the tooltip closes when it leaves", async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "mouse");
+      await reason(page).hover();
+      await expect(linkBox(page)).toHaveText(`${OTHER}: In Progress waits until it is Done.`);
+      expect(await y(linkBox(page))).toBeGreaterThan(await end(reason(page)));
+      const b = await otherLink(page).boundingBox();
+      if (!b) throw new Error("no link");
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 20 });
+      await expect(linkBox(page)).toBeVisible();
+      await page.mouse.move(5, 5, { steps: 5 });
+      await expect(linkBox(page)).toHaveCount(0);
+      await reason(page).hover();
+      await otherLink(page).click();
+      await opened(page);
+    });
+
+    test("Tab opens it and reaches the id, Escape closes only the tooltip, Enter opens the item", async ({
+      page,
+      isMobile,
+    }) => {
+      test.skip(isMobile, "keyboard");
+      await page.locator(".px-ihead h1").focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(reason(page)).toBeFocused();
+      await expect(linkBox(page)).toBeVisible();
+      await page.keyboard.press("Tab");
+      await expect(otherLink(page)).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(linkBox(page)).toHaveCount(0);
+      await expect(reason(page)).toBeFocused();
+      await expect(page.locator(".px-ihead")).toBeVisible();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await opened(page);
+    });
+
+    test.describe("on touch", () => {
+      test.use(PHONE);
+      test("a tap opens it whole on screen, a tap outside closes it, a tap on the id opens the item", async ({
+        page,
+      }) => {
+        await reason(page).tap();
+        await expect(linkBox(page)).toBeVisible();
+        const b = await linkBox(page).boundingBox();
+        if (!b) throw new Error("no tooltip");
+        expect(b.x).toBeGreaterThanOrEqual(8);
+        expect(b.x + b.width).toBeLessThanOrEqual(390 - 8);
+        await page.locator(".px-ihead .px-status").tap();
+        await expect(linkBox(page)).toHaveCount(0);
+        await reason(page).tap();
+        await otherLink(page).tap();
+        await opened(page);
+      });
+    });
+  });
+}

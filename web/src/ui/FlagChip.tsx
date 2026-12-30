@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import type { Flag, FlagKind } from "../api";
 import { Link } from "../router";
 import { Icon } from "./Icon";
@@ -13,31 +14,37 @@ export function waitHref(id: string, flags: readonly Flag[]): string | null {
     : null;
 }
 
+export const Info = ({ text }: { text: string }) => (
+  <button type="button" class="px-info" data-tip={text} aria-label={`Reason: ${text}`}>
+    <Icon name="info" />
+  </button>
+);
+
 export function FlagChip({
   kind,
   label,
   age,
   href,
   info,
+  tail,
 }: {
   kind: FlagKind | "quiet";
   label: string;
   age: string;
   href?: string | null;
-  /** What the chip leaves out: an "i" at its end shows it as a tooltip (board/tips.ts). */
+  /** What the chip leaves out, behind an "i" at its end. */
   info?: string;
+  tail?: ComponentChildren;
 }) {
   const body = [
     <span key="d" class="px-flag__dot" aria-hidden="true" />,
     label,
-    <span key="a" class="px-flag__age">
-      {age}
-    </span>,
-    info && (
-      <button key="i" type="button" class="px-info" data-tip={info} aria-label={`Reason: ${info}`}>
-        <Icon name="info" />
-      </button>
+    age && (
+      <span key="a" class="px-flag__age">
+        {age}
+      </span>
     ),
+    tail ?? (info && <Info key="i" text={info} />),
   ];
   if (!href) return <span class={`px-flag px-flag--${kind}`}>{body}</span>;
   return (

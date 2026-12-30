@@ -146,8 +146,10 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
         "/items/it_0000000001/edit#agent",
       );
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
-      await expect(page.getByText("This Draft waits for your go.")).toBeVisible();
-      await expect(page.getByText("Before it can move to Planned, choose an agent.")).toBeVisible();
+      await expect(page.locator(".px-ihead")).toContainText("Waiting on you");
+      await expect(
+        page.getByRole("button", { name: "Reason: Missing before Planned: agent." }),
+      ).toBeVisible();
     },
   },
   {
@@ -163,7 +165,7 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       await expect(page.getByRole("link", { name: "Choose agent" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Move to Planned" })).toHaveCount(0);
       await expect(
-        page.getByText("Before it can move to Planned, add a description."),
+        page.getByRole("button", { name: "Reason: Missing before Planned: description." }),
       ).toBeVisible();
     },
   },
@@ -176,7 +178,9 @@ const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] 
       flags: [{ kind: "waiting-human", reason: "agent-blocked", raisedAt: T0 }],
     }),
     async check(page) {
-      await expect(page.getByText("The agent waits for your input in its terminal.")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Reason: The agent waits for your answer." }),
+      ).toBeVisible();
       await expect(page.getByRole("link", { name: "Open assignments" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Override" })).toHaveCount(0);
     },

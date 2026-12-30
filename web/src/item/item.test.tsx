@@ -524,7 +524,9 @@ describe("who has to act (quiet-items R10)", () => {
       "a late foreman the coordinator waits for",
       { flags: [design], standing: { foremanLate: true, wait: { until, what: "foreman" } } },
       ["Waiting on foreman 42m"],
-      ["The coordinator asked the foreman and waits until 15:00."],
+      [
+        "The foreman has to approve the design. The coordinator asked the foreman and waits until 15:00.",
+      ],
       null,
     ],
     [
@@ -1159,12 +1161,12 @@ describe("project pause notice (R6.4)", () => {
     expect(s).toContain('aria-label="Resume agents"');
     expect(s).not.toContain("Last pushed");
   });
-  test("the header keeps the start request and attention lines", () => {
+  test("the header keeps the chips of the start request and the failure", () => {
     paused();
     const view = {
       ...ASSIGN.requested,
       project: "pernix",
-      flags: [flag("attention", "no-heartbeat")],
+      flags: [flag("attention", "no-heartbeat"), flag("waiting-foreman", "start-requested")],
     };
     expect(noticeFor(view, undefined, live.board)?.title).toBe("Agents paused in Pernix");
     const s = html(
@@ -1178,7 +1180,7 @@ describe("project pause notice (R6.4)", () => {
         fresh={async () => null}
       />,
     );
-    expect(s).toContain("Waits for the foreman to start the agent.");
-    expect(s).toContain("The agent has shown no activity since it started.");
+    expect(s).toContain('aria-label="Reason: The foreman has to start the agent."');
+    expect(s).toContain("No sign of life");
   });
 });

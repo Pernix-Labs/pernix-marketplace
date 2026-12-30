@@ -615,15 +615,15 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(s).not.toContain(">Move to Planned<");
     expect(s.indexOf(">Choose agent<")).toBeLessThan(s.indexOf(">Edit<"));
     expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
-    expect(s).toContain("Before it can move to Planned, choose an agent.");
+    expect(s).toContain("Reason: Missing before Planned: agent.");
   });
-  test("Draft without a model: Choose agent, and the line says choose a model", () => {
+  test("Draft without a model: Choose agent, and the tooltip says model", () => {
     const d = v({ status: "draft", agent: "claude", moves: refusedAt(["model-set"]) });
     expect(actionsFor(d, true, false, ["model-set"])).toEqual(["agent", "edit", "move"]);
     const s = shown(d);
     expect(s).toContain(">Choose agent<");
     expect(s).not.toContain(">Move to Planned<");
-    expect(s).toContain("Before it can move to Planned, choose a model.");
+    expect(s).toContain("Reason: Missing before Planned: model.");
   });
   test("Draft without a description: no Choose agent, Edit is the action", () => {
     const d = v({
@@ -637,9 +637,9 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(s).not.toContain(">Choose agent<");
     expect(s).not.toContain(">Move to Planned<");
     expect(s).toContain(">Edit<");
-    expect(s).toContain("Before it can move to Planned, add a description.");
+    expect(s).toContain("Reason: Missing before Planned: description.");
   });
-  test("Draft missing a description and an agent: Choose agent and both needs in one line", () => {
+  test("Draft missing a description and an agent: Choose agent and both needs in one tooltip", () => {
     const d = v({ status: "draft", moves: refusedAt(["description-set", "agent-set"]) });
     expect(actionsFor(d, true, false, ["description-set", "agent-set"])).toEqual([
       "agent",
@@ -648,14 +648,12 @@ describe("waiting on you: what it waits for, and the action", () => {
     ]);
     const s = shown(d);
     expect(s).toContain(">Choose agent<");
-    expect(s).toContain("Before it can move to Planned, add a description and choose an agent.");
+    expect(s).toContain("Reason: Missing before Planned: description and agent.");
   });
-  test("Draft missing all three: one line lists every need", () => {
+  test("Draft missing all three: one tooltip lists every need", () => {
     const failed = ["description-set", "agent-set", "model-set"];
     const d = v({ status: "draft", moves: refusedAt(failed) });
-    expect(shown(d)).toContain(
-      "Before it can move to Planned, add a description, choose an agent and choose a model.",
-    );
+    expect(shown(d)).toContain("Reason: Missing before Planned: description, agent and model.");
   });
   test("Draft allowed to Planned: Move to Planned, Edit, Move to…", () => {
     const d = v({ status: "draft", agent: "claude", model: "m", moves: movesFor("draft") });
@@ -673,24 +671,7 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(shown(v({ status: "in-progress" }))).not.toContain(">Choose agent<");
     const ro = shown(v({ status: "draft", writable: false, moves: refusedAt(["agent-set"]) }));
     expect(ro).not.toContain(">Choose agent<");
-    expect(ro).not.toContain("Before it can move to Planned");
-  });
-  test.each<[string, Flag["reason"], string]>([
-    ["proposal", "proposal", "This Draft waits for your go."],
-    ["doc-approval", { "doc-approval": "design" }, "The Design doc waits for your approval."],
-    [
-      "merge-permission",
-      "merge-permission",
-      "The pull request waits for your permission to merge.",
-    ],
-    ["thread-turn", { "thread-turn": THREAD }, "A thread waits for your reply."],
-    ["agent-blocked", "agent-blocked", "The agent waits for your input in its terminal."],
-  ])("%s shows its sentence", (_, reason, text) => {
-    expect(shown(v({ status: "in-progress", flags: [waiting(reason)] }))).toContain(text);
-  });
-  test("no sentence without a waiting-human flag", () => {
-    const s = shown(v({ status: "in-progress" }));
-    expect(s).not.toContain("waits for");
+    expect(ro).not.toContain("Missing before Planned");
   });
   test("agent-blocked on a Spec in progress: no Open assignments (D19), never Override", () => {
     const blocked = {
@@ -765,7 +746,8 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       </>,
     );
   const count = (s: string, text: string) => s.split(text).length - 1;
-  const textOf = (s: string) => s.replace(/<[^>]+>/g, "");
+  const textOf = (s: string) =>
+    s.replace(/<[^>]+>/g, (t) => t.match(/aria-label="(Reason: [^"]*)"/)?.[1] ?? "");
   type Tag<T> = T extends string ? T : keyof T;
   type Row = {
     kind: Flag["kind"];
@@ -783,48 +765,48 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     dependency: {
       kind: "blocked",
       reason: abandoned,
-      text: "it_1111111111 was abandoned. Remove or replace this dependency.",
+      text: "Reason: it_1111111111 was abandoned. Remove or replace this dependency.",
       action: "Edit",
     },
     capacity: {
       kind: "blocked",
       at: { status: "planned", assignee: "none", assignments: [] },
-      text: "In-progress item limit reached.",
+      text: "Item limit reached",
       action: "Start",
     },
     "doc-approval": {
       kind: "waiting-foreman",
       reason: { "doc-approval": "design" },
       at: { status: "specifying" },
-      text: "Design waits for approval.",
+      text: "Reason: The foreman has to approve the design.",
       action: "Review design",
     },
     "thread-turn": {
       kind: "waiting-human",
       reason: { "thread-turn": "th_0123456789" },
-      text: "A thread waits for your reply.",
+      text: "Waiting on you",
       action: "Open thread",
     },
     "merge-permission": {
       kind: "waiting-human",
       at: { status: "pr" },
-      text: "The pull request waits for your permission to merge.",
+      text: "Waiting on you",
       action: "Approve merge",
     },
     proposal: {
       kind: "waiting-human",
       at: { status: "draft", assignments: [], moves: movesFor("draft") },
-      text: "This Draft waits for your go.",
+      text: "Waiting on you",
       action: "Move to Planned",
     },
     "agent-blocked": {
       kind: "waiting-human",
-      text: "The agent waits for your input in its terminal.",
+      text: "Reason: The agent waits for your answer.",
     },
     "pr-verdict": {
       kind: "waiting-foreman",
       at: { status: "pr" },
-      text: "The pull request waits for the foreman's verdict.",
+      text: "Reason: The foreman has to review the pull request.",
     },
     "round-cap": {
       kind: "waiting-foreman",
@@ -836,7 +818,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "qa-env": {
       kind: "waiting-foreman",
       at: { status: "qa" },
-      text: "The QA environment is not ready. The foreman has to fix it.",
+      text: "Reason: The QA environment is not ready. The foreman has to fix it.",
     },
     "dispatch-failed": {
       kind: "attention",
@@ -894,7 +876,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "spike-review": {
       kind: "waiting-foreman",
       at: { type: "spike" },
-      text: "You or the foreman can accept the Spike report.",
+      text: "Reason: You or the foreman can accept the report on the Overview tab.",
     },
     "ci-auth": {
       kind: "attention",
@@ -913,11 +895,11 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     // The label says it all (quiet-items R10.10).
     "agent-stopped": { kind: "attention", reason: { "agent-stopped": { woken: 0 } }, text: "" },
     "no-agent": { kind: "attention", text: "" },
-    asked: { kind: "waiting-foreman", text: "The coordinator asked the foreman." },
+    asked: { kind: "waiting-foreman", text: "Reason: The coordinator asked the foreman." },
     close: {
       kind: "waiting-foreman",
       at: { type: "spike" },
-      text: "The report is accepted. The foreman moves the item to Done.",
+      text: "Reason: The foreman has to move the item to Done.",
     },
     "ci-stalled": {
       kind: "attention",
@@ -937,13 +919,13 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const at = r.tag === "round-cap" ? { review: held } : r.tag === "dag-cap" ? { dag } : {};
     expect(count(page(spec([raised(r)], at)), ">Override<")).toBe(cap ? 1 : 0);
   });
-  test.each(all)("$tag: its sentence once, and its action", (r) => {
+  test.each(all)("$tag: said once, and its action", (r) => {
     const s = page(spec([raised(r)], r.at));
     if (r.text) expect(count(textOf(s), r.text)).toBe(1);
     if (r.action) expect(s).toContain(`>${r.action}<`);
   });
-  test("several flags: every sentence once, and each action", () => {
-    const tags = ["dispatch-failed", "agent-blocked", "dependency", "paused"];
+  test("several flags: each said once, with its action", () => {
+    const tags = ["dispatch-failed", "agent-blocked", "dependency"];
     const on = all.filter((r) => tags.includes(r.tag));
     const s = page(spec(on.map(raised)));
     for (const r of on) {
@@ -965,7 +947,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const flags = [raised({ ...rows["agent-blocked"], tag: "agent-blocked" })];
     const one = textOf(page(spec(flags, { waits: [wait("architect", 5)] })));
     expect(count(one, "An agent waits for you")).toBe(1);
-    expect(count(one, "Architect waits for your permission")).toBe(1);
+    expect(count(one, "Architect waits for your permission")).toBe(2);
     expect(count(one, "The agent waits for your input in its terminal.")).toBe(0);
     const two = page(spec(flags, { waits: [wait("qa", 9), wait("architect", 5)] }));
     const t = textOf(two);
@@ -977,7 +959,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const at = { startRequest: { by: "human" as const, at: 0, restart: true } };
     const on = all.filter((r) => ["dispatch-lost", "start-requested"].includes(r.tag));
     const s = page(spec(on.map(raised), at));
-    expect(count(s, ">Waits for the foreman to start the agent.<")).toBe(1);
+    expect(count(textOf(s), "Reason: The foreman has to start the agent.")).toBe(1);
     expect(s).toMatch(/disabled[^>]*title="Waits for the foreman[^>]*>Request restart</);
   });
   const restarts = ["dispatch-failed", "dispatch-lost", "no-heartbeat", "terminal-gone"] as const;
@@ -999,13 +981,6 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       ).toBe(live ? 0 : 1);
     },
   );
-  test("a restart reason behind another notice: the header sentence follows the stage too", () => {
-    const flags: Flag[] = [{ kind: "attention", reason: "dispatch-failed", raisedAt: 0 }];
-    const at = { ...tamperedItem(ID), type: "spec" as const, flags };
-    const text = (status: ItemView["status"]) => html({ ...at, status });
-    expect(text("in-progress")).toContain("The agent's run failed. It needs a restart.");
-    expect(text("qa")).toContain("The agent's run failed. Drop the assignment");
-  });
   test("no restart where the daemon refuses one", () => {
     for (const reason of ["dispatch-failed", "dispatch-lost", "no-heartbeat"] as const)
       for (const status of ["code-review", "qa", "pr"] as const)

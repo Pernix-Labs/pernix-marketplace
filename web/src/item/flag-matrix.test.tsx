@@ -1,5 +1,5 @@
 import { renderToString } from "preact-render-to-string";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { assignment, item, merging, movesFor, tamperedItem } from "../../e2e/fake/fixtures";
 import type {
   AgentWait,
@@ -16,16 +16,16 @@ import { itemAssigned } from "../assign/model";
 import { sortedFlags, standingChip } from "../board/Card";
 import { hhmm } from "../time";
 
+const live = vi.hoisted(() => ({ board: null as unknown }));
 vi.mock("../live", async (orig) => ({
   ...(await orig<typeof import("../live")>()),
-  useLive: () => ({ writable: true, system: null }),
+  useLive: () => ({ writable: true, system: null, board: live.board }),
   useBoard: () => null,
 }));
 const { Header } = await import("./Header");
 const { Notice } = await import("./Notice");
 const { Details } = await import("./Details");
 const { chipInfo, draftInfo, foremanSteps, topLabel } = await import("./chips");
-const { mainAction } = await import("./mainAction");
 
 /** `merged` stays on an item moved back; `skipped`: the stage the reason is about is skipped. */
 type Cond = "" | "merged" | "skipped";
@@ -162,10 +162,10 @@ const X = "it_1111111111";
 const DROP =
   "Drop the assignment to start again from Planned. The branch and any open pull request stay.";
 const NO_HOLD = "This limit no longer holds the item.";
-const CLOSING = "The pull request is merged. The foreman cleans up and moves the item to Done.";
 const canRestart = (c: Cell) => ACCEPTS["Request restart"](c);
 const closed = (c: Cell) => c.status === "pr" && c.cond === "merged";
-type Say = { text: string; acts?: Act[] };
+/** `text`: what the notice says; without it only the chip and its tooltip (`CHIP`) say the reason. */
+type Say = { text?: string; acts?: Act[] };
 const run = (what: string, restart: string) => (c: Cell) => {
   // The merged sentence is said once, by the item header (Header.tsx), never here.
   const then = canRestart(c)
@@ -179,8 +179,6 @@ const run = (what: string, restart: string) => (c: Cell) => {
   if (c.cond !== "merged") acts.push("Drop assignment");
   return { text: `${what} ${then}`.trim(), acts };
 };
-const gate = (what: string) => () => ({ text: `${what} waits until ${X} is Done.` });
-const gone = () => ({ text: `${X} was abandoned. Remove or replace this dependency.` });
 const idleMerge = (c: Cell) => c.cond === "skipped" || closed(c);
 const round = (title: string) => (c: Cell) =>
   ACCEPTS.Override(c)
@@ -191,41 +189,24 @@ const round = (title: string) => (c: Cell) =>
     : { text: `${title}|${NO_HOLD}` };
 
 const SAYS: Record<Name, (c: Cell) => Say> = {
-  "dependency start": gate("Start"),
-  "dependency start abandoned": gone,
-  "dependency implement": gate("In Progress"),
-  "dependency implement abandoned": gone,
-  "dependency merge": (c) => (idleMerge(c) ? { text: `${X} is not Done.` } : gate("Merge")()),
-  "dependency merge abandoned": (c) =>
-    c.cond === "merged" ? { text: `${X} was abandoned.` } : gone(),
-  capacity: () => ({ text: "In-progress item limit reached.", acts: ["Start"] }),
-  "doc-approval design": () => ({
-    text: "The Design doc waits for your approval.",
-    acts: ["Review design"],
-  }),
-  "doc-approval test-cases": (c) =>
-    c.cond === "skipped"
-      ? { text: "QA is skipped, so the test cases need no approval." }
-      : { text: "The Test cases doc waits for your approval.", acts: ["Review test cases"] },
-  "thread-turn": () => ({ text: "A thread waits for your reply.", acts: ["Open thread"] }),
-  "merge-permission": (c) =>
-    closed(c)
-      ? { text: "The pull request is merged." }
-      : {
-          text: "The pull request waits for your permission to merge.",
-          acts: ["Approve merge"],
-        },
-  proposal: () => ({ text: "This Draft waits for your go.", acts: ["Move to Planned"] }),
+  "dependency start": () => ({}),
+  "dependency start abandoned": () => ({}),
+  "dependency implement": () => ({}),
+  "dependency implement abandoned": () => ({}),
+  "dependency merge": () => ({}),
+  "dependency merge abandoned": () => ({}),
+  capacity: () => ({ acts: ["Start"] }),
+  "doc-approval design": () => ({ acts: ["Review design"] }),
+  "doc-approval test-cases": (c) => (c.cond === "skipped" ? {} : { acts: ["Review test cases"] }),
+  "thread-turn": () => ({ acts: ["Open thread"] }),
+  "merge-permission": (c) => (closed(c) ? {} : { acts: ["Approve merge"] }),
+  proposal: () => ({ acts: ["Move to Planned"] }),
   // D19: the terminal links are in the notice's wait rows, no header button.
-  "agent-blocked": () => ({ text: "The agent waits for your input in its terminal." }),
-  "pr-verdict": (c) => ({
-    text: closed(c)
-      ? "The pull request is merged."
-      : "The pull request waits for the foreman's verdict.",
-  }),
+  "agent-blocked": () => ({}),
+  "pr-verdict": () => ({}),
   "round-cap code-review": round("Third rejection from Code Review"),
   "round-cap qa": round("Third rejection from QA"),
-  "qa-env": () => ({ text: "The QA environment is not ready. The foreman has to fix it." }),
+  "qa-env": () => ({}),
   "dispatch-failed": run("The agent's run failed.", "It needs a restart."),
   "dispatch-lost": run("The agent's run was lost.", "It needs a restart."),
   "no-heartbeat": run(
@@ -260,13 +241,7 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
     text: "The pull request conflicts with its base branch. The agent has to resolve it.",
   }),
   "merge-refused": () => ({ text: "GitHub refused the merge." }),
-  "spike-review": (c) =>
-    c.status === "in-progress"
-      ? {
-          text: "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
-          acts: ["Accept report"],
-        }
-      : { text: "The Spike report can be accepted once the Spike is In Progress." },
+  "spike-review": (c) => (c.status === "in-progress" ? { acts: ["Accept report"] } : {}),
   "ci-auth": () => ({
     text: "GitHub sign-in fails, so CI results are not read.",
     acts: ["Open system"],
@@ -280,10 +255,10 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
   }),
   "expert-waiting": () => ({ text: "An expert waits for you in its terminal." }),
   // The label says it all (quiet-items R10.10).
-  "agent-stopped": () => ({ text: "" }),
-  "no-agent": () => ({ text: "" }),
-  asked: () => ({ text: "The coordinator asked the foreman." }),
-  close: () => ({ text: "The report is accepted. The foreman moves the item to Done." }),
+  "agent-stopped": () => ({}),
+  "no-agent": () => ({}),
+  asked: () => ({}),
+  close: () => ({}),
 };
 
 const reasonOf = (name: Name): FlagReason => {
@@ -405,6 +380,19 @@ const plain = (s: string) =>
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&amp;/g, "&")
     .trim();
+type Chip = { look: string; text: string; tip?: string };
+const chipsIn = (header: string): Chip[] =>
+  header
+    .split(/<(?:span|a)[^>]* ?class="px-flag px-flag--/)
+    .slice(1)
+    .map((h) => {
+      const tip = h.match(/aria-label="Reason: ([^"]*)"/)?.[1];
+      return {
+        look: h.match(/^[a-z-]+/)?.[0] ?? "",
+        text: plain(h.match(/<\/span>([^<]*)/)?.[1] ?? ""),
+        ...(tip !== undefined && { tip: plain(tip) }),
+      };
+    });
 function page(view: ItemView, mobile = false) {
   const notice = renderToString(<Notice view={view} mobile={mobile} />);
   const header = renderToString(
@@ -425,7 +413,8 @@ function page(view: ItemView, mobile = false) {
   return {
     text: plain(s),
     notice: plain(notice),
-    waits: [...s.matchAll(/<p class="px-ihead__waits">(.*?)<\/p>/gs)].map((m) => plain(m[1])),
+    header,
+    chips: chipsIn(header),
     acts: offered.filter((a): a is Act => a in ACCEPTS),
     offered,
   };
@@ -438,9 +427,8 @@ describe("flag matrix: every reason in every status and type the rules raise it 
   test.each(cells.map((c) => [label(c), c] as const))("%s", (_, c) => {
     const want = SAYS[c.name](c);
     const got = page(viewOf(c));
-    for (const part of want.text.split("|").filter(Boolean)) expect(count(got.text, part)).toBe(1);
-    if (c.name === "dependency merge abandoned" && c.cond === "merged")
-      expect(got.text).not.toContain("Remove or replace");
+    for (const part of want.text?.split("|") ?? []) expect(count(got.text, part)).toBe(1);
+    expect(got.header, "a sentence in the header").not.toMatch(/<p[ >]/);
     const always: Act[] = ACCEPTS.Start(c)
       ? ["Start"]
       : c.status === "draft"
@@ -449,7 +437,7 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     expect([...got.acts].sort()).toEqual([...new Set([...(want.acts ?? []), ...always])].sort());
     for (const a of got.acts) expect(ACCEPTS[a](c), a).toBe(true);
     if (c.cond === "merged") expect(got.text).not.toMatch(/Drop (the )?assignment/);
-    if (want.text.endsWith("Remove or replace this dependency."))
+    if (CHIP[c.name](c).tip?.endsWith("Remove or replace this dependency."))
       expect(got.offered).toContain("Edit");
   });
 
@@ -464,7 +452,10 @@ describe("flag matrix: every reason in every status and type the rules raise it 
         "Open assignments",
       ];
       expect(got.acts.filter((a) => !links.includes(a) && a !== "Open system")).toEqual([]);
-      expect([...got.waits, got.notice].join(" ")).not.toMatch(
+      const tips = got.chips.flatMap((x) =>
+        x.tip && !x.tip.endsWith("waits for your answer.") ? [x.tip] : [],
+      );
+      expect([...tips, got.notice].join(" ")).not.toMatch(
         /\b[Yy]ou(r)?\b|Remove or replace|Drop the assignment|Accept report|Ask the foreman/,
       );
     },
@@ -484,7 +475,10 @@ describe("flag matrix: every reason in every status and type the rules raise it 
       const links = (x: ItemView) => page(x).offered.filter((a) => a.startsWith("Open "));
       for (const mobile of [false, true]) {
         const got = page({ ...v, startRequest, flags }, mobile);
-        expect(got.text).toMatch(/for the foreman to start/);
+        if (!/cap/.test(c.name))
+          expect([got.text, ...got.chips.map((x) => x.tip)].join(" ")).toMatch(
+            /for the foreman to start|The foreman has to start the agent/,
+          );
         const others = SAYS[c.name](c).acts ?? [];
         const want = others.filter(
           (a) => a !== "Start" && a !== "Request restart" && a !== "Cancel request",
@@ -550,13 +544,11 @@ describe("flag matrix: every reason in every status and type the rules raise it 
         status === "qa" ? (["QA", "Code Review"] as const) : (["Code Review", "QA"] as const);
       const holds = (s: string) => !closed(c) && !skips.includes(s === "QA" ? "qa" : "code-review");
       const held = holds(acts) || holds(other);
-      const line = (s: string) => `${s} reached its round cap.${holds(s) ? "" : ` ${NO_HOLD}`}`;
 
       const got = page(v);
       expect(got.notice).toBe(
         `Third rejection from ${acts}${held ? "You or the foreman can override it with a reason." : NO_HOLD}`,
       );
-      expect(got.waits).toEqual(closed(c) ? [line(other), CLOSING] : [line(other)]);
       expect(got.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
 
       if (!ACTIVE.includes(status)) return;
@@ -564,8 +556,6 @@ describe("flag matrix: every reason in every status and type the rules raise it 
         ...v,
         flags: [...v.flags, { kind: "paused", reason: "paused", raisedAt: 0 }],
       });
-      const pausedWaits = [line(acts), line(other), ...(closed(c) ? [CLOSING] : [])];
-      expect([...paused.waits].sort()).toEqual(pausedWaits.sort());
       expect(paused.acts.filter((a) => a === "Override")).toEqual(held ? ["Override"] : []);
     },
   );
@@ -589,10 +579,8 @@ describe("flag matrix: every reason in every status and type the rules raise it 
     for (const raised of ["dag-cap", { "round-cap": "code-review" }] as FlagReason[]) {
       const dag = both(["code-review"], raised);
       expect(dag.notice).toContain("DAG task 2 hit its rework cap.You or the foreman can override");
-      expect(dag.waits).toEqual([`Code Review reached its round cap. ${NO_HOLD}`]);
       const round = both([], raised);
       expect(round.notice).toContain("Third rejection from Code Review");
-      expect(round.waits).toEqual(["DAG task 2 hit its rework cap."]);
       for (const p of [dag, round]) expect(count(p.acts.join(), "Override")).toBe(1);
     }
   });
@@ -696,29 +684,29 @@ const SPIKE_LATER = "The Spike report can be accepted once the Spike is In Progr
 const FOREMAN = "Waiting on foreman";
 const HUMAN = "Waiting on you";
 const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
-  "dependency start": () => ({ chip: "Blocked by", tip: "Start waits until it is Done." }),
+  "dependency start": () => ({ chip: "Blocked by", tip: `${X}: Start waits until it is Done.` }),
   "dependency start abandoned": () => ({
     chip: "Blocked by",
-    tip: "It was abandoned. Remove or replace this dependency.",
+    tip: `${X} was abandoned. Remove or replace this dependency.`,
   }),
   "dependency implement": () => ({
     chip: "Blocked by",
-    tip: "In Progress waits until it is Done.",
+    tip: `${X}: In Progress waits until it is Done.`,
   }),
   "dependency implement abandoned": () => ({
     chip: "Blocked by",
-    tip: "It was abandoned. Remove or replace this dependency.",
+    tip: `${X} was abandoned. Remove or replace this dependency.`,
   }),
   "dependency merge": (c) => ({
     chip: "Blocked by",
-    tip: idleMerge(c) ? "It is not Done." : "Merge waits until it is Done.",
+    tip: idleMerge(c) ? `${X} is not Done.` : `${X}: Merge waits until it is Done.`,
   }),
   "dependency merge abandoned": (c) => ({
     chip: "Blocked by",
     tip:
       c.cond === "merged"
-        ? "It was abandoned."
-        : "It was abandoned. Remove or replace this dependency.",
+        ? `${X} was abandoned.`
+        : `${X} was abandoned. Remove or replace this dependency.`,
   }),
   capacity: () => ({ chip: "Item limit reached", tip: "3 of 3 items are in progress." }),
   "doc-approval design": () => ({ chip: HUMAN }),
@@ -752,9 +740,9 @@ const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
     tip: c.type === "spike" ? undefined : "The branch and its pushed commits stay.",
   }),
   "no-heartbeat": () => ({ chip: "No sign of life" }),
-  paused: () => ({
+  paused: (c) => ({
     chip: "Paused",
-    tip: "Ask the foreman to resume it. Last pushed: 4e1b9c0.",
+    tip: closed(c) ? undefined : "Ask the foreman to resume it. Last pushed: 4e1b9c0.",
   }),
   "seal-mismatch": () => ({
     chip: "Tampered",
@@ -798,23 +786,76 @@ const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
   close: () => ({ chip: FOREMAN, tip: TIP_DONE }),
 };
 
-describe("chip list: the chip text and tooltip of every reason and state", () => {
+const LOOK: Partial<Record<Name, string>> = {
+  "seal-mismatch": "tampered",
+  "pr-conflict": "quiet",
+  "ci-stalled": "quiet",
+  "merge-refused": "quiet",
+};
+afterEach(() => {
+  live.board = null;
+});
+
+describe("chip list: the chip of every reason and state, with its tooltip, on the item page", () => {
   test.each(cells.map((c) => [label(c), c] as const))("%s", (_, c) => {
-    const v = viewOf(c);
-    const f = v.flags[0];
-    if (!f) throw new Error("no flag");
+    live.board = { entries: [], inProgress: { count: 3, limit: 3 } };
     const want = CHIP[c.name](c);
-    const main = mainAction(v, {
-      canMove: v.writable,
-      planned: false,
-      held: undefined,
-      offline: undefined,
-    }).main;
-    const chip = topLabel(f.reason, v) ?? sortedFlags([f], itemAssigned(v))[0]?.label;
-    expect(chip).toBe(want.chip);
-    expect(chipInfo(f, v, { inProgress: { count: 3, limit: 3 }, main: main?.id ?? null })).toBe(
-      want.tip,
-    );
+    const merged = { look: "quiet", text: "Merged" };
+    const own = {
+      look: LOOK[c.name] ?? c.kind,
+      text: want.chip,
+      ...(want.tip !== undefined && { tip: want.tip }),
+    };
+    expect(page(viewOf(c)).chips).toEqual([
+      ...(want.chip === "Merged" ? [] : [own]),
+      ...(closed(c) ? [merged] : []),
+    ]);
+  });
+});
+
+describe("chip list: several chips and the parts around them", () => {
+  const c: Cell = {
+    name: "dependency merge",
+    kind: "blocked",
+    type: "spec",
+    status: "pr",
+    cond: "merged",
+  };
+  const flag = (kind: Flag["kind"], reason: FlagReason): Flag => ({ kind, reason, raisedAt: 0 });
+
+  test("the order: red, second red, you, foreman, blocked, paused, Merged, Inactive for", () => {
+    const flags = [
+      flag("paused", "paused"),
+      flag("blocked", reasonOf("dependency merge")),
+      flag("waiting-foreman", "pr-verdict"),
+      flag("waiting-human", "agent-blocked"),
+      flag("attention", "agent-unreachable"),
+    ];
+    const standing = { red: flag("attention", "no-agent"), quietSince: -600_000 };
+    const v = viewOf(c, { flags, standing });
+    expect(page(v).chips.map((x) => x.text)).toEqual([
+      "Agent not reachable",
+      "No agent",
+      HUMAN,
+      FOREMAN,
+      "Blocked by",
+      "Paused",
+      "Merged",
+      "Inactive for",
+    ]);
+  });
+
+  test("Blocked by is no link, its tooltip starts with the id and the title", () => {
+    live.board = { entries: [{ id: X, title: "It shares columns" }] };
+    const got = page(viewOf({ ...c, status: "in-progress", cond: "" }));
+    expect(got.chips).toEqual([
+      {
+        look: "blocked",
+        text: "Blocked by",
+        tip: `${X}: It shares columns. Merge waits until it is Done.`,
+      },
+    ]);
+    expect(got.header).not.toContain("px-flag--link");
   });
 });
 
