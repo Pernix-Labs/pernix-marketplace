@@ -112,7 +112,7 @@ pub fn expert_def(e: &ProjectEvent) -> Option<&ExpertDef> {
 }
 
 /// The expert an expert line is about.
-fn expert_id(e: &ProjectEvent) -> Option<ProjectEventId> {
+pub fn expert_id(e: &ProjectEvent) -> Option<ProjectEventId> {
     match e.op {
         ProjectOp::Expert { expert, .. } => Some(expert.unwrap_or(e.id)),
         _ => None,
@@ -120,7 +120,7 @@ fn expert_id(e: &ProjectEvent) -> Option<ProjectEventId> {
 }
 
 /// `(at, id)` of the edit whose text `e` has: a marked line repeats the text of another one.
-fn text_version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
+pub fn text_version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
     match mark_of(e) {
         Some(ExpertMark::On { rev, at, .. }) => (at, rev),
         _ => (e.at, e.id),
@@ -128,7 +128,7 @@ fn text_version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
 }
 
 /// Order of expert lines. `k` parts two add lines of one expert (expert-projects L2).
-fn line_order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
+pub fn line_order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
     (e.at, e.id, e.k.as_str())
 }
 

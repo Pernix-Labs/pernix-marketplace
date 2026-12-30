@@ -11,10 +11,13 @@ use pernix_model::{
     Actor, Channel, ExpertDef, ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId,
     ProjectKey, ProjectOp, RoleAgent, RuleError, mark_of,
 };
-use pernix_rules::project::{self as rules, Fold, Place, expert_def, expert_shape, own_model_set};
+use pernix_rules::project::{
+    self as rules, Fold, Place, expert_def, expert_id, expert_shape, line_order, own_model_set,
+    text_version,
+};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
-use crate::expert_sync::{carried, expert_of, held, is_place, order, version};
+use crate::expert_sync::{carried, held, is_place};
 use crate::project::{all, global_fold, line_key, project_of, refused};
 use crate::settings;
 
@@ -148,7 +151,7 @@ fn conflict() -> CoreError {
 
 /// `e` is a place line of `x` in `key`.
 fn places_in(e: &ProjectEvent, key: &ProjectKey, x: ProjectEventId) -> bool {
-    e.project == *key && expert_of(e) == Some(x) && is_place(e)
+    e.project == *key && expert_id(e) == Some(x) && is_place(e)
 }
 
 /// The text a line gets, and the edit it comes from: the mark of a place line names it.
@@ -161,7 +164,7 @@ struct Text {
 
 impl Text {
     fn of(e: &ProjectEvent) -> Option<Self> {
-        let (at, rev) = version(e);
+        let (at, rev) = text_version(e);
         let by = match mark_of(e) {
             Some(ExpertMark::On { by, .. }) => by,
             _ => e.by,
@@ -680,7 +683,7 @@ impl Core {
         };
         let taken =
             expert_def(src).is_some_and(|d| rules::name_free(&fold, &d.name, Some(x)).is_err());
-        if taken || version(src) <= version(own.def_ev) {
+        if taken || text_version(src) <= text_version(own.def_ev) {
             return true;
         }
         let line = carried(src, settings::global_key(), x);
@@ -710,13 +713,13 @@ impl Core {
             // The save writes its global line last, so one alone is of another command.
             return global.next().map_or(Ok(None), |_| Err(conflict()));
         };
-        let x = expert_of(first).ok_or_else(conflict)?;
+        let x = expert_id(first).ok_or_else(conflict)?;
         // The local copy of a git off repeats an older text: its mark has an older time.
         let edit = lines.iter().map(|(e, _)| *e);
         let edit = edit
-            .filter(|e| expert_def(e).is_some() && version(e).0 == e.at)
-            .max_by_key(|e| version(e));
-        let made_new = edit.is_some_and(|e| version(e).1 == x);
+            .filter(|e| expert_def(e).is_some() && text_version(e).0 == e.at)
+            .max_by_key(|e| text_version(e));
+        let made_new = edit.is_some_and(|e| text_version(e).1 == x);
         let (same, why) = match save {
             ExpertSave::Save { expert, .. } => {
                 let def = edit.and_then(expert_def);
@@ -737,12 +740,12 @@ impl Core {
             } => reason.as_deref() == why,
             _ => true,
         };
-        let ours = |e: &ProjectEvent| expert_of(e) == Some(x) && of_save(e);
+        let ours = |e: &ProjectEvent| expert_id(e) == Some(x) && of_save(e);
         // The global line of the save: its edit, or the end of the global expert.
         let ends =
             matches!(save, ExpertSave::Remove { project: None, .. }) || !added(save).is_empty();
         let last = |e: &ProjectEvent| match expert_def(e) {
-            Some(_) => edit.is_some_and(|own| version(own).1 == e.id),
+            Some(_) => edit.is_some_and(|own| text_version(own).1 == e.id),
             None => ends,
         };
         if !same || !lines.iter().all(|(e, _)| ours(e)) || !global.all(|e| ours(e) && last(e)) {
@@ -752,13 +755,15 @@ impl Core {
         for &(e, in_repo) in lines.iter().filter(|(e, _)| is_place(e)) {
             if places.iter().all(|f| f.line.project != e.project) {
                 let was = self.newest_place(&e.project, x);
-                let left = was.is_some_and(|p| expert_def(p).is_some() && order(p) < order(e));
+                let left =
+                    was.is_some_and(|p| expert_def(p).is_some() && line_order(p) < line_order(e));
                 // The `on` line can have arrived after the save. A held copy, whose git off can
                 // look like an add, has an older local place line (D4). A removal after a local
                 // line with text was the removal of that local copy.
                 let own = self.settings.local_experts.iter();
-                let own = own.filter(|p| places_in(p, &e.project, x) && order(p) < order(e));
-                let own = own.max_by_key(|p| order(p));
+                let own =
+                    own.filter(|p| places_in(p, &e.project, x) && line_order(p) < line_order(e));
+                let own = own.max_by_key(|p| line_order(p));
                 let left = left
                     && match expert_def(e) {
                         Some(_) => own.is_some(),
@@ -771,16 +776,16 @@ impl Core {
                 });
             }
         }
-        let oldest = lines.iter().map(|(e, _)| order(e)).min();
+        let oldest = lines.iter().map(|(e, _)| line_order(e)).min();
         let later = all(&self.projects).chain(&self.settings.local_experts);
         let later = later
-            .filter(|e| places_in(e, &e.project, x) && Some(order(e)) > oldest)
+            .filter(|e| places_in(e, &e.project, x) && Some(line_order(e)) > oldest)
             .map(|e| e.project)
             .filter(|p| places.iter().all(|f| f.line.project != *p))
             .collect();
         Ok(Some(Prior {
             x,
-            edit: edit.map(version),
+            edit: edit.map(text_version),
             places,
             later,
             projects: lines.iter().map(|(e, _)| e.project).collect(),
@@ -791,7 +796,7 @@ impl Core {
     fn newest_place(&self, key: &ProjectKey, x: ProjectEventId) -> Option<&ProjectEvent> {
         all(&self.projects)
             .filter(|e| places_in(e, key, x))
-            .max_by_key(|e| order(e))
+            .max_by_key(|e| line_order(e))
     }
 
     /// A stored place line that forbids writing the missing edit: it is of a save without one,
@@ -801,10 +806,10 @@ impl Core {
         let Some(line) = &r.found else {
             return false;
         };
-        let newest = expert_of(line).and_then(|x| self.newest_place(&r.project, x));
+        let newest = expert_id(line).and_then(|x| self.newest_place(&r.project, x));
         let in_git = newest.filter(|p| expert_def(p).is_some());
         let unheld = r.act == Act::RemoveLocal && self.all_readable(&r.project);
-        !r.act.leaves() || in_git.is_some_and(|p| unheld || order(p) > order(line))
+        !r.act.leaves() || in_git.is_some_and(|p| unheld || line_order(p) > line_order(line))
     }
 
     /// Why the live copy of `x` in `key` lacks the stored `edit`, None when it has it.
@@ -830,7 +835,7 @@ impl Core {
         name: &str,
     ) -> Option<ReasonView> {
         let copy = fold.live_experts().find(|e| e.id() == x)?;
-        if version(copy.def_ev) >= edit {
+        if text_version(copy.def_ev) >= edit {
             return None;
         }
         if copy.place == Place::Git && held(self, key, x) {
@@ -1341,9 +1346,9 @@ impl Core {
             let mut lines = self.projects[**m].events.iter();
             lines.any(|e| {
                 e.project == row.project
-                    && expert_of(e) == Some(x)
+                    && expert_id(e) == Some(x)
                     && expert_def(e).is_some()
-                    && Some(version(e).1) == edit
+                    && Some(text_version(e).1) == edit
             })
         };
         let held = match row.line {

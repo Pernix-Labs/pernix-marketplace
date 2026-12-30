@@ -7,27 +7,17 @@ use pernix_model::wire::ExpertReason;
 use pernix_model::{
     ExpertMark, IdemKey, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
 };
-use pernix_rules::project::{self as rules, ExpertMiss, ExpertState, Fold, Place, expert_def};
+use pernix_rules::project::{
+    self as rules, ExpertMiss, ExpertState, Fold, Place, expert_def, expert_id, line_order,
+    text_version,
+};
 
 use crate::core::Core;
 use crate::project::line_key;
 use crate::settings;
 
-/// The expert a line is about.
-pub(crate) fn expert_of(e: &ProjectEvent) -> Option<ProjectEventId> {
-    match e.op {
-        ProjectOp::Expert { expert, .. } => Some(expert.unwrap_or(e.id)),
-        _ => None,
-    }
-}
-
-/// `(at, id)` of the edit whose text `e` has: a marked line repeats the text of another edit.
-pub(crate) fn version(e: &ProjectEvent) -> (Millis, ProjectEventId) {
-    match mark_of(e) {
-        Some(ExpertMark::On { rev, at, .. }) => (at, rev),
-        _ => (e.at, e.id),
-    }
-}
+/// The rules' names, for `expert_all.rs`, which imports them from here.
+pub(crate) use pernix_rules::project::{expert_id as expert_of, text_version as version};
 
 /// The line that carries the text of `src` to project `key` (D4 step 3). A marked line has
 /// the text but not the edit: the line is built from its mark, so every computer writes the
@@ -72,22 +62,17 @@ pub(crate) fn is_place(e: &ProjectEvent) -> bool {
     }
 }
 
-/// Order of lines, as the fold sorts them.
-pub(crate) fn order(e: &ProjectEvent) -> (Millis, ProjectEventId, &str) {
-    (e.at, e.id, e.k.as_str())
-}
-
 /// Expert `x` is held in project `key` (expert-projects D4, R2.5): not all repos of the project
 /// can be read, and this computer's newest place line of `x` is newer than the newest one seen
 /// in the repos. One listed repo is enough: a migrate can name a repo outside the project.
 pub(crate) fn held(core: &Core, key: &ProjectKey, x: ProjectEventId) -> bool {
-    let place = |e: &&ProjectEvent| e.project == *key && expert_of(e) == Some(x) && is_place(e);
+    let place = |e: &&ProjectEvent| e.project == *key && expert_id(e) == Some(x) && is_place(e);
     let Some(own) = core
         .settings
         .local_experts
         .iter()
         .filter(place)
-        .map(order)
+        .map(line_order)
         .max()
     else {
         return false;
@@ -97,7 +82,7 @@ pub(crate) fn held(core: &Core, key: &ProjectKey, x: ProjectEventId) -> bool {
         .iter()
         .flat_map(|p| &p.events)
         .filter(place)
-        .map(order)
+        .map(line_order)
         .max();
     !core.all_readable(key) && seen.is_none_or(|s| own > s)
 }
@@ -136,8 +121,8 @@ impl Core {
             .flat_map(|p| &p.events)
             .chain(&self.settings.local_experts)
             .chain(&self.settings.experts)
-            .filter(|e| expert_of(e) == Some(x) && expert_def(e).is_some())
-            .max_by_key(|e| (version(e), mark_of(e).is_none(), e.id))
+            .filter(|e| expert_id(e) == Some(x) && expert_def(e).is_some())
+            .max_by_key(|e| (text_version(e), mark_of(e).is_none(), e.id))
     }
 
     /// Experts with lines in more than one place (a project, git or local, or global). An expert whose
@@ -152,7 +137,7 @@ impl Core {
         let local = self.settings.local_experts.iter().map(|e| (e, false));
         let global = self.settings.experts.iter().map(|e| (e, false));
         for (e, git) in repo.chain(local).chain(global) {
-            let Some(x) = expert_of(e) else {
+            let Some(x) = expert_id(e) else {
                 continue;
             };
             let home = (e.project, git);
@@ -232,7 +217,7 @@ impl Core {
         if matches!(copy.place, Place::Git) && held(self, key, x) {
             return None;
         }
-        if expert_def(copy.def_ev).is_some() && version(copy.def_ev) >= version(src) {
+        if expert_def(copy.def_ev).is_some() && text_version(copy.def_ev) >= text_version(src) {
             return None;
         }
         let name = expert_def(src)?.name.as_str();
@@ -346,7 +331,7 @@ impl Core {
             .flat_map(|p| &p.events)
             .chain(&self.settings.local_experts)
             .chain(&self.settings.experts)
-            .filter(|e| expert_of(e) == Some(x))
+            .filter(|e| expert_id(e) == Some(x))
             .map(|e| e.at)
             .max();
         newest.map_or(now, |t| now.max(Millis(t.0.saturating_add(1))))
