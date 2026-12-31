@@ -59,7 +59,7 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 - Design C1 names two scrollers, the window and the dialog body. A dialog on a phone has a third one, the body of the sheet.
 - The dialogs that the top opens are children of the item, not of the top. So they lie over the app bar.
 - Each limit and the start request have their own notice, also beside an urgent one.
-- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37932 B (+5697), `src/item/edit.tsx` 50627 B (+5683), entry 60600 B (+390). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
+- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured after the merge of `main` with #314: `src/item/ItemPage.tsx` 38106 B (+5871), `src/item/edit.tsx` 50860 B (+5916), entry 60592 B (+382). Of that the merge brought +174, +233 and -8 B. The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
 - Step 2 of TC3 in `test-cases.md` must run on a Task. A Spec with QA skipped hides its test cases.
 
 ## PR body
@@ -154,23 +154,32 @@ Two older tests read texts that are gone and were adapted. Each was then shown t
 
 ### Sizes
 
-Gzip, in bytes.
+Gzip, in bytes. "Now" is after the merge of `main` with #314 (`b80f523e5`). "By the merge" is the part of the growth that came with #314 and not from this item.
 
-| Part | Before | Now | Growth |
-|---|---|---|---|
-| `src/item/ItemPage.tsx` | 32235 | 37932 | +5697 |
-| `src/item/edit.tsx`, includes the item page | 44944 | 50627 | +5683 |
-| Entry | 60210 | 60600 | +390 |
+| Part | Before | Now | Growth | By the merge |
+|---|---|---|---|---|
+| `src/item/ItemPage.tsx` | 32235 | 38106 | +5871 | +174 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 50860 | +5916 | +233 |
+| Entry | 60210 | 60592 | +382 | -8 |
 
-`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth of 0.4 KB is allowed by the foreman and inside the slack too.
+`src/system/Experts.tsx` (35530) and `src/system/ExpertForm.tsx` (47711) and their lines in `web/scripts/size-limits.mjs` (35434 and 47516) come from #314. This item does not change these two files.
+
+`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then, with the merge, is 820 and 883 B, inside the slack of 1024 B of the size check. The limit of the entry stays 60210, its growth of 0.4 KB is allowed by the foreman and inside the slack too.
 
 ### Gates
 
+After the merge of `main` with #314 (`b80f523e5`):
+
 - Typecheck: exit 0.
-- Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
-- Unit tests: 129 files, 4738 tests passed.
+- Lint: exit 0, 8 warnings and 2 infos. The head before the merge had 5 warnings and 2 infos, `main` with #314 has 6 and 3.
+- Unit tests: 130 files, 4738 tests passed. The head before the merge had 129 files and the same number of tests: #314 adds one file and removes as many tests as it adds.
 - Build with size check: exit 0.
-- Full Playwright run, desktop and phone: 2212 passed, 281 skipped, 0 failed. It was made before the last CSS change, the areas of the cut title and of the id and copy button in the dialog. After it: `item-top`, `item`, `copy`, `copy-popup`, `tabs-fit`, `nav`, `board`, `board-height`, `item-move-lazy`, `item-experts` and `nested`, desktop and phone: 535 passed, 39 skipped, 0 failed. The full run is left to CI.
+- Playwright: `item-top` 266 passed, 4 skipped. `nav` 57 passed, 21 skipped. `experts` 154 passed. `ai-help` 20 passed. All four on desktop and phone. `item-experts` 11 passed, on desktop only, because `web/playwright.config.ts` does not select it for the phone. 0 failed. `experts` and `ai-help` test the pages of #314, not of this item.
+- The other Playwright files were not run after the merge. They are left to CI.
+
+Before the merge, not repeated after it:
+
+- Full Playwright run, desktop and phone: 2212 passed, 281 skipped, 0 failed. It was made before the last CSS change, the areas of the cut title and of the id and copy button in the dialog. After it, on the last code before the merge: `item-top`, `item`, `copy`, `copy-popup`, `tabs-fit`, `nav`, `board`, `board-height`, `item-move-lazy`, `item-experts` and `nested`, desktop and phone: 535 passed, 39 skipped, 0 failed.
 - The runs below with other fonts, the 10 repeats and the slow CPU were made before the last code changes: a few lines in `web/src/router.ts` for a hidden address bar, the touch areas at the id, the touch areas of the chips and the waiting list, and the focus after a skeleton. After the first: `nav.spec.ts` and the 24 positions at normal speed, with and without scroll anchoring. After the second: the tests of the 44 px touch areas with Arial Narrow and Verdana. After the third: a hit test of every target at 390 and 320 px in the own font, Arial Narrow and Verdana. After the fourth: the changed tests of `nav.spec.ts` at normal speed. After the last CSS change: the hit test of every target again, in whole and half pixels, all at least 44 × 44 at 390 and 320 × 844.
 - `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), `nav.spec.ts` with the narrower one, on a Mac: all passed. The fonts of the CI runners were not tested there.
 - Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop. The same with a CPU slowed down 6 times, and without scroll anchoring.
@@ -181,7 +190,7 @@ Gzip, in bytes.
 R5.4 asks for 44 px for each touch target of the top. Two cases stay below it:
 
 - A closed cut title in a window up to 640 px high, on touch. It has one line there, as in the approved design, so that the content keeps its room. A tap hits it on 24 px at 320 × 568 and 390 × 640, on 28 px at 844 × 390, page and dialog. The full title can still be opened there.
-- From 640 px width on, a touch device gets the desktop layout with its sizes, as in the approved design. Measured at 844 × 390, heights a tap hits: main button, number, "New follow-up", "⋯", Back and Close 28 px, entries of the "⋯" menu 32, tabs 40 (the narrowest 35 wide), doc marks 24, copy button at the id 24, id link in the dialog 17, link chip 18, "i" 44 on the page and 39 in the dialog. A build of `main` measured at the same size has the same heights for buttons, Back, Close, tabs, doc marks, copy button and id link. The number, the "⋯" menu and the link chip of the top were not measured there. Touch from 640 px width on becomes an item of its own for the whole app.
+- From 640 px width on, a touch device gets the desktop layout with its sizes, as in the approved design. Measured at 844 × 390, heights a tap hits: main button, number, "New follow-up", "⋯", Back and Close 28 px, entries of the "⋯" menu 32, tabs 40 (the narrowest 35 wide), doc marks 24, copy button at the id 24, id link in the dialog 17, link chip 18, "i" 44 on the page and 39 in the dialog. A build of `main` before #314, measured at the same size, has the same heights for buttons, Back, Close, tabs, doc marks, copy button and id link. The number, the "⋯" menu and the link chip of the top were not measured there. Touch from 640 px width on becomes an item of its own for the whole app.
 
 ### Not verified
 
