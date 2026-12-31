@@ -106,7 +106,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: `grep -rn "expert copy"` over crates, src, pernix, docs/architecture finds only the hidden command and its test.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test expert_ask --test parity --test alloc`), `pernix-engine` (`--test project`). `node scripts/build.mjs --check`.
 
-- [ ] 4 Shared web parts and fake server
+- [x] 4 Shared web parts and fake server
   - Files: web/src/ui/TextField.tsx, web/src/ui/Select.tsx, web/src/ui/Textarea.tsx, web/src/ui/controls.css, web/src/ui/controls.test.tsx, web/src/assign/Pickers.tsx, web/src/text/experts.ts, web/src/item/Experts.tsx, web/src/project/useProject.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
