@@ -291,7 +291,8 @@ pub enum Expert {
     /// Remove an expert. Past chats stay
     #[command(long_about = crate::expert::REMOVE_HELP)]
     Rm(ExpertRm),
-    /// Copy an expert for all projects into one project
+    /// Removed: tick the project in `edit`
+    #[command(hide = true)]
     Copy(ExpertCopy),
     /// Show one expert in full
     Show(ExpertShow),
@@ -491,14 +492,12 @@ pub struct ExpertRm {
     pub all_projects: bool,
 }
 
-/// `pernix expert copy <name> [--project [<key>]] [--item <id>]`: the global expert, added to the project.
+/// The removed copy command (R10.7): takes any arguments, refused with nothing sent.
 #[derive(Debug, Args)]
 pub struct ExpertCopy {
-    /// The name or id of the expert, among the experts for all projects on this computer.
-    pub name: String,
-    /// Item whose record names an expert on another computer.
-    #[arg(long, value_parser = de::<ItemId>)]
-    pub item: Option<ItemId>,
+    /// Any arguments the old command took.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+    pub args: Vec<String>,
 }
 
 /// `pernix expert show <name>`.

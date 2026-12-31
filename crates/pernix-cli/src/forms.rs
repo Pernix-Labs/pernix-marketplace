@@ -307,13 +307,14 @@ pub const FORMS: &[Form] = &[
     p(&["project", "context", "rm"], "remove-context"),
     p(&["project", "context", "note"], "add-note"),
     p(&["project", "role-agent"], "set-role-agent"),
-    // expert-projects D10: add, edit, rm and copy of a project save over `POST /api/experts/save`.
+    // expert-projects D10: add, edit and rm of a project save over `POST /api/experts/save`.
     // Add, edit and rm also read the agent matrix and the project before they write: the
     // routes the table already has, not rows of their own.
     f(&["expert", "add"], EXPERT_SAVE),
     f(&["expert", "edit"], EXPERT_SAVE),
     f(&["expert", "rm"], EXPERT_SAVE),
-    f(&["expert", "copy"], EXPERT_SAVE),
+    // R10.7: the removed copy command sends nothing.
+    local(&["expert", "copy"]),
     // expert-projects D10: an id of `edit` and `rm` is read from the list of all experts.
     f(&["expert", "edit"], EXPERTS_ALL),
     f(&["expert", "rm"], EXPERTS_ALL),

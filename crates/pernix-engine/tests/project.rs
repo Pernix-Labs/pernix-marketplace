@@ -3429,6 +3429,12 @@ fn one_save_edits_adds_removes_and_switches() {
         reasons(&r),
         [("beta", Some(ExpertReason::ComputerNameMissing))]
     );
+    assert_eq!(
+        r.projects[0].reason.as_ref().map(|x| &*x.text),
+        Some(
+            "repo beta (beta) has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login beta --login <login> --machine <name>"
+        )
+    );
     assert_eq!(stores(&core), before);
 
     // The whole expert goes from every project.

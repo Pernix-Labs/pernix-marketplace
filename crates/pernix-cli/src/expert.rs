@@ -106,7 +106,7 @@ fn flow(
         Expert::Add(w) => add(&d, &scope, &a.project, w, global, out, err),
         Expert::Edit(e) => edit(&d, &scope, e, global, out, err),
         Expert::Rm(r) => rm(&d, &scope, r, global, out, err),
-        Expert::Copy(c) => copy(&d, &key(err)?, c, global, out, err),
+        Expert::Copy(c) => Err(copy_gone(c, err)),
         Expert::Assign(x) => expert_assign::assign(&d, x, global, out, err),
         Expert::Change(x) => expert_assign::change(&d, x, global, out, err),
         Expert::Unassign(x) => expert_assign::unassign(&d, x, global, out, err),
@@ -257,12 +257,18 @@ fn named_with<'a, 'b>(
                         m = x.machine
                     )
                 }
-                None => writeln!(
-                    err,
-                    "{n} lives only on {m}. Ask from that computer, or run: pernix expert copy \"{n}\" --project",
-                    n = x.name,
-                    m = x.machine
-                ),
+                None => {
+                    let form = match x.global {
+                        true => "--global --add-project <project> --git <project>=on",
+                        false => "--add-project <project> --git <project>=on",
+                    };
+                    writeln!(
+                        err,
+                        "{n} lives only on {m}. Ask from that computer, or switch git on for <project> there: pernix expert edit \"{n}\" {form}",
+                        n = x.name,
+                        m = x.machine
+                    )
+                }
             };
             Err(exit::code(ErrorKind::Rule))
         }
@@ -1199,7 +1205,8 @@ fn field_label(key: &str) -> &'static str {
         "instructions" => "Instructions",
         "agent" => "Agent",
         "model" => "Model",
-        _ => "Effort",
+        "effort" => "Effort",
+        other => panic!("draft changed an unknown key: {other}"),
     }
 }
 
@@ -1281,7 +1288,7 @@ const ALL_PATH: &str = "/api/experts/all";
 /// Help of `--add-project`, `--git`, `--rm-project` and `--all-projects`, and of `rm`: the texts
 /// their results print (R2.9, R3.3, R3.6, R3.7, R4.5, R10.7).
 pub(crate) const ADD_PROJECT_HELP: &str = "A project the expert joins (repeatable). The expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>. With --global, projects you did not choose can no longer use this expert.";
-pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
+pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The repo of <project> now names it: <computer>. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
 pub(crate) const REMOVE_PROJECT_HELP: &str = "A project the expert leaves (repeatable). The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
 pub(crate) const REMOVE_HELP: &str = "Remove an expert from the project, or from every project with --all-projects. The expert is removed from <project>. Its saved text stays in the repo and in its git history. A project that is not on this computer keeps its copy.";
 pub(crate) const GLOBAL_HELP: &str = "The expert for all projects on this computer, not the project's. A new one is refused: choose projects with --add-project.";
@@ -2356,80 +2363,18 @@ fn rm(
     post_save(d, &body, &s, global, out, err)
 }
 
-/// `copy <name> [--item <id>]`: the expert for all projects, added to `project` with its
-/// fields (global-experts R5) and git on (R10.9, R3.3). Refused with nothing sent when this reader
-/// can't see its instructions.
-fn copy(
-    d: &Daemon,
-    project: &str,
-    c: &ExpertCopy,
-    global: &Global,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<(), u8> {
-    let v = lookup_value(d, &Scope::Global.query(), err)?;
-    let rows = rows_of(&v, err)?;
-    // R13.4: a global expert's name wins, else its id picks it among the same rows.
-    let by_name = rows.iter().find_map(|r| match r {
-        ExpertLookup::Global(e) if pernix_model::same_name(e.name, &c.name) => Some(e),
-        _ => None,
-    });
-    let found = by_name.or_else(|| {
-        let id = expert_id(&c.name)?;
-        rows.iter().find_map(|r| match r {
-            ExpertLookup::Global(e) if e.id == id => Some(e),
-            _ => None,
-        })
-    });
-    let Some(e) = found else {
-        // The item's record may name it on another computer: say where it lives (R5.6).
-        if let Some(item) = c.item {
-            let v = lookup_value(d, &format!("item={item}"), err)?;
-            let rows = rows_of(&v, err)?;
-            let elsewhere = rows.iter().find_map(|r| match r {
-                ExpertLookup::Elsewhere(x) if pernix_model::same_name(&x.name, &c.name) => Some(x),
-                _ => None,
-            });
-            if let Some(x) = elsewhere {
-                // The rule exit of `ask` for the same state (R4.4), not a usage error.
-                let _ = writeln!(
-                    err,
-                    "{} lives only on {}. Run the copy there.",
-                    x.name, x.machine
-                );
-                return Err(exit::code(ErrorKind::Rule));
-            }
-        }
-        return Err(missing(true, &c.name, err));
-    };
-    if e.instructions_hidden {
-        let _ = writeln!(err, "{FOREMAN_ONLY}");
-        return Err(exit::code(ErrorKind::Rule));
-    }
-    let agent = AgentName::new(e.agent).ok_or_else(|| project::internal(err))?;
-    let role = RoleAgent {
-        agent,
-        model: e.model.and_then(ModelName::new),
-        effort: e.effort,
-    };
-    let body = json!({
-        "kind": "save",
-        "name": e.name,
-        "description": e.description,
-        "instructions": e.instructions.as_deref().unwrap_or_default(),
-        "agent": role,
-        "projects": [{"op": "add", "project": project, "git": true}],
-    });
-    let s = Saving {
-        id: None,
-        new: true,
-        whole: false,
-        global_into: false,
-        unknown: false,
-        by_name: false,
-        unreadable: Vec::new(),
-    };
-    post_save(d, &body, &s, global, out, err)
+/// `copy`, removed (R10.7): any arguments, nothing sent, refused with the way to tick the project.
+fn copy_gone(c: &ExpertCopy, err: &mut dyn Write) -> u8 {
+    let name = c
+        .args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .map_or("<name>", String::as_str);
+    let _ = writeln!(
+        err,
+        "`expert copy` is gone. Tick the project for \"{name}\" instead: in the web app under Settings, Experts, Edit, or with `pernix expert edit \"{name}\" --add-project <project> --git <project>=on`, for a global expert with `--global`. Nothing was changed."
+    );
+    exit::code(ErrorKind::Rule)
 }
 
 /// `--persona` or `--persona-file` text (`-` reads stdin); `None` when neither is given.
@@ -4132,8 +4077,14 @@ mod body_tests {
     fn help_holds_the_texts() {
         let item_use = "When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
         let removed = "The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
-        // R3.3, R3.6 (without its computer sentence) and the second sentence of R2.9.
-        for text in [GIT_ON_NOTE, GIT_OFF_HEAD, GIT_OFF_TAIL, item_use] {
+        // R3.3, R3.6 and the second sentence of R2.9.
+        for text in [
+            GIT_ON_NOTE,
+            GIT_OFF_HEAD,
+            GIT_OFF_NAME,
+            GIT_OFF_TAIL,
+            item_use,
+        ] {
             assert!(GIT_HELP.contains(text), "{text}");
         }
         assert!(REMOVE_PROJECT_HELP.contains(removed));

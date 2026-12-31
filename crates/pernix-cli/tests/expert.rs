@@ -1966,78 +1966,13 @@ fn add_global_is_refused_on_the_cli() {
     assert_eq!(rows.as_array().map(Vec::len), Some(2), "{rows}");
 }
 
-/// `copy` adds the expert for all projects to the project with its fields, and the original stays
-/// (R5.1, R5.4). A worker can't copy: its reader has no instructions, so nothing is sent (D9).
+/// `copy` is removed (R10.7): its old arguments are refused with the way to tick the project,
+/// and nothing is written to a project.
 #[test]
-fn copy_adds_the_expert_to_the_project() {
-    let (d, fakes) = world("expert-copy");
+fn copy_is_removed_and_writes_nothing() {
+    let (d, fakes) = world("expert-copy-gone");
     let fm = foreman_env(&d);
     let env = env_ref(&fm);
-    web_add_global(
-        &d,
-        "g1",
-        "PostgreSQL DBA",
-        "Schema design",
-        "You are a DBA.",
-        &json!({"agent": {"agent": "claude", "model": "sonnet-5.5", "effort": "low"}}),
-    );
-    assert_eq!(
-        expect(
-            &d,
-            &fakes,
-            &env,
-            &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
-            0,
-        ),
-        "project-1: added\nEveryone who can read the repo of project-1 can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\n"
-    );
-    let rows: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["--json", "expert", "list"]),
-        0,
-    ))
-    .expect("json");
-    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
-    assert_eq!(rows[0]["scope"], "project");
-    assert_eq!(rows[0]["description"], "Schema design");
-    assert_eq!(rows[0]["instructions"], "You are a DBA.");
-    assert_eq!(rows[0]["agent"], "claude");
-    assert_eq!(rows[0]["model"], "sonnet-5.5");
-    assert_eq!(rows[0]["effort"], "low");
-    let original: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &["--json", "expert", "show", "PostgreSQL DBA", "--global"],
-        0,
-    ))
-    .expect("json");
-    assert_eq!(original["scope"], "global");
-    assert_eq!(original["description"], "Schema design");
-    let w = worker();
-    let w = env_ref(&w);
-    let err = refused(
-        &d,
-        &fakes,
-        &w,
-        &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
-        10,
-    );
-    assert_eq!(
-        err,
-        "Only the human or the foreman can change experts. Ask the foreman.\n"
-    );
-}
-
-/// `copy` refuses a name the project already has, with the reason, and changes nothing (R5.5).
-#[test]
-fn copy_refused_for_a_taken_name() {
-    let (d, fakes) = world("expert-copy-taken");
-    let fm = foreman_env(&d);
-    let env = env_ref(&fm);
-    add_postgres(&d, &fakes);
     web_add_global(
         &d,
         "g1",
@@ -2046,63 +1981,16 @@ fn copy_refused_for_a_taken_name() {
         "You are a DBA.",
         &json!({}),
     );
-    let err = refused(
+    let text = refused(
         &d,
         &fakes,
         &env,
         &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
         10,
     );
-    let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
-    let want = format!(
-        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
-    );
-    assert!(err.ends_with(&want), "{err}");
-    let rows: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &ex(&["--json", "expert", "list"]),
-        0,
-    ))
-    .expect("json");
-    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
-    assert_eq!(rows[0]["scope"], "project");
-}
-
-/// R13.4 over the daemon: `copy` takes a global expert by its id, with the same result as by name.
-/// An id no global expert has is the unknown-name refusal, with or without `--item`.
-#[test]
-fn copy_takes_an_id_over_the_daemon() {
-    let (d, fakes) = world("expert-copy-id");
-    let fm = foreman_env(&d);
-    let env = env_ref(&fm);
-    web_add_global(
-        &d,
-        "g1",
-        "PostgreSQL DBA",
-        "Schema design",
-        "You are a DBA.",
-        &json!({"agent": {"agent": "claude", "model": "sonnet-5.5", "effort": "low"}}),
-    );
-    let global: Value = serde_json::from_str(&expect(
-        &d,
-        &fakes,
-        &env,
-        &["--json", "expert", "show", "PostgreSQL DBA", "--global"],
-        0,
-    ))
-    .expect("json");
-    let id = global["id"].as_str().expect("id").to_owned();
     assert_eq!(
-        expect(
-            &d,
-            &fakes,
-            &env,
-            &["expert", "copy", &id, "--project", KEY],
-            0
-        ),
-        "project-1: added\nEveryone who can read the repo of project-1 can read this expert. You can turn this off later, but text that was committed can't be fully taken back.\n"
+        text,
+        "`expert copy` is gone. Tick the project for \"PostgreSQL DBA\" instead: in the web app under Settings, Experts, Edit, or with `pernix expert edit \"PostgreSQL DBA\" --add-project <project> --git <project>=on`, for a global expert with `--global`. Nothing was changed.\n"
     );
     let rows: Value = serde_json::from_str(&expect(
         &d,
@@ -2112,57 +2000,13 @@ fn copy_takes_an_id_over_the_daemon() {
         0,
     ))
     .expect("json");
-    assert_eq!(rows.as_array().map(Vec::len), Some(1), "{rows}");
-    assert_eq!(rows[0]["name"], "PostgreSQL DBA");
-    assert_eq!(rows[0]["description"], "Schema design");
-    assert_eq!(rows[0]["instructions"], "You are a DBA.");
-    assert_eq!(rows[0]["agent"], "claude");
-    assert_eq!(rows[0]["model"], "sonnet-5.5");
-    assert_eq!(rows[0]["effort"], "low");
-    // The copy by name is now the taken-name refusal, as it is for a copy by name twice.
-    let taken = refused(
-        &d,
-        &fakes,
-        &env,
-        &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
-        10,
+    assert!(
+        rows.as_array()
+            .expect("rows")
+            .iter()
+            .all(|r| r["scope"] != "project"),
+        "{rows}"
     );
-    let id = id_in_key(&d, &fakes, &env, "PostgreSQL DBA");
-    let want = format!(
-        "Another expert is already named \"PostgreSQL DBA\" in project-1 (id {id}). Nothing was saved.\n"
-    );
-    assert!(taken.ends_with(&want), "{taken}");
-
-    let unknown = "pe_00000000ff";
-    let none = refused(
-        &d,
-        &fakes,
-        &env,
-        &["expert", "copy", unknown, "--project", KEY],
-        2,
-    );
-    assert_eq!(
-        none,
-        format!("No expert named \"{unknown}\" for all projects on this computer.\n")
-    );
-    let item = common::planned_in(
-        &d,
-        &fakes,
-        "spike",
-        "Index plan",
-        "claude",
-        "opus-5.5",
-        "high",
-        KEY,
-    );
-    let with_item = refused(
-        &d,
-        &fakes,
-        &env,
-        &["expert", "copy", unknown, "--project", KEY, "--item", &item],
-        2,
-    );
-    assert_eq!(with_item, none);
 }
 
 /// An item whose record holds one answered chat with "Mongo DBA" for all projects from another
@@ -2282,20 +2126,23 @@ fn show_item_of_an_expert_elsewhere() {
     assert_eq!(shown["machine"], machine.as_str(), "{shown}");
 }
 
-/// `copy --item` of an expert only on another computer gives the rule exit of `ask` (R5.6).
+/// `assign` of an expert only on another computer, without a project, gives the rule exit with
+/// the form that switches git on for a project (R4.4).
 #[test]
-fn copy_of_an_expert_elsewhere_is_a_rule_refusal() {
-    let (d, fakes, item, machine) = elsewhere("expert-copy-elsewhere");
+fn assign_of_an_expert_elsewhere_names_the_edit_form() {
+    let (d, fakes, item, machine) = elsewhere("expert-assign-elsewhere");
     let text = refused(
         &d,
         &fakes,
         &[],
-        &ex(&["expert", "copy", "Mongo DBA", "--item", &item]),
+        &["expert", "assign", "Mongo DBA", "--item", &item],
         10,
     );
     assert_eq!(
         text,
-        format!("Mongo DBA lives only on {machine}. Run the copy there.\n")
+        format!(
+            "Mongo DBA lives only on {machine}. Ask from that computer, or switch git on for <project> there: pernix expert edit \"Mongo DBA\" --global --add-project <project> --git <project>=on\n"
+        )
     );
 }
 
