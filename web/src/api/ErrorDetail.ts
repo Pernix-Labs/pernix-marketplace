@@ -2,6 +2,7 @@
 import type { AuthReason } from "./AuthReason";
 import type { Channel } from "./Channel";
 import type { CmdTag } from "./CmdTag";
+import type { ExpertSaveRefusal } from "./ExpertSaveRefusal";
 import type { RuleError } from "./RuleError";
 import type { StoreErrorView } from "./StoreErrorView";
 import type { VerifyReason } from "./VerifyReason";
@@ -10,4 +11,4 @@ export type ErrorDetail = { "rule": RuleError } | { "store": StoreErrorView } | 
 /**
  * The parser error of a body that failed to deserialize (TextError/IdError).
  */
-reason?: string, } } | { "not-found": { id: string, } } | { "too-large": { limit: number, } } | { "auth": AuthReason } | { "unavailable": { reason: string, } };
+reason?: string, } } | { "not-found": { id: string, } } | { "too-large": { limit: number, } } | { "auth": AuthReason } | { "unavailable": { reason: string, } } | { "expert-save": ExpertSaveRefusal };

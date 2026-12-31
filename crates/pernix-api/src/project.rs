@@ -11,8 +11,8 @@ use bytes::Bytes;
 use pernix_engine::project::ExpertScope;
 use pernix_model::text::parse_project_key;
 use pernix_model::wire::{
-    HISTORY_PAGE, HISTORY_PAGE_MAX, MigrateStatus, ProjectCommand, ProjectMigrateRequest,
-    ProjectQuery,
+    ExpertSave, HISTORY_PAGE, HISTORY_PAGE_MAX, MigrateStatus, ProjectCommand,
+    ProjectMigrateRequest, ProjectQuery,
 };
 use pernix_model::{Action, Actor, ItemId, ProjectEventId};
 
@@ -176,8 +176,41 @@ pub async fn lookup(
     .await
 }
 
+/// `POST /api/experts/save` with `Idempotency-Key`: one save of an expert over its projects
+/// (expert-projects D5). Human or foreman; the answer is `ExpertSaved`, or the refusal of D6.
+pub async fn expert_save(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    Idem(k): Idem,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let save: ExpertSave = parse(body, JSON_MAX)?;
+    let r = with_core(&c.app, move |core, _| {
+        let r = core.expert_save(&save, k, &who.actor)?;
+        Ok(to_json(&r))
+    })
+    .await;
+    // Lines of the save ride the commit debounce, as project writes do.
+    c.app.wake.notify_one();
+    r
+}
+
+/// `GET /api/experts/all`: every expert of this computer with its copies (expert-projects D9).
+/// Instructions only per [`reveal_instructions`].
+pub async fn experts_all(_g: Gate, State(c): State<Conn>, who: Who) -> Result<Response, ApiError> {
+    let reveal = reveal_instructions(&who);
+    with_core(&c.app, move |core, _| {
+        let mut out = Vec::new();
+        core.experts_all(reveal, &mut out);
+        Ok(json(out))
+    })
+    .await
+}
+
 /// `POST /api/experts/commands` with `Idempotency-Key`: add, edit or remove a global expert
-/// (global experts D4). Other kinds are `bad-request`; a non-foreman is refused (experts D7).
+/// (global experts D4). Add works from the web form only, else `no-new-global` (expert-projects
+/// D7). Other kinds are `bad-request`; a non-foreman is refused (experts D7).
 pub async fn expert_commands(
     _g: Gate,
     State(c): State<Conn>,

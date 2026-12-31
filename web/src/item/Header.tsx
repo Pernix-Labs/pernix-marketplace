@@ -208,6 +208,7 @@ export function doingsOf(
   canMove: boolean,
   writable: boolean,
   system: SystemStatus | null,
+  expert?: string,
 ): Main {
   return mainAction(v, {
     canMove,
@@ -217,6 +218,7 @@ export function doingsOf(
       targetsOf(v).some((t) => t.to === "planned" && t.kind === "allowed"),
     held: waitsOnDeps(v) ?? (v.startRequest ? flagReasonText("start-requested") : undefined),
     offline: offReason(v, writable, system),
+    expert,
   });
 }
 
@@ -244,7 +246,12 @@ function Title({ text }: { text: string }) {
           type="button"
           class="px-ihead__cut"
           aria-expanded={whole}
-          onClick={() => getSelection()?.toString() || setWhole(!whole)}
+          onClick={() => {
+            // The click that ends a selection of the title. Text selected elsewhere is no reason to do nothing.
+            const s = getSelection();
+            if (!s?.toString() || !h1.current || !s.containsNode(h1.current, true))
+              setWhole(!whole);
+          }}
         >
           {t}
         </button>
@@ -415,7 +422,7 @@ export function Header({
   };
 
   const size = mobile ? "touch" : "sm";
-  const { main, waiting, menu } = doingsOf(v, canMove, writable, system);
+  const { main, waiting, menu } = doingsOf(v, canMove, writable, system, expert);
   const missing = failedFor(v);
   const human = humanActions(v);
   const hrefOf = (d: Doing): string | undefined => {

@@ -65,4 +65,22 @@ test("expert lines show the name, the reason and the instructions to the human o
   });
   expect(removed).toContain("Removed expert PostgreSQL DBA");
   expect(removed).not.toContain("<details");
+
+  const on = line({
+    id: "pe_e4",
+    kind: "expert-git-on",
+    by: "human",
+    at: 4,
+    expert: expert({ by: "human", reason: undefined }),
+  });
+  expect(on).toContain("Added expert PostgreSQL DBA to git");
+
+  const off = line({
+    id: "pe_e5",
+    kind: "expert-git-off",
+    by: "human",
+    at: 5,
+    expert: expert({ by: "human", reason: undefined }),
+  });
+  expect(off).toContain("Stopped saving expert PostgreSQL DBA in git");
 });

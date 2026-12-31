@@ -1,6 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { event, flag, itemFor, post, SYS_NOW, spec, thread, WAIT_SETS } from "./fake/fixtures";
+import {
+  chats,
+  event,
+  flag,
+  itemFor,
+  post,
+  SYS_NOW,
+  spec,
+  thread,
+  WAIT_SETS,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { choose, more } from "./menu";
 import { expect, test } from "./test";
@@ -278,6 +288,118 @@ for (const [name, place, phone] of [
       await page.keyboard.press("Enter");
       await expect(title).toHaveAttribute("aria-expanded", "false");
       expect((await h1.boundingBox())?.height).toBe(cut);
+    });
+
+    test("Enter opens a cut title while other text is selected, a click after selecting the title does not", async ({
+      fake,
+      page,
+    }) => {
+      if (!phone) await page.setViewportSize({ width: 700, height: 600 });
+      await open(page, fake);
+      fake.setItem({ ...full, title: `${full.title} and ${full.title}` });
+      fake.emit(event(ID));
+      const title = page.locator('.px-item h1[tabindex="-1"]').getByRole("button");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      const select = (l: Locator) =>
+        l.evaluate((el) => {
+          getSelection()?.selectAllChildren(el);
+          return getSelection()?.toString();
+        });
+      expect(await select(line(page, 2))).toBe("Line 2");
+      await title.focus();
+      await page.keyboard.press("Enter");
+      await expect(title).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Space");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      expect(await select(title)).toContain(full.title);
+      // The click that ends a selection by mouse; a real press would clear this one first.
+      await title.dispatchEvent("click");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+    });
+
+    test("the list of waiting things names the expert, as the chip does", async ({
+      fake,
+      page,
+    }) => {
+      const wait = { ...chats.a, item: ID, expertName: "Dana" };
+      fake.setConsults(ID, [wait]);
+      await open(page, fake);
+      const raised = { raisedAt: 1, kind: "waiting-human" } as const;
+      fake.setItem({
+        ...full,
+        flags: [{ ...raised, reason: { "expert-waiting": wait.id } }],
+        waits: [],
+        standing: undefined,
+      } as ItemView);
+      fake.emit(event(ID));
+      await expect(
+        page.getByRole("button", { name: "Reason: Dana waits for your answer." }),
+      ).toBeAttached();
+      await page.getByRole("button", { name: "3 things wait for you" }).click();
+      const list = page.getByRole("dialog", { name: "3 things wait for you" });
+      await expect(list.getByText("Dana waits for your answer")).toBeVisible();
+    });
+
+    test("Shift+Tab to a text taller than the content shows its start, a link in it stays in view", async ({
+      fake,
+      page,
+    }) => {
+      if (!phone) await page.setViewportSize({ width: 700, height: 600 });
+      await open(page, fake);
+      const text = page.locator(".px-dnotes__text");
+      const start = async () => (await y(text)) - (await end(top(page)));
+      const blocks = [
+        '<p><a href="#a">Start link</a></p>',
+        ...Array.from({ length: 60 }, (_, i) => `<p>Line ${i + 1}</p>`),
+        '<p><a href="#b">End link</a></p>',
+        paras(20, "Rest"),
+      ];
+      fake.setItem({ ...long, descriptionHtml: blocks.join("") });
+      // The notes part draws the text anew once the text has the focus.
+      fake.setRendered(ID, "description", {
+        html: blocks.map((b, i) => `<div data-l="${i + 1}-${i + 1}">${b}</div>`).join(""),
+        lines: blocks.length,
+      });
+      fake.emit(event(ID));
+      const link = text.getByRole("link", { name: "End link" });
+      await expect(link).toBeAttached();
+      // Focus that the page sets moves nothing.
+      await scroll(page, 900);
+      await text.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      await expect(text.locator("[data-l]").first()).toBeAttached();
+      expect(await at(page)).toBe(900);
+      // From a link in the text, over the first link, to the text itself.
+      await link.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(text.getByRole("link", { name: "Start link" })).toBeFocused();
+      await scroll(page, 900);
+      await page.keyboard.press("Shift+Tab");
+      await expect(text).toBeFocused();
+      await expect.poll(start).toBe(0);
+      // Forward to a link far down: the link is in view, the text does not jump back to its start.
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(link).toBeFocused();
+      await expect
+        .poll(() =>
+          link.evaluate((el) =>
+            el.contains(
+              document.elementFromPoint(
+                el.getBoundingClientRect().left + 5,
+                el.getBoundingClientRect().top + 5,
+              ),
+            ),
+          ),
+        )
+        .toBe(true);
+      expect(await start()).toBeLessThan(-100);
+      // Forward from the top: the start stays in view.
+      await scroll(page, 5);
+      await page.locator('.px-item h1[tabindex="-1"]').focus();
+      while (!(await text.evaluate((el) => el === document.activeElement)))
+        await page.keyboard.press("Tab");
+      await expect.poll(start).toBeGreaterThanOrEqual(0);
+      expect(await start()).toBeLessThan(100);
     });
 
     test("Page Down scrolls without a click", async ({ fake, page }) => {
@@ -639,7 +761,7 @@ for (const place of ["page", "dialog"] as const)
         fake.setItem(v);
         fake.emit(event(ID));
       };
-      const whole = (page: Page) =>
+      const rowWhole = (page: Page) =>
         page.evaluate(() => {
           const row = document.querySelector(".px-ihead__meta") as HTMLElement;
           const box = row.getBoundingClientRect();
@@ -649,10 +771,12 @@ for (const place of ["page", "dialog"] as const)
           const mid = parts.map((r) => Math.round(r.top + r.height / 2));
           return (
             parts.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5) &&
-            Math.max(...mid) - Math.min(...mid) <= 1 &&
-            document.documentElement.scrollWidth <= innerWidth
+            Math.max(...mid) - Math.min(...mid) <= 1
           );
         });
+      const whole = async (page: Page) =>
+        (await rowWhole(page)) &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const onScreen = (l: Locator) =>
         l.evaluate((el) => {
           const r = el.getBoundingClientRect();
@@ -665,6 +789,63 @@ for (const place of ["page", "dialog"] as const)
           );
         });
       const tip = (page: Page) => page.getByRole("tooltip");
+      /** With the popup open: what stands where, and the room the status needs beside the first chip and "x More". */
+      const split = (page: Page) =>
+        page.evaluate((sel) => {
+          const row = document.querySelector(".px-ihead__meta") as HTMLElement;
+          const list = document.querySelector(".px-chips__list") as HTMLElement;
+          const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
+          const chips = (box: Element) =>
+            [...box.querySelectorAll(sel)].map(
+              (el) => [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent,
+            );
+          const status = document.querySelector(".px-chips .px-status, .px-chips__list .px-status");
+          const more = Math.max(66, width(row.querySelector(".px-chips__more")));
+          return {
+            row: chips(row),
+            rest: chips(list),
+            more: row.querySelector(".px-chips__more")?.textContent,
+            room: row.clientWidth,
+            need:
+              width(status?.closest("[data-chip]")) +
+              width(row.querySelector(".px-flag")?.closest("[data-chip]")) +
+              more +
+              12,
+          };
+        }, CHIPS);
+      /** `order`: the status, then the chips from the most urgent on. Returns whether the status is in the row. */
+      const follows = async (page: Page, order: string[]) => {
+        const { row, rest, more, room, need } = await split(page);
+        const [status = "", ...chips] = order;
+        const lead = row[0] === status;
+        const n = row.length - (lead ? 1 : 0);
+        expect(n).toBeGreaterThan(0);
+        expect(row).toEqual([...(lead ? [status] : []), ...chips.slice(0, n)]);
+        expect(rest).toEqual([...(lead ? [] : [status]), ...chips.slice(n)]);
+        expect(more).toBe(`${rest.length} More`);
+        expect(lead).toBe(need <= room);
+        // Only the row: bothWays can go below the narrowest phone.
+        expect(await rowWhole(page)).toBe(true);
+        return lead;
+      };
+      /** Just wide enough for the status, then just too narrow: both states on every font. */
+      const bothWays = async (page: Page, order: string[]) => {
+        const { room, need } = await split(page);
+        for (const [spare, lead] of [
+          [1, true],
+          [-1, false],
+        ] as const) {
+          await page.setViewportSize({
+            width: width - room + Math.ceil(need) + spare,
+            height: 844,
+          });
+          await expect
+            .poll(async () => [(await split(page)).row[0] === order[0], await rowWhole(page)])
+            .toEqual([lead, true]);
+          expect(await follows(page, order)).toBe(lead);
+        }
+        await page.setViewportSize({ width, height: 844 });
+      };
 
       test("the number in x More is the number of chips in the popup, and no chip is cut", async ({
         fake,
@@ -672,14 +853,11 @@ for (const place of ["page", "dialog"] as const)
       }) => {
         await show(page, fake, most);
         await expect(moreChips(page)).toBeVisible();
-        const row = await names(rowChips(page));
         expect(await whole(page)).toBe(true);
         await moreChips(page).tap();
-        const rest = await names(popChips(page));
-        await expect(moreChips(page)).toHaveText(`${rest.length} More`);
         await expect(moreChips(page)).toHaveAttribute("aria-expanded", "true");
-        expect([...row, ...rest]).toEqual(FULL);
-        expect(row).toEqual(["In Progress", "Run failed"]);
+        await follows(page, FULL);
+        await bothWays(page, FULL);
         expect(await onScreen(popup(page))).toBe(true);
         await moreChips(page).tap();
         await expect(popup(page)).toHaveCount(0);
@@ -707,21 +885,26 @@ for (const place of ["page", "dialog"] as const)
         expect(await whole(page)).toBe(true);
 
         const auth = { ...FAILED, reason: "ci-auth" } as const;
-        push(fake, { ...chipped([auth, PAUSED], "code-review"), type: "spec" });
+        push(fake, { ...chipped([auth, FOREMAN, BLOCKED, PAUSED], "code-review"), type: "spec" });
         await expect(rowChips(page).filter({ hasText: "GitHub sign-in fails" })).toBeVisible();
         expect(await whole(page)).toBe(true);
         await moreChips(page).tap();
-        const lead = width === 390 ? ["Code Review"] : [];
-        expect(await names(rowChips(page))).toEqual([...lead, "GitHub sign-in fails"]);
-        expect(await names(popChips(page))).toEqual(
-          width === 390 ? ["Paused"] : ["Code Review", "Paused"],
-        );
+        const order = [
+          "Code Review",
+          "GitHub sign-in fails",
+          "Waiting on foreman",
+          "Blocked by",
+          "Paused",
+        ];
+        await follows(page, order);
+        const rest = await popChips(page).count();
         await expect(moreChips(page)).toHaveAccessibleName(
-          width === 390 ? "1 More chip" : "2 More chips",
+          rest === 1 ? "1 More chip" : `${rest} More chips`,
         );
         await expect(page.locator(".px-ihead__meta .px-sr-only")).toHaveCount(
           (await icon.count()) ? 0 : 1,
         );
+        await bothWays(page, order);
       });
 
       for (const by of ["tap", "Enter"] as const)

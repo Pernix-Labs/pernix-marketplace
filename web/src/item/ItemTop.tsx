@@ -80,6 +80,44 @@ export function ItemTop({
       document.removeEventListener("click", click);
     };
   }, []);
+  // R4.8: the browser leaves the start of a text taller than the content behind the top. Only by Tab: a focus the page sets moves nothing.
+  useEffect(() => {
+    let byTab = false;
+    const key = (e: KeyboardEvent) => {
+      byTab = e.key === "Tab" && !e.defaultPrevented;
+    };
+    const press = () => {
+      byTab = false;
+    };
+    const focus = (e: FocusEvent) => {
+      const tabbed = byTab;
+      byTab = false;
+      const el = e.target as Element;
+      const top = box.current;
+      if (!tabbed || !top || top.contains(el) || isText(el)) return;
+      const sc = scrollerOf(top);
+      if (scrollerOf(el) !== sc || !sc.contains(el)) return;
+      // A frame later the browser has done its own scroll. The description can be drawn anew meanwhile, with the focus.
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (!at || (at !== el && el.isConnected) || !top.parentElement?.contains(at)) return;
+        const from = top.getBoundingClientRect().bottom;
+        const to =
+          sc === document.documentElement ? innerHeight : sc.getBoundingClientRect().bottom;
+        const r = at.getBoundingClientRect();
+        if (r.height > to - from && (r.top < from || r.top >= to))
+          sc.scrollBy({ top: r.top - from, behavior: "instant" });
+      });
+    };
+    document.addEventListener("keydown", key);
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("focusin", focus);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("focusin", focus);
+    };
+  }, []);
   return (
     <div class="px-item__top" ref={box}>
       {children}

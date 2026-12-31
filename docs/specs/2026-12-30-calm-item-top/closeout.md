@@ -59,7 +59,7 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 - Design C1 names two scrollers, the window and the dialog body. A dialog on a phone has a third one, the body of the sheet.
 - The dialogs that the top opens are children of the item, not of the top. So they lie over the app bar.
 - Each limit and the start request have their own notice, also beside an urgent one.
-- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37286 B (+5051), `src/item/edit.tsx` 49977 B (+5033), entry 60339 B (+129). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry.
+- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37660 B (+5425), `src/item/edit.tsx` 50355 B (+5411), entry 60441 B (+231). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry.
 - Step 2 of TC3 in `test-cases.md` must run on a Task. A Spec with QA skipped hides its test cases.
 
 ## PR body
@@ -103,6 +103,9 @@ Lines of `web/src/item/Header.tsx` on `24e59905b`:
 - On a phone the chips stand in one row. Those that do not fit are behind "x More".
 - The notice under the tabs no longer repeats most chips. It stays where it adds a fact or an action, for example for a tampered item, a gone terminal, a waiting agent, a review, QA or task limit and a pending start request. Each of these limits and the start request have their own notice.
 - The age in most chips of the top has more contrast. In "Waiting on you" it is unchanged.
+- Every tab is at least 44 px wide on touch. The Windows run found "Docs" at 41 px with the narrower font there. The touch areas and the room for "x More" no longer depend on the font.
+- Back returns to the line the reader left, also on a phone when panels above it load late.
+- With Shift+Tab, a text taller than the content shows its start under the tabs.
 - Some button texts lost a capital letter, for example "Review design" and "Open system".
 
 ### Heights
@@ -129,6 +132,7 @@ Each was seen red on the code before its part of the change, by the agent that w
 | `web/e2e/item-top.spec.ts` | The top stays in place while the content scrolls. On a phone, the number in "x More" is the number of chips in the popup, and no chip is cut. |
 | `web/src/item/flag-matrix.test.tsx` | The header has no sentence for any reason or state, and at most one primary button. |
 | `web/src/item/item.test.tsx` | A failed GitHub sign-in alone shows no notice, because its chip says it. A review limit together with a task limit shows two notices. |
+| `web/e2e/nav.spec.ts` | On a phone, Back returns to the same line when "Spec docs", "Attachments" or "Experts" loads late above it. |
 | `web/e2e/assign.spec.ts` | Limits show below a more urgent notice, with a gap. A pending start request has an own notice beside them. |
 
 Two older tests read texts that are gone and were adapted. Each was then shown to fail on a deliberate fault:
@@ -144,20 +148,21 @@ Gzip, in bytes.
 
 | Part | Before | Now | Growth |
 |---|---|---|---|
-| `src/item/ItemPage.tsx` | 32235 | 37286 | +5051 |
-| `src/item/edit.tsx`, includes the item page | 44944 | 49977 | +5033 |
-| Entry | 60210 | 60339 | +129 |
+| `src/item/ItemPage.tsx` | 32235 | 37660 | +5425 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 50355 | +5411 |
+| Entry | 60210 | 60441 | +231 |
 
-`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The limit of the entry stays 60210. Its growth is inside the slack of the size check.
+`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth is inside the slack too.
 
 ### Gates
 
 - Typecheck: exit 0.
 - Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
-- Unit tests: 129 files, 4560 tests passed.
+- Unit tests: 129 files, 4737 tests passed.
 - Build with size check: exit 0.
-- Full Playwright run, desktop and phone: 2138 passed, 269 skipped, 4 failed. The 4 failures were the two adapted tests, each on desktop and phone.
-- After that only `copy.spec.ts`, `needs.spec.ts` and `item.spec.ts` changed. The first two: 50 passed, 4 skipped. `item.spec.ts`: 79 passed, 1 skipped. The full run was not repeated.
+- Full Playwright run after the merge of `main`, desktop and phone: 2183 passed, 278 skipped, 0 failed.
+- `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), on a Mac: all passed. The fonts of the CI runners were not tested there.
+- Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop.
 
 ### Not verified
 

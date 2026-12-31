@@ -90,7 +90,12 @@ export function foremanSteps(v: ItemView, first?: FlagReason): string[] {
   const add = (t: string | undefined) => {
     if (t !== undefined && !out.includes(t)) out.push(t);
   };
-  if (first !== undefined) add(stepOf(first, v));
+  // The daemon flags test cases also while QA is skipped, but then nobody has to approve them.
+  if (
+    first !== undefined &&
+    !(typeof first === "object" && "doc-approval" in first && !docNeeded(first["doc-approval"], v))
+  )
+    add(stepOf(first, v));
   KINDS.forEach((d, i) => {
     if (v.autoApprove.includes(d) && v.docs?.[i]?.gate === "pending-review" && docNeeded(d, v))
       add(stepOf({ "doc-approval": d }, v));
@@ -127,10 +132,10 @@ function waitsOf(f: Flag, v: ItemView, expert = "An expert"): TerminalWait[] {
 }
 
 /** Everything that waits in a terminal: `v.waits`, and a flag that has no entry there. */
-export function terminalWaits(v: ItemView): TerminalWait[] {
+export function terminalWaits(v: ItemView, expert?: string): TerminalWait[] {
   const all = (v.waits ?? []).map((w) => ({ since: w.since, text: waitText(w) }));
   const missing = v.flags
-    .flatMap((f) => waitsOf(f, v))
+    .flatMap((f) => waitsOf(f, v, expert))
     .filter((w) => !all.some((a) => a.text === w.text && a.since === w.since));
   return [...all, ...missing];
 }
@@ -163,7 +168,7 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
   if (typeof r === "object") {
     if ("dependency" in r) return depInfo(r.dependency, v, ctx);
     if ("doc-approval" in r)
-      return f.kind === "waiting-foreman" ? foremanSteps(v, r).join(" ") : undefined;
+      return (f.kind === "waiting-foreman" && foremanSteps(v, r).join(" ")) || undefined;
     if ("thread-turn" in r) return undefined;
     if ("expert-waiting" in r) return waitInfo(f, v, ctx);
     if ("agent-stopped" in r) return stoppedInfo(f, agentOf(v));

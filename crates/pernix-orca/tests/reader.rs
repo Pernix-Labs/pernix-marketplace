@@ -259,6 +259,28 @@ fn one_changed_row_changes_only_its_section() {
         &*before.repos.rows[1].path, "/h/u/b",
         "old snapshot untouched"
     );
+    // A project list cut short is a change with the same rows, and so is the next whole one.
+    let list = |ids: &str, more: &str| {
+        format!(
+            r#"{{"projects":[{{"id":"p1","displayName":"proj-1","sourceRepoIds":[{ids}]}}]{more}}}"#
+        )
+    };
+    let two = r#""r1","r2""#;
+    for (i, (json, cut)) in [
+        (list(r#""r1","r2",null"#, ""), true),
+        (list(two, ""), false),
+        (list(two, r#","truncated":true"#), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        env.set("project.list", &json);
+        let now = (i as u64 + 2) * 5 * S;
+        r.read_now(now);
+        let changed = r.tick(now).changed;
+        let got = (changed, r.snapshot().projects.partial.is_some());
+        assert_eq!(got, (Sections::PROJECTS, cut), "{json}");
+    }
 }
 
 #[test]

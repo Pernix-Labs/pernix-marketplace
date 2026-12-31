@@ -330,6 +330,7 @@ mod tests {
             instructions: "You are a DBA.".into(),
             agent: None,
             reason: None,
+            git: Some(true),
         };
         let pe = core
             .project_command(

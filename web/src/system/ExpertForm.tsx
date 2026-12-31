@@ -21,6 +21,7 @@ import { Textarea } from "../ui/Textarea";
 import { TextField } from "../ui/TextField";
 import {
   apply,
+  changedFields,
   dirty,
   type Fields,
   fresh,
@@ -97,23 +98,25 @@ export function ExpertForm({
   expert: ExpertView | null;
   writable: boolean;
   mobile: boolean;
-  onSaved(summary: string): void;
+  onSaved(result: ProjectWriteResult): void;
   onClose(): void;
 }) {
   const isNew = expert === null;
   const [preset, setPreset] = useState<Partial<Record<Key, string>>>({ agent: "claude" });
-  const base: Fields = fresh(
+  // An edit compares with the values it was opened with, also when the list is read again.
+  const [opened] = useState<Fields | null>(() =>
     expert
-      ? {
+      ? fresh({
           name: expert.name,
           description: expert.description,
           instructions: expert.instructions ?? "",
           agent: expert.agent,
           model: expert.model ?? "",
           effort: expert.effort ?? "",
-        }
-      : preset,
+        })
+      : null,
   );
+  const base: Fields = opened ?? fresh(preset);
   const [f, setF] = useState<Fields>(base);
   // Source of truth for Fill in: its reply reads the fields as they are when it arrives (D8).
   const live = useRef(f);
@@ -224,16 +227,16 @@ export function ExpertForm({
   const close = () => (changed ? setAsking(true) : onClose());
 
   const save = async () => {
+    if (expert && !dirty(f, base)) return onClose();
     setBusy(true);
     setErr(null);
-    const body = payload(f);
     const cmd: ProjectCommand = expert
-      ? { kind: "edit-expert", expert: expert.id, ...body }
-      : { kind: "add-expert", ...body };
+      ? { kind: "edit-expert", expert: expert.id, ...changedFields(f, base) }
+      : { kind: "add-expert", git: true, ...payload(f) };
     const r = await write(cmd, newKey());
-    if (r.ok) return onSaved(r.value.summary);
+    if (r.ok) return onSaved(r.value);
     setBusy(false);
-    setErr(refused(r.fail, body.agent.agent));
+    setErr(refused(r.fail, f.agent.value));
   };
 
   const fieldErr = (k: Key) => (err?.key === k ? err.text : undefined);

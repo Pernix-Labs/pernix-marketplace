@@ -5,7 +5,9 @@ import {
   item,
   NEEDS,
   needsBoard,
+  spec,
   systemHealthy,
+  withEvents,
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
@@ -226,6 +228,97 @@ test("Back and Forward on an item page restore the place the human left (R4.5)",
   await expect(page).toHaveURL(/\/it_00000000f1$/);
   await expect.poll(() => scrollY(page)).toBe(500);
 });
+
+const LATE = {
+  "Spec docs": /\/assets\/stages-[^/]*\.js/,
+  Attachments: /\/assets\/(AttachmentsCard|AssignTab)-[^/]*\.js/,
+  Experts: /\/assets\/(Experts|ExpertChats)-[^/]*\.js/,
+};
+for (const [late, lines, anchoring, reads] of [
+  ["Spec docs", 5, true, false],
+  ["Spec docs", 80, true, false],
+  ["Attachments", 5, true, false],
+  ["Attachments", 80, true, false],
+  ["Experts", 5, true, false],
+  ["Experts", 80, true, false],
+  ["Spec docs", 80, false, false],
+  ["Attachments", 80, true, true],
+  ["Attachments", 80, false, true],
+] as const)
+  test(`Back on a phone: "${late}" that loads late above the reader ${reads ? "does not pull back one who scrolls" : "leaves his line in place"}, ${lines} lines, ${anchoring ? "with" : "without"} scroll anchoring (R4.5)`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "one column only on a phone");
+    if (!anchoring)
+      await page.addInitScript(() =>
+        addEventListener("DOMContentLoaded", () => {
+          const s = new CSSStyleSheet();
+          s.replaceSync("* { overflow-anchor: none !important }");
+          document.adoptedStyleSheets = [s];
+        }),
+      );
+    fake.setItem({
+      ...spec,
+      descriptionHtml: Array.from({ length: lines }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+      history: withEvents(60, spec.id),
+    });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${spec.id}`);
+    const heading = (name: string) =>
+      page.locator(".px-item").getByRole("heading", { name, exact: true });
+    const line = heading("Details");
+    const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const frames = () =>
+      page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+      );
+    for (const name of Object.keys(LATE)) await expect(heading(name)).toBeVisible();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await line.evaluate((el) =>
+      scrollBy({ top: el.getBoundingClientRect().top - 300, behavior: "instant" }),
+    );
+    await frames();
+    const [y, was] = [Number(await scrollY(page)), await top()];
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "History" })
+      .click();
+    await expect(page).toHaveURL(/\/history$/);
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route(LATE[late], async (r) => {
+      await held;
+      await r.continue();
+    });
+    // After a reload the parts of the page load again.
+    await page.reload();
+    await expect(h1(page)).toBeVisible();
+    await page.goBack();
+    await expect(line).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(y);
+    await expect(heading(late)).toHaveCount(0);
+    await frames();
+    if (reads) {
+      await page.mouse.move(200, 500);
+      await page.mouse.wheel(0, -120);
+      await expect.poll(() => scrollY(page)).toBe(y - 120);
+      await frames();
+    }
+    const read = await top();
+    release();
+    await expect(heading(late)).toBeVisible();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await frames();
+    if (!reads) {
+      await expect.poll(top).toBe(was);
+      expect(await scrollY(page)).toBe(y);
+    } else if (anchoring) expect(await top()).toBe(read);
+    else expect(await scrollY(page)).toBe(y - 120);
+  });
 
 test("F2: reload on an item, then Back restores the board's window scroll once it has loaded (R4.2)", async ({
   fake,

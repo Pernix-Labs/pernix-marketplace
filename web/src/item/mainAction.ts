@@ -44,6 +44,8 @@ export type MainOpts = {
   planned: boolean;
   held: string | undefined;
   offline: string | undefined;
+  /** Name of the expert that waits, once loaded. */
+  expert?: string;
 };
 
 export type Main = {
@@ -54,7 +56,7 @@ export type Main = {
 
 const DROP_HELP = "To start again from Planned. The branch and any open pull request stay.";
 
-function waitingOf(v: ItemView, merge: boolean): Waiting[] {
+function waitingOf(v: ItemView, merge: boolean, expert?: string): Waiting[] {
   // An item can be abandoned with open threads and docs: nothing waits on it any more.
   if (terminal(v)) return [];
   const out: Waiting[] = [];
@@ -85,7 +87,7 @@ function waitingOf(v: ItemView, merge: boolean): Waiting[] {
       text: "The pull request",
       action: { id: "merge", label: "Approve merge" },
     });
-  for (const w of terminalWaits(v)) out.push({ what: "terminal", ...w });
+  for (const w of terminalWaits(v, expert)) out.push({ what: "terminal", ...w });
   return out;
 }
 
@@ -93,7 +95,7 @@ export function mainAction(v: ItemView, o: MainOpts): Main {
   const start = startAction(v);
   const has = actionsFor(v, o.canMove, o.planned, failedFor(v));
   const h = humanActions(v);
-  const waiting = waitingOf(v, h.merge).sort((a, b) => a.since - b.since);
+  const waiting = waitingOf(v, h.merge, o.expert).sort((a, b) => a.since - b.since);
   const ciAuth = v.flags.some((f) => f.reason === "ci-auth");
 
   const restartDo: Doing | null =

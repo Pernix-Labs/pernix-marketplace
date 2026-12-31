@@ -45,18 +45,20 @@ function sync(): void {
 }
 
 const views = new Map<string, () => unknown>();
-type Saved = { scroll?: [number, number]; view?: Record<string, unknown> };
+/** `scroll`: x, y and the height of the page, which says when all that stood above y is there again. */
+type Scroll = [number, number, number?];
+type Saved = { scroll?: Scroll; view?: Record<string, unknown> };
 // Entries left by popstate can no longer be written, so their state lives here, by entry key (R4.1).
 const saved = new Map<string, Saved>();
 const newKey = () => Math.random().toString(36).slice(2);
 // By popstate the browser has already moved the window, so popstate saves the last scroll seen.
 let seen: [number, number] = [0, 0];
-const snapshot = (scroll: [number, number] = [scrollX, scrollY]): Saved => ({
-  scroll,
+const snapshot = ([x, y]: [number, number] = [scrollX, scrollY]): Saved => ({
+  scroll: [x, y, document.documentElement.scrollHeight],
   view: Object.fromEntries([...views].map(([k, get]) => [k, get()])),
 });
 let back: Saved | null = null;
-let restore: [number, number] | null = null;
+let restore: Scroll | null = null;
 let seq = 0;
 
 export type NavOpts = { replace?: boolean; inPlace?: boolean };
@@ -207,19 +209,34 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     const was = last;
     last = p;
     if (restore) {
-      const [x, y] = restore;
+      const [x, y, height = 0] = restore;
       restore = null;
       const gen = seq;
-      const end = Date.now() + 5000;
-      // After the page's effects (R4.2); late data can still grow the page, so retry the saved
-      // target until reached, user input or 5 s. Clamped each frame, so a shorter page does not jump.
-      const go = () => {
-        if (gen !== seq) return;
-        scrollTo(x, Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)));
-        if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
-          requestAnimationFrame(go);
+      // After the page's effects (R4.2); late data can still grow the page, also above the target,
+      // so hold it until the page is as high as it was or user input. Clamped, so a shorter page does not jump.
+      let [was, at] = [0, 0];
+      const stop = () => {
+        size.disconnect();
+        removeEventListener("scroll", go);
       };
-      requestAnimationFrame(go);
+      const go = () => {
+        if (gen !== seq) return stop();
+        const h = document.documentElement.scrollHeight;
+        const [by, grown] = [scrollY - at, h - was];
+        // Scroll anchoring moves the page with its height and never further; any other scroll is the reader's.
+        if (was && Math.abs(by) > 1 && (by * grown <= 0 || Math.abs(by) > Math.abs(grown) + 1))
+          return stop();
+        was = h;
+        at = Math.max(0, Math.min(y, h - innerHeight));
+        scrollTo(x, at);
+        if (h >= height && at === y) stop();
+      };
+      const size = new ResizeObserver(go);
+      requestAnimationFrame(() => {
+        addEventListener("scroll", go);
+        size.observe(document.body);
+        go();
+      });
     }
     if (!focusNext) return;
     focusNext = false;
