@@ -17,7 +17,7 @@ Spec: [2026-12-29-quiet-items](../specs/2026-12-29-quiet-items/requirements.md),
 | History | `crates/pernix-model/src/history.rs` | Ops `nudge`, `waits`, `wait-ended`, `doc-outdated`, `doc-decided`. `Item::newest` picks by event time, then position: a merge appends the other computer's lines. |
 | Wire | `crates/pernix-model/src/wire.rs` | `standing` on `BoardEntry` and `ItemView`: `quietSince`, `wait`, `foremanLate`, `red`, `decisions`. Absent when nothing to show. |
 | CLI | `crates/pernix-cli/src/out.rs`, `line.rs` | `pernix item wait`, `pernix doc decide`. `item show` and `item list` print the states in the board's words. Watch lines carry their command after ` \| `. |
-| Web | `web/src/board/Card.tsx`, `web/src/item/Header.tsx` | Chips and "i" tooltip, see [assignee UI](assignee-ui.md#components). |
+| Web | `web/src/board/Card.tsx`, `web/src/item/Header.tsx`, `web/src/item/chips.ts` | Chips and "i" tooltip, see [assignee UI](assignee-ui.md#components). |
 
 ## Flow
 
