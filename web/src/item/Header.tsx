@@ -652,7 +652,7 @@ export function Header({
               ) : (
                 <div key={term?.terminal ?? i} class="px-ihead__wait">
                   <strong>{w.text}</strong>
-                  {term && <TermLink handle={term.terminal} />}
+                  {term && <TermLink handle={term.terminal} area />}
                 </div>
               );
             })}

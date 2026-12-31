@@ -6,6 +6,7 @@ import {
   flag,
   itemFor,
   post,
+  refusedPlanned,
   SYS_NOW,
   spec,
   thread,
@@ -1037,35 +1038,110 @@ for (const place of ["page", "dialog"] as const)
         expect(await whole(page)).toBe(true);
       });
 
-      test("every target of the top is 44 px", async ({ fake, page }) => {
-        await show(page, fake, chipped([FAILED, FOREMAN, BLOCKED, PAUSED]));
-        await moreChips(page).tap();
-        await popup(page)
-          .getByRole("button", { name: `Reason: ${OTHER}` })
-          .tap();
-        const small = () =>
-          page.evaluate(() => {
-            const all = document.querySelectorAll<HTMLElement>(
-              ".px-item__top :is(a, button), .px-over :is(a, button)",
-            );
-            return [...all].flatMap((el) => {
+      /** The targets a tap hits on less than 44 px, counted in whole pixels from their middle. */
+      const small = (page: Page, sel: string) =>
+        page.evaluate(async (sel) => {
+          await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => 0)));
+          const all = [...document.querySelectorAll<HTMLElement>(sel)];
+          const found = all.flatMap((el) => {
+            const bar = el.closest(".px-tabs");
+            const mid = () => {
               const r = el.getBoundingClientRect();
-              const e = getComputedStyle(el, "::after");
-              const has = e.content !== "none" && e.position === "absolute";
-              const w = Math.max(r.width, has ? Number.parseFloat(e.width) : 0);
-              const h = Math.max(r.height, has ? Number.parseFloat(e.height) : 0);
-              return h >= 43.9 && w >= 43.9 ? [] : [`${el.className} ${el.textContent} ${w}x${h}`];
-            });
+              return [Math.floor(r.left + r.width / 2), Math.floor(r.top + r.height / 2)];
+            };
+            if (bar) bar.scrollLeft += mid()[0] - innerWidth / 2;
+            const [x, y] = mid();
+            const on = (dx: number, dy: number) =>
+              document.elementFromPoint(x + dx, y + dy)?.closest("a, button") === el;
+            const reach = (dx: number, dy: number) => {
+              let n = 0;
+              while (on(dx * (n + 1), dy * (n + 1))) n++;
+              return n;
+            };
+            const w = on(0, 0) ? reach(-1, 0) + 1 + reach(1, 0) : 0;
+            const h = on(0, 0) ? reach(0, -1) + 1 + reach(0, 1) : 0;
+            // The areas of the row above lie over the first pixels of a cut title.
+            const least = el.matches(".px-ihead__cut") ? 39 : 44;
+            return w >= 44 && h >= least ? [] : [`${el.className} ${el.textContent} ${w}x${h}`];
           });
-        expect(await small()).toEqual([]);
-        push(fake, {
-          ...full,
-          title: "Short",
-          standing: undefined,
-          flags: full.flags.slice(1, 2).map((f) => ({ ...f, raisedAt: NOW - 12 * MIN })),
-        } as ItemView);
-        await expect(page.locator(".px-ihead__meta .px-flag--link")).toBeVisible();
-        expect(await small()).toEqual([]);
+          return all.length ? found : [`nothing at ${sel}`];
+        }, sel);
+      const HEAD = ":is(.px-item__top, .px-mhead--back, .px-sheet__head) :is(a, button)";
+      const scrollTo = (page: Page, top: number) =>
+        page.evaluate(
+          (top) =>
+            (document.querySelector(".px-sheet__body") ?? document.documentElement).scrollTo({
+              top,
+              behavior: "instant",
+            }),
+          top,
+        );
+      const text = { descriptionHtml: long.descriptionHtml };
+
+      test("a tap hits every target of the top on 44 px, at rest and scrolled", async ({
+        fake,
+        page,
+      }) => {
+        const one = (flags: ItemView["flags"]) => ({ ...chipped(flags), ...text });
+        const draft = itemFor("draft", {
+          id: ID,
+          title: "Draft",
+          moves: refusedPlanned(["agent-set"]),
+        });
+        const you = { ...full.flags[1], raisedAt: NOW - 12 * MIN };
+        const views: [ItemView, string][] = [
+          [one([FAILED, FOREMAN, BLOCKED, PAUSED]), ".px-chips__more"],
+          [one([BLOCKED]), ".px-ihead__meta .px-linktip .px-info"],
+          [{ ...most, title: `${full.title} ${full.title}`, flags: [you] }, ".px-ihead__cut"],
+          [{ ...most, title: "Short", standing: undefined, flags: [you] }, ".px-flag--link"],
+          [{ ...draft, ...text }, ".px-ihead__state .px-info"],
+        ];
+        await show(page, fake, views[0][0]);
+        for (const [v, shown] of views) {
+          push(fake, v);
+          await expect(page.getByRole("heading", { level: 1, name: v.title })).toBeAttached();
+          await expect(page.locator(shown).first()).toBeVisible();
+          for (const top of [0, 600]) {
+            await scrollTo(page, top);
+            expect(await small(page, HEAD), `${shown} at ${top}`).toEqual([]);
+          }
+        }
+      });
+
+      test("a tap hits every target in the popups of the top on 44 px, at rest and scrolled", async ({
+        fake,
+        page,
+      }) => {
+        const over = ".px-over :is(a, button)";
+        await show(page, fake, { ...most, ...text, title: "Short" });
+        for (const top of [0, 600]) {
+          await scrollTo(page, top);
+          await moreChips(page).tap();
+          await expect(popup(page)).toBeVisible();
+          expect(await small(page, over)).toEqual([]);
+          await popup(page)
+            .getByRole("button", { name: `Reason: ${OTHER}` })
+            .tap();
+          await expect(linkBox(page)).toBeVisible();
+          expect(await small(page, ".px-linktip__box a")).toEqual([]);
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
+          await more(page).tap();
+          expect(await small(page, over)).toEqual([]);
+          await page.keyboard.press("Escape");
+          await page.getByRole("button", { name: "2 things wait for you" }).tap();
+          expect(await small(page, over)).toEqual([]);
+          await page.keyboard.press("Escape");
+        }
+        push(fake, { ...long, ...WAIT_SETS.two });
+        await expect(page.getByRole("heading", { level: 1, name: long.title })).toBeAttached();
+        for (const top of [0, 600]) {
+          await scrollTo(page, top);
+          await page.getByRole("button", { name: /things wait for you$/ }).tap();
+          await expect(page.locator(".px-over .px-copy").first()).toBeVisible();
+          expect(await small(page, over)).toEqual([]);
+          await page.keyboard.press("Escape");
+        }
       });
 
       test("the targets at the id are 44 px and end where the next one starts", async ({

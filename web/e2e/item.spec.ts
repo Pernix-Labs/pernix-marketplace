@@ -12,6 +12,7 @@ import {
   movesFor,
   PR_URL,
   RUN_URL,
+  refusedPlanned,
   renderPayload,
   restoreRefusal,
   TAMPERED,
@@ -91,32 +92,6 @@ const pr = (p: Partial<NonNullable<ItemView["pr"]>> = {}): ItemView["pr"] => ({
   cleanupDone: false,
   ...p,
 });
-
-const refusedPlanned = (failed: string[]) =>
-  movesFor("draft", "preconditions").map((m) =>
-    m.to === "planned" && typeof m.verdict === "object" && "rejected" in m.verdict
-      ? {
-          ...m,
-          verdict: {
-            rejected: {
-              error: {
-                preconditions: {
-                  row: "T3",
-                  checked: ["title-valid", "description-set", "agent-set", "model-set"],
-                  failed,
-                  primary: {
-                    "description-set": "description-missing",
-                    "agent-set": "agent-missing",
-                    "model-set": "model-missing",
-                  }[failed[0]],
-                },
-              },
-              needs: m.verdict.rejected.needs,
-            },
-          },
-        }
-      : m,
-  ) as unknown as ItemView["moves"];
 
 const STATES: { name: string; v: ItemView; check(page: Page): Promise<void> }[] = [
   {

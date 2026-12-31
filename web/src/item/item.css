@@ -43,7 +43,31 @@ html:has(.px-item__top) {
 .px-sheet__body .px-item__top {
   --top-bg: var(--surface);
   --top-pad: var(--space-1);
-  top: calc(-1 * var(--space-1));
+  top: calc(-1 * var(--top-pad));
+}
+@media (pointer: coarse) {
+  /* Reaches over the empty end of the sheet's head: the box cuts the touch areas of the chips. 9 px, as the row is only 18 px high without the status. */
+  .px-sheet__body:has(.px-item__top) {
+    margin-top: -9px;
+    padding-top: calc(var(--space-1) + 9px);
+  }
+  .px-sheet__body .px-item__top {
+    --top-pad: calc(var(--space-1) + 9px);
+  }
+  /* That takes the last pixel of Close, so its area starts higher. */
+  .px-sheet__head:has(+ .px-sheet__body .px-item__top) .px-iconbtn {
+    position: relative;
+  }
+  .px-sheet__head:has(+ .px-sheet__body .px-item__top) .px-iconbtn::before {
+    content: "";
+    position: absolute;
+    inset: -2px 0 0;
+  }
+  /* The focus ring in the head lies over the top. */
+  .px-sheet__head:has(+ .px-sheet__body .px-item__top):has(:focus-visible) {
+    position: relative;
+    z-index: 11;
+  }
 }
 @media (pointer: coarse) {
   .px-item[data-typing] .px-item__top {
@@ -108,6 +132,10 @@ html:has(.px-item__top) {
     right: auto;
     left: calc(-1 * var(--space-1));
     width: 44px;
+  }
+  .px-sheet__head a.px-ihead__id::after,
+  .px-sheet__head .px-copy__area {
+    top: calc(50% - 1px);
   }
 }
 .px-ihead__h1 {
@@ -315,6 +343,26 @@ html:has(.px-item__top) {
 .px-ihead__wait strong {
   color: var(--ink);
   font: var(--type-label-13-strong);
+}
+@media (pointer: coarse) {
+  .px-ihead__wait .px-link {
+    position: relative;
+  }
+  /* Up over the text of the entry, down to its end: the next entry keeps its own area. */
+  .px-ihead__wait .px-link::after,
+  .px-ihead__wait .px-copy__area {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: calc(-1 * var(--space-2));
+    left: 0;
+    height: 44px;
+  }
+  .px-ihead__wait .px-copy__area {
+    right: auto;
+    left: calc(-1 * var(--space-1));
+    width: 44px;
+  }
 }
 button.px-ihead__wait:hover,
 button.px-ihead__wait:focus-visible {
