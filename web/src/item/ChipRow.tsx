@@ -55,13 +55,13 @@ export function Over({
 }
 
 /** What stands in the row: `lead` 2 is type icon and status, 1 the status, 0 none of them; `n` is the number of chips. */
-function split(room: number, status: number, chips: readonly number[]) {
+function split(room: number, more: number, status: number, chips: readonly number[]) {
   const fits = (lead: number, n: number) => {
     const parts = [
       ...(lead === 2 ? [ICON] : []),
       ...(lead ? [status] : []),
       ...chips.slice(0, n),
-      ...(n < chips.length || !lead ? [MORE] : []),
+      ...(n < chips.length || !lead ? [more] : []),
     ];
     return parts.reduce((a, b) => a + b, GAP * (parts.length - 1)) <= room;
   };
@@ -87,6 +87,7 @@ export function ChipRow({
   const list = useRef<HTMLDivElement>(null);
   const widths = useRef(new Map<string, number>());
   const last = useRef({ lead: 2, n: 0 });
+  const reserve = useRef(MORE);
   const focused = useRef<Element | null>(null);
   const [room, setRoom] = useState(0);
   const [open, setOpen] = useState(false);
@@ -95,7 +96,7 @@ export function ChipRow({
   const sizes = chips.map((c) => widths.current.get(c.text));
   const first = widths.current.get(status.text);
   const known = room > 0 && first !== undefined && sizes.every((w) => w !== undefined);
-  if (known) last.current = split(room, first, sizes as number[]);
+  if (known) last.current = split(room, reserve.current, first, sizes as number[]);
   // An unknown width while the popup is open: all stay where they are and are read there.
   const { lead, n } = known || open ? last.current : { lead: 2, n: chips.length };
   const rest = [...(lead ? [] : [status]), ...chips.slice(n)];
@@ -112,6 +113,12 @@ export function ChipRow({
         for (const el of box?.querySelectorAll<HTMLElement>("[data-chip]") ?? [])
           widths.current.set(el.dataset.chip ?? "", el.getBoundingClientRect().width);
       setRoom(width);
+      again({});
+    }
+    // A wide font needs more than the usual room for "x More".
+    const wide = Math.ceil(more.current?.getBoundingClientRect().width ?? 0);
+    if (wide > reserve.current) {
+      reserve.current = wide;
       again({});
     }
     if (open && !button) setOpen(false);

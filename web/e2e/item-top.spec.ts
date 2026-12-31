@@ -639,7 +639,7 @@ for (const place of ["page", "dialog"] as const)
         fake.setItem(v);
         fake.emit(event(ID));
       };
-      const whole = (page: Page) =>
+      const rowWhole = (page: Page) =>
         page.evaluate(() => {
           const row = document.querySelector(".px-ihead__meta") as HTMLElement;
           const box = row.getBoundingClientRect();
@@ -649,10 +649,12 @@ for (const place of ["page", "dialog"] as const)
           const mid = parts.map((r) => Math.round(r.top + r.height / 2));
           return (
             parts.every((r) => r.left >= box.left - 0.5 && r.right <= box.right + 0.5) &&
-            Math.max(...mid) - Math.min(...mid) <= 1 &&
-            document.documentElement.scrollWidth <= innerWidth
+            Math.max(...mid) - Math.min(...mid) <= 1
           );
         });
+      const whole = async (page: Page) =>
+        (await rowWhole(page)) &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const onScreen = (l: Locator) =>
         l.evaluate((el) => {
           const r = el.getBoundingClientRect();
@@ -665,6 +667,63 @@ for (const place of ["page", "dialog"] as const)
           );
         });
       const tip = (page: Page) => page.getByRole("tooltip");
+      /** With the popup open: what stands where, and the room the status needs beside the first chip and "x More". */
+      const split = (page: Page) =>
+        page.evaluate((sel) => {
+          const row = document.querySelector(".px-ihead__meta") as HTMLElement;
+          const list = document.querySelector(".px-chips__list") as HTMLElement;
+          const width = (el: Element | null | undefined) => el?.getBoundingClientRect().width ?? 0;
+          const chips = (box: Element) =>
+            [...box.querySelectorAll(sel)].map(
+              (el) => [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent,
+            );
+          const status = document.querySelector(".px-chips .px-status, .px-chips__list .px-status");
+          const more = Math.max(66, width(row.querySelector(".px-chips__more")));
+          return {
+            row: chips(row),
+            rest: chips(list),
+            more: row.querySelector(".px-chips__more")?.textContent,
+            room: row.clientWidth,
+            need:
+              width(status?.closest("[data-chip]")) +
+              width(row.querySelector(".px-flag")?.closest("[data-chip]")) +
+              more +
+              12,
+          };
+        }, CHIPS);
+      /** `order`: the status, then the chips from the most urgent on. Returns whether the status is in the row. */
+      const follows = async (page: Page, order: string[]) => {
+        const { row, rest, more, room, need } = await split(page);
+        const [status = "", ...chips] = order;
+        const lead = row[0] === status;
+        const n = row.length - (lead ? 1 : 0);
+        expect(n).toBeGreaterThan(0);
+        expect(row).toEqual([...(lead ? [status] : []), ...chips.slice(0, n)]);
+        expect(rest).toEqual([...(lead ? [] : [status]), ...chips.slice(n)]);
+        expect(more).toBe(`${rest.length} More`);
+        expect(lead).toBe(need <= room);
+        // Only the row: bothWays can go below the narrowest phone.
+        expect(await rowWhole(page)).toBe(true);
+        return lead;
+      };
+      /** Just wide enough for the status, then just too narrow: both states on every font. */
+      const bothWays = async (page: Page, order: string[]) => {
+        const { room, need } = await split(page);
+        for (const [spare, lead] of [
+          [1, true],
+          [-1, false],
+        ] as const) {
+          await page.setViewportSize({
+            width: width - room + Math.ceil(need) + spare,
+            height: 844,
+          });
+          await expect
+            .poll(async () => [(await split(page)).row[0] === order[0], await rowWhole(page)])
+            .toEqual([lead, true]);
+          expect(await follows(page, order)).toBe(lead);
+        }
+        await page.setViewportSize({ width, height: 844 });
+      };
 
       test("the number in x More is the number of chips in the popup, and no chip is cut", async ({
         fake,
@@ -672,14 +731,11 @@ for (const place of ["page", "dialog"] as const)
       }) => {
         await show(page, fake, most);
         await expect(moreChips(page)).toBeVisible();
-        const row = await names(rowChips(page));
         expect(await whole(page)).toBe(true);
         await moreChips(page).tap();
-        const rest = await names(popChips(page));
-        await expect(moreChips(page)).toHaveText(`${rest.length} More`);
         await expect(moreChips(page)).toHaveAttribute("aria-expanded", "true");
-        expect([...row, ...rest]).toEqual(FULL);
-        expect(row).toEqual(["In Progress", "Run failed"]);
+        await follows(page, FULL);
+        await bothWays(page, FULL);
         expect(await onScreen(popup(page))).toBe(true);
         await moreChips(page).tap();
         await expect(popup(page)).toHaveCount(0);
@@ -707,21 +763,26 @@ for (const place of ["page", "dialog"] as const)
         expect(await whole(page)).toBe(true);
 
         const auth = { ...FAILED, reason: "ci-auth" } as const;
-        push(fake, { ...chipped([auth, PAUSED], "code-review"), type: "spec" });
+        push(fake, { ...chipped([auth, FOREMAN, BLOCKED, PAUSED], "code-review"), type: "spec" });
         await expect(rowChips(page).filter({ hasText: "GitHub sign-in fails" })).toBeVisible();
         expect(await whole(page)).toBe(true);
         await moreChips(page).tap();
-        const lead = width === 390 ? ["Code Review"] : [];
-        expect(await names(rowChips(page))).toEqual([...lead, "GitHub sign-in fails"]);
-        expect(await names(popChips(page))).toEqual(
-          width === 390 ? ["Paused"] : ["Code Review", "Paused"],
-        );
+        const order = [
+          "Code Review",
+          "GitHub sign-in fails",
+          "Waiting on foreman",
+          "Blocked by",
+          "Paused",
+        ];
+        await follows(page, order);
+        const rest = await popChips(page).count();
         await expect(moreChips(page)).toHaveAccessibleName(
-          width === 390 ? "1 More chip" : "2 More chips",
+          rest === 1 ? "1 More chip" : `${rest} More chips`,
         );
         await expect(page.locator(".px-ihead__meta .px-sr-only")).toHaveCount(
           (await icon.count()) ? 0 : 1,
         );
+        await bothWays(page, order);
       });
 
       for (const by of ["tap", "Enter"] as const)
