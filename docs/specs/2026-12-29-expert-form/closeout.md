@@ -2,7 +2,7 @@
 
 ## Build and size lines
 
-Build on the branch before the merge of main with #313. #313 is open (head `4ca4d52d5`), not in main. The foreman approved both numbers (msg_e28ff56ff2a7).
+Build on the branch before the merge of main with #313. #313 is open (head `452902cf9`), not in main. The foreman's word on both numbers (msg_e28ff56ff2a7) came before commit `ab8fab0e4`, which recorded them.
 
 | Part | Line on main (B gzip) | Recorded line here (B gzip) | Built at `1c30e3fe1` (B gzip) | Built minus recorded |
 | --- | --- | --- | --- | --- |
@@ -76,7 +76,6 @@ Not solved here, see the closeout of it_4d170cf0e7: L3, L15, P2.
 
 | Difference | Approved by |
 | --- | --- |
-| Partial and refused save results are a line in the open form. Complete and `later`-only results are a toast after the form closes (`Experts.tsx:361`). | Foreman msg_ace39c54c2a2; coordinator msg_59d3a39646d7; verifiers of tasks 5 and 6 |
 | The list is sorted by name, ignoring case, in the page. The API sorts by the time an expert was added (`crates/pernix-engine/src/expert_all.rs`, `experts_all`) | Foreman msg_ace39c54c2a2; coordinator msg_59d3a39646d7; verifiers of tasks 5 and 6 |
 | Removal done with a reason: "Removed from <project> on this computer. <Reason>. If the expert is in git there, it comes back." | Foreman msg_2a3c78abb625 (task 5) |
 | Removal not complete: "Removed only in part. Try again." | Task 5 verifier (ctx_405c30209f36); coordinator; foreman msg_ace39c54c2a2, msg_1c856b51b361 (pictures) |
@@ -86,7 +85,7 @@ Not solved here, see the closeout of it_4d170cf0e7: L3, L15, P2.
 | `Checkbox.tsx` label type and `TextField.tsx` `key=box` changed outside the Files lines | Coordinator |
 | `expert copy` form row kept as `local()` for clap parity (`crates/pernix-cli/tests/parity.rs:262`) | Coordinator |
 | "Too long for Claude (over 100 KiB). Edit by hand." text (task 1) | Foreman |
-| `--ai-blue` and `--ai-pink` are not in `design/build/core.py` (D26 names them). The drift test passes and the `--agent-*` colours stand in `:root` the same way | Task 7 verifier (ctx_f75fbdb4550a, msg_09d2820b9b38): no finding; coordinator |
+| `--ai-blue` and `--ai-pink` stay only in `web/src/ui/tokens.css`, not in `design/build/core.py` (D26 names them) | Foreman msg_3a00705fba41: approved, the values are those of the approved pictures and the drift test passes. Earlier: task 7 verifier (ctx_f75fbdb4550a, msg_09d2820b9b38), coordinator |
 
 ## Red results of the new tests (foreman H1, H2)
 
@@ -119,6 +118,6 @@ Checked in the merged CLI source (`crates/pernix-cli/src/cli.rs`, enum `Expert`)
 - List: chips, Edit, Remove, New expert (`list`, `edit`, `rm`, `add`).
 - Form: Save and Create expert (`add`, `edit`), Fill in and Change with AI (`draft`), Remove (`rm`).
 
-Page actions with no command: Retry of the list (`web/src/system/Experts.tsx`), Stop and Undo of the AI bar (`web/src/system/ExpertForm.tsx`). They act on the page and store nothing. Coordinator answer.
+Page actions with no command, under R10.1 and R10.2: Retry of the list (`web/src/system/Experts.tsx`), Stop and Undo of the AI bar (`web/src/system/ExpertForm.tsx`). R10.2 names Undo a screen matter, and R10.1 covers only projects and git choices. They act on the page and store nothing. Coordinator answer.
 
 `copy` is hidden (`cli.rs:295`). Nothing is missing.
