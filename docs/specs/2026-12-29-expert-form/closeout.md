@@ -59,7 +59,7 @@ Not in the design "Texts". Source: `removedText` in `web/src/system/Place.tsx`.
 - FR2: the web app has no "Copy to project" anymore. `pernix expert copy` is hidden. It takes any arguments, sends nothing, prints the message to stderr and exits with the refusal code. Built in tasks 3 and 5 (`crates/pernix-cli/src/cli.rs:295`, `crates/pernix-cli/src/expert.rs:2378`). This closes point 2 of the closeout of it_4d170cf0e7: an old text can no longer go into the repo of the target project through a copy.
 - FR3: a field put back by the person or by Undo after a lost answer is sent with the repeat (task 6, step 5). Covered by the row "no answer, field and tick put back, list shows the stored try: both are still sent" of the "Save again" table test (`web/e2e/experts.spec.ts`).
 - FR4: the text of `GIT_OFF_NAME` is part of `GIT_HELP` for `--git` in `expert add` and `expert edit`. It names the computer of a repo that is off: "The repo of <project> now names it: <computer>." Built in task 3 (`crates/pernix-cli/src/expert.rs:1279`). This closes the waiver of TC1 of it_4d170cf0e7.
-- FR5: done in one place only, `no_machine` in `crates/pernix-engine/src/expert_save.rs:1112`. The text names the repo by its label and its id: "repo <label> (<id>) has no valid name for this computer". The id is the one `pernix repo login` takes. Left as they are, on the foreman's word (one place): the other repo-id texts in `crates/pernix-engine/src/core.rs:328`, `crates/pernix-cli/src/run.rs:750` and `crates/pernix-cli/src/out.rs:632`. When the repo has no name, the label reads as the id.
+- FR5: done in one place only, `no_machine` in `crates/pernix-engine/src/expert_save.rs:1112`. The whole text: "repo <label> (<id>) has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login <id> --login <login> --machine <name>". The repo is named by its label and its id, and the id is the one `pernix repo login` takes. Left as they are, on the foreman's word (one place): the other repo-id texts in `crates/pernix-engine/src/core.rs:328`, `crates/pernix-cli/src/run.rs:750` and `crates/pernix-cli/src/out.rs:632`. When the repo has no name, the label reads as the id.
 
 ## Points of it_4d170cf0e7 for the web form
 
@@ -118,6 +118,6 @@ Checked in the merged CLI source (`crates/pernix-cli/src/cli.rs`, enum `Expert`)
 - List: chips, Edit, Remove, New expert (`list`, `edit`, `rm`, `add`).
 - Form: Save and Create expert (`add`, `edit`), Fill in and Change with AI (`draft`), Remove (`rm`).
 
-Page actions with no command, under R10.1 and R10.2: Retry of the list (`web/src/system/Experts.tsx`), Stop and Undo of the AI bar (`web/src/system/ExpertForm.tsx`). R10.2 names Undo a screen matter, and R10.1 covers only projects and git choices. They act on the page and store nothing. Coordinator answer.
+Page actions with no command: Retry of the list (R1.6), Stop (R6.1) and Undo (R10.2) of the AI bar. They act on the page and store nothing.
 
 `copy` is hidden (`cli.rs:295`). Nothing is missing.
