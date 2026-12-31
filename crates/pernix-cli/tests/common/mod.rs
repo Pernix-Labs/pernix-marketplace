@@ -28,11 +28,7 @@ pub fn fakes(dir: &Path, personas: &[&str]) {
     std::fs::create_dir_all(dir).expect("fakes dir");
     for p in personas {
         let to = dir.join(format!("{p}{}", std::env::consts::EXE_SUFFIX));
-        // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
-        let _ = std::fs::remove_file(&to); // a stale link must not become a copy onto itself
-        std::fs::hard_link(&built, &to)
-            .or_else(|_| std::fs::copy(&built, &to).map(drop))
-            .expect("link fake-tool");
+        support::exe::link_exe(&built, &to).expect("link fake-tool");
     }
 }
 
@@ -206,6 +202,60 @@ pub fn world_with(tag: &str, terms: &[&str], prep: impl FnOnce(&Daemon)) -> (Dae
     std::fs::create_dir_all(&fakes).expect("fakes dir");
     wait_repo(&d, &fakes, support::world::REPO);
     (d, fakes)
+}
+
+/// A global expert, added over the web listener: the CLI adds only project experts (expert-projects
+/// R10.8). Mints a UI session on the CLI listener, as the web does, then posts `add-expert` with
+/// `key`; `extra` adds fields to the body (`reason`, `agent`). Returns its id.
+pub fn web_add_global(
+    d: &Daemon,
+    key: &str,
+    name: &str,
+    about: &str,
+    persona: &str,
+    extra: &serde_json::Value,
+) -> String {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let minted = rt.block_on(
+        d.cli()
+            .post_json("/api/session/token", &serde_json::json!({})),
+    );
+    assert_eq!(
+        minted.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&minted.body)
+    );
+    let url = minted.json()["url"].as_str().expect("url").to_owned();
+    let token = url.rsplit("#t=").next().expect("token").to_owned();
+    let session = rt.block_on(
+        d.ui()
+            .post_json("/api/session", &serde_json::json!({"token": token})),
+    );
+    assert_eq!(
+        session.status,
+        204,
+        "{}",
+        String::from_utf8_lossy(&session.body)
+    );
+    let set = session.headers["set-cookie"].to_str().expect("cookie");
+    let cookie = set.split("; ").next().expect("cookie").to_owned();
+    let mut body = serde_json::json!({"kind": "add-expert", "name": name, "description": about,
+        "instructions": persona, "git": true});
+    for (k, v) in extra.as_object().expect("extra fields") {
+        body[k] = v.clone();
+    }
+    let r = rt.block_on(
+        d.ui()
+            .header("cookie", &cookie)
+            .header("idempotency-key", key)
+            .post_json("/api/experts/commands", &body),
+    );
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    r.json()["id"].as_str().expect("id").to_owned()
 }
 
 /// Waits until `--json system` lists repo `id`. Start falls back to `<data>/repos` when Orca's
@@ -1211,4 +1261,72 @@ pub fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
     walk(root, root, &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
+}
+
+// ---- two projects (expert-projects task 15 follow-up) ----
+
+/// Orca repo and project key of the second project of [`start_world_two`]; the first is `REPO`
+/// and the expert tests' `KEY`.
+pub const SECOND_REPO: &str = "r2";
+pub const SECOND_PROJECT: &str = "beta";
+
+/// [`start_world_with`] over two repos: `REPO` is project `KEY`, `SECOND_REPO` is project
+/// `SECOND_PROJECT`, a clone of the same seed. `prep` writes the project list before the start.
+pub fn start_world_two(
+    tag: &str,
+    prep: impl FnOnce(&Daemon, &Path),
+) -> (Daemon, PathBuf, PathBuf, PathBuf) {
+    use serde_json::json;
+    let mut d = Daemon::new(tag);
+    d.procs = Some(support::outside_peer());
+    let bare = d.scratch.bare("remote.git");
+    let main = d.scratch.clone(&bare, "main");
+    d.scratch
+        .ok(&main, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&main);
+    let bare2 = d.scratch.bare("remote2.git");
+    let second = d.scratch.clone(&bare2, "second");
+    d.scratch
+        .ok(&second, &["config", "--local", "pernix.user", "alice"]);
+    d.scratch.seed(&second);
+    support::world::orca_world(
+        &d,
+        &[FM, WORKER],
+        &[
+            support::world::RepoRow {
+                id: support::world::REPO,
+                path: &main,
+                kind: "git",
+            },
+            support::world::RepoRow {
+                id: SECOND_REPO,
+                path: &second,
+                kind: "git",
+            },
+        ],
+    );
+    let path = d.fixtures.join("terminal.list.json");
+    let mut t: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("terminals")).expect("json");
+    for row in t["terminals"].as_array_mut().expect("rows") {
+        if row["handle"] == support::world::handle(WORKER).as_str() {
+            row["worktreeId"] = json!(format!("r1::{WORKTREE}"));
+        }
+    }
+    std::fs::write(&path, t.to_string()).expect("terminals");
+    let mut runs = support::world::fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(support::world::handle(FM));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    prep(&d, &main);
+    d.start();
+    let fakes = d.scratch.root.join("fakes");
+    std::fs::create_dir_all(&fakes).expect("fakes dir");
+    std::fs::create_dir_all(d.scratch.root.join("tmp")).expect("tmp dir");
+    wait_repo(&d, &fakes, support::world::REPO);
+    let orca = support::fake_orca(&d.scratch.root.join("worker"));
+    (d, fakes, orca, main)
 }

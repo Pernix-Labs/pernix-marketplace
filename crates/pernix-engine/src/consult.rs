@@ -20,6 +20,7 @@ use pernix_rules::project::Fold;
 
 use crate::core::{CoreError, open_repo_mut, save_error};
 use crate::project::{actor_view, global_fold};
+use crate::verify::TermIndex;
 
 /// The latest turn of one session whose expert terminal runs on this machine.
 #[derive(Clone, Debug)]
@@ -38,6 +39,9 @@ struct Term {
     ended: Option<TurnOutcome>,
     /// Since when the open turn's row waits for a person (D6a 5a).
     waiting_since: Option<Millis>,
+    /// `incarnationId` of the terminal when last listed: it stays when an Orca restart gives the
+    /// terminal a new handle. Memory only.
+    incarnation: Option<Box<str>>,
     /// The item is sealed: never an open turn, its terminal is closed (review R2-1).
     sealed: bool,
 }
@@ -50,6 +54,7 @@ pub struct OpenTurn<'a> {
     pub name: &'a str,
     pub agent: &'a RoleAgent,
     pub waiting_since: Option<Millis>,
+    pub incarnation: Option<&'a str>,
 }
 
 /// What the watch asks the core to do.
@@ -227,6 +232,10 @@ impl Consults {
                 .iter()
                 .find(|t| (t.id, t.turn) == (id, turn) && ended.is_none())
                 .and_then(|t| t.waiting_since);
+            let incarnation = old
+                .iter()
+                .find(|t| t.terminal == *terminal)
+                .and_then(|t| t.incarnation.clone());
             let term = Term {
                 item: item.id,
                 id,
@@ -241,6 +250,7 @@ impl Consults {
                 sent_at,
                 ended,
                 waiting_since,
+                incarnation,
                 sealed,
             };
             // The latest turn of a session stands for it; the first `started` of a turn wins.
@@ -275,6 +285,7 @@ impl Consults {
                 name: &t.name,
                 agent: &t.agent,
                 waiting_since: t.waiting_since,
+                incarnation: t.incarnation.as_deref(),
             })
     }
 
@@ -290,7 +301,7 @@ impl Consults {
     /// One Orca publish (D6a 3-5a, D16 4). A missing handle counts only in a new terminals
     /// read with no `partial`; a failed or unreachable read changes no section, so it decides
     /// nothing.
-    pub fn observe(&mut self, snap: &Arc<Snapshot>, now: Millis) -> Vec<Act> {
+    pub fn observe(&mut self, snap: &Arc<Snapshot>, terms: &TermIndex, now: Millis) -> Vec<Act> {
         self.snap = Arc::clone(snap);
         let list = &snap.terminals;
         let ok = list.read_at.is_some() && list.partial.is_none();
@@ -303,7 +314,11 @@ impl Consults {
             acts.push(Act::Sweep);
         }
         for t in &mut self.terms {
-            let r = row(snap, t.terminal.as_str());
+            let found = terms.find(t.terminal.as_str(), t.incarnation.as_deref());
+            let r = row(snap, found.map_or(t.terminal.as_str(), |l| &l.handle));
+            if let Some(l) = found {
+                t.incarnation.clone_from(&l.incarnation);
+            }
             if t.ended.is_none() && !t.sealed {
                 let end = r
                     .as_ref()
@@ -311,7 +326,7 @@ impl Consults {
                     .and_then(|(r, at)| answered(t.id, t.turn, r, at));
                 if let Some(end) = end {
                     acts.push(Act::End(t.item, Box::new(end)));
-                } else if good && !listed(snap, t.terminal.as_str()) {
+                } else if good && found.is_none() {
                     acts.push(Act::End(
                         t.item,
                         Box::new(failed(t.id, t.turn, FailReason::Closed, now)),
@@ -406,6 +421,7 @@ impl Consults {
     /// `coordinator`: the assignee's handle, the only asker whose role the board knows. `cli`:
     /// the CLI listener, which alone gets each turn's `sentAt` and `sentGit`. `global`: the global
     /// experts fold, for `from` of a chat from another computer (global experts D6, D12).
+    #[allow(clippy::too_many_arguments)]
     pub fn sessions<'a>(
         &'a self,
         lines: &'a [ConsultLine],
@@ -413,6 +429,7 @@ impl Consults {
         coordinator: Option<&Handle>,
         only: Option<ConsultId>,
         cli: bool,
+        project: &Fold<'_>,
         global: &Fold<'_>,
     ) -> Vec<ConsultSessionView<'a>> {
         let mut out: Vec<ConsultSessionView<'a>> = Vec::new();
@@ -467,7 +484,8 @@ impl Consults {
                         sent_git: None,
                     };
                     let ours = Some(*m) == machine;
-                    let from = from_elsewhere(l, global, machine.as_ref()).then_some(m.as_str());
+                    let from =
+                        from_elsewhere(l, project, global, machine.as_ref()).then_some(m.as_str());
                     match ix {
                         Some(i) => {
                             out[i].turns.push(t);
@@ -636,10 +654,14 @@ impl Closer {
 impl crate::core::Core {
     /// Consultation watch of one Orca publish (experts D6a 3-5a, D16 4): saves turn ends as
     /// the system, closes expert terminals, reflags waiting items.
-    pub(crate) fn observe_consults(&mut self, snap: &Arc<pernix_orca::Snapshot>) {
+    pub(crate) fn observe_consults(
+        &mut self,
+        snap: &Arc<pernix_orca::Snapshot>,
+        terms: &TermIndex,
+    ) {
         self.closes_done();
         let now = self.cfg.clock.now();
-        for act in self.consults.observe(snap, now) {
+        for act in self.consults.observe(snap, terms, now) {
             match act {
                 crate::consult::Act::End(id, line) => {
                     if let Err(e) = self.consult_append(id, *line) {
@@ -691,6 +713,7 @@ impl crate::core::Core {
             pernix_model::ConsultLine::Started { .. } => {
                 pernix_rules::project::fold(
                     self.projects.iter().flat_map(|p| &p.events),
+                    self.settings.local_experts.iter(),
                     &item.project,
                 )
                 .experts
@@ -800,10 +823,10 @@ impl crate::core::Core {
                 // The live terminal keeps its definition only for the same expert (D7).
                 let same = prev.is_some_and(|p| {
                     let posted = match expert {
-                        pernix_model::ExpertRef::Project(pe) => Some((expert, pe)),
+                        pernix_model::ExpertRef::Project(pe) => Some(pe),
                         pernix_model::ExpertRef::Global => asked
                             .and_then(|r| pernix_rules::consult::global_expert(r, &global))
-                            .map(|x| (expert, x.id())),
+                            .map(|x| x.id()),
                     };
                     posted.is_some() && pernix_rules::consult::expert_of(p, &global) == posted
                 });
@@ -821,7 +844,11 @@ impl crate::core::Core {
                     (Some(k), _) => k,
                     (None, pernix_model::ExpertRef::Project(pe)) => {
                         let events = self.projects.iter().flat_map(|p| &p.events);
-                        let fold = pernix_rules::project::fold(events, &item.project);
+                        let fold = pernix_rules::project::fold(
+                            events,
+                            self.settings.local_experts.iter(),
+                            &item.project,
+                        );
                         let x = fold.experts.iter().find(|x| x.id() == pe && x.live());
                         let (rev, d) = x
                             .and_then(|x| posted_def(&fold, x, asked))
@@ -897,11 +924,13 @@ impl crate::core::Core {
             .ok_or(CoreError::Unavailable("machine"))?;
         let project = pernix_rules::project::fold(
             self.projects.iter().flat_map(|p| &p.events),
+            self.settings.local_experts.iter(),
             &item.project,
         );
         let global = global_fold(&self.settings.experts);
         let (expert, x) =
-            match pernix_rules::expert::find(name, &project, &global, &lines, Some(here)) {
+            // An expert elsewhere is `NoEntry` here; its refusal text is the CLI's own, from its lookup.
+            match pernix_rules::expert::find(name, &project, &global, &lines, &[], Some(here)) {
                 Ok(Found::Project(x)) => (pernix_model::ExpertRef::Project(x.id()), x),
                 Ok(Found::Global(x)) => (pernix_model::ExpertRef::Global, x),
                 Ok(Found::Elsewhere(_)) | Err(pernix_rules::project::ExpertMiss::Missing) => {
@@ -917,7 +946,7 @@ impl crate::core::Core {
         if let Some(cs) = session {
             let prev = pernix_rules::consult::last_started(&lines, cs)
                 .ok_or(CoreError::NoEntry("consultation"))?;
-            if pernix_rules::consult::expert_of(prev, &global) != Some((expert, x.id())) {
+            if pernix_rules::consult::expert_of(prev, &global) != Some(x.id()) {
                 return Err(CoreError::Rule(RuleError::Consult {
                     code: pernix_model::ConsultRefusal::OtherExpert,
                 }));
@@ -926,7 +955,7 @@ impl crate::core::Core {
         let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
         Ok(pernix_model::wire::ExpertStartView {
             expert,
-            rev: x.def_ev.id,
+            rev: x.rev(),
             name: d.name.as_str().into(),
             agent: d.agent,
             instructions: d.persona.clone(),
@@ -1130,12 +1159,18 @@ impl crate::core::Core {
             _ => None,
         };
         let global = global_fold(&self.settings.experts);
+        let project = pernix_rules::project::fold(
+            self.projects.iter().flat_map(|p| &p.events),
+            self.settings.local_experts.iter(),
+            &item.project,
+        );
         let v = self.consults.sessions(
             &lines,
             self.repos[slot].machine(),
             coordinator,
             only,
             cli,
+            &project,
             &global,
         );
         out.clear();
@@ -1168,16 +1203,9 @@ fn posted_def<'a>(
     rev: Option<pernix_model::ProjectEventId>,
 ) -> Option<(pernix_model::ProjectEventId, &'a pernix_model::ExpertDef)> {
     let Some(rev) = rev else {
-        return Some((x.def_ev.id, x.def()?));
+        return Some((x.rev(), x.def()?));
     };
-    let ev = fold.history.iter().find(|e| e.id == rev)?;
-    let of_x = match ev.op {
-        pernix_model::ProjectOp::Expert { expert, .. } => expert.unwrap_or(ev.id) == x.id(),
-        _ => false,
-    };
-    of_x.then(|| pernix_rules::project::expert_def(ev))
-        .flatten()
-        .map(|d| (rev, d))
+    fold.expert_rev(x.id(), rev).map(|d| (rev, d))
 }
 
 #[cfg(test)]
@@ -1234,7 +1262,8 @@ mod tests {
 
     fn view(lines: &[ConsultLine]) -> serde_json::Value {
         let c = Consults::default();
-        serde_json::to_value(c.sessions(lines, None, None, None, false, &global_fold(&[]))).unwrap()
+        let g = global_fold(&[]);
+        serde_json::to_value(c.sessions(lines, None, None, None, false, &g, &g)).unwrap()
     }
 
     /// DATA-7: one computer recorded the answer, the other a stop; the union puts the stop
@@ -1285,8 +1314,143 @@ mod tests {
         let lines = [started(1, "a", "term_e1"), other];
         let c = Consults::default();
         let only = Some(ConsultId::from_raw([8; 5]));
-        let v = c.sessions(&lines, None, None, only, false, &global_fold(&[]));
+        let g = global_fold(&[]);
+        let v = c.sessions(&lines, None, None, only, false, &g, &g);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].id, ConsultId::from_raw([8; 5]));
+    }
+
+    /// An Orca restart gives the terminal of a working expert a new handle while another host is
+    /// not read, so his turn stays open: he still works, and his prompt shows. One whose terminal is
+    /// gone does not work.
+    #[test]
+    fn an_expert_with_a_new_handle_still_works() {
+        use crate::liveness::{LiveTracker, Open};
+        use crate::orca::Published;
+        use crate::verify::tests::{published, term};
+        use pernix_orca::{Agent, Path, Sections};
+
+        const NOW: Millis = Millis(10_000_000);
+        let item = ItemId::parse("it_0123456789").unwrap();
+        let shows = |expert: Option<&str>, state: &str, process: bool, typed: bool| -> Published {
+            let mut rows = vec![term("term_c", "pc", None, "w")];
+            rows.extend(expert.map(|h| pernix_orca::Terminal {
+                incarnation: process.then(|| "inc-e".into()),
+                ..term(h, "pe", None, "w")
+            }));
+            let mut p = published(rows, &[], &[], Path::Socket);
+            for (i, s) in [
+                (4, Sections::AGENTS),
+                (5, Sections::WORKERS),
+                (6, Sections::RUNS),
+            ] {
+                p.paths[i] = (s, Path::Socket);
+            }
+            p.fresh = Arc::new(std::array::from_fn(|_| 1.into()));
+            let agent = |pane: &str, state: &str| Agent {
+                worktree_id: "w".into(),
+                pane_key: pane.into(),
+                parent_pane_key: None,
+                state: state.into(),
+                agent_type: Some("claude".into()),
+                blocked: None,
+                blocked_source: None,
+                address: None,
+                state_started_at: Some(5),
+                last_assistant_message: None,
+                program_kind: None,
+                program_message: None,
+                wait_source: None,
+                wait_reason: None,
+                wait_since: None,
+            };
+            let snap = Arc::make_mut(&mut p.snap);
+            let mut e = agent("pe", state);
+            e.address = expert.map(Into::into);
+            e.agent_type = e.agent_type.filter(|_| typed);
+            e.blocked = (state == "blocked").then_some(true);
+            snap.agents.rows = vec![agent("pc", "done"), e].into();
+            snap.terminals.read_at = Some(1);
+            snap.terminals.partial = Some(pernix_orca::snapshot::Partial {
+                shown: 2,
+                total: None,
+                truncated: false,
+                omitted_hosts: 1,
+            });
+            p
+        };
+        let open = Open {
+            item,
+            dispatch: pernix_model::text::parse_dispatch_id("ctx_000000000001").unwrap(),
+            handle: parse_handle("term_c").unwrap(),
+            agent: pernix_model::text::parse_agent_name("claude").unwrap(),
+            model: None,
+            started: Millis(1),
+        };
+        // The watch after `term_e` was listed once.
+        let watch = |process| {
+            let mut c = Consults::default();
+            c.terms.push(Term {
+                item,
+                id: ConsultId::from_raw(CS),
+                turn: 1,
+                terminal: parse_handle("term_e").unwrap(),
+                name: "DBA".into(),
+                agent: RoleAgent::builtin(),
+                asker: None,
+                sent_at: Some(Millis(4)),
+                ended: None,
+                waiting_since: None,
+                incarnation: None,
+                sealed: false,
+            });
+            let first = shows(Some("term_e"), "working", process, true);
+            c.observe(&first.snap, &first.terms, NOW);
+            c
+        };
+        // A read of all hosts ends the turn only when the terminal is gone.
+        for (expert, process, ends) in [
+            (Some("term_e2"), true, false),
+            (Some("term_e2"), false, true),
+            (None, true, true),
+        ] {
+            let mut p = shows(expert, "working", process, true);
+            let list = &mut Arc::make_mut(&mut p.snap).terminals;
+            (list.partial, list.read_at) = (None, Some(2));
+            let acts = watch(process).observe(&p.snap, &p.terms, NOW);
+            let end = acts.iter().any(|a| matches!(a, Act::End(..)));
+            assert_eq!(end, ends, "{expert:?} process={process}");
+        }
+        // Label and stopped.
+        let after = |expert, state, process, typed| {
+            let mut c = watch(process);
+            let p = shows(expert, state, process, typed);
+            c.observe(&p.snap, &p.terms, NOW);
+            let live = LiveTracker::default();
+            let a = crate::quiet::agents(Some(&p), item, Some(&open), &live, &c, NOW);
+            (c.waiting(item).is_some(), a.unwrap().0.stopped.is_some())
+        };
+        assert_eq!(after(None, "working", true, true), (false, true), "gone");
+        let (mut got, mut want) = (Vec::new(), Vec::new());
+        for n in 0..24 {
+            let state = ["blocked", "done", "working"][n / 8];
+            let (moved, process, typed) = (n & 4 != 0, n & 2 == 0, n & 1 == 0);
+            let h = if moved { "term_e2" } else { "term_e" };
+            let (label, stopped) = after(Some(h), state, process, typed);
+            let row = |s| format!("{state} moved={moved} process={process} type={typed}: {s}");
+            // A label excuses the item, whatever `stopped` says.
+            got.push(row(match (label, stopped) {
+                (true, _) => "waiting on you",
+                (false, true) => "stopped",
+                (false, false) => "works",
+            }));
+            want.push(row(match state {
+                _ if moved && !process => "stopped",
+                "blocked" => "waiting on you",
+                "done" => "stopped",
+                _ => "works",
+            }));
+        }
+        assert_eq!(got, want);
     }
 }

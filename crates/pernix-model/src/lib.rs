@@ -1,7 +1,7 @@
 //! Pernix domain model: ids, items, statuses, commands, events, errors and flags (the wire vocabulary).
 //!
-//! Pure value types. No I/O, no clock, no RNG. Only third-party normal dependency: `serde`
-//! (wire DTOs, P1 D1, P5).
+//! Pure value types. No I/O, no clock, no RNG. Third-party normal dependencies: `serde`
+//! (wire DTOs, P1 D1, P5), `serde_json` (expert marks) and `sha2` (own-model names).
 
 #![cfg_attr(
     not(test),
@@ -45,11 +45,13 @@ pub mod docs;
 pub mod error;
 pub mod expert;
 pub mod expert_assign;
+pub mod expert_mark;
 pub mod expert_run;
 pub mod flag;
 pub mod history;
 pub mod id;
 pub mod item;
+pub mod line_text;
 pub mod message;
 pub mod models;
 pub mod note;
@@ -92,12 +94,13 @@ pub use expert_assign::{
     AssignedExpert, ExpertAsked, ExpertAssignLine, ExpertAssignPost, ExpertChoice, ExpertRowState,
     ItemExperts, ItemPart, MissingExpert, MissingExperts, SuggestReason, SuggestedExpert,
 };
+pub use expert_mark::{ExpertMark, mark_of};
 pub use flag::{
     DispatchHealth, Flag, FlagKind, FlagReason, FlagSet, Liveness, Observations, SealCheck,
 };
 pub use history::{
-    AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Op, OverrideOf,
-    StartBlockedLine, StartBlockedOp,
+    AgentModelChange, Channel, Event, History, HistoryError, LwwLoss, Nudge, NudgeTo, NudgeWhy, Op,
+    OpenStep, OverrideOf, StartBlockedLine, StartBlockedOp, WaitEnd,
 };
 pub use id::{
     AttachmentId, ConsultId, Id, IdError, ItemId, MessageId, NoteId, PostId, ProjectEventId,

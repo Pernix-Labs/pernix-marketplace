@@ -255,6 +255,7 @@ fn setup_as(core: &mut Core, status: Status) -> (ItemId, ProjectEventId) {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let pe = core
         .project_command(
@@ -1077,6 +1078,7 @@ fn follow_up_into_the_live_terminal_keeps_the_rev() {
         instructions: "You know Mongo.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let other = core
         .project_command(
@@ -1232,6 +1234,7 @@ fn ask_global_then_sync(env: &Env, a: &mut Core, b: &mut Core) -> (ItemId, Consu
         instructions: "You are a Mongo DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     a.global_expert_command(
         &add,
@@ -1332,4 +1335,218 @@ fn ask_of_an_expert_elsewhere_is_refused() {
         "{r:?}"
     );
     assert_eq!(sessions(&mut b, id), before);
+}
+
+/// Creates a Planned Task item and starts it for the agent on terminal `E`, as the human.
+fn start_agent(core: &mut Core) -> ItemId {
+    let mut out = Vec::new();
+    let create = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
+        ty: ItemType::Task,
+        needs_qa: Some(true),
+        status: Status::Planned,
+        title: "Agent".into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key("pernix").unwrap(),
+        agent: None,
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: None,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    let id = core
+        .create(
+            create,
+            parse_idem_key("ia").unwrap(),
+            &Actor::Human,
+            Channel::Ui,
+            &mut |s: &str, _| Arc::from(s),
+            &mut out,
+        )
+        .unwrap();
+    let assignee = StartAssignee::Agent(AssignmentStart {
+        dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
+        task: parse_task_id("task_000000000001").unwrap(),
+        worktree: "/wt".into(),
+        actor: AgentActor {
+            handle: parse_handle(E).unwrap(),
+            agent: parse_agent_name("claude").unwrap(),
+            model: None,
+            foreman: false,
+        },
+        once: None,
+    });
+    let start = StartArgs {
+        assignee,
+        capacity_override: None,
+        quote: None,
+    };
+    let cmd = Command {
+        key: parse_idem_key("is").unwrap(),
+        kind: CommandKind::Start(start),
+    };
+    core.command(
+        id,
+        cmd,
+        &Actor::Human,
+        Channel::Ui,
+        &mut |s: &str, _| Arc::from(s),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    id
+}
+
+fn item_json(core: &mut Core, id: ItemId) -> Value {
+    let mut out = Vec::new();
+    core.item(
+        id,
+        &Actor::Human,
+        Channel::CliHuman,
+        &mut |s: &str, _| Arc::from(s),
+        &mut out,
+    )
+    .unwrap();
+    serde_json::from_slice(&out).unwrap()
+}
+
+/// Reads Orca on `core` 20 times with the agent's terminal gone; returns the reasons of the
+/// `attention` lines a watcher of `id` got.
+fn gone_lines(env: &mut Env, core: &mut Core, id: ItemId) -> Vec<Value> {
+    env.terminals(&[A]);
+    let p = env.read(core);
+    let a = WatchArgs {
+        items: vec![id],
+        ..WatchArgs::default()
+    };
+    let (tx, mut rx) = mpsc::channel(CHANNEL);
+    let me = asker();
+    let k = KeyRef {
+        actor: &me,
+        pane: None,
+        pty: None,
+        wt: None,
+    };
+    let sid = core
+        .watch_arm_begin(k, &a, &p.snap, &p.terms, tx)
+        .unwrap()
+        .sid;
+    while core.watch_arm_slice(sid, SLICE) {}
+    core.watch_arm_finish(sid);
+    for _ in 0..20 {
+        let p = env.read(core);
+        core.observe_orca(&p);
+    }
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|b| {
+            let t = std::str::from_utf8(&b).unwrap();
+            let d = t.lines().find_map(|l| l.strip_prefix("data: "))?;
+            let v: Value = serde_json::from_str(d).unwrap();
+            (v["kind"] == "attention").then(|| v["detail"]["attention"]["reason"].clone())
+        })
+        .collect()
+}
+
+/// F18 (R12.2, R12.3): `mac-a` starts an agent, and `mac-b`'s Orca has no such terminal. `mac-b`
+/// keeps the record open, ends nothing, raises no flag and sends no dead-worker line. In 40 more
+/// minutes it does not judge the item either: no line, no `standing`, no red.
+#[test]
+fn second_computer_keeps_the_agent_it_cannot_see() {
+    let mut env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let id = start_agent(&mut a);
+    sync(&env, &mut a, &mut b);
+    let lines = gone_lines(&mut env, &mut b, id);
+    assert!(lines.is_empty(), "{lines:?}");
+    for _ in 0..80 {
+        env.clock.0.fetch_add(30_000, Ordering::Relaxed);
+        b.bell_job(env.clock.now());
+    }
+    let v = item_json(&mut b, id);
+    assert!(v["standing"].is_null(), "{v}");
+    assert_eq!(v["flags"], serde_json::json!([]));
+    assert!(v["assignments"][0]["end"].is_null(), "{v}");
+    assert!(
+        v["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["actor"] != "system"),
+        "{v}"
+    );
+    assert!(
+        b.derived(id)
+            .unwrap()
+            .flags
+            .get(FlagKind::Attention)
+            .is_none()
+    );
+}
+
+/// Counter-check of F18 (R12.1): the computer that started the agent ends its record when the
+/// terminal is gone.
+#[test]
+fn this_computer_ends_the_agent_whose_terminal_is_gone() {
+    let mut env = Env::new();
+    let (mut a, _b) = two_computers(&env);
+    let id = start_agent(&mut a);
+    env.terminals(&[A]);
+    for _ in 0..20 {
+        let p = env.read(&mut a);
+        a.observe_orca(&p);
+        if item_json(&mut a, id)["assignments"][0]["end"]["reason"] == "dropped" {
+            break;
+        }
+    }
+    let v = item_json(&mut a, id);
+    assert_eq!(v["assignments"][0]["end"]["reason"], "dropped", "{v}");
+    assert_eq!(
+        v["history"].as_array().unwrap().last().unwrap()["actor"],
+        "system"
+    );
+}
+
+/// Counter-check of F18 (R12.5): the same record without a computer name, as an older pernixd
+/// wrote it, still ends on `mac-b`.
+#[test]
+fn second_computer_ends_the_agent_of_a_record_without_a_computer() {
+    let mut env = Env::new();
+    let (mut a, mut b) = two_computers(&env);
+    let id = start_agent(&mut a);
+    env.clock.0.fetch_add(1_000, Ordering::Relaxed);
+    let now = env.clock.now();
+    a.commit_due(now, true);
+    let (job, key) = a.push_job(0).expect("push");
+    a.fold_push(&key, job.run(), now);
+    // Take the name out of the pushed record before `mac-b` fetches it.
+    let old = env.s.clone(&env.s.root.join("remote.git"), "old");
+    env.s.ok(&old, &["checkout", "-q", "pernix"]);
+    let files = env.s.ok(&old, &["ls-files", "*assignments.jsonl"]);
+    let file = old.join(files.trim());
+    let text = fs::read_to_string(&file).unwrap();
+    let bare = text.replace(r#""m":"mac-a","#, "");
+    assert_ne!(bare, text, "the record names mac-a");
+    fs::write(&file, bare).unwrap();
+    env.s.ok(&old, &["commit", "-qam", "older pernixd"]);
+    env.s.ok(&old, &["push", "-q", "origin", "pernix"]);
+    let (job, key) = b.fetch_job(0).expect("fetch");
+    b.fold_fetch(&key, job.run(), now);
+    let v = item_json(&mut b, id);
+    assert!(v["assignments"][0]["end"].is_null(), "{v}");
+
+    assert_eq!(gone_lines(&mut env, &mut b, id), ["terminal-gone"]);
+    let v = item_json(&mut b, id);
+    assert_eq!(v["assignments"][0]["end"]["reason"], "dropped", "{v}");
+    assert_eq!(
+        v["history"].as_array().unwrap().last().unwrap()["actor"],
+        "system"
+    );
 }

@@ -10,14 +10,14 @@ use pernix_model::text::{TextError, TextField};
 use pernix_model::wire::{
     ActorView, AgentMatrixView, AgentWait, AiHelpView, Applied, AssigneeView, AutoApproveDefault,
     AutoMergeDefault, Board, CardsPerColumn, CiWait, Error, ErrorDetail, EventDetail, Health,
-    InProgressView, ItemPath, ItemView, ListenState, ListenView, LoginBound, MatrixSource,
-    MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark, Rendered,
-    RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits, SessionToken,
-    Staged, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
+    InProgressView, ItemPath, ItemView, ListenState, ListenView, LivenessState, LoginBound,
+    MatrixSource, MessageView, Messages, MoveVerdictView, Notes, OwnLogins, PushPolicy, ReadMark,
+    Rendered, RepoState, RepoSynced, Restored, Revoked, SealChanges, SealPathView, SearchHits,
+    SessionToken, Staged, Standing, SystemStatus, ThreadStateView, VerifyReason, WaitRole,
 };
 use pernix_model::{
-    AgentName, Channel, DocKind, Effort, FlagSet, ItemId, Millis, MissingExperts, Op, Outcome,
-    RoleAgentChange, RuleError, Status, own_model,
+    AgentName, Channel, DocKind, Effort, Flag, FlagKind, FlagReason, FlagSet, ItemId, Millis,
+    MissingExperts, Op, Outcome, RoleAgentChange, RuleError, Status, own_model,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -742,12 +742,182 @@ fn assignee(a: &AssigneeView<'_>) -> String {
     }
 }
 
-fn flags(f: &FlagSet, now: i64) -> String {
-    let mut s = String::new();
-    for f in f.iter() {
-        let _ = write!(s, "  {} {}", name(&f.kind), since(now, f.raised_at));
+/// Quiet time shows its label from this long (quiet-items R10.2).
+const INACTIVE_MS: i64 = 5 * 60_000;
+
+/// The board's age (`age` of `web/src/time.ts`): `now` below one minute.
+fn board_age(ms: i64) -> String {
+    if ms < 60_000 { "now".into() } else { age(ms) }
+}
+
+/// The board's words for a flag (`flagLabel` and `quietLabel` of `web/src/text/labels.ts`).
+const fn flag_label(f: &Flag, assigned: bool) -> &'static str {
+    match (f.kind, f.reason) {
+        (FlagKind::Attention, FlagReason::PrConflict) if assigned => "Merge conflict",
+        (FlagKind::Attention, FlagReason::CiStalled) => "CI not read",
+        (FlagKind::Attention, FlagReason::MergeRefused) => "Merge refused",
+        (FlagKind::Attention, _) => "Needs attention",
+        (FlagKind::Tampered, _) => "Tampered",
+        (FlagKind::WaitingHuman, _) => "Waiting on you",
+        (FlagKind::WaitingForeman, _) => "Waiting on foreman",
+        (FlagKind::Blocked, _) => "Blocked",
+        (FlagKind::Paused, _) => "Paused",
     }
-    s
+}
+
+/// The web's name of a doc (`docLabel` of `web/src/text/labels.ts`).
+const fn doc_label(d: DocKind) -> &'static str {
+    match d {
+        DocKind::Requirements => "Requirements",
+        DocKind::Design => "Design",
+        DocKind::TestCases => "Test cases",
+        DocKind::Tasks => "Tasks",
+    }
+}
+
+/// The item's agent as the board sees it.
+#[derive(Clone, Copy, Default)]
+struct Holder<'a> {
+    agent: Option<&'a str>,
+    /// An agent holds the item and its terminal is not gone.
+    assigned: bool,
+}
+
+/// Who has to act, in the board's words (quiet-items R10.1, R10.9): one label per state, the
+/// tooltip text after a colon, and no label for the rest. `decide`: the item whose open
+/// decisions also name their command.
+fn states(
+    s: Option<&Standing>,
+    flags: &FlagSet,
+    now: i64,
+    by: Holder<'_>,
+    decide: Option<ItemId>,
+) -> Vec<String> {
+    let since = |t: Millis| board_age(now - t.0);
+    let mut out = Vec::new();
+    if let Some(s) = s {
+        match &s.red {
+            Some(Flag {
+                reason: FlagReason::AgentStopped { woken },
+                raised_at,
+                ..
+            }) => {
+                let how = match woken {
+                    Some(t) => format!("woken at {}, without a result", clock(*t)),
+                    None => format!(
+                        "never woken: Pernix can't wake {}",
+                        by.agent.map_or("this agent", |a| {
+                            crate::role::expert_agent(a).map_or(a, |x| x.label)
+                        })
+                    ),
+                };
+                out.push(format!("Agent stopped {}: {how}", since(*raised_at)));
+            }
+            Some(Flag {
+                reason: FlagReason::NoAgent,
+                raised_at,
+                ..
+            }) => out.push(format!("No agent {}", since(*raised_at))),
+            _ => {}
+        }
+        if let Some(q) = s.quiet_since.filter(|_| s.red.is_none())
+            && now - q.0 >= INACTIVE_MS
+        {
+            out.push(format!("Inactive for {}", age(now - q.0)));
+        }
+        match &s.wait {
+            // A wait for the foreman is a foreman step (flag below); here only the sentence (R10.10).
+            Some(w) if &*w.what == "foreman" => out.push(format!(
+                "The coordinator asked the foreman and waits until {}",
+                clock(w.until)
+            )),
+            Some(w) => out.push(format!("Waits until {}: {}", clock(w.until), w.what)),
+            None => {}
+        }
+        for d in s.decisions.iter().flatten() {
+            let mut l = format!("{} may be outdated", doc_label(*d));
+            if let Some(id) = decide {
+                let _ = write!(
+                    l,
+                    ": decide with `pernix doc decide {id} {} --fits|--matters --reason <text>`",
+                    name(d)
+                );
+            }
+            out.push(l);
+        }
+    }
+    for f in flags.iter() {
+        // Shown above as the red label.
+        if !matches!(
+            f.reason,
+            FlagReason::AgentStopped { .. } | FlagReason::NoAgent
+        ) {
+            out.push(format!(
+                "{} {}",
+                flag_label(&f, by.assigned),
+                since(f.raised_at)
+            ));
+        }
+    }
+    out
+}
+
+/// `states` on one line, each label after two spaces, as the board's card prints it.
+fn states_text(s: Option<&Standing>, flags: &FlagSet, now: i64, by: Holder<'_>) -> String {
+    let mut out = String::new();
+    for l in states(s, flags, now, by, None) {
+        let _ = write!(out, "  {l}");
+    }
+    out
+}
+
+/// `HH:MM` of `secs` on this computer's clock (quiet-items R10.7).
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn local_hm(secs: i64) -> Option<(i64, i64)> {
+    let t = libc::time_t::try_from(secs).ok()?;
+    // SAFETY: `localtime_r` writes only into `tm`, which this function owns.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let p = unsafe { libc::localtime_r(&raw const t, &raw mut tm) };
+    (!p.is_null()).then(|| (i64::from(tm.tm_hour), i64::from(tm.tm_min)))
+}
+
+/// `HH:MM` of `secs` on this computer's clock (quiet-items R10.7).
+// shortcut: today's daylight saving offset, wrong only for a time on the other side of a change
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn local_hm(secs: i64) -> Option<(i64, i64)> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
+    // `FILETIME` counts 100 ns from 1601-01-01.
+    let ticks = secs.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;
+    let utc = FILETIME {
+        dwLowDateTime: u32::try_from(ticks & 0xFFFF_FFFF).ok()?,
+        dwHighDateTime: u32::try_from(ticks >> 32).ok()?,
+    };
+    let mut local = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    // SAFETY: reads `utc` and writes only into `local`, both owned by this function.
+    let ok = unsafe { FileTimeToLocalFileTime(&raw const utc, &raw mut local) } != 0;
+    let min =
+        ((i64::from(local.dwHighDateTime) << 32) | i64::from(local.dwLowDateTime)) / 600_000_000;
+    ok.then_some((min / 60 % 24, min % 60))
+}
+
+/// `HH:MM` of `t`, on the local clock when it can be read.
+fn clock(t: Millis) -> String {
+    hm(t, local_hm(t.0.div_euclid(1000)))
+}
+
+/// `local` as `HH:MM`; without it the time in UTC, which then says so.
+fn hm(t: Millis, local: Option<(i64, i64)>) -> String {
+    if let Some((h, m)) = local {
+        return format!("{h:02}:{m:02}");
+    }
+    let min = t.0.div_euclid(60_000).rem_euclid(24 * 60);
+    format!("{:02}:{:02} UTC", min / 60, min % 60)
 }
 
 /// CI and why it has no checks: "no checks" apart from "checks passed" (it_80e0f27af1).
@@ -788,6 +958,15 @@ fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
         let model = e.model.unwrap_or("-");
         let ro = if e.writable { "" } else { "  [ro]" };
         let err = e.error.map(|x| format!("  ! {x}")).unwrap_or_default();
+        let by = Holder {
+            agent: e
+                .start_agent
+                .as_ref()
+                .and_then(|a| a.agent.as_ref().map(|a| a.as_str()))
+                .or(e.agent),
+            assigned: e.liveness.is_some_and(|l| l != LivenessState::Gone),
+        };
+        let st = states_text(e.standing.as_ref(), &e.flags, b.at.0, by);
         let pss = format!(
             "{}/{}/{}",
             named(e.priority.as_ref()),
@@ -796,14 +975,13 @@ fn board(out: &mut dyn Write, b: &Board<'_>) -> Result<(), Local> {
         );
         w(writeln!(
             out,
-            "{}  {}  {}  {}  {pss}  {}  [{} · {model}]{}{ro}{err}",
+            "{}  {}  {}  {}  {pss}  {}  [{} · {model}]{st}{ro}{err}",
             e.id,
             name(&e.ty),
             status_text(e.status, e.outcome),
             since(b.at.0, e.status_since),
             e.title,
             assignee(&e.assignee),
-            flags(&e.flags, b.at.0),
         ))?;
     }
     Ok(())
@@ -1018,8 +1196,12 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         }
         s.push('\n');
     }
-    if !v.flags.is_empty() {
-        let _ = writeln!(s, "\nFlags{}", flags(&v.flags, n));
+    let st = states(v.standing.as_ref(), &v.flags, n, item_holder(v), Some(v.id));
+    if !st.is_empty() {
+        s.push_str("\nFlags\n");
+        for l in st {
+            let _ = writeln!(s, "{l}");
+        }
     }
     waiting(&mut s, v.waits.as_deref().unwrap_or_default());
     if let Some(t) = v.tampered.as_deref().filter(|t| !t.is_empty()) {
@@ -1035,6 +1217,24 @@ fn item(out: &mut dyn Write, v: &ItemView<'_>, o: Opts) -> Result<(), Local> {
         let _ = writeln!(s, "{}: {verdict}", name(&m.to));
     }
     w(out.write_all(s.as_bytes()))
+}
+
+/// `openAssignment` and `itemAssigned` of `web/src/assign/model.ts`.
+fn item_holder<'a>(v: &ItemView<'a>) -> Holder<'a> {
+    let open = v.assignments.iter().find(|a| a.end.is_none());
+    let gone = open
+        .and_then(|a| a.liveness)
+        .is_some_and(|l| l.state == LivenessState::Gone)
+        || v.flags
+            .get(FlagKind::Attention)
+            .is_some_and(|f| f.reason == FlagReason::TerminalGone);
+    Holder {
+        agent: match open.map(|a| a.actor) {
+            Some(ActorView::Agent { agent, .. }) => Some(agent),
+            _ => v.agent,
+        },
+        assigned: open.is_some() && !gone,
+    }
 }
 
 /// The `Waiting` block: one line per agent that waits for the person, oldest first (D12).
@@ -1439,7 +1639,7 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
             };
             if let Some(text) = text {
                 w(writeln!(err, "{text}"))?;
-                return Ok(crate::exit::code(e.kind));
+                return Ok(crate::exit::of_error(&e));
             }
         }
     }
@@ -1465,7 +1665,7 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
                 "{}: only the human may restore a sealed item",
                 name(&e.kind)
             ))?;
-            return Ok(crate::exit::code(e.kind));
+            return Ok(crate::exit::of_error(&e));
         }
     }
     if shape == Shape::ReadMark {
@@ -1480,7 +1680,7 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
                 "{}: read marks are kept for the human only",
                 name(&e.kind)
             ))?;
-            return Ok(crate::exit::code(e.kind));
+            return Ok(crate::exit::of_error(&e));
         }
     }
     error(err, body)
@@ -1601,7 +1801,7 @@ pub fn t7_refusal(
             w(writeln!(err, "  failed: {}", name(&f)))?;
         }
     }
-    Ok(Some(crate::exit::code(e.kind)))
+    Ok(Some(crate::exit::of_error(&e)))
 }
 
 /// `(count, limit)` of a refusal whose primary failure is `CapacityFull`. Only `Start` checks
@@ -1688,7 +1888,7 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
         && let RuleError::OwnModel(o) = &**r
     {
         w(writeln!(err, "{}", o.cli()))?;
-        return Ok(crate::exit::code(e.kind));
+        return Ok(crate::exit::of_error(&e));
     }
     w(writeln!(err, "{}: {}", name(&e.kind), e.message))?;
     match &e.detail {
@@ -1731,12 +1931,217 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     if limit_full(&e).is_some() {
         return Ok(crate::exit::Start::LimitReached.code());
     }
-    Ok(crate::exit::code(e.kind))
+    Ok(crate::exit::of_error(&e))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pernix_model::wire::StandingWait;
+
+    fn flag(kind: FlagKind, reason: FlagReason, at: i64) -> Flag {
+        Flag {
+            kind,
+            reason,
+            raised_at: Millis(at),
+        }
+    }
+
+    /// The words of quiet-items R10.1, with the tooltip text after a colon (R10.9).
+    #[test]
+    fn states_say_the_board_words() {
+        let now = 3_600_000 * 20;
+        let at = |min: i64| now - min * 60_000;
+        let mut flags = FlagSet::EMPTY;
+        flags.insert(flag(FlagKind::Blocked, FlagReason::Capacity, at(180)));
+        let stopped = Standing {
+            red: Some(flag(
+                FlagKind::Attention,
+                FlagReason::AgentStopped {
+                    woken: Some(Millis(at(35 - 15))),
+                },
+                at(35),
+            )),
+            ..Standing::default()
+        };
+        let got = states(Some(&stopped), &flags, now, Holder::default(), None);
+        assert_eq!(
+            got,
+            [
+                format!(
+                    "Agent stopped 35m: woken at {}, without a result",
+                    clock(Millis(at(20)))
+                ),
+                "Blocked 3h".to_owned(),
+            ]
+        );
+        // A running wait holds the quiet timer, so the two never come together.
+        let waits = Standing {
+            wait: Some(StandingWait {
+                until: Millis(at(-300)),
+                what: "load test".into(),
+            }),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(Some(&waits), &FlagSet::EMPTY, now, Holder::default(), None),
+            [format!(
+                "Waits until {}: load test",
+                clock(Millis(at(-300)))
+            )]
+        );
+        let idle = Standing {
+            quiet_since: Some(Millis(at(20))),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(Some(&idle), &FlagSet::EMPTY, now, Holder::default(), None),
+            ["Inactive for 20m"]
+        );
+        let short = Standing {
+            quiet_since: Some(Millis(at(4))),
+            ..Standing::default()
+        };
+        assert!(states(Some(&short), &FlagSet::EMPTY, now, Holder::default(), None).is_empty());
+        let no_agent = Standing {
+            red: Some(flag(FlagKind::Attention, FlagReason::NoAgent, at(480))),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(
+                Some(&no_agent),
+                &FlagSet::EMPTY,
+                now,
+                Holder::default(),
+                None
+            ),
+            ["No agent 8h"]
+        );
+        let mut foreman = FlagSet::EMPTY;
+        foreman.insert(flag(FlagKind::WaitingForeman, FlagReason::Asked, at(42)));
+        assert_eq!(
+            states(None, &foreman, now, Holder::default(), None),
+            ["Waiting on foreman 42m"]
+        );
+    }
+
+    /// An agent Pernix can not wake is named as on the card (`stoppedInfo` of `Card.tsx`).
+    #[test]
+    fn a_never_woken_agent_is_named() {
+        let red = Standing {
+            red: Some(flag(
+                FlagKind::Attention,
+                FlagReason::AgentStopped { woken: None },
+                0,
+            )),
+            ..Standing::default()
+        };
+        let line = |agent| {
+            let by = Holder {
+                agent,
+                assigned: true,
+            };
+            states(Some(&red), &FlagSet::EMPTY, 35 * 60_000, by, None)
+        };
+        assert_eq!(
+            line(Some("codex")),
+            ["Agent stopped 35m: never woken: Pernix can't wake Codex"]
+        );
+        assert_eq!(
+            line(None),
+            ["Agent stopped 35m: never woken: Pernix can't wake this agent"]
+        );
+    }
+
+    /// R10.10: a wait for the foreman is told in a sentence, without "Waits until".
+    #[test]
+    fn a_wait_for_the_foreman_is_a_sentence() {
+        let until = Millis(3_600_000);
+        let s = Standing {
+            wait: Some(StandingWait {
+                until,
+                what: "foreman".into(),
+            }),
+            ..Standing::default()
+        };
+        assert_eq!(
+            states(Some(&s), &FlagSet::EMPTY, 0, Holder::default(), None),
+            [format!(
+                "The coordinator asked the foreman and waits until {}",
+                clock(until)
+            )]
+        );
+    }
+
+    /// R10.6: `item list` names each doc, `item show` the command too.
+    #[test]
+    fn open_decisions_have_a_label_each() {
+        let s = Standing {
+            decisions: Some(vec![DocKind::Design, DocKind::TestCases]),
+            ..Standing::default()
+        };
+        let by = Holder::default();
+        assert_eq!(
+            states(Some(&s), &FlagSet::EMPTY, 0, by, None),
+            ["Design may be outdated", "Test cases may be outdated"]
+        );
+        let id: ItemId = serde_json::from_str("\"it_0123456789\"").expect("id");
+        assert_eq!(
+            states(Some(&s), &FlagSet::EMPTY, 0, by, Some(id))[1],
+            "Test cases may be outdated: decide with `pernix doc decide it_0123456789 \
+             test-cases --fits|--matters --reason <text>`"
+        );
+    }
+
+    /// R10.2: every flag in the board's words, `now` below one minute.
+    #[test]
+    fn flags_say_the_board_words() {
+        use FlagKind as K;
+        use FlagReason as R;
+        let now = 50 * 60_000;
+        let line = |kind, reason, at, assigned| {
+            let mut flags = FlagSet::EMPTY;
+            flags.insert(flag(kind, reason, at));
+            let by = Holder {
+                agent: None,
+                assigned,
+            };
+            states(None, &flags, now, by, None).join("|")
+        };
+        for (kind, reason, assigned, want) in [
+            (K::Tampered, R::SealMismatch, true, "Tampered 50m"),
+            (K::Attention, R::DispatchLost, true, "Needs attention 50m"),
+            (K::Attention, R::PrConflict, true, "Merge conflict 50m"),
+            (K::Attention, R::PrConflict, false, "Needs attention 50m"),
+            (K::Attention, R::CiStalled, true, "CI not read 50m"),
+            (K::Attention, R::MergeRefused, true, "Merge refused 50m"),
+            (
+                K::WaitingHuman,
+                R::MergePermission,
+                true,
+                "Waiting on you 50m",
+            ),
+            (K::Paused, R::Paused, true, "Paused 50m"),
+        ] {
+            assert_eq!(line(kind, reason, 0, assigned), want);
+        }
+        let at = now - 45_000;
+        assert_eq!(line(K::Blocked, R::Capacity, at, true), "Blocked now");
+    }
+
+    #[test]
+    fn a_clock_without_local_time_says_utc() {
+        let t = Millis(15 * 3_600_000);
+        assert_eq!(hm(t, None), "15:00 UTC");
+        assert_eq!(hm(t, Some((17, 5))), "17:05");
+    }
+
+    #[test]
+    fn clock_is_hours_and_minutes() {
+        let c = clock(Millis(1_798_000_000_000));
+        assert_eq!(c.len(), 5);
+        assert_eq!(c.as_bytes()[2], b':');
+    }
 
     /// stdout whose reader is gone (`pernix item create … | head -c0`).
     struct Closed;

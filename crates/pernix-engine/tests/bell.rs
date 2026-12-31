@@ -957,6 +957,7 @@ fn doc_approved_by_foreman_rings_coordinator() {
         observed_at: None,
         outcome: Some("in_progress".into()),
         requires_action: None,
+        incarnation: None,
     };
     let p = published(
         true,
@@ -1519,7 +1520,7 @@ fn not_found_flags_without_resend() {
     let raised = Some(s + 15 * MIN);
     assert_eq!(unreachable(&env, &mut c, it, s + 15 * MIN), raised);
     assert_eq!(unreachable(&env, &mut c, it, s + 120 * MIN), raised);
-    assert_eq!(c.bell_due(), None);
+    assert_eq!(c.watch().bell_due(), None);
     assert!(job(&mut c, s + 120 * MIN).is_none());
     assert!(!c.watch().state().keys[&w].bell.told);
     orca(&mut c, true, vec![row_a()], vec![]);
@@ -1542,7 +1543,7 @@ fn timeout_then_not_found_keeps_flag() {
     assert!(ring(&mut c, s + MIN, Outcome::NotFound).is_some());
     let raised = Some(s + 15 * MIN);
     assert_eq!(unreachable(&env, &mut c, it, s + 120 * MIN), raised);
-    assert_eq!(c.bell_due(), None);
+    assert_eq!(c.watch().bell_due(), None);
     assert!(job(&mut c, s + 120 * MIN).is_none());
     for _ in 0..2 {
         drop(c);
@@ -1571,6 +1572,7 @@ fn worker_a(status: &str) -> Worker {
         observed_at: None,
         outcome: None,
         requires_action: None,
+        incarnation: None,
     }
 }
 
@@ -1588,7 +1590,7 @@ fn settled_worker_is_not_flagged() {
     c.watch_orca(&p.snap, &p.terms);
     assert_eq!(unreachable(&env, &mut c, it, s + 16 * MIN), None);
     assert!(job(&mut c, s + 300 * MIN).is_none());
-    assert_eq!(c.bell_due(), None);
+    assert_eq!(c.watch().bell_due(), None);
     assert_eq!(unreachable(&env, &mut c, it, s + 300 * MIN), None);
 }
 

@@ -118,7 +118,7 @@ export function History({
       {s.rows && s.rows.length > 0 && (
         <ul class="px-proj__rows">
           {s.rows.map((e) => (
-            <Row key={e.id} e={e} text={text} />
+            <Row key={`${e.id}-${e.at}`} e={e} text={text} />
           ))}
         </ul>
       )}

@@ -3,7 +3,9 @@
 use std::borrow::Cow;
 
 use pernix_model::error::PreFailure;
-use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
+use pernix_model::text::{
+    parse_agent_name, parse_handle, parse_idem_key, parse_model_name, parse_project_key,
+};
 use pernix_model::wire::*;
 use pernix_model::*;
 use serde::Deserialize;
@@ -154,6 +156,7 @@ fn item_view<'a>(
         size: None,
         category: None,
         waits: None,
+        standing: None,
         missing_experts: None,
         id: item(),
         ty: ItemType::Spec,
@@ -535,6 +538,7 @@ fn item_board_events() {
             }),
             changes_on: None,
             cases: None,
+            outdated: None,
         },
         DocState::default(),
         DocState {
@@ -651,8 +655,29 @@ fn item_board_events() {
             effort: Effort::parse("high"),
         }),
         wait: None,
+        standing: None,
     };
-    assert!(serde_json::to_value(&entry).unwrap().get("wait").is_none());
+    let json = serde_json::to_value(&entry).unwrap();
+    assert!(json.get("wait").is_none() && json.get("standing").is_none());
+    let entry = BoardEntry {
+        standing: Some(Standing {
+            quiet_since: Some(Millis(3)),
+            wait: Some(StandingWait {
+                until: Millis(4),
+                what: TRICKY.into(),
+            }),
+            foreman_late: Some(true),
+            red: Some(Flag {
+                kind: FlagKind::Attention,
+                reason: FlagReason::AgentStopped {
+                    woken: Some(Millis(5)),
+                },
+                raised_at: Millis(6),
+            }),
+            decisions: Some(vec![DocKind::Design]),
+        }),
+        ..entry
+    };
     let moves = item_view(&op, &err, &docs, &cases).moves;
     roundtrip!(
         Board,
@@ -664,6 +689,7 @@ fn item_board_events() {
                     size: None,
                     category: None,
                     moves: Some(moves),
+                    standing: Some(Standing::default()),
                     start_agent: Some(StartAgent {
                         state: StartAgentState::Missing,
                         agent: None,
@@ -2132,6 +2158,7 @@ fn project_store_old_bodies_decode() {
         approval: None,
         changes_on: None,
         cases: None,
+        outdated: None,
     });
     let item = serde_json::to_value(item_view(&op, &err, &docs, &cases)).unwrap();
     assert!(item["assignments"][0].get("pushedAt").is_none(), "{item}");
@@ -2401,6 +2428,14 @@ fn project_wire_round_trip() {
         serde_json::to_value(ProjectEventKind::ContextRemoved).unwrap(),
         "context-removed"
     );
+    assert_eq!(
+        serde_json::to_value(ProjectEventKind::ExpertGitOn).unwrap(),
+        "expert-git-on"
+    );
+    assert_eq!(
+        serde_json::to_value(ProjectEventKind::ExpertGitOff).unwrap(),
+        "expert-git-off"
+    );
     roundtrip!(
         ProjectWriteResult,
         ProjectWriteResult {
@@ -2408,6 +2443,7 @@ fn project_wire_round_trip() {
             held: 1,
             repos: 2,
             summary: "Saved in 1 of 2 repos; the rest get it at the next sync.".into(),
+            partial: None,
         }
     );
     for (body, cmd) in [
@@ -2451,13 +2487,14 @@ fn project_wire_round_trip() {
         ),
         // ProjectOp::Expert add, edit, remove (experts task 1).
         (
-            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","instructions":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r"}"#,
+            r#"{"kind":"add-expert","name":"PostgreSQL DBA","description":"d","instructions":"p","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":"r","git":true}"#,
             ProjectCommand::AddExpert {
                 name: "PostgreSQL DBA".into(),
                 description: "d".into(),
                 instructions: "p".into(),
                 agent: Some(pernix_model::RoleAgent::builtin()),
                 reason: Some("r".into()),
+                git: Some(true),
             },
         ),
         (
@@ -2661,6 +2698,16 @@ fn types_spike_qa_wire() {
     roundtrip!(FlagReason, FlagReason::CiAuth);
     roundtrip!(FlagReason, FlagReason::CiStalled);
     roundtrip!(FlagReason, FlagReason::AgentUnreachable);
+    for woken in [None, Some(Millis(5))] {
+        roundtrip!(FlagReason, FlagReason::AgentStopped { woken });
+    }
+    let nudge = Nudge {
+        to: NudgeTo::Foreman,
+        why: NudgeWhy::Late,
+        step: OpenStep::ApproveDoc(DocKind::Design),
+    };
+    roundtrip!(Op, Op::Nudge(nudge));
+    roundtrip!(CommandKind, CommandKind::RecordNudge(nudge));
     for (p, f) in [
         (Pre::QaDeclared, PreFailure::QaUndeclared),
         (Pre::SpikeReport, PreFailure::SpikeReportMissing),
@@ -3354,4 +3401,226 @@ fn expert_assign_required_wire() {
     assert_eq!(v["line"], "approved-without");
     assert_eq!(v["doc"], "design");
     roundtrip!(ExpertAssignLine, record);
+}
+
+/// expert-projects D5, D6: the save body with each op, the answer, and the refusal detail.
+#[test]
+fn expert_save_wire() {
+    let expert = ProjectEventId::from_raw([1; 5]);
+    let key = parse_project_key("pernix").unwrap();
+    let other = parse_project_key("sync").unwrap();
+    let save = ExpertSave::Save {
+        expert: Some(expert),
+        name: Some("PostgreSQL DBA".into()),
+        description: Some(TRICKY.into()),
+        instructions: Some(TRICKY.into()),
+        agent: Some(RoleAgent::builtin()),
+        reason: None,
+        projects: vec![
+            ProjectChange::Add {
+                project: key,
+                git: Some(true),
+            },
+            ProjectChange::Add {
+                project: other,
+                git: None,
+            },
+            ProjectChange::Remove { project: key },
+            ProjectChange::Git {
+                project: other,
+                git: false,
+            },
+        ],
+    };
+    let v = serde_json::to_value(&save).unwrap();
+    assert_eq!(v["kind"], "save");
+    assert_eq!(v["projects"][0]["op"], "add");
+    assert_eq!(v["projects"][2]["op"], "remove");
+    assert_eq!(v["projects"][3]["op"], "git");
+    roundtrip!(ExpertSave, save);
+
+    // A save with only a git choice names no field, and a misspelled field is refused (R12.2).
+    let mut git_only = serde_json::json!({
+        "kind": "save",
+        "expert": expert,
+        "projects": [{"op": "git", "project": "pernix", "git": false}],
+    });
+    assert_eq!(
+        ExpertSave::deserialize(&git_only).unwrap(),
+        ExpertSave::Save {
+            expert: Some(expert),
+            name: None,
+            description: None,
+            instructions: None,
+            agent: None,
+            reason: None,
+            projects: vec![ProjectChange::Git {
+                project: key,
+                git: false,
+            }],
+        }
+    );
+    git_only["instuctions"] = Value::from("x");
+    assert!(ExpertSave::deserialize(&git_only).is_err());
+
+    let remove = ExpertSave::Remove {
+        expert,
+        project: None,
+        reason: Some(TRICKY.into()),
+    };
+    assert_eq!(serde_json::to_value(&remove).unwrap()["kind"], "remove");
+    roundtrip!(ExpertSave, remove);
+    let one = ExpertSave::Remove {
+        expert,
+        project: Some(key),
+        reason: None,
+    };
+    let mut extra = serde_json::to_value(&one).unwrap();
+    extra["x"] = Value::Bool(true);
+    assert!(ExpertSave::deserialize(&extra).is_err());
+    roundtrip!(ExpertSave, one);
+
+    // A typo in a git choice is refused, never read as the default (expert-projects D5).
+    let changes = [
+        ProjectChange::Add {
+            project: key,
+            git: Some(true),
+        },
+        ProjectChange::Remove { project: key },
+        ProjectChange::Git {
+            project: key,
+            git: false,
+        },
+    ];
+    for change in changes {
+        let mut v = serde_json::to_value(&change).unwrap();
+        v["gti"] = Value::Bool(true);
+        assert!(ProjectChange::deserialize(&v).is_err());
+    }
+    let remove_git = serde_json::json!({"op": "remove", "project": "pernix", "git": true});
+    assert!(ProjectChange::deserialize(&remove_git).is_err());
+
+    let saved = ExpertSaved {
+        expert,
+        complete: false,
+        edit_saved: Some(false),
+        projects: vec![ProjectSaved {
+            project: key,
+            did: Did::GitOff,
+            code: SaveCode::Failed,
+            reason: Some(ReasonView {
+                code: ExpertReason::RepoClosed,
+                repo: Some("repo-a".into()),
+                text: TRICKY.into(),
+            }),
+            git: Some(true),
+            text_in_repo: true,
+            held: 1,
+            repos: 2,
+            computer: Some("m-7f3a".into()),
+        }],
+    };
+    let v = serde_json::to_value(&saved).unwrap();
+    assert_eq!(v["editSaved"], false);
+    assert_eq!(v["projects"][0]["textInRepo"], true);
+    assert_eq!(v["projects"][0]["did"], "git-off");
+    assert_eq!(v["projects"][0]["reason"]["code"], "repo-closed");
+    roundtrip!(ExpertSaved, saved);
+
+    let refusal = ExpertSaveRefusal {
+        code: ExpertSaveCode::NothingSaved,
+        projects: vec![
+            ProjectRefusal {
+                project: key,
+                reason: Some(ReasonView {
+                    code: ExpertReason::RepoClosed,
+                    repo: None,
+                    text: TRICKY.into(),
+                }),
+            },
+            ProjectRefusal {
+                project: other,
+                reason: None,
+            },
+        ],
+    };
+    let e = Error {
+        kind: ErrorKind::ExpertSave,
+        detail: ErrorDetail::ExpertSave(refusal),
+        message: "Nothing was saved.",
+    };
+    let v = serde_json::to_value(&e).unwrap();
+    assert_eq!(v["kind"], "expert-save");
+    assert_eq!(v["detail"]["expert-save"]["code"], "nothing-saved");
+    assert_eq!(
+        v["detail"]["expert-save"]["projects"][1]["reason"],
+        Value::Null
+    );
+    roundtrip!(Error, e);
+
+    for code in [
+        ExpertSaveCode::NameTaken,
+        ExpertSaveCode::NotWritable,
+        ExpertSaveCode::NoProject,
+        ExpertSaveCode::NothingSaved,
+        ExpertSaveCode::NoNewGlobal,
+        ExpertSaveCode::NotInProject,
+    ] {
+        assert_eq!(serde_json::to_value(code).unwrap(), code.as_str());
+    }
+}
+
+/// expert-projects D9, R14.1: a project row of `GET /api/experts` keeps its fields flat beside
+/// `copies`. A row without `copies` still reads, with none.
+#[test]
+fn expert_lookup_project_row_carries_copies() {
+    let rev = ProjectEventId::from_raw([1, 2, 3, 4, 5]);
+    let expert = ExpertView {
+        id: rev,
+        rev,
+        name: "PostgreSQL DBA",
+        description: Cow::Borrowed("Indexes"),
+        instructions: None,
+        instructions_hidden: true,
+        agent: "claude",
+        model: None,
+        effort: None,
+        by: ActorView::Human,
+        at: Millis(6),
+        reason: None,
+        added: ExpertAdded {
+            by: ActorView::Human,
+            at: Millis(5),
+            reason: None,
+        },
+    };
+    let copy = CopyView {
+        project: parse_project_key("alpha").unwrap(),
+        here: true,
+        git: false,
+        state: CopyState::Later,
+        reason: Some(ReasonView {
+            code: ExpertReason::RepoClosed,
+            repo: Some("ra".into()),
+            text: "repo ra: is not open".into(),
+        }),
+        by: ActorView::Human,
+        at: Millis(7),
+        text_in_repo: false,
+    };
+    let with = ExpertLookup::Project {
+        expert: expert.clone(),
+        copies: vec![copy],
+    };
+    roundtrip!(ExpertLookup, with);
+    let row = ExpertLookup::Project {
+        expert,
+        copies: Vec::new(),
+    };
+    let mut v = serde_json::to_value(&row).unwrap();
+    assert_eq!(v["scope"], "project");
+    assert_eq!(v["name"], "PostgreSQL DBA");
+    assert_eq!(v["copies"], serde_json::json!([]));
+    v.as_object_mut().unwrap().remove("copies");
+    assert_eq!(ExpertLookup::deserialize(&v).unwrap(), row);
 }

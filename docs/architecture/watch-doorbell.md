@@ -11,7 +11,7 @@ Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirement
 | Doorbell cycle | `crates/pernix-engine/src/watch.rs` | Per non-human key with no live stream: `Bell` (cycle start, event count, owed identities cap 64, `blind`, last mailbox, send times, outcome, failing run). Owe hooks in `dispatch`, `notice`, `message`, `orca` and the stream drop sites. Pure `due`, `eligible`, `mailbox`. `bell_wake` (`tokio::sync::Notify`) fires when a due time moves earlier. |
 | Journal ops | `crates/pernix-engine/src/journal.rs` | `bell` (cycle start), `rang` (mailbox, time, outcome), `quiet` (cycle end), `note` (durable attention notice or agent wait line) in `<data>/watch.jsonl`. Old `mail`, `pend`, `mack` ops parse, fold to nothing and drop at the next rewrite. |
 | `Core` glue | `crates/pernix-engine/src/core.rs` | `bell_due`, `bell_job`, `fold_bell`, `bell_wake`, `bell_recover`. |
-| Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
+| Bell lane | `crates/pernix-api/src/bell.rs` | Spawned in `serve`. Sleeps until `bell_due` or `bell_wake`, runs the due checks of [quiet items](quiet-items.md) inside `bell_job`, takes one `BellJob`, runs it on the `pernix-bell` std thread off the core lock, folds the `Outcome`. One child at a time. Panic: one log line, backoff 1 s doubling to 60 s, reset after a completed ring. Only caller of `bell_job` and `pernix_orca::bell::ring`. |
 | Ring | `crates/pernix-orca/src/bell.rs` | `Mailbox` (`run:run_…` or `term_…`, validated constructors only), `Ring { to, events }`, pinned 13-element argv, `ring(cli, &Ring, roots) -> Outcome` (`Accepted`, `Held`, `NotFound`, `Failed(Code)`). Subject and body built from fixed text and the count. |
 | Spawner | `crates/pernix-orca/src/cli.rs` | `Cli::run_argv`, shared with the reader's CLI fallback: env cleared to `Config.cli_env` (`PATH`, `HOME`, `TMPDIR`), cwd `/`, 15 s kill, stdout cap, envelope parse. |
 | Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines, notes, a foreman's messages and pause lines in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
@@ -27,7 +27,7 @@ sequenceDiagram
   participant A as agent
   E->>E: event or notice matches key K, K not live -> owe (bell op), wake
   L->>E: bell_due -> since + 2 s
-  L->>E: bell_job -> Ring{to, events}, K inflight
+  L->>E: bell_job -> quiet checks, then Ring{to, events}, K inflight
   L->>O: orchestration send --from pernix --to <mailbox> --type status ... --json (cwd /)
   O-->>L: receipt
   L->>E: fold_bell (rang op)
@@ -50,6 +50,14 @@ Doorbell text, counts only:
 subject: pernix: <n> new watch events; run pernix watch --drain
 body:    Pernix has <n> new watch events for you. Run: pernix watch --drain
 ```
+
+## Quiet checks
+
+The lane has a second reason to wake ([quiet items](quiet-items.md)).
+
+- `Core::bell_due` is the earlier of the first doorbell and the next quiet check. `Core::bell_job` runs the due checks first: a wake-up is a history line, which the doorbell then owes in the same turn.
+- `Quiet::mark` wakes the lane through the same `bell_wake` handle. Without it, a coordinator that stops while nothing else happens is not checked.
+- Audience `Only(Coordinator | Foreman)` (`crates/pernix-engine/src/events.rs`): a `nudge` line and the second wait in a row go to one agent and the human's pages, and wake no other agent. A first wait and an early wait end wake nobody.
 
 ## Message events
 
@@ -77,7 +85,7 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Protocol
 
-`PROTOCOL` 15 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 15 came with the expert's `worktree` in the `expert-start` answer ([expert folder](../specs/2026-12-24-experts/design.md), it_03a183860d) and with the effort that the agent and model command of `item edit` carries (#304, it_20abe2c9ab), because an older daemon drops them without a word. 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)) and with agent waits and start-blocked lines ([wait-permission](../specs/2026-12-26-wait-permission/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
+`PROTOCOL` 17 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). 17 came with the expert save route `POST /api/experts/save` and the read `GET /api/experts/all` ([expert projects](../specs/2026-12-29-expert-projects/design.md), it_4d170cf0e7), with the `git` field of `AddExpert` (it_4d170cf0e7), and with the fields `global` and an optional `lastAsked` of an expert elsewhere (it_4d170cf0e7). 16 came with the wake-ups, the recorded waits and the doc decisions of [quiet items](../specs/2026-12-29-quiet-items/design.md): a 15 CLI can not decode their history lines, so `pernix item show` ends with `internal: cannot print the response` and exit 1. 15 came with the expert's `worktree` in the `expert-start` answer ([expert folder](../specs/2026-12-24-experts/design.md), it_03a183860d) and with the effort that the agent and model command of `item edit` carries (#304, it_20abe2c9ab), because an older daemon drops them without a word. 14 came with own model names ([custom-models](../specs/2026-12-27-custom-models/design.md)) and with agent waits and start-blocked lines ([wait-permission](../specs/2026-12-26-wait-permission/design.md)): a 13 CLI reads the new `RuleError` variants `OwnModel` and `ModelNotKnown` as an internal error. A mismatched CLI and daemon refuse at `/healthz`; `pernix watch` prints `pernix: protocol mismatch: daemon <d>, cli <c>` and exits 4. An old CLI's `mail`/`types` arm params are `bad-request` `query`.
 
 3 -> 4 by docs/specs/2026-11-28-auto-merge-default (DV3): a mixed-version CLI and daemon would otherwise break on tri-state Auto Merge values (`null` in history and in `set-auto-merge`).
 

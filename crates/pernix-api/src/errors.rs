@@ -9,7 +9,8 @@ use pernix_engine::CoreError;
 use pernix_engine::events::store_code;
 use pernix_engine::verify::NotVerified;
 use pernix_model::wire::{
-    AuthReason, Error, ErrorDetail, ErrorKind, ListenRefusal, StoreErrorView, VerifyReason,
+    AuthReason, Error, ErrorDetail, ErrorKind, ExpertSaveCode, ListenRefusal, StoreErrorView,
+    VerifyReason,
 };
 use pernix_model::{ConsultRefusal, DagRefusal, ImageReject, RuleError};
 
@@ -165,6 +166,17 @@ impl ApiError {
             ApiError::Core(CoreError::ChannelNotAllowed(_)) | ApiError::NotVerified(_) => {
                 StatusCode::FORBIDDEN
             }
+            // expert-projects D6: a name, a project or a global expert that is not there is 409;
+            // a project that cannot be written now, or nothing saved, is 503.
+            ApiError::Core(CoreError::ExpertSave(r)) => match r.code {
+                ExpertSaveCode::NameTaken
+                | ExpertSaveCode::NoProject
+                | ExpertSaveCode::NoNewGlobal
+                | ExpertSaveCode::NotInProject => StatusCode::CONFLICT,
+                ExpertSaveCode::NotWritable | ExpertSaveCode::NothingSaved => {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+            },
             ApiError::Core(
                 CoreError::BadRequest(_) | CoreError::BadValue { .. } | CoreError::AmbiguousRepo(_),
             )
@@ -240,6 +252,14 @@ impl ApiError {
                     _ => code.clone(),
                 };
                 (ErrorKind::Store, ErrorDetail::Store(view), &msg)
+            }
+            ApiError::Core(CoreError::ExpertSave(r)) => {
+                msg = r.code.as_str().to_owned();
+                (
+                    ErrorKind::ExpertSave,
+                    ErrorDetail::ExpertSave(r.clone()),
+                    &msg,
+                )
             }
             ApiError::Core(CoreError::ChannelNotAllowed(c)) => (
                 ErrorKind::ChannelNotAllowed,

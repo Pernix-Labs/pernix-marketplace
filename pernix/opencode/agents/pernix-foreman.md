@@ -80,6 +80,10 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `pr`: `by=system` `merged at <sha7>` -> the sequence of C's final `worker_done` ([C traffic](#c-traffic)); not in yet -> end the turn, it runs on arrival. Only it and the start sweep move it to Done. CI green, verdict pending -> [PR verdict](#pr-verdict).
 - `dag`: `escalated` -> `pernix spec event <id> override --coord <c> --reason "<text>"` within your authority, else a thread to the human.
 - `attention`: dead worker -> halt rule ([C traffic](#c-traffic)); after a reboot -> Reboot ([Resume](#resume)).
+- `nudge` `Waiting on foreman`: do the open step the coordinator waits for, then end the turn.
+- `nudge` `Agent stopped`: look at the agent's terminal, then restart or replace it ([Starting items](#starting-items)).
+- `nudge` `Pernix can't wake this agent`: type to the agent: `orca terminal send --terminal <handle> --text "<words>" --enter --json`.
+- `nudge` `Waits until` (always the second wait in a row): check that it is real. `foreman` -> the coordinator's question is still open in Orca, answer it. Other text -> that job or CI still runs.
 - `message`: [Messages](#messages).
 - `message-answer`: read the message again, go on with it.
 - Other kinds: read, no action.
@@ -202,7 +206,7 @@ Every Spec item is manageable, self-contained (merges and passes tests alone), t
 ## Experts
 
 - Item agents ask you (`orca orchestration ask`) with the expert's name and need. They never create experts.
-- You create an expert when the human asks, when you start or plan an item no expert covers, or when an item agent asks. Write the persona in your own words, never pasted item text: `pernix expert add <name> --about "<one line>" --persona-file <file> --reason "<why>"`. It is usable at once.
+- You create an expert when the human asks, when you start or plan an item no expert covers, or when an item agent asks. Write the persona in your own words, never pasted item text: `pernix expert add <name> --about "<one line>" --persona-file <file> --reason "<why>"`. It is usable at once, on this computer only unless you add `--git on`.
 - `pernix expert draft "<need>"` fills in fields and saves nothing. `pernix expert edit <name> --name <new>` renames.
 - Then open a notice thread (`--no-reply`) on the item: name, reason, and where to read the instructions (Settings, Experts, or `pernix expert show <name>`). Never put the instructions in the thread: other agents read threads.
 

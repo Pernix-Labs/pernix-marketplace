@@ -8,9 +8,9 @@ use clap::{Args, Parser, Subcommand};
 use pernix_model::{AgentName, AgentRole, Coord, DagVerdict, LineRange, RoleAgent, parse_coord};
 use pernix_model::{
     AttachmentId, Category, Ci, ContentHash, DispatchId, DocKind, DocSet, Effort, EndReason,
-    GitSha, Handle, ItemId, ItemPart, ItemType, MessageId, ModelName, NewDependency, NoteId,
-    PostId, PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage, Status,
-    TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
+    GitSha, Handle, ItemId, ItemPart, ItemType, MessageId, Millis, ModelName, NewDependency,
+    NoteId, PostId, PrVerdict, Priority, ProjectEventId, ProjectKey, RepoKey, Size, Skips, Stage,
+    Status, TaskId, ThreadId, Until, Verdict, Via, WorktreeFate,
 };
 use serde::de::value::{Error as DeError, MapAccessDeserializer, MapDeserializer, SeqDeserializer};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -289,6 +289,7 @@ pub enum Expert {
     /// Fill in an expert from a description
     Draft(ExpertDraftArgs),
     /// Remove an expert. Past chats stay
+    #[command(long_about = crate::expert::REMOVE_HELP)]
     Rm(ExpertRm),
     /// Copy an expert for all projects into one project
     Copy(ExpertCopy),
@@ -322,7 +323,7 @@ pub enum Expert {
 /// `pernix expert assign <name> --item <id> [--part <part>]` (it_6ecb454421 D11, D12).
 #[derive(Debug, Args)]
 pub struct ExpertAssign {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Item to assign it to (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
@@ -344,7 +345,7 @@ pub struct ExpertChange {
     /// Item the expert is assigned to (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
     pub item: ItemId,
-    /// The expert that takes the row instead.
+    /// The name or id of the expert that takes the row instead.
     #[arg(long, value_name = "name")]
     pub to: Option<String>,
     /// Part of the item: whole, requirements, design, test-cases or tasks. Default: the current part.
@@ -368,7 +369,7 @@ pub struct ExpertUnassign {
 /// `pernix expert ask <name> --item <id> ... (<question> | -)` (experts D2, D6a).
 #[derive(Debug, Args)]
 pub struct ExpertAsk {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Item the question is about.
     #[arg(long, value_parser = de::<ItemId>)]
@@ -419,6 +420,9 @@ pub struct ExpertEdit {
     /// New name: 1-60 characters, letters, digits, space, `.`, `-`, `_`.
     #[arg(long = "name", value_name = "new")]
     pub rename: Option<String>,
+    /// A project the expert leaves (repeatable)
+    #[arg(long = "rm-project", value_name = "key", value_parser = de::<ProjectKey>, help = crate::expert::REMOVE_PROJECT_HELP)]
+    pub rm_project: Vec<ProjectKey>,
 }
 
 /// `pernix expert draft "<prompt>" [--json]`: `-` reads the prompt from stdin.
@@ -431,7 +435,7 @@ pub struct ExpertDraftArgs {
 /// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).
 #[derive(Debug, Args)]
 pub struct ExpertWrite {
-    /// Name: 1-60 characters, letters, digits, space, `.`, `-`, `_`. For `edit`, the expert's name.
+    /// Name: 1-60 characters, letters, digits, space, `.`, `-`, `_`. For `edit`, the expert's name or id.
     pub name: String,
     /// One line: what to ask it about
     #[arg(long)]
@@ -455,13 +459,19 @@ pub struct ExpertWrite {
     #[arg(long)]
     pub reason: Option<String>,
     /// The expert for all projects on this computer, not the project's
-    #[arg(long, conflicts_with = "project")]
+    #[arg(long, conflicts_with = "project", help = crate::expert::GLOBAL_HELP)]
     pub global: bool,
+    /// A project the expert joins (repeatable)
+    #[arg(long = "add-project", value_name = "key", value_parser = de::<ProjectKey>, help = crate::expert::ADD_PROJECT_HELP)]
+    pub add_project: Vec<ProjectKey>,
+    /// Git choice of a project (repeatable). `--git on` is the expert's project, `--git <key>=on` the named one.
+    #[arg(long, value_name = "[key=]on|off", help = crate::expert::GIT_HELP)]
+    pub git: Vec<String>,
 }
 
 #[derive(Debug, Args)]
 pub struct ExpertRm {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Why you remove it
     #[arg(long)]
@@ -469,12 +479,15 @@ pub struct ExpertRm {
     /// The expert for all projects on this computer, not the project's
     #[arg(long, conflicts_with = "project")]
     pub global: bool,
+    /// Remove the expert from every project on this computer
+    #[arg(long, conflicts_with = "global", help = crate::expert::ALL_PROJECTS_HELP)]
+    pub all_projects: bool,
 }
 
 /// `pernix expert copy <name> [--project [<key>]] [--item <id>]`: the global expert, added to the project.
 #[derive(Debug, Args)]
 pub struct ExpertCopy {
-    /// The expert's name, among the experts for all projects on this computer.
+    /// The name or id of the expert, among the experts for all projects on this computer.
     pub name: String,
     /// Item whose record names an expert on another computer.
     #[arg(long, value_parser = de::<ItemId>)]
@@ -484,7 +497,7 @@ pub struct ExpertCopy {
 /// `pernix expert show <name>`.
 #[derive(Debug, Args)]
 pub struct ExpertShow {
-    /// The expert's name.
+    /// The name or id of the expert.
     pub name: String,
     /// Item whose project and record name it (`it_...`).
     #[arg(long, value_parser = de::<ItemId>)]
@@ -502,6 +515,9 @@ pub struct ExpertList {
     /// Only the experts for all projects on this computer
     #[arg(long, conflicts_with_all = ["project", "item"])]
     pub global: bool,
+    /// Every expert once, with its id and each project it is in, across all projects here
+    #[arg(long, conflicts_with_all = ["project", "item", "global"])]
+    pub all: bool,
 }
 
 #[derive(Debug, Args)]
@@ -952,6 +968,8 @@ pub enum Item {
     List(List),
     /// GET /api/items/{id}
     Show(Show),
+    /// Record what the coordinator waits for, until a time. POST /api/items/{id}/commands
+    Wait(ItemWait),
     /// Show what changed in a tampered sealed item. GET /api/items/{id}/seal
     Seal(IdOnly),
     /// Restore a tampered sealed item (human only). POST /api/items/{id}/seal/restore
@@ -1139,6 +1157,25 @@ pub struct Show {
     /// Print the daemon's description HTML instead of the source.
     #[arg(long)]
     pub html: bool,
+}
+
+/// `pernix item wait <id> --for <foreman|text> --until <utc>` (quiet-items R5).
+#[derive(Debug, Args)]
+pub struct ItemWait {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    /// `foreman`, or one line of words (at most 120 bytes) for what you wait for.
+    #[arg(long = "for", value_name = "foreman|text")]
+    pub for_: String,
+    /// When the wait ends, `YYYY-MM-DDTHH:MM:SSZ`, at most 4 hours ahead.
+    #[arg(long, value_name = "utc", value_parser = utc_millis)]
+    pub until: Millis,
+}
+
+/// `--until`: the one UTC form the store reads (`YYYY-MM-DDTHH:MM:SSZ`).
+fn utc_millis(s: &str) -> Result<Millis, String> {
+    crate::migrate::specs::parse_utc_seconds(s)
+        .ok_or_else(|| "expected YYYY-MM-DDTHH:MM:SSZ".to_owned())
 }
 
 #[derive(Debug, Args)]
@@ -1713,6 +1750,8 @@ pub enum Doc {
     Submit(DocRef),
     /// POST /api/items/{id}/commands
     Approve(DocApprove),
+    /// POST /api/items/{id}/commands
+    Decide(DocDecide),
 }
 
 #[derive(Debug, Args)]
@@ -1730,6 +1769,24 @@ pub struct DocUpload {
     #[arg(value_parser = de::<DocKind>)]
     pub doc: DocKind,
     pub path: PathBuf,
+}
+
+/// Answers an open doc decision (R7.4): exactly one of `--fits` and `--matters`.
+#[derive(Debug, Args)]
+pub struct DocDecide {
+    #[arg(value_parser = de::<ItemId>)]
+    pub id: ItemId,
+    #[arg(value_parser = de::<DocKind>)]
+    pub doc: DocKind,
+    /// The doc still fits the changed doc: its approval stays.
+    #[arg(long, conflicts_with = "matters", required_unless_present = "matters")]
+    pub fits: bool,
+    /// The doc does not fit: it goes back to draft and needs a new approval.
+    #[arg(long, conflicts_with = "fits", required_unless_present = "fits")]
+    pub matters: bool,
+    /// Why. Required; a refusal (exit 10) when blank or missing.
+    #[arg(long)]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Args)]

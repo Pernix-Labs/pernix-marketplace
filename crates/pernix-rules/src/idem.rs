@@ -8,9 +8,9 @@ use pernix_model::{
     Ci, CommandKind, ContentHash, CreateItem, Dag, DagCommand, DagCoord, DagVerdict, DocKind,
     DocSet, Effort, EffortEdit, EndReason, FailClass, GitSha, History, Id, IdemKey, InlineStr,
     ItemType, LineRange, MaterializeResult, MediaType, Millis, ModelName, MoveArgs, NewAttachment,
-    NewDependency, NewPost, Pick, PrVerdict, Priority, RedCause, RoleAgent, Round, RuleError, Size,
-    Skips, Stage, StartArgs, StartAssignee, Status, Until, Verdict, VerifyMode, Via, Waiver,
-    WorktreeFate,
+    NewDependency, NewPost, NudgeTo, NudgeWhy, OpenStep, Pick, PrVerdict, Priority, RedCause,
+    RoleAgent, Round, RuleError, Size, Skips, Stage, StartArgs, StartAssignee, Status, Until,
+    Verdict, VerifyMode, Via, WaitEnd, Waiver, WorktreeFate,
 };
 
 use crate::Applied;
@@ -205,9 +205,43 @@ tags! {
         AgentRole::Coordinator = 0, AgentRole::Product = 1, AgentRole::Architect = 2,
         AgentRole::Teamlead = 3, AgentRole::Qa = 4,
     }
+    NudgeTo { NudgeTo::Coordinator = 0, NudgeTo::Foreman = 1 }
+    NudgeWhy { NudgeWhy::Quiet = 0, NudgeWhy::AgentStopped = 1, NudgeWhy::CannotWake = 2, NudgeWhy::Late = 3 }
+    WaitEnd { WaitEnd::LaterTurn = 0, WaitEnd::NewCoordinator = 1 }
     Priority { Priority::Low = 0, Priority::Medium = 1, Priority::High = 2, Priority::Urgent = 3 }
     Size { Size::Tiny = 0, Size::Small = 1, Size::Medium = 2, Size::Large = 3 }
     Category { Category::Feature = 0, Category::Bug = 1, Category::Nfr = 2, Category::Chore = 3 }
+}
+
+impl Fingerprint for OpenStep {
+    fn write(&self, h: &mut Fnv) {
+        use OpenStep as S;
+        match self {
+            S::DecideDoc(d) => h.tag(0).put(d),
+            S::WriteDoc(d) => h.tag(1).put(d),
+            S::SubmitDoc(d) => h.tag(2).put(d),
+            S::ReworkDoc(d) => h.tag(3).put(d),
+            S::ApproveDoc(d) => h.tag(4).put(d),
+            S::RoundCap(s) => h.tag(5).tag(*s as u8),
+            S::StartWork => h.tag(6),
+            S::Implement => h.tag(7),
+            S::StartReview => h.tag(8),
+            S::FixReview => h.tag(9),
+            S::StartQa => h.tag(10),
+            S::FixCases => h.tag(11),
+            S::FixConflict => h.tag(12),
+            S::FixCi => h.tag(13),
+            S::RequestMerge => h.tag(14),
+            S::WriteReport => h.tag(15),
+            S::Verdict => h.tag(16),
+            S::DagCap => h.tag(17),
+            S::QaEnv => h.tag(18),
+            S::AcceptReport => h.tag(19),
+            S::StartAgent => h.tag(20),
+            S::Answer => h.tag(21),
+            S::Close => h.tag(22),
+        };
+    }
 }
 
 /// Old values keep their tags 0-2 (stored `fp`, R-3b); `Other` is tag 3 + length + bytes.
@@ -646,6 +680,10 @@ impl Fingerprint for CommandKind {
             }
             C::RecordConflict { conflict } => h.tag(35).put(conflict),
             C::RecordClosed { closed } => h.tag(58).put(closed),
+            C::DecideDoc { doc, fits, reason } => h.tag(59).put(doc).put(fits).put(reason),
+            C::Wait { what, until } => h.tag(60).put(what).put(until),
+            C::RecordNudge(n) => h.tag(61).put(&n.to).put(&n.why).put(&n.step),
+            C::RecordWaitEnd { why } => h.tag(62).put(why),
             C::RecordMerged { sha } => h.tag(36).put(sha),
             C::RecordVerdict { verdict } => h.tag(37).put(verdict),
             C::RecordCleanup { fates } => h.tag(38).put(fates),

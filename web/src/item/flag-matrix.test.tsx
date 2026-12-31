@@ -88,6 +88,11 @@ const RAISED: Record<Name, Raise[]> = {
   "ci-stalled": one("attention", WORK, ALL, { live: true }),
   "agent-unreachable": one("attention", ACTIVE, ALL),
   "expert-waiting": one("waiting-human", OPEN, ALL),
+  "agent-stopped": one("attention", ACTIVE, ALL),
+  "no-agent": one("attention", ACTIVE, ALL),
+  asked: one("waiting-foreman", ACTIVE, ALL),
+  // On a Spec or Task the item header says it: "pr-verdict" has that row.
+  close: one("waiting-foreman", ["in-progress"], ["spike"]),
 };
 
 type Cell = { name: Name; kind: Flag["kind"]; type: ItemType; status: Status; cond: Cond };
@@ -269,6 +274,11 @@ const SAYS: Record<Name, (c: Cell) => Say> = {
     text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
   }),
   "expert-waiting": () => ({ text: "An expert waits for you in its terminal." }),
+  // The label says it all (quiet-items R10.10).
+  "agent-stopped": () => ({ text: "" }),
+  "no-agent": () => ({ text: "" }),
+  asked: () => ({ text: "The coordinator asked the foreman." }),
+  close: () => ({ text: "The report is accepted. The foreman moves the item to Done." }),
 };
 
 const reasonOf = (name: Name): FlagReason => {
@@ -279,6 +289,7 @@ const reasonOf = (name: Name): FlagReason => {
   if (tag === "round-cap") return { "round-cap": arg as Stage };
   if (tag === "thread-turn") return { "thread-turn": "th_0123456789" };
   if (tag === "expert-waiting") return { "expert-waiting": "cs_0123456789" };
+  if (tag === "agent-stopped") return { "agent-stopped": { woken: 0 } };
   return tag as FlagReason;
 };
 const coord = (c: string, removed: boolean): DagCoordView => ({
@@ -422,7 +433,7 @@ describe("flag matrix: every reason in every status and type the rules raise it 
   test.each(cells.map((c) => [label(c), c] as const))("%s", (_, c) => {
     const want = SAYS[c.name](c);
     const got = page(viewOf(c));
-    for (const part of want.text.split("|")) expect(count(got.text, part)).toBe(1);
+    for (const part of want.text.split("|").filter(Boolean)) expect(count(got.text, part)).toBe(1);
     if (c.name === "dependency merge abandoned" && c.cond === "merged")
       expect(got.text).not.toContain("Remove or replace");
     const always: Act[] = ACCEPTS.Start(c)

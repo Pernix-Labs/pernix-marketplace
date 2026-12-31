@@ -1,7 +1,7 @@
 import type { Page, Response } from "@playwright/test";
 import { SPEC, spec } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
-import { expect, test } from "./test";
+import { boxes, expect, test } from "./test";
 
 // it_e40e0d153c: notes on the item description, keyboard only, wide and phone.
 test("description: keyboard note, marker opens the card, Send sends only that note", async ({
@@ -96,11 +96,14 @@ test("description: notes on a heading and a list line sit on their lines", async
     [1, text.locator("h2")],
     [2, text.locator("li")],
   ] as const) {
-    const m = await page.getByRole("button", { name: `Open note ${n}` }).boundingBox();
-    const l = await line.boundingBox();
-    const y = (m?.y ?? 0) + (m?.height ?? 0) / 2;
-    expect(y).toBeGreaterThanOrEqual(l?.y ?? Infinity);
-    expect(y).toBeLessThanOrEqual((l?.y ?? 0) + (l?.height ?? 0));
+    // Markers are placed by script after the text resizes: compare marker and line of one moment.
+    await expect
+      .poll(async () => {
+        const [m, l] = await boxes(page.getByRole("button", { name: `Open note ${n}` }), line);
+        const y = m.y + m.height / 2;
+        return y >= l.y && y <= l.y + l.height;
+      }, `note ${n} marker on its line`)
+      .toBe(true);
   }
 });
 

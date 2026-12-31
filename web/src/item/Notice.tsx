@@ -21,7 +21,7 @@ import { capTitle, openReport, reportOf } from "../reports/cap";
 import { Link } from "../router";
 import { closing, deciders, flagReasonSegs, flagReasonText, limitsOf, OVER } from "../text/flags";
 import { actorText, redCauseText } from "../text/history";
-import { agentLabel, agentModel, quietLabel } from "../text/labels";
+import { agentLabel, agentModel, quietLabel, reasonLabel } from "../text/labels";
 import { itemPauseBanner, restartSentence } from "../text/pause";
 import { age, hhmm, useNow } from "../time";
 import { AgentTag } from "../ui/Assignee";
@@ -108,11 +108,12 @@ export function noticed(v: ItemView, board?: Board | null): FlagReason | null {
   if (board?.pauses?.some((p) => p.project === v.project)) return "paused";
   if (v.waits?.length) return "agent-blocked";
   const assigned = itemAssigned(v);
+  const flags = v.flags.filter((f) => reasonLabel(f.reason) === null);
   const flag =
-    v.flags.find((f) => f.kind === "attention" && quietLabel(f, assigned) === null) ??
-    v.flags.find((f) => f.kind === "paused") ??
-    v.flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason) ??
-    v.flags.find((f) => f.kind === "attention");
+    flags.find((f) => f.kind === "attention" && quietLabel(f, assigned) === null) ??
+    flags.find((f) => f.kind === "paused") ??
+    flags.find((f) => typeof f.reason === "object" && "expert-waiting" in f.reason) ??
+    flags.find((f) => f.kind === "attention");
   return flag?.reason ?? limitsOf(v).reasons[0] ?? (v.startRequest ? "start-requested" : null);
 }
 

@@ -7,7 +7,7 @@ Each data clone has a machine name that marks which clone wrote an item, so the 
 - **Stored:** git config `pernix.machine`, local to the clone (`git config --local`). Never in global or system config.
 - **Default:** `<os>-<4 hex>`, for example `mac-7f3a`. `<os>` is `mac`, `linux` or `win`. The hex comes from a random id the daemon generates once per clone when the key is unset. Never the hostname, user name or home path.
 - **Valid names:** 1-64 chars of ASCII letters, digits, `.`, `_` and `-`, starting with a letter or digit. An invalid config value is reported and no name is written until it is fixed.
-- **Written into:** the `machine` key of `item.md` (after `wrote`) on every item write, and the `wonOn`/`lostOn` keys of `lww` history lines. Both files are committed on the `pernix` branch, so **the machine name is committed and pushed with item files** to every remote the clone pushes to.
+- **Written into:** the `machine` key of `item.md` (after `wrote`) on every item write, the `wonOn`/`lostOn` keys of `lww` history lines, and the `m` key of each assignment in `assignments.jsonl` ([home computer](quiet-items.md#home-computer)). These files are committed on the `pernix` branch, so **the machine name is committed and pushed with item files** to every remote the clone pushes to.
 - **Never written into:** paths, commit messages, log lines, error reports or outbound requests.
 - **Change it:** `pernix repo login <repo> --login <login> --machine <name>`. `repo login` prints the current name and this command. A change applies to later writes only. Existing files keep the old name.
 
@@ -58,7 +58,7 @@ From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P1, R1,
 
 From [p119-types-cases](../specs/2026-12-06-p119-types-cases/design.md) (P2, R3.1, R3.7).
 
-- **Stored in `state.json`:** `docs` holds the slots the type allows: four entries on a Spec (`requirements`, `design`, `test-cases`, `tasks`), one on a Task (`test-cases`), none on a Spike. A `test-cases` entry carries `cases`, the case ids of its current version.
+- **Stored in `state.json`:** `docs` holds the slots the type allows: four entries on a Spec (`requirements`, `design`, `test-cases`, `tasks`), one on a Task (`test-cases`), none on a Spike. A `test-cases` entry carries `cases`, the case ids of its current version. An approved entry with an open decision carries `outdated` (`by`, `at`).
 - **Legacy shape:** a Spec with three entries loads with `test-cases` `missing`; the next write stores four. Any other count, or a kind out of place, is `Corruption::Name`.
 - **History:** `qa-cases` and `qa-case-review` lines and attachments of those kinds still load. No new ones are written.
 
@@ -114,7 +114,7 @@ No key when the value is `None`. Load fills no default: a missing `priority` sta
 
 ## Own model names
 
-Own-model agents (OpenCode, Codex, Antigravity, `crates/pernix-model/src/own_model.rs`) take names the agent's own pattern accepts, listed by Orca or not. A name outside the old shape `[a-z0-9.-]{1,32}` is stored as a token: `px-` + 29 base32 chars of its SHA-256, computed in `crates/pernix-model/src/models.rs`. In memory, on the wire and on screen the name is used; every stored field holds the token: `item.md` `model:`, history lines, DAG picks, actors, role agents, experts, consultations, and `settings.json` `roleAgents`, `aiHelp` and `experts`. The names behind the tokens are kept in:
+Own-model agents (OpenCode, Codex, Antigravity, `crates/pernix-model/src/own_model.rs`) take names the agent's own pattern accepts, listed by Orca or not. A name outside the old shape `[a-z0-9.-]{1,32}` is stored as a token: `px-` + 29 base32 chars of its SHA-256, computed in `crates/pernix-model/src/models.rs`. In memory, on the wire and on screen the name is used; every stored field holds the token: `item.md` `model:`, history lines, DAG picks, actors, role agents, experts, consultations, and `settings.json` `roleAgents`, `aiHelp`, `experts` and `localExperts`. The names behind the tokens are kept in:
 
 - `<login>/project/models.jsonl`, one `{"name":..}` line per name, append-only, merged by line union. A repo's writes add the line in the same journal write as the token.
 - `settings.json` `modelNames`: every wide name any global entry used. Never shrinks.
@@ -126,7 +126,7 @@ Older pernixd: it reads a token as an ordinary narrow name, shows the `px-` code
 
 ## Upgrade
 
-Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse an item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are only those items whose Auto Merge value and history come entirely from an older daemon. Every item the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 15). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
+Upgrade `pernix` and `pernixd` together on every clone that shares the repo's `pernix` branch. The store schema stays 1, so an older daemon does not stop at `SchemaTooNew`. It cannot parse an item without the `autoMerge` key or a `null` history value and treats such an item read-side only: `load` fails `Corrupt`, the board still lists it, and the daemon rewrites, quarantines, commits, pushes and seals nothing because of it. A diverged merge keeps the remote's item dir byte for byte. Readable there are only those items whose Auto Merge value and history come entirely from an older daemon. Every item the new daemon creates or sets is unreadable there: a create with a value or a set on an unset item appends an `auto-merge` event with `"from":null`, which the older `lines.rs` rejects, and append-only history keeps that item `Corrupt` there for good. A CLI and daemon of different versions refuse at `/healthz` (`PROTOCOL` 17). Proof: the R9 probe c5faa6c on the older store code. The new daemon loads both forms: `tri_state_from_remote_loads` (`crates/pernix-store/tests/sync.rs`).
 
 Priority, size and category (`PROTOCOL` 9, R10.1 to R10.3) are written from the first release, with no read-only release before them. Items without the new keys stay usable on an older `pernixd` (R10.1), and an item with them loads with its values after the upgrade, without repair (R10.2). Different CLI and daemon versions refuse each other (R10.3), so no given value is dropped silently. An older `pernixd` shows an item with one of the new keys as unreadable. An older `pernixd` never changes an item by itself. But when the same item is edited on an older and on an upgraded clone between two syncs and the older edit is the last, the item loses its new priority, size and category. The history keeps them, and setting them again repairs it.
 
@@ -156,3 +156,12 @@ gh api repos/<owner>/<repo>/rulesets --method POST --input ruleset.json
 ```
 
 Pernix's local guard (`no-hand-edits`, a pre-tool hook in every harness) refuses agent commands that write to `.pernix/` or push to `pernix` directly. A Bash `git push` stage, with or without `-C <dir>`, is refused when a word is `pernix`, `+pernix`, `refs/heads/pernix`, a refspec ending `:pernix` or `:refs/heads/pernix`, `--all` or `--mirror`. Reason: `pushes to the pernix branch go through pernixd`. The guard is a seat belt, not a security boundary: a command built at run time, a script or an alias passes. The daemon's own pushes do not pass through the hook. The ruleset is the protection on GitHub.
+
+## Local expert copies
+
+From [2026-12-29-expert-projects](../specs/2026-12-29-expert-projects/design.md) (D3).
+
+- **Stored in `<data>/settings.json`:** key `localExperts`, an array of expert lines, oldest first. Each line uses the codec of project lines (`expert_to_json` and `expert_from_json`), and its project is the real project name.
+- **Damaged entry:** kept in the raw array, skipped and logged with its index and reason, never its text. A value that is not an array gives no local copies, refuses writes with `local-store`, and stays as it is.
+- **Writes:** one save writes all its local lines in one `save_settings`. Every change of any setting writes the whole file, so the file grows with each edit of a local copy ([experts](experts.md#known-limits), L6).
+- **Older pernixd:** v0.0.31 never reads the key and keeps it on save.

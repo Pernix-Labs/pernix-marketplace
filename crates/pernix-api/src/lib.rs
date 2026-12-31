@@ -56,7 +56,7 @@ use crate::markdown::Cache;
 use crate::routes::App;
 
 /// Bumped when a route, field or meaning is removed or changed (R7.2).
-pub const PROTOCOL: u32 = 15;
+pub const PROTOCOL: u32 = 17;
 
 /// How long start waits for Orca's first `repos` section before using `<data>/repos` (R12.2).
 pub const REPOS_WAIT: Duration = Duration::from_secs(2);
@@ -1086,8 +1086,8 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_15() {
-        assert_eq!(super::PROTOCOL, 15);
+    fn protocol_is_pinned() {
+        assert_eq!(super::PROTOCOL, 17);
     }
 
     /// R3.5: one `pernixd: footprint ...` line per transition.

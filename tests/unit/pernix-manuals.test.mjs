@@ -51,7 +51,7 @@ const DAG_SH = ['agent-matrix.sh', 'dag-event.sh', 'dash-call.sh', 'dispose-work
 const R51 = ['plan.md', 'registry.md', 'log.md', 'held/', 'journal.md', 'journal-append', 'dash-call.sh', 'dash.mjs', 'ORCA_SPEC_SCRIPTS', 'ORCA_SPEC_MAX_WORKERS', '.orca-spec-foreman', '.claude/orca-spec/runs', 'dag-map.json', ...DAG_SH]
 // R14.4, main 6c96d64.
 const M1_SHA = {
-  'src/pernix/skills/pernix/SKILL.src.md': '02fba7f1b7fcc1f5b787e355c7b969b11479e712fead9e881c5a3760849652ca',
+  'src/pernix/skills/pernix/SKILL.src.md': '6ceefefec16def4bacced4738b0fbe57e2659664fc0dab69ab0c3de5175e6500',
   'src/pernix/skills/pernix-review/briefs.md': '7b4b0bc4c54d7ab757119133b378775dd8e2dabe04a28c433e2632dfb53e812d',
   'src/pernix/skills/pernix-review/formats.md': '082af117b4241af04702af38c61220762745874922e902d895779857f3ced1c8',
   'src/pernix/skills/pernix-review/SKILL.agy.src.md': '38595c9b55fb63ff316b95ebae095bb2ab98fd9d3355f9360a99b417e5a344fd',
@@ -1194,6 +1194,8 @@ const GUARDS = {
   'doc approve <x> <x> --via auto-approve': { file: 'docs.rs', who: /let fm = by\.roles\.contains\(Role::FM\);\s*if by\.roles\.contains\(Role::H\) \|\| \(fm && item\.auto_approve\.contains\(doc\)\)/ },
   'item note': { file: 'notes.rs', who: /C::AddNote \{[\s\S]*?Plan::Add \{/, grants: ['FM', 'AS', 'RV', 'QA'], none: /Role::/ },
   'item attach': { file: 'attachments.rs', who: /let _ = by;/, grants: ['FM'] },
+  'item wait': { file: 'wait.rs', who: /C::Wait \{ \.\. \} => \(Action::Wait, Role::AS\)/ },
+  'doc decide': { file: 'docs.rs', who: /allow\(by\.roles\.contains\(Role::AS\), by, Action::DecideDoc\)/ },
   'item request-changes': { file: 'notes.rs', who: /may_approve\(item, d, by, Action::RequestChanges\)/, grants: ['FM'] },
   'item ruling': { file: 'fields.rs', who: /C::RecordRuling \{ quote \} => \{\s*allow\(by, \w+/ },
   'item skips': { file: 'fields.rs', who: /human_only\(human, Action::SetSkips\)/, grants: ['H'] },
@@ -1315,6 +1317,8 @@ const ROLE_TABLE = [
   ['C', 'AS', 'doc submit <x> test-cases', 'qa'],
   // R4-2: on a Spec with QA, tasks are submitted after test-cases is approved.
   ['C', 'AS', 'doc submit <x> tasks', 'specifying'],
+  ['C', 'AS', 'doc decide <x> <x> --fits', 'specifying'],
+  ['C', 'AS', 'item wait <x> --for', 'in-progress'],
   ['C', 'AS', 'item move <x> --to in-progress', 'specifying'],
   ['C', 'AS', 'spec materialize <x>', 'in-progress'],
   ['C', 'AS', 'spec event <x> impl-done --coord <x> --sha <x>', 'in-progress'],

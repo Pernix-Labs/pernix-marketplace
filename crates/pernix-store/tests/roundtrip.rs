@@ -762,6 +762,10 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                         cases: g
                             .is_multiple_of(2)
                             .then(|| Box::new(["TC1".into(), "TC20".into()]) as Box<[_]>),
+                        outdated: g.is_multiple_of(3).then_some(pernix_model::docs::Outdated {
+                            by: DocKind::Requirements,
+                            at: Millis(9),
+                        }),
                     })
                     .collect();
                 let mut v = <[DocState; 4]>::try_from(v).unwrap();
@@ -931,6 +935,7 @@ fn build(actors: Vec<AgentActor>, h: Head, s: State, r: Records, ops: &[(u16, Op
                         pause: pause.map(|(at, sha, note)| Pause { at, sha, note }),
                         worktree_fate: fate
                             .map(|f| f.map_or(WorktreeFate::Removed, WorktreeFate::Kept)),
+                        machine: None,
                     },
                 )
                 .collect()

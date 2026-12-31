@@ -2,6 +2,10 @@
 //! (`PERNIX_TEST_ORCA`, fake build) and scratch git repos. Cleared env, scratch `HOME`, `PATH`
 //! holding only a link to `git`, no daemon.
 
+#[allow(dead_code)]
+#[path = "../../pernix-daemon/tests/support/exe.rs"]
+mod exe;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -74,10 +78,7 @@ fn world(tag: &str) -> W {
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink(real_git(), w.bin.join("git")).unwrap();
-    // hard link, not copy: a parallel test's fork inheriting the copy's write fd makes exec fail with ETXTBSY
-    std::fs::hard_link(built("fake-orca"), &w.orca)
-        .or_else(|_| std::fs::copy(built("fake-orca"), &w.orca).map(drop))
-        .unwrap();
+    exe::link_exe(&built("fake-orca"), &w.orca).unwrap();
     w
 }
 

@@ -257,6 +257,8 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/project/commands", On::Both),
     r("POST", "/api/project/migrate", On::Cli),
     r("GET", "/api/experts", On::Both),
+    r("GET", "/api/experts/all", On::Both),
+    r("POST", "/api/experts/save", On::Both),
     r("POST", "/api/experts/commands", On::Both),
     r("POST", "/api/experts/draft", On::Both),
     r("GET", "/api/experts/availability", On::Both),
@@ -382,6 +384,8 @@ pub fn router() -> Router<Conn> {
         .route("/api/project/commands", post(crate::project::commands))
         .route("/api/project/migrate", post(crate::project::migrate))
         .route("/api/experts", get(crate::project::lookup))
+        .route("/api/experts/all", get(crate::project::experts_all))
+        .route("/api/experts/save", post(crate::project::expert_save))
         .route(
             "/api/experts/commands",
             post(crate::project::expert_commands),
@@ -2187,7 +2191,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 80);
+        assert_eq!(ROUTES.len(), 82);
     }
 
     #[test]

@@ -110,6 +110,8 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
       return ctx.expert
         ? `${ctx.expert} waits for ${own ? "you" : "the owner"} in its terminal.`
         : `An expert waits for ${own ? "you" : "the owner"} in its terminal.`;
+    // The label says it all (quiet-items R10.10).
+    if ("agent-stopped" in r) return "";
     if ("round-cap" in r) {
       const s = r["round-cap"];
       return `${stageLabel(s)} reached its round cap.${capHolds(s, ctx) ? "" : ` ${OVER}`}`;
@@ -163,6 +165,13 @@ export function flagReasonText(r: FlagReason, ctx: Ctx = {}): string {
       return "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.";
     case "agent-unreachable":
       return "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.";
+    case "no-agent":
+      return "";
+    case "asked":
+      return "The coordinator asked the foreman.";
+    case "close":
+      // The item header says it for a merged pull request.
+      return done ? "" : "The report is accepted. The foreman moves the item to Done.";
     case "dag-cap": {
       const c = escalated(ctx).map((d) => d.coord);
       if (c.length === 0) return "A DAG task hit its rework cap.";
