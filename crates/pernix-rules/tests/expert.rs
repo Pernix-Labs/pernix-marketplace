@@ -51,6 +51,19 @@ fn add(n: u8, at: i64, project: ProjectKey, name: &str) -> ProjectEvent {
     ev(n, at, project, op)
 }
 
+/// An `off` line of expert `of`: `machine` keeps its own copy, git is off here (expert-projects D1).
+fn off(n: u8, at: i64, of: u8, machine: &str) -> ProjectEvent {
+    let op = ProjectOp::Expert {
+        expert: Some(pe(of)),
+        def: None,
+        reason: None,
+    };
+    ProjectEvent {
+        origin: Some(format!(r#"{{"place":"off","machine":"{machine}"}}"#).into()),
+        ..ev(n, at, pk(), op)
+    }
+}
+
 fn rm(n: u8, at: i64, project: ProjectKey, of: u8) -> ProjectEvent {
     let op = ProjectOp::Expert {
         expert: Some(pe(of)),
@@ -69,6 +82,24 @@ fn line(rev: u8, machine: &str) -> ConsultLine {
         by: H,
         expert: ExpertRef::Global,
         rev: Some(pe(rev)),
+        name: NAME.into(),
+        agent: RoleAgent::builtin(),
+        machine: parse_machine_name(machine).unwrap(),
+        terminal: parse_handle("term_e1").unwrap(),
+        q: "Which index?".into(),
+        files: Vec::new(),
+    }
+}
+
+/// A project `started` line of expert `of` (its add event), asked from `machine`.
+fn project_line(of: u8, machine: &str) -> ConsultLine {
+    ConsultLine::Started {
+        id: CS,
+        turn: 1,
+        at: Millis(30),
+        by: H,
+        expert: ExpertRef::Project(pe(of)),
+        rev: None,
         name: NAME.into(),
         agent: RoleAgent::builtin(),
         machine: parse_machine_name(machine).unwrap(),
@@ -156,16 +187,60 @@ fn rows() -> Vec<Row> {
             "mac-here",
             "missing",
         ),
+        (
+            "elsewhere before the first chat",
+            vec![add(1, 10, pk(), NAME), off(2, 20, 1, "mac-7f3a")],
+            vec![],
+            vec![],
+            "mac-here",
+            "elsewhere:mac-7f3a",
+        ),
+        (
+            "removed, with an old chat from another computer: missing",
+            vec![add(1, 10, pk(), NAME), rm(2, 20, pk(), 1)],
+            vec![],
+            vec![project_line(1, "mac-b")],
+            "mac-here",
+            "missing",
+        ),
+        (
+            "chat from mac-c, git off on mac-b: elsewhere on mac-b",
+            vec![add(1, 10, pk(), NAME), off(2, 20, 1, "mac-b")],
+            vec![],
+            vec![project_line(1, "mac-c")],
+            "mac-here",
+            "elsewhere:mac-b",
+        ),
+        (
+            "git off here only: removed, not elsewhere",
+            vec![add(1, 10, pk(), NAME), off(2, 20, 1, "mac-here")],
+            vec![],
+            vec![],
+            "mac-here",
+            "missing",
+        ),
+        (
+            "two computers switched git off: elsewhere on the newer one",
+            vec![
+                add(1, 10, pk(), NAME),
+                off(2, 20, 1, "mac-b"),
+                off(3, 30, 1, "mac-c"),
+            ],
+            vec![],
+            vec![],
+            "mac-here",
+            "elsewhere:mac-c",
+        ),
     ]
 }
 
 #[test]
 fn name_meaning_table() {
     for (case, project, global, lines, here, want) in rows() {
-        let pf = fold(project.iter(), &pk());
-        let gf = fold(global.iter(), &gk());
+        let pf = fold(project.iter(), [].iter(), &pk());
+        let gf = fold(global.iter(), [].iter(), &gk());
         let here = parse_machine_name(here).unwrap();
-        let got = label(find(NAME, &pf, &gf, &lines, Some(here)));
+        let got = label(find(NAME, &pf, &gf, &lines, &[], Some(here)));
         assert_eq!(got, want, "{case}");
     }
 }

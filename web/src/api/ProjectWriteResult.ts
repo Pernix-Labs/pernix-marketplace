@@ -4,4 +4,8 @@
  * Reply of a project write (D5): how many of the project's repos hold the event. 0 and 0 for
  * an expert for all projects on this computer: no repo holds it.
  */
-export type ProjectWriteResult = { id: string, held: number, repos: number, summary: string, };
+export type ProjectWriteResult = { id: string, held: number, repos: number, summary: string, 
+/**
+ * True when an expert save is not complete (expert-projects R12.6). Absent when complete.
+ */
+partial?: boolean, };

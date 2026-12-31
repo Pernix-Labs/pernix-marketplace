@@ -421,6 +421,7 @@ impl Consults {
     /// `coordinator`: the assignee's handle, the only asker whose role the board knows. `cli`:
     /// the CLI listener, which alone gets each turn's `sentAt` and `sentGit`. `global`: the global
     /// experts fold, for `from` of a chat from another computer (global experts D6, D12).
+    #[allow(clippy::too_many_arguments)]
     pub fn sessions<'a>(
         &'a self,
         lines: &'a [ConsultLine],
@@ -428,6 +429,7 @@ impl Consults {
         coordinator: Option<&Handle>,
         only: Option<ConsultId>,
         cli: bool,
+        project: &Fold<'_>,
         global: &Fold<'_>,
     ) -> Vec<ConsultSessionView<'a>> {
         let mut out: Vec<ConsultSessionView<'a>> = Vec::new();
@@ -482,7 +484,8 @@ impl Consults {
                         sent_git: None,
                     };
                     let ours = Some(*m) == machine;
-                    let from = from_elsewhere(l, global, machine.as_ref()).then_some(m.as_str());
+                    let from =
+                        from_elsewhere(l, project, global, machine.as_ref()).then_some(m.as_str());
                     match ix {
                         Some(i) => {
                             out[i].turns.push(t);
@@ -710,6 +713,7 @@ impl crate::core::Core {
             pernix_model::ConsultLine::Started { .. } => {
                 pernix_rules::project::fold(
                     self.projects.iter().flat_map(|p| &p.events),
+                    self.settings.local_experts.iter(),
                     &item.project,
                 )
                 .experts
@@ -819,10 +823,10 @@ impl crate::core::Core {
                 // The live terminal keeps its definition only for the same expert (D7).
                 let same = prev.is_some_and(|p| {
                     let posted = match expert {
-                        pernix_model::ExpertRef::Project(pe) => Some((expert, pe)),
+                        pernix_model::ExpertRef::Project(pe) => Some(pe),
                         pernix_model::ExpertRef::Global => asked
                             .and_then(|r| pernix_rules::consult::global_expert(r, &global))
-                            .map(|x| (expert, x.id())),
+                            .map(|x| x.id()),
                     };
                     posted.is_some() && pernix_rules::consult::expert_of(p, &global) == posted
                 });
@@ -840,7 +844,11 @@ impl crate::core::Core {
                     (Some(k), _) => k,
                     (None, pernix_model::ExpertRef::Project(pe)) => {
                         let events = self.projects.iter().flat_map(|p| &p.events);
-                        let fold = pernix_rules::project::fold(events, &item.project);
+                        let fold = pernix_rules::project::fold(
+                            events,
+                            self.settings.local_experts.iter(),
+                            &item.project,
+                        );
                         let x = fold.experts.iter().find(|x| x.id() == pe && x.live());
                         let (rev, d) = x
                             .and_then(|x| posted_def(&fold, x, asked))
@@ -916,11 +924,13 @@ impl crate::core::Core {
             .ok_or(CoreError::Unavailable("machine"))?;
         let project = pernix_rules::project::fold(
             self.projects.iter().flat_map(|p| &p.events),
+            self.settings.local_experts.iter(),
             &item.project,
         );
         let global = global_fold(&self.settings.experts);
         let (expert, x) =
-            match pernix_rules::expert::find(name, &project, &global, &lines, Some(here)) {
+            // An expert elsewhere is `NoEntry` here; its refusal text is the CLI's own, from its lookup.
+            match pernix_rules::expert::find(name, &project, &global, &lines, &[], Some(here)) {
                 Ok(Found::Project(x)) => (pernix_model::ExpertRef::Project(x.id()), x),
                 Ok(Found::Global(x)) => (pernix_model::ExpertRef::Global, x),
                 Ok(Found::Elsewhere(_)) | Err(pernix_rules::project::ExpertMiss::Missing) => {
@@ -936,7 +946,7 @@ impl crate::core::Core {
         if let Some(cs) = session {
             let prev = pernix_rules::consult::last_started(&lines, cs)
                 .ok_or(CoreError::NoEntry("consultation"))?;
-            if pernix_rules::consult::expert_of(prev, &global) != Some((expert, x.id())) {
+            if pernix_rules::consult::expert_of(prev, &global) != Some(x.id()) {
                 return Err(CoreError::Rule(RuleError::Consult {
                     code: pernix_model::ConsultRefusal::OtherExpert,
                 }));
@@ -945,7 +955,7 @@ impl crate::core::Core {
         let d = x.def().ok_or(CoreError::NoEntry("expert"))?;
         Ok(pernix_model::wire::ExpertStartView {
             expert,
-            rev: x.def_ev.id,
+            rev: x.rev(),
             name: d.name.as_str().into(),
             agent: d.agent,
             instructions: d.persona.clone(),
@@ -1149,12 +1159,18 @@ impl crate::core::Core {
             _ => None,
         };
         let global = global_fold(&self.settings.experts);
+        let project = pernix_rules::project::fold(
+            self.projects.iter().flat_map(|p| &p.events),
+            self.settings.local_experts.iter(),
+            &item.project,
+        );
         let v = self.consults.sessions(
             &lines,
             self.repos[slot].machine(),
             coordinator,
             only,
             cli,
+            &project,
             &global,
         );
         out.clear();
@@ -1187,16 +1203,9 @@ fn posted_def<'a>(
     rev: Option<pernix_model::ProjectEventId>,
 ) -> Option<(pernix_model::ProjectEventId, &'a pernix_model::ExpertDef)> {
     let Some(rev) = rev else {
-        return Some((x.def_ev.id, x.def()?));
+        return Some((x.rev(), x.def()?));
     };
-    let ev = fold.history.iter().find(|e| e.id == rev)?;
-    let of_x = match ev.op {
-        pernix_model::ProjectOp::Expert { expert, .. } => expert.unwrap_or(ev.id) == x.id(),
-        _ => false,
-    };
-    of_x.then(|| pernix_rules::project::expert_def(ev))
-        .flatten()
-        .map(|d| (rev, d))
+    fold.expert_rev(x.id(), rev).map(|d| (rev, d))
 }
 
 #[cfg(test)]
@@ -1253,7 +1262,8 @@ mod tests {
 
     fn view(lines: &[ConsultLine]) -> serde_json::Value {
         let c = Consults::default();
-        serde_json::to_value(c.sessions(lines, None, None, None, false, &global_fold(&[]))).unwrap()
+        let g = global_fold(&[]);
+        serde_json::to_value(c.sessions(lines, None, None, None, false, &g, &g)).unwrap()
     }
 
     /// DATA-7: one computer recorded the answer, the other a stop; the union puts the stop
@@ -1304,7 +1314,8 @@ mod tests {
         let lines = [started(1, "a", "term_e1"), other];
         let c = Consults::default();
         let only = Some(ConsultId::from_raw([8; 5]));
-        let v = c.sessions(&lines, None, None, only, false, &global_fold(&[]));
+        let g = global_fold(&[]);
+        let v = c.sessions(&lines, None, None, only, false, &g, &g);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].id, ConsultId::from_raw([8; 5]));
     }

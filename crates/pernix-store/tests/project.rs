@@ -224,7 +224,7 @@ fn two_clones_charter_no_quarantine() {
     let key = parse_project_key("pernix-marketplace").unwrap();
     for r in [&a, &b] {
         let events = r.project_events().unwrap();
-        let f = pernix_rules::project::fold(events.iter(), &key);
+        let f = pernix_rules::project::fold(events.iter(), std::iter::empty(), &key);
         assert_eq!(f.charter.map(|e| e.id), Some(pe(4)));
         assert_eq!(
             f.conflicts.iter().map(|e| e.id).collect::<Vec<_>>(),
@@ -497,5 +497,109 @@ fn two_clones_experts_union() {
     assert_eq!(
         lines(&a).lines().collect::<BTreeSet<_>>(),
         lines(&b).lines().collect::<BTreeSet<_>>()
+    );
+}
+
+const EXPERT_PLACES: &str = include_str!("fixtures/expert-places.jsonl");
+
+/// Keys of the v0.0.31 line DTO (`git show v0.0.31:crates/pernix-store/src/project.rs`, `struct Line`).
+const V0031_KEYS: &[&str] = &[
+    "id",
+    "k",
+    "at",
+    "by",
+    "project",
+    "op",
+    "v",
+    "base",
+    "resolves",
+    "text",
+    "quote",
+    "given",
+    "source",
+    "item",
+    "ruling",
+    "path",
+    "link",
+    "why",
+    "context",
+    "machine",
+    "replaces",
+    "role",
+    "agent",
+    "model",
+    "effort",
+    "expert",
+    "name",
+    "description",
+    "persona",
+    "reason",
+    "origin",
+];
+
+/// One expert line: `expert` names the add it edits, `def` false is a removal.
+fn place(n: u8, expert: Option<u8>, def: bool, origin: Option<&str>) -> ProjectEvent {
+    let mut e = ev(
+        n,
+        "pernix-marketplace",
+        ProjectOp::Expert {
+            expert: expert.map(pe),
+            def: def.then(|| ExpertDef {
+                name: ExpertName::parse("PostgreSQL DBA").unwrap(),
+                description: "Schema design".into(),
+                persona: "You are a DBA.".into(),
+                agent: RoleAgent::builtin(),
+                reason: None,
+            }),
+            reason: (!def).then(|| "the project left PostgreSQL".into()),
+        },
+    );
+    e.origin = origin.map(Into::into);
+    e
+}
+
+/// experts D1: one line per row of the table, written by the writer, and one ruling in
+/// `events.jsonl`. Each line has only keys v0.0.31 reads, and all of them are read back.
+#[test]
+fn expert_place_lines_v0031_shape() {
+    let s = Scratch::new();
+    let mut r = open(&s, &s.repo("r"), 0);
+    let on_first =
+        r#"{"place":"on","rev":"pe_000000a002","at":"2025-11-28T18:00:02.000Z","by":"human"}"#;
+    let off = r#"{"place":"off","machine":"m-7f3a"}"#;
+    // First add in another project: the expert's id, the place choice's time and key.
+    let mut added_elsewhere = place(3, None, true, Some(on_first));
+    added_elsewhere.id = pe(2);
+    added_elsewhere.project = parse_project_key("other-project").unwrap();
+    let experts = [
+        place(2, None, true, None),
+        added_elsewhere,
+        place(4, Some(2), true, Some(on_first)),
+        place(5, Some(2), false, Some(off)),
+        place(6, Some(2), false, None),
+        place(7, Some(2), true, None),
+    ];
+    r.append_project(&experts, Millis(1)).unwrap();
+    r.append_project(&[ruling(8, "keep the places")], Millis(2))
+        .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(r.data_dir().join(EXPERTS)).unwrap(),
+        EXPERT_PLACES
+    );
+    let mut count = 0;
+    for path in [EXPERTS, REL] {
+        for l in fs::read_to_string(r.data_dir().join(path)).unwrap().lines() {
+            let v: serde_json::Value = serde_json::from_str(l).unwrap();
+            for k in v.as_object().unwrap().keys() {
+                assert!(V0031_KEYS.contains(&k.as_str()), "{path}: {k}");
+            }
+            count += 1;
+        }
+    }
+    assert_eq!(count, 7);
+    assert_eq!(
+        ids(&r),
+        BTreeSet::from([pe(2), pe(4), pe(5), pe(6), pe(7), pe(8)])
     );
 }

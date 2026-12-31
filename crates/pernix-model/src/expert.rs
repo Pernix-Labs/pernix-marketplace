@@ -1,5 +1,6 @@
 //! Experts (experts D4, D12): agents other agents consult. A project expert is a chain of
-//! `ProjectOp::Expert` events in `<login>/project/experts.jsonl`.
+//! `ProjectOp::Expert` events in `<login>/project/experts.jsonl`, or for a local copy in
+//! `localExperts` of `settings.json` (expert-projects D3).
 
 use crate::role_agent::RoleAgent;
 use crate::text::{TextError, TextField};

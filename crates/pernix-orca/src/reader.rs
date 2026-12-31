@@ -740,7 +740,9 @@ impl Reader {
                 put(&mut s.agents, Arc::from(agents), b, path, None, now_ms);
             }
             Built::Repos(r) => put(&mut s.repos, Arc::from(r), a, path, None, now_ms),
-            Built::Projects(p) => put(&mut s.projects, Arc::from(p), a, path, None, now_ms),
+            Built::Projects(p) => {
+                put(&mut s.projects, Arc::from(p), a, path, c.partial, now_ms);
+            }
             // Catalogs follow in `read_models`, which drops entries of agents no longer listed.
             Built::Installed(agents) => {
                 Arc::make_mut(&mut s.catalog.rows).agents = agents;

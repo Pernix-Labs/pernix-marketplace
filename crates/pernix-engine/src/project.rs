@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use pernix_model::text::{check_body, check_quote, parse_idem_key};
 use pernix_model::wire::{
-    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertView,
-    HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand, ProjectEventKind, ProjectEventView,
-    ProjectMigratePart, ProjectMigrateRequest, ProjectMigrateResult, ProjectView,
-    ProjectWriteResult, RulingView,
+    ActorView, CharterView, ContextKind, ContextView, ExpertAdded, ExpertLookup, ExpertReason,
+    ExpertSaveCode, ExpertView, HISTORY_PAGE_BYTES, MigrateStatus, ProjectCommand,
+    ProjectEventKind, ProjectEventView, ProjectMigratePart, ProjectMigrateRequest,
+    ProjectMigrateResult, ProjectView, ProjectWriteResult, RulingView,
 };
 use pernix_model::{
-    Actor, Channel, ContextTarget, IdemKey, ItemId, Millis, ProjectEvent, ProjectEventId,
-    ProjectKey, ProjectOp, RuleError, RulingSource,
+    Actor, Channel, ContextTarget, ExpertMark, IdemKey, ItemId, Millis, ProjectEvent,
+    ProjectEventId, ProjectKey, ProjectOp, RuleError, RulingSource, mark_of,
 };
 use pernix_orca::Snapshot;
 use pernix_rules::Fnv;
@@ -25,16 +25,24 @@ use pernix_store::{Repo, StoreError};
 
 use crate::core::{Core, CoreError, RepoState, Slot};
 use crate::events::store_code;
-use crate::settings;
+use crate::{expert_sync, settings};
 
 /// `IdCollision` retries with fresh entropy, as for items.
 const TRIES: usize = 4;
+
+/// Identity of a stored line in one repo: a line with the same id is another line when its key,
+/// idempotency key or time differs (expert-projects D12, L2).
+type LineKey = (ProjectKey, ProjectEventId, IdemKey, Millis);
+
+pub(crate) fn line_key(e: &ProjectEvent) -> LineKey {
+    (e.project, e.id, e.k, e.at)
+}
 
 /// Project lines of one repo slot, loaded at open and after each fetch merge (R5.6).
 #[derive(Debug, Default)]
 pub struct SlotProject {
     pub events: Vec<ProjectEvent>,
-    pub ids: HashSet<ProjectEventId>,
+    pub ids: HashSet<LineKey>,
     /// Store error text of a parse failure: the slot is out of the read set and members (D16).
     pub unreadable: Option<Box<str>>,
 }
@@ -54,7 +62,7 @@ fn load(s: &Slot) -> SlotProject {
     };
     match Repo::project_events(repo) {
         Ok(events) => SlotProject {
-            ids: events.iter().map(|e| e.id).collect(),
+            ids: events.iter().map(line_key).collect(),
             events,
             unreadable: None,
         },
@@ -168,17 +176,20 @@ fn context_view(e: &ProjectEvent) -> Option<ContextView<'_>> {
     })
 }
 
-/// An expert as event `e` defines it; `added` is its add event (expert-settings D10). `reveal` = the
-/// reader gets the instructions (expert-settings D7a).
-pub fn expert_view<'a>(
+/// An expert as event `e` defines it, of expert `id`; `added` is its add event (expert-settings
+/// D10). `rev` is the version of the text `e` carries. `reveal` = the reader gets the instructions
+/// (expert-settings D7a).
+pub fn expert_view_of<'a>(
+    id: ProjectEventId,
     added: &'a ProjectEvent,
     e: &'a ProjectEvent,
+    rev: ProjectEventId,
     reveal: bool,
 ) -> Option<ExpertView<'a>> {
     let d = rules::expert_def(e)?;
     Some(ExpertView {
-        id: added.id,
-        rev: e.id,
+        id,
+        rev,
         name: d.name.as_str(),
         description: Cow::Borrowed(&d.description),
         instructions: reveal.then_some(Cow::Borrowed(&*d.persona)),
@@ -199,8 +210,17 @@ pub fn expert_view<'a>(
     })
 }
 
+/// [`expert_view_of`] for a line that is its own text: the expert is `added`'s.
+pub fn expert_view<'a>(
+    added: &'a ProjectEvent,
+    e: &'a ProjectEvent,
+    reveal: bool,
+) -> Option<ExpertView<'a>> {
+    expert_view_of(added.id, added, e, e.id, reveal)
+}
+
 /// Plain-words fan-out result (D5 step 6).
-fn summary(held: u32, repos: u32) -> Box<str> {
+pub(crate) fn summary(held: u32, repos: u32) -> Box<str> {
     match (held, repos) {
         (1, 1) => "Saved.".into(),
         (2, 2) => "Saved in both repos of the project.".into(),
@@ -288,6 +308,7 @@ fn same(cmd: &ProjectCommand, op: &ProjectOp) -> bool {
                 instructions,
                 agent,
                 reason,
+                ..
             },
             O::Expert {
                 expert: None,
@@ -415,12 +436,12 @@ pub(crate) fn role_agent(
 }
 
 /// Every loaded event of every slot (unreadable slots hold none).
-fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
+pub(crate) fn all(projects: &[SlotProject]) -> impl Iterator<Item = &ProjectEvent> {
     projects.iter().flat_map(|p| &p.events)
 }
 
-/// Event id -> key of the read set, to find the keys a reload changed.
-fn read_keys(projects: &[SlotProject]) -> HashMap<ProjectEventId, ProjectKey> {
+/// Event id and key of the read set, to find the keys a reload changed.
+fn read_keys(projects: &[SlotProject]) -> HashSet<(ProjectEventId, ProjectKey)> {
     all(projects).map(|e| (e.id, e.project)).collect()
 }
 
@@ -451,12 +472,10 @@ impl Core {
     }
 
     /// `event: project` for each key whose read set changed (D13), then repair every key.
-    fn projects_changed(&mut self, before: &HashMap<ProjectEventId, ProjectKey>) {
+    fn projects_changed(&mut self, before: &HashSet<(ProjectEventId, ProjectKey)>) {
         let after = read_keys(&self.projects);
         let mut keys: Vec<ProjectKey> = after
-            .iter()
-            .filter(|(id, _)| !before.contains_key(id))
-            .chain(before.iter().filter(|(id, _)| !after.contains_key(id)))
+            .symmetric_difference(before)
             .map(|(_, k)| *k)
             .collect();
         keys.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -483,10 +502,11 @@ impl Core {
             let members = self.members(&k);
             self.repair(&k, &members);
         }
+        self.sync_experts();
     }
 
     /// Open, writable, readable repos Orca maps to `key` (D1, D16).
-    fn members(&self, key: &ProjectKey) -> Vec<usize> {
+    pub(crate) fn members(&self, key: &ProjectKey) -> Vec<usize> {
         (0..self.repos.len())
             .filter(|&i| {
                 let s = &self.repos[i];
@@ -498,7 +518,7 @@ impl Core {
     }
 
     /// Orca lists `key`, or a stored event carries it (D1, DV1).
-    fn project_known(&self, key: &ProjectKey) -> bool {
+    pub(crate) fn project_known(&self, key: &ProjectKey) -> bool {
         self.orca_projects
             .projects
             .rows
@@ -508,58 +528,104 @@ impl Core {
     }
 
     /// Write members of `key`: `NoEntry("project")` when unknown, `Unavailable` when none (R4.1,
-    /// R4.2), `Pending` when none because one is still opening.
-    fn write_members(&self, key: &ProjectKey) -> Result<Vec<usize>, CoreError> {
+    /// R4.2), `Pending` when none because one is still opening. Each error comes with its reason
+    /// code (expert-projects D6).
+    pub(crate) fn write_members(
+        &self,
+        key: &ProjectKey,
+    ) -> Result<Vec<usize>, (CoreError, ExpertReason)> {
         if !self.project_known(key) {
-            return Err(CoreError::NoEntry("project"));
+            return Err((CoreError::NoEntry("project"), ExpertReason::ProjectNotHere));
         }
         let m = self.members(key);
         if m.is_empty() {
             // A repo still opening wins over closed ones: its retry is the answer that helps. A
             // folder that is not git has no next step, so a closed repo that has one wins over it.
-            let mut closed: Option<(bool, CoreError)> = None;
+            let mut closed: Option<(bool, CoreError, ExpertReason)> = None;
             for (i, s) in self.repos.iter().enumerate() {
                 if project_of(&self.orca_projects, &s.orca_id) == Some(key.as_str()) {
-                    self.pending(i)?;
-                    if let Some(e) = self.write_refusal(i) {
+                    self.pending(i)
+                        .map_err(|e| (e, ExpertReason::RepoOpening))?;
+                    if let Some((e, r)) = self.write_refusal(i) {
                         let no_step = s.state == RepoState::SkippedNotGit;
-                        if closed.as_ref().is_none_or(|(c, _)| *c && !no_step) {
-                            closed = Some((no_step, e));
+                        if closed.as_ref().is_none_or(|(c, ..)| *c && !no_step) {
+                            closed = Some((no_step, e, r));
                         }
                     }
                 }
             }
-            return Err(closed.map_or(CoreError::Unavailable("project repo"), |(_, e)| e));
+            return Err(closed.map_or(
+                (CoreError::Unavailable("project repo"), ExpertReason::NoRepo),
+                |(_, e, r)| (e, r),
+            ));
         }
         Ok(m)
     }
 
     /// Why slot `i` cannot take project writes (not open, not writable, unreadable project data),
     /// with the reason and next step; `None` when it can (it_dd45ee26dc).
-    fn write_refusal(&self, i: usize) -> Option<CoreError> {
+    pub(crate) fn write_refusal(&self, i: usize) -> Option<(CoreError, ExpertReason)> {
         let s = &self.repos[i];
         let Some(repo) = s.repo.as_ref() else {
-            return Some(s.refusal());
+            let e = s.refusal();
+            let r = if matches!(e, CoreError::Pending(_)) {
+                ExpertReason::RepoOpening
+            } else {
+                ExpertReason::RepoClosed
+            };
+            return Some((e, r));
         };
         if let Err(e) = repo.writable() {
-            return Some(CoreError::Closed(format!("repo {}: {e}", s.orca_id).into()));
+            let reason = if matches!(e, StoreError::SchemaTooNew { .. }) {
+                ExpertReason::RepoReadOnly
+            } else {
+                ExpertReason::DataUnreadable
+            };
+            return Some((
+                CoreError::Closed(format!("repo {}: {e}", s.orca_id).into()),
+                reason,
+            ));
         }
         self.projects[i].unreadable.as_ref().map(|t| {
-            CoreError::Closed(
-                format!("repo {}: project data cannot be read: {t}", s.orca_id).into(),
+            (
+                CoreError::Closed(
+                    format!("repo {}: project data cannot be read: {t}", s.orca_id).into(),
+                ),
+                ExpertReason::DataUnreadable,
             )
         })
     }
 
-    /// Appends each event of `key`'s read set a member lacks, unchanged, in one append per
-    /// member (presence by id, D5).
-    fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
+    /// Appends each repo event of `key` a member lacks, unchanged, in one append per member
+    /// (presence by line key, D5). An expert whose place here is local, off or removed, or
+    /// who is held (expert-projects D4), keeps its text out of the repos (R2.5); its lines without
+    /// text still go to each member.
+    pub(crate) fn repair(&mut self, key: &ProjectKey, members: &[usize]) {
         let now = self.cfg.clock.now();
+        let core = &*self;
+        let fold = rules::fold(all(&core.projects), core.settings.local_experts.iter(), key);
+        let kept_here: HashSet<ProjectEventId> = fold
+            .experts
+            .iter()
+            .filter(|x| {
+                !matches!(x.place, rules::Place::Git) || expert_sync::held(core, key, x.id())
+            })
+            .map(|x| x.id())
+            .collect();
+        let hidden = |e: &ProjectEvent| match &e.op {
+            ProjectOp::Expert {
+                expert,
+                def: Some(_),
+                ..
+            } => kept_here.contains(&expert.unwrap_or(e.id)),
+            _ => false,
+        };
         for &m in members {
             let mut seen = HashSet::new();
             let missing: Vec<ProjectEvent> = all(&self.projects)
-                .filter(|e| e.project == *key && !self.projects[m].ids.contains(&e.id))
-                .filter(|e| seen.insert(e.id))
+                .filter(|e| e.project == *key && !hidden(e))
+                .filter(|e| !self.projects[m].ids.contains(&line_key(e)))
+                .filter(|e| seen.insert(line_key(e)))
                 .cloned()
                 .collect();
             if !missing.is_empty() {
@@ -570,7 +636,7 @@ impl Core {
 
     /// One store append; the events join the slot's memory on success. A failure is logged
     /// and reported on the slot like a failed item write (D5 step 4, R5.7).
-    fn append_to(
+    pub(crate) fn append_to(
         &mut self,
         m: usize,
         evs: Vec<ProjectEvent>,
@@ -584,7 +650,7 @@ impl Core {
         match r {
             Ok(()) => {
                 let p = &mut self.projects[m];
-                p.ids.extend(evs.iter().map(|e| e.id));
+                p.ids.extend(evs.iter().map(line_key));
                 p.events.extend(evs);
                 Ok(())
             }
@@ -603,22 +669,30 @@ impl Core {
         }
     }
 
-    fn held(&self, members: &[usize], id: ProjectEventId) -> u32 {
+    /// Members holding event `id` of `key`.
+    pub(crate) fn held(&self, members: &[usize], key: ProjectKey, id: ProjectEventId) -> u32 {
         let n = members
             .iter()
-            .filter(|&&m| self.projects[m].ids.contains(&id))
+            .filter(|&&m| self.projects[m].ids.iter().any(|t| t.0 == key && t.1 == id))
             .count();
         u32::try_from(n).unwrap_or(u32::MAX)
     }
 
-    fn fresh_project_id(&self) -> Result<ProjectEventId, CoreError> {
+    pub(crate) fn fresh_project_id(&self) -> Result<ProjectEventId, CoreError> {
         for _ in 0..TRIES {
             let mut raw = [0u8; 5];
             self.cfg.entropy.fill(&mut raw);
             let id = ProjectEventId::from_raw(raw);
-            // Global expert events share the id space (global experts D1).
+            // Global expert events share the id space (global experts D1), and so do local ones.
             let global = self.settings.experts.iter().any(|e| e.id == id);
-            if !global && !self.projects.iter().any(|p| p.ids.contains(&id)) {
+            let local = self.settings.local_experts.iter().any(|e| e.id == id);
+            if !global
+                && !local
+                && !self
+                    .projects
+                    .iter()
+                    .any(|p| p.ids.iter().any(|t| t.1 == id))
+            {
                 return Ok(id);
             }
         }
@@ -634,21 +708,27 @@ impl Core {
                 first.get_or_insert(e);
             }
         }
-        if self.held(members, ev.id) == 0 {
+        if self.held(members, ev.project, ev.id) == 0 {
             return Err(CoreError::Store(first.unwrap_or(StoreError::UserUnset)));
         }
         self.log.project(&ev.project);
         Ok(())
     }
 
-    fn write_result(&self, members: &[usize], id: ProjectEventId) -> ProjectWriteResult {
-        let held = self.held(members, id);
+    fn write_result(
+        &self,
+        members: &[usize],
+        key: ProjectKey,
+        id: ProjectEventId,
+    ) -> ProjectWriteResult {
+        let held = self.held(members, key, id);
         let repos = u32::try_from(members.len()).unwrap_or(u32::MAX);
         ProjectWriteResult {
             id,
             held,
             repos,
             summary: summary(held, repos),
+            partial: None,
         }
     }
 
@@ -664,15 +744,79 @@ impl Core {
         // Role, then state: a refused actor writes nothing, repair included, and gets no
         // retry answer (D7).
         rules::authorize(cmd, actor).map_err(refused)?;
-        let members = self.write_members(key)?;
+        // Experts of a project are one save (expert-projects D5, D11).
+        if let Some(save) = crate::expert_save::expert_save_of(key, cmd) {
+            // Edit or rm of an expert this project does not list: today's answer (not found).
+            let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
+            let target = match cmd {
+                ProjectCommand::EditExpert { expert, .. }
+                | ProjectCommand::RmExpert { expert, .. } => Some(*expert),
+                _ => None,
+            };
+            if let Some(x) = target
+                && !fold.keys.contains_key(&k)
+                && !fold.live_experts().any(|e| e.id() == x)
+            {
+                return Err(self.old_error(key, CoreError::NoEntry("expert")));
+            }
+            let saved = self
+                .expert_save(&save, k, actor)
+                .map_err(|e| self.old_error(key, e))?;
+            // The id of the line that has the key here: the add, the edit or the removal (R12.8).
+            let id = self.line_of_key(key, k).unwrap_or(saved.expert);
+            return Ok(crate::expert_save::write_of(&saved, key, id));
+        }
+        let members = self.write_members(key).map_err(|(e, _)| e)?;
         self.repair(key, &members);
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let ev = match self.checked_event(&fold, *key, cmd, k, actor, channel)? {
-            Checked::Repeat(id) => return Ok(self.write_result(&members, id)),
+            Checked::Repeat(id) => return Ok(self.write_result(&members, *key, id)),
             Checked::New(ev) => *ev,
         };
         self.fan_out(&members, &ev)?;
-        Ok(self.write_result(&members, ev.id))
+        Ok(self.write_result(&members, *key, ev.id))
+    }
+
+    /// The id of the line with key `k` in `key`, in the repos or the local store.
+    fn line_of_key(&self, key: &ProjectKey, k: IdemKey) -> Option<ProjectEventId> {
+        all(&self.projects)
+            .chain(&self.settings.local_experts)
+            .find(|e| e.project == *key && e.k == k)
+            .map(|e| e.id)
+    }
+
+    /// The answer of the old route (`POST /api/project/commands`) for an expert save refused as
+    /// `e`: today's error of the project's repo first, then today's error of the refusal, where
+    /// it has one. Any other refusal stays the save's (expert-projects D6, R2.3).
+    fn old_error(&self, key: &ProjectKey, e: CoreError) -> CoreError {
+        let mapped = match &e {
+            CoreError::ExpertSave(r) => matches!(
+                r.code,
+                ExpertSaveCode::NameTaken
+                    | ExpertSaveCode::NotWritable
+                    | ExpertSaveCode::NothingSaved
+                    | ExpertSaveCode::NotInProject
+            ),
+            CoreError::NoEntry("expert") => true,
+            _ => false,
+        };
+        if !mapped {
+            return e;
+        }
+        if let Err((today, _)) = self.write_members(key) {
+            return today;
+        }
+        match e {
+            CoreError::ExpertSave(r) => match r.code {
+                ExpertSaveCode::NameTaken => CoreError::BadValue {
+                    field: "name",
+                    reason: rules::NAME_TAKEN,
+                },
+                ExpertSaveCode::NotInProject => CoreError::NoEntry("expert"),
+                _ => CoreError::ExpertSave(r),
+            },
+            other => other,
+        }
     }
 
     /// Check-to-event part of a write to `fold`, project or global (global experts D4): a repeat
@@ -695,15 +839,47 @@ impl Core {
             }
             return Ok(Checked::Repeat(id));
         }
+        // The global route folds only the global lines: a field the edit does not name keeps the
+        // newest text of the expert in any line, a copy in a project too (R12.2, R6.1).
+        let kept = match cmd {
+            ProjectCommand::EditExpert { expert, .. } if key == settings::global_key() => self
+                .newest_text(*expert)
+                .and_then(rules::expert_def)
+                .cloned(),
+            _ => None,
+        };
+        let filled = kept.as_ref().and_then(|d| match cmd {
+            ProjectCommand::EditExpert {
+                expert,
+                name,
+                description,
+                instructions,
+                agent,
+                reason,
+            } => Some(ProjectCommand::EditExpert {
+                expert: *expert,
+                name: Some(name.as_deref().unwrap_or(d.name.as_str()).into()),
+                description: Some(description.as_deref().unwrap_or(&*d.description).into()),
+                instructions: Some(instructions.as_deref().unwrap_or(&*d.persona).into()),
+                agent: Some(agent.unwrap_or(d.agent)),
+                reason: reason.clone(),
+            }),
+            _ => None,
+        });
+        let cmd = filled.as_ref().unwrap_or(cmd);
         let op = rules::check(fold, cmd, actor, channel, now).map_err(refused)?;
         // The agent name only: model and effort go to the role launch as given (it_59e90fcbf6).
         // An expert's agent must be installed here too (experts R1.3); an edit that keeps the
-        // stored agent passes (TC3: Edit of an expert whose agent is no longer installed).
+        // stored agent passes (TC3: Edit of an expert whose agent is no longer installed). The
+        // stored agent is the newest text's, which the global fold may not have.
         let changes = |id: ProjectEventId, a: &pernix_model::RoleAgent| {
-            fold.live_experts()
-                .find(|x| x.id() == id)
-                .and_then(|x| x.def())
-                .is_none_or(|d| d.agent.agent != a.agent)
+            let stored = kept.as_ref().map(|d| d.agent).or_else(|| {
+                fold.live_experts()
+                    .find(|x| x.id() == id)
+                    .and_then(|x| x.def())
+                    .map(|d| d.agent)
+            });
+            stored.is_none_or(|s| s.agent != a.agent)
         };
         let agent = match (cmd, &op) {
             (ProjectCommand::SetRoleAgent { entry: Some(e), .. }, _) => Some(e.agent),
@@ -757,7 +933,7 @@ impl Core {
         }
         self.pending(slot)?;
         // The `members` predicate: open, writable, readable (D1, D16).
-        if let Some(e) = self.write_refusal(slot) {
+        if let Some((e, _)) = self.write_refusal(slot) {
             return Err(e);
         }
         let mut members = self.members(key);
@@ -769,7 +945,7 @@ impl Core {
             self.repair(key, &members);
         }
         let now = self.cfg.clock.now();
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let done = |id, result| Ok(ProjectMigrateResult { id, result });
         let (op, origin) = match &req.part {
             ProjectMigratePart::Charter { text, origin } => {
@@ -844,10 +1020,11 @@ impl Core {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         // The view shows the current charter and its conflicts only (F6).
         let html = rendered(fold.charter.iter().chain(&fold.conflicts).copied(), render);
         let snap = &self.orca_projects;
+        let ix = self.line_index();
         let view = ProjectView {
             project: key.as_str(),
             pause: self.pause_view(key.as_str()),
@@ -889,7 +1066,9 @@ impl Core {
                 .collect(),
             experts: Some(
                 fold.live_experts()
-                    .filter_map(|x| expert_view(x.added, x.def_ev, reveal))
+                    .filter_map(|x| {
+                        self.expert_text_view(&ix, x.id(), x.added, x.def_ev, x.rev(), reveal)
+                    })
                     .collect(),
             ),
         };
@@ -914,7 +1093,7 @@ impl Core {
         if !self.project_known(key) {
             return Err(CoreError::NoEntry("project"));
         }
-        let fold = rules::fold(all(&self.projects), key);
+        let fold = rules::fold(all(&self.projects), self.settings.local_experts.iter(), key);
         let start = match before {
             None => 0,
             Some(b) => {
@@ -922,8 +1101,11 @@ impl Core {
                 at.ok_or(CoreError::BadRequest("before"))? + 1
             }
         };
-        let by_id: HashMap<ProjectEventId, &ProjectEvent> =
-            fold.history.iter().map(|e| (e.id, *e)).collect();
+        // A line id on two rows (one repo line and one local, expert-projects L2): the first wins.
+        let mut by_id: HashMap<ProjectEventId, &ProjectEvent> = HashMap::new();
+        for e in &fold.history {
+            by_id.entry(e.id).or_insert(*e);
+        }
         let rulings: HashMap<ProjectEventId, &RulingState<'_>> =
             fold.rulings.iter().map(|r| (r.ev.id, r)).collect();
         let ruling = |id| rulings.get(&id).and_then(|r| ruling_view(r));
@@ -992,21 +1174,45 @@ impl Core {
                     // shortcut: an edit whose add is not in the fold shows itself as `added`,
                     // the case the fold already ignores; upgrade when the fold keeps orphans.
                     let added = st.map_or(*e, |x| x.added);
-                    v.expert = shown.and_then(|d| expert_view(added, d, reveal));
-                    if let Some(x) = v.expert.as_mut() {
-                        x.id = id;
-                        if def.is_none() {
-                            x.reason = reason.as_deref().map(Cow::Borrowed);
-                        }
+                    let rev = match (def, st) {
+                        (None, Some(x)) => x.rev(),
+                        _ => e.id,
+                    };
+                    v.expert = shown.and_then(|d| expert_view_of(id, added, d, rev, reveal));
+                    if let Some(x) = v.expert.as_mut()
+                        && def.is_none()
+                    {
+                        x.reason = reason.as_deref().map(Cow::Borrowed);
                     }
-                    match (expert, def) {
-                        (None, _) => ProjectEventKind::ExpertAdded,
-                        (Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
-                        (Some(_), None) => ProjectEventKind::ExpertRemoved,
+                    // A place line that repeats an older text shows no reason in the history;
+                    // the stored line keeps it (rework 13).
+                    if let Some(x) = v.expert.as_mut()
+                        && def.is_some()
+                        && matches!(mark_of(e), Some(ExpertMark::On { at, .. }) if at < e.at)
+                    {
+                        x.reason = None;
+                    }
+                    // A local line is this computer's own copy: its `on` mark does not come from git.
+                    let local = self
+                        .settings
+                        .local_experts
+                        .iter()
+                        .any(|l| std::ptr::eq(l, *e));
+                    match (mark_of(e), expert, def) {
+                        (Some(ExpertMark::Off { .. }), _, _) => ProjectEventKind::ExpertGitOff,
+                        (Some(ExpertMark::On { .. }), Some(_), _) if !local => {
+                            ProjectEventKind::ExpertGitOn
+                        }
+                        (Some(ExpertMark::On { .. }), _, _) | (_, None, _) => {
+                            ProjectEventKind::ExpertAdded
+                        }
+                        (_, Some(_), Some(_)) => ProjectEventKind::ExpertEdited,
+                        (_, Some(_), None) => ProjectEventKind::ExpertRemoved,
                     }
                 }
             };
-            if e.origin.is_none() {
+            // Expert lines keep their own kind: their `origin` is a place mark, not an import.
+            if e.origin.is_none() || matches!(e.op, ProjectOp::Expert { .. }) {
                 v.kind = kind;
             }
             row.clear();
@@ -1036,7 +1242,7 @@ pub enum ExpertScope {
 
 /// The global experts fold over the raw events of `settings.json` (global experts D1).
 pub(crate) fn global_fold(experts: &[ProjectEvent]) -> Fold<'_> {
-    rules::fold(experts.iter(), &settings::global_key())
+    rules::fold(experts.iter(), std::iter::empty(), &settings::global_key())
 }
 
 impl Core {
@@ -1050,35 +1256,60 @@ impl Core {
     ) -> Result<(), CoreError> {
         // This clone's machine: the item's own, else any clone's. Without lines it is never read.
         let any = self.repos.iter().find_map(|s| s.machine());
-        let (key, lines, here) = match scope {
+        let (key, lines, rows, here) = match scope {
             ExpertScope::Item(id) => {
                 let (slot, item, lines) = self.consult_lines(*id)?;
-                (Some(item.project), lines, self.repos[slot].machine())
+                let rows = pernix_rules::expert_assign::fold(&self.expert_lines(slot, *id));
+                (Some(item.project), lines, rows, self.repos[slot].machine())
             }
             ExpertScope::Project(k) => {
                 if !self.project_known(k) {
                     return Err(CoreError::NoEntry("project"));
                 }
-                (Some(*k), Vec::new(), any)
+                (Some(*k), Vec::new(), Vec::new(), any)
             }
-            ExpertScope::Global => (None, Vec::new(), any),
+            ExpertScope::Global => (None, Vec::new(), Vec::new(), any),
         };
         let global = global_fold(&self.settings.experts);
         // No project fold for `scope=global`: the empty one holds no experts.
         let project = match &key {
-            Some(k) => rules::fold(all(&self.projects), k),
-            None => rules::fold(std::iter::empty(), &settings::global_key()),
+            Some(k) => rules::fold(all(&self.projects), self.settings.local_experts.iter(), k),
+            None => rules::fold(
+                std::iter::empty(),
+                std::iter::empty(),
+                &settings::global_key(),
+            ),
         };
-        let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, here)
+        // Project rows carry their copies in every project: each fold once (expert-projects D9).
+        let folds = if key.is_some() {
+            self.folds()
+        } else {
+            Vec::new()
+        };
+        let index = self.line_index();
+        let views: Vec<ExpertLookup<'_>> = expert::all(&project, &global, &lines, &rows, here)
             .into_iter()
             .filter_map(|f| {
                 Some(match f {
-                    Found::Project(x) => {
-                        ExpertLookup::Project(expert_view(x.added, x.def_ev, reveal)?)
-                    }
-                    Found::Global(x) => {
-                        ExpertLookup::Global(expert_view(x.added, x.def_ev, reveal)?)
-                    }
+                    Found::Project(x) => ExpertLookup::Project {
+                        expert: self.expert_text_view(
+                            &index,
+                            x.id(),
+                            x.added,
+                            x.def_ev,
+                            x.rev(),
+                            reveal,
+                        )?,
+                        copies: self.expert_copies(&index, x.id(), &folds),
+                    },
+                    Found::Global(x) => ExpertLookup::Global(self.expert_text_view(
+                        &index,
+                        x.id(),
+                        x.added,
+                        x.def_ev,
+                        x.rev(),
+                        reveal,
+                    )?),
                     Found::Elsewhere(e) => ExpertLookup::Elsewhere(e),
                 })
             })

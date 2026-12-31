@@ -1639,7 +1639,7 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
             };
             if let Some(text) = text {
                 w(writeln!(err, "{text}"))?;
-                return Ok(crate::exit::code(e.kind));
+                return Ok(crate::exit::of_error(&e));
             }
         }
     }
@@ -1665,7 +1665,7 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
                 "{}: only the human may restore a sealed item",
                 name(&e.kind)
             ))?;
-            return Ok(crate::exit::code(e.kind));
+            return Ok(crate::exit::of_error(&e));
         }
     }
     if shape == Shape::ReadMark {
@@ -1680,7 +1680,7 @@ pub fn refusal(err: &mut dyn Write, body: &[u8], shape: Shape) -> Result<u8, Loc
                 "{}: read marks are kept for the human only",
                 name(&e.kind)
             ))?;
-            return Ok(crate::exit::code(e.kind));
+            return Ok(crate::exit::of_error(&e));
         }
     }
     error(err, body)
@@ -1801,7 +1801,7 @@ pub fn t7_refusal(
             w(writeln!(err, "  failed: {}", name(&f)))?;
         }
     }
-    Ok(Some(crate::exit::code(e.kind)))
+    Ok(Some(crate::exit::of_error(&e)))
 }
 
 /// `(count, limit)` of a refusal whose primary failure is `CapacityFull`. Only `Start` checks
@@ -1888,7 +1888,7 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
         && let RuleError::OwnModel(o) = &**r
     {
         w(writeln!(err, "{}", o.cli()))?;
-        return Ok(crate::exit::code(e.kind));
+        return Ok(crate::exit::of_error(&e));
     }
     w(writeln!(err, "{}: {}", name(&e.kind), e.message))?;
     match &e.detail {
@@ -1931,7 +1931,7 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
     if limit_full(&e).is_some() {
         return Ok(crate::exit::Start::LimitReached.code());
     }
-    Ok(crate::exit::code(e.kind))
+    Ok(crate::exit::of_error(&e))
 }
 
 #[cfg(test)]

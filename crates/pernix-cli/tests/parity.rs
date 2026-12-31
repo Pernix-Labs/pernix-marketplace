@@ -42,6 +42,10 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
     ),
 ];
 
+/// Routes whose CLI command comes later, with the reason. None now. A route that has a form must
+/// not be in this list: `routes_waiting_for_a_command_have_no_form` checks it.
+const WAITING: [(&str, &str, &str); 0] = [];
+
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "validate"], None),
@@ -56,6 +60,11 @@ fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
         .filter(|r| r.on != On::Ui)
+        .filter(|r| {
+            !WAITING
+                .iter()
+                .any(|(m, p, _)| (*m, *p) == (r.method, r.path))
+        })
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
         .collect();
@@ -63,6 +72,23 @@ fn every_cli_route_has_a_form() {
         missing.is_empty(),
         "routes without a pernix command: {missing:?}"
     );
+}
+
+#[test]
+fn routes_waiting_for_a_command_have_no_form() {
+    for (m, p, why) in WAITING {
+        assert!(!why.is_empty(), "waiting route {m} {p} has no reason");
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on != On::Ui && (r.method, r.path) == (m, p)),
+            "waiting route {m} {p} is not a CLI route"
+        );
+        assert!(
+            !FORMS.iter().any(|f| f.route == Some((m, p))),
+            "{m} {p} has a form: take it out of WAITING"
+        );
+    }
 }
 
 #[test]
@@ -102,7 +128,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 80);
+    assert_eq!(ROUTES.len(), 82);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))
@@ -605,10 +631,6 @@ fn project_forms_map_routes() {
         ("project context rm", "remove-context"),
         ("project context note", "add-note"),
         ("project role-agent", "set-role-agent"),
-        ("expert add", "add-expert"),
-        ("expert edit", "edit-expert"),
-        ("expert rm", "rm-expert"),
-        ("expert copy", "add-expert"),
     ]
     .map(|(w, g)| (w.to_owned(), Some(g)))
     .to_vec();
