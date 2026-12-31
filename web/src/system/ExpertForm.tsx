@@ -285,7 +285,7 @@ export function ExpertForm({
   });
   const [opened] = useState(st);
   const { f, own, base } = st;
-  // Source of truth for Fill in and Save: both read the form as it is when an answer arrives (D8).
+  // Source of truth for an AI run and Save: both read the form as it is when an answer arrives (D8).
   const live = useRef(st);
   const last = useRef<Try | null>(null);
   const set = (next: Partial<State>) => {

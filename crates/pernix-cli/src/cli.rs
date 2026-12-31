@@ -286,7 +286,7 @@ pub enum Expert {
     Add(ExpertWrite),
     /// Change an expert
     Edit(ExpertEdit),
-    /// Fill in an expert from a description
+    /// Fill in a new expert from a description, or change one with --expert
     Draft(ExpertDraftArgs),
     /// Remove an expert. Past chats stay
     #[command(long_about = crate::expert::REMOVE_HELP)]
@@ -895,7 +895,7 @@ pub enum Settings {
     /// Set or unset the global agent for a role (human, or foreman with --quote).
     /// PUT /api/settings/role-agents
     RoleAgent(RoleAgentArgs),
-    /// Agent for Pernix's own AI help, such as filling in a new expert.
+    /// Agent for Pernix's own AI help, such as filling in a new expert or changing one.
     AiHelp(AiHelpArgs),
     /// Your own model names for opencode, codex and antigravity. GET /api/settings/models
     Models(ModelsArgs),

@@ -2326,7 +2326,7 @@ export const expertSaveRefused = (
   } satisfies ApiError,
 });
 
-/** What the prompt box fills in, for the fake draft route. */
+/** What a run for a new expert answers, for the fake draft route. */
 export const expertDraft = {
   name: "Release Notes",
   description: "Ask it about release notes",

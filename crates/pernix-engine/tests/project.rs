@@ -1765,7 +1765,7 @@ fn global_experts_add_edit_remove_survive_reopen() {
         reason: None,
         git: Some(true),
     };
-    // A new global expert comes from the web form only (R10.8).
+    // A new global expert is accepted on the web UI's channel only (R10.8).
     let g = |core: &mut Core, k: &str, c: ProjectCommand, a: &Actor| {
         let ch = match c {
             ProjectCommand::AddExpert { .. } => Channel::Ui,

@@ -1,5 +1,5 @@
 //! `pernix expert` (expert-settings D7, D9, D14, Appendix B; global-experts D8, D9): add, edit, rm,
-//! copy, draft, show, list, log and verify. A project's add, edit, rm and copy save over
+//! draft, show, list, log and verify. A project's add, edit and rm save over
 //! `POST /api/experts/save`; `--global` writes go to `POST /api/experts/commands`. Reads go to `GET /api/experts` (the lookup),
 //! `GET /api/agents`, `GET /api/experts/availability` and `GET /api/items/{id}/consultations`;
 //! `draft` to `POST /api/experts/draft`. The expert-run guard is in `http::request`.

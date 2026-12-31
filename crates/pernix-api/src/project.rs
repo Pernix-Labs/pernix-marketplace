@@ -209,7 +209,7 @@ pub async fn experts_all(_g: Gate, State(c): State<Conn>, who: Who) -> Result<Re
 }
 
 /// `POST /api/experts/commands` with `Idempotency-Key`: add, edit or remove a global expert
-/// (global experts D4). Add works from the web form only, else `no-new-global` (expert-projects
+/// (global experts D4). Add works on the web UI's channel only, else `no-new-global` (expert-projects
 /// D7). Other kinds are `bad-request`; a non-foreman is refused (experts D7).
 pub async fn expert_commands(
     _g: Gate,

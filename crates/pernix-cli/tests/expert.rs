@@ -1924,8 +1924,8 @@ fn global_with_project_is_refused() {
 }
 
 /// expert-projects R10.8: `add --global` is refused on the CLI for the human and the foreman, with
-/// the text and exit 10 of D6, and nothing is written. An agent is refused as before. The web form
-/// still adds a global expert.
+/// the text and exit 10 of D6, and nothing is written. An agent is refused as before. The web
+/// UI's channel still may add a global expert.
 #[test]
 fn add_global_is_refused_on_the_cli() {
     let (d, fakes) = world("expert-add-global-refused");

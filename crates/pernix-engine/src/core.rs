@@ -3414,7 +3414,7 @@ impl Core {
             return Err(CoreError::BadRequest("command"));
         }
         pernix_rules::project::authorize(cmd, actor).map_err(crate::project::refused)?;
-        // New experts belong to projects (expert-projects R10.8): only the web form adds a global one.
+        // New experts belong to projects (expert-projects R10.8): only the web UI's channel may add a global one.
         if matches!(cmd, C::AddExpert { .. }) && channel != Channel::Ui {
             return Err(CoreError::ExpertSave(wire::ExpertSaveRefusal {
                 code: wire::ExpertSaveCode::NoNewGlobal,
