@@ -56,7 +56,7 @@ Not in the design "Texts". Source: `removedText` in `web/src/system/Place.tsx`.
 ## Scope addition (foreman): FR1 to FR5
 
 - FR1: a field is sent only when it differs from the newest text (`ExpertEverywhere`, by id). Agent, model and effort go as one unit. A copy that is behind sends only the effort when only the effort changed. Built in task 6, e2e test "only the effort changed while a copy is behind" (`web/e2e/experts.spec.ts`). This closes point 1 of the closeout of it_4d170cf0e7.
-- FR2: the web app has no "Copy to project" anymore. `pernix expert copy` is hidden. It takes any arguments, sends nothing, prints the message to stderr and exits with the refusal code. Built in tasks 3 and 5 (`crates/pernix-cli/src/cli.rs:295`, `crates/pernix-cli/src/expert.rs:2378`). This closes point 2 of the closeout of it_4d170cf0e7: an old text can no longer go into the repo of the target project through a copy.
+- FR2: the web app has no "Copy to project" anymore. `pernix expert copy` is hidden. It takes any arguments, sends nothing, prints the message to stderr and exits with the refusal code. Built in tasks 3 and 5 (the `Copy(ExpertCopy)` entry of the `Expert` enum in `crates/pernix-cli/src/cli.rs`, and `copy_gone` in `crates/pernix-cli/src/expert.rs`). This closes point 2 of the closeout of it_4d170cf0e7: an old text can no longer go into the repo of the target project through a copy.
 - FR3: a field put back by the person or by Undo after a lost answer is sent with the repeat (task 6, step 5). Covered by the row "no answer, field and tick put back, list shows the stored try: both are still sent" of the "Save again" table test (`web/e2e/experts.spec.ts`).
 - FR4: the text of `GIT_OFF_NAME` is part of `GIT_HELP` for `--git` in `expert add` and `expert edit`. It names the computer of a repo that is off: "The repo of <project> now names it: <computer>." Built in task 3 (`crates/pernix-cli/src/expert.rs:1279`). This closes the waiver of TC1 of it_4d170cf0e7.
 - FR5: done in one place only, `no_machine` in `crates/pernix-engine/src/expert_save.rs:1112`. The whole text: "repo <label> (<id>) has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login <id> --login <login> --machine <name>". The repo is named by its label and its id, and the id is the one `pernix repo login` takes. Left as they are, on the foreman's word (one place): the other repo-id texts in `crates/pernix-engine/src/core.rs:328`, `crates/pernix-cli/src/run.rs:750` and `crates/pernix-cli/src/out.rs:632`. When the repo has no name, the label reads as the id.
@@ -86,6 +86,7 @@ Not solved here, see the closeout of it_4d170cf0e7: L3, L15, P2.
 | `expert copy` form row kept as `local()` for clap parity (`crates/pernix-cli/tests/parity.rs:262`) | Coordinator |
 | "Too long for Claude (over 100 KiB). Edit by hand." text (task 1) | Foreman |
 | `--ai-blue` and `--ai-pink` stay only in `web/src/ui/tokens.css`, not in `design/build/core.py` (D26 names them) | Foreman msg_3a00705fba41: approved, the values are those of the approved pictures and the drift test passes. Earlier: task 7 verifier (ctx_f75fbdb4550a, msg_09d2820b9b38), coordinator |
+| An error of a form field goes when that field changes. An error at Applies to goes when a tick or a git choice changes. Design "Error handling" is silent (H1) | Foreman msg_1c856b51b361 |
 
 ## Red results of the new tests (foreman H1, H2)
 
@@ -109,15 +110,15 @@ Sizes with H1: `Experts.tsx` 35477 (+43), `ExpertForm.tsx` 47640 (+124), inside 
 - No e2e test for Undo after a save without an answer.
 - No real screen reader was tried.
 - `no-new-global` has no web text. The form never creates a global expert since H3 (no All projects choice), so the refusal is not reachable from the form (`web/src/system/Place.tsx`, `saveRefused`, default case returns null). Coordinator answer.
-- The closeout of it_4d170cf0e7 is not in this repo, and `pernix item show it_4d170cf0e7 --json` has no match for its "For it_56b7d99f8d" section. Its two web points are quoted from the expert-projects closeout (see "Points of it_4d170cf0e7"). The FR4 waiver rests on the task text.
+- The closeout of it_4d170cf0e7 is `docs/specs/2026-12-29-expert-projects/closeout.md`. The item's closeout text is not in `pernix item show it_4d170cf0e7 --json`, which has no match for its "For it_56b7d99f8d" section. Its two web points are quoted from that file (see "Points of it_4d170cf0e7"). The FR4 waiver rests on the task text.
 
 ## Commands of the list and form (R10.1)
 
 Checked in the merged CLI source (`crates/pernix-cli/src/cli.rs`, enum `Expert`): `list`, `add`, `edit`, `draft`, `rm`. Each action on an expert has its command:
 
 - List: chips, Edit, Remove, New expert (`list`, `edit`, `rm`, `add`).
-- Form: Save and Create expert (`add`, `edit`), Fill in and Change with AI (`draft`), Remove (`rm`).
+- Form: Save and Create expert (`add`, `edit`), Fill in and Change with AI (`draft`), Remove (`rm`). Projects: Select all is repeated `--add-project`. A tick is `--add-project` when ticked and `--rm-project` when unticked (`edit` only). Commit to git is `--git`.
 
 Page actions with no command: Retry of the list (R1.6), Stop (R6.1) and Undo (R10.2) of the AI bar. They act on the page and store nothing.
 
-`copy` is hidden (`cli.rs:295`). Nothing is missing.
+`copy` is hidden (the `Copy(ExpertCopy)` entry of the `Expert` enum, `crates/pernix-cli/src/cli.rs`). Nothing is missing.
