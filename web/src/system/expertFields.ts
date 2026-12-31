@@ -74,7 +74,7 @@ export function apply(
   return { fields: g, changed };
 }
 
-type Body = { name: string; description: string; instructions: string; agent: RoleAgent };
+export type Body = { name: string; description: string; instructions: string; agent: RoleAgent };
 
 function agentOf(f: Fields): RoleAgent {
   return {
@@ -94,21 +94,56 @@ export function payload(f: Fields): Body {
 }
 
 // R12.2: pernixd fills the fields not named from the newest text.
-export function changedFields(f: Fields, base: Fields): Partial<Body> {
+export function changedFields(f: Fields, base: Fields, named: readonly Key[] = []): Partial<Body> {
+  const has = (k: Key) => named.includes(k) || f[k].value !== base[k].value;
   const out: Partial<Body> = {};
-  if (f.name.value !== base.name.value) out.name = f.name.value;
-  if (f.description.value !== base.description.value) out.description = f.description.value;
-  if (f.instructions.value !== base.instructions.value) out.instructions = f.instructions.value;
-  if (
-    f.agent.value !== base.agent.value ||
-    f.model.value !== base.model.value ||
-    f.effort.value !== base.effort.value
-  )
-    out.agent = agentOf(f);
+  if (has("name")) out.name = f.name.value;
+  if (has("description")) out.description = f.description.value;
+  if (has("instructions")) out.instructions = f.instructions.value;
+  if (has("agent") || has("model") || has("effort")) out.agent = agentOf(f);
   return out;
 }
 
-// One refusal text for the form and Copy to project. `agent`: the agent the form sent, named
+export const fieldsOf = (b: Partial<Body>): Partial<Record<Key, string>> => ({
+  ...(b.name !== undefined && { name: b.name }),
+  ...(b.description !== undefined && { description: b.description }),
+  ...(b.instructions !== undefined && { instructions: b.instructions }),
+  ...(b.agent && {
+    agent: b.agent.agent,
+    model: b.agent.model ?? "",
+    effort: b.agent.effort ?? "",
+  }),
+});
+
+type Offers = (agent: string, model: string, effort?: string) => boolean;
+
+/** D3: untouched fields follow the newest text. `named`: fields of a try without an answer count as touched (FR3). */
+export function follow(
+  f: Fields,
+  base: Fields,
+  next: Fields,
+  offers: Offers,
+  named: readonly Key[] = [],
+): Fields {
+  const touched = (k: Key) => named.includes(k) || f[k].value !== base[k].value;
+  const out = { ...f };
+  for (const k of KEYS) if (!touched(k)) out[k] = next[k];
+  const agent = out.agent.value;
+  const saved = (model: string) => agent === next.agent.value && model === next.model.value;
+  const keep = (k: Key, ok: (v: string) => boolean) => {
+    const [first, second] = touched(k) ? [f[k], next[k]] : [next[k], f[k]];
+    out[k] = [first, second].find((x) => x.value === "" || ok(x.value)) ?? {
+      value: "",
+      mine: false,
+    };
+  };
+  keep("model", (v) => saved(v) || offers(agent, v));
+  const model = out.model.value;
+  keep("effort", (v) => (saved(model) && v === next.effort.value) || offers(agent, model, v));
+  return out;
+}
+
+// The refusal text of the form. `agent`: the agent the form sent, named
 // when the daemon refuses it (it is not installed here).
 export function refused(f: Fail, agent?: string): { key?: Key; text: string } {
   if (f.type === "api" && "bad-request" in f.error.detail) {

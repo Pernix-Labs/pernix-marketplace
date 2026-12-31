@@ -2245,6 +2245,24 @@ export const expertsAll = (): ExpertsAll => {
 
 export const NEW_EXPERT = peId("n", 1);
 
+export const newExpert = (id: string): ExpertEverywhere => ({
+  id,
+  rev: id,
+  name: "",
+  description: "",
+  instructions: "",
+  instructionsHidden: false,
+  agent: "claude",
+  model: null,
+  effort: null,
+  by: "human",
+  at: T0 + 9000,
+  added: { by: "human", at: T0 + 9000 },
+  global: false,
+  copies: [],
+  left: [],
+});
+
 export const expertRemoved = (e: ExpertEverywhere): ExpertSaved => ({
   expert: e.id,
   complete: true,

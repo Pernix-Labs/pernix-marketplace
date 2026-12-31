@@ -14,7 +14,6 @@ import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
 import { onResync, useLive } from "../live";
 import { loader } from "../pages/lazy";
-import { send } from "../project/api";
 import { refusal } from "../project/useProject";
 import { LOAD_FAILED_HEADING, NO_EXPERTS } from "../text/experts";
 import { agentLabel, type Seg } from "../text/labels";
@@ -37,7 +36,6 @@ export type Availability = Partial<Record<string, ExpertAvailability>>;
 
 // Project keys never hold "*" (letters, digits and . _ : / -), so it names the global experts.
 const GLOBAL = "*";
-const ALL_LINE = "For all projects on this computer.";
 
 export function markText(state: ExpertAvailability | undefined, agent: string): string | null {
   if (state === "signed-out")
@@ -96,22 +94,17 @@ export function ExpertRow({
   );
 }
 
-export function resultToast(r: ProjectWriteResult): void {
-  toast(r.partial ? "info" : "success", r.summary);
-}
-
 const post = <T,>(path: string, json: unknown, key: string): Promise<Result<T>> =>
   call<T>("POST", path, { json, key, mutate: true });
-
-const writeTo = (project: string | null, cmd: ProjectCommand, key: string) =>
-  project === null
-    ? post<ProjectWriteResult>("/api/experts/commands", cmd, key)
-    : send(project, cmd, key);
 
 /** Null: removed. Else what the removal left open. An expert that is both goes by the save route. */
 async function removeExpert(e: ExpertEverywhere, key: string): Promise<Result<string | null>> {
   if (e.copies.length === 0) {
-    const r = await writeTo(null, { kind: "rm-expert", expert: e.id }, key);
+    const r = await post<ProjectWriteResult>(
+      "/api/experts/commands",
+      { kind: "rm-expert", expert: e.id } satisfies ProjectCommand,
+      key,
+    );
     return r.ok ? { ...r, value: null } : r;
   }
   const cmd = { kind: "remove", expert: e.id, project: null, reason: null };
@@ -151,8 +144,8 @@ const formPart = loader(() => import("./ExpertForm"));
 type Gone = { e: ExpertEverywhere; key: string };
 type Editing = {
   mod: typeof import("./ExpertForm");
-  expert: ExpertView | null;
-  project: string | null;
+  expert: ExpertEverywhere | null;
+  start: string | null;
 };
 
 export function Experts({ mobile }: { mobile: boolean }) {
@@ -199,14 +192,13 @@ export function Experts({ mobile }: { mobile: boolean }) {
   }, [has]);
 
   const [editing, setEditing] = useState<Editing | null>(null);
-  const openForm = (expert: ExpertView | null, project: string | null) =>
+  const openForm = (expert: ExpertEverywhere | null, start: string | null) =>
     formPart.load().then(
-      (mod) => setEditing({ mod, expert, project }),
+      (mod) => setEditing({ mod, expert, start }),
       () => toast("error", "Can't open the form. Try again."),
     );
-  // shortcut: the form saves to one project, until it has the field "Applies to".
-  const edit = (e: ExpertEverywhere) =>
-    openForm(e, only ?? (e.copies.find((c) => c.here) ?? e.copies[0])?.project ?? null);
+  const free = projects.filter((p) => !p.reason).map((p) => p.project);
+  const first = only ?? (projects.length === 1 ? (projects[0]?.project ?? null) : null);
 
   const [gone, setGone] = useState<Gone | null>(null);
   const [busy, setBusy] = useState(false);
@@ -283,7 +275,7 @@ export function Experts({ mobile }: { mobile: boolean }) {
               state={avail?.[e.agent]}
               writable={writable}
               mobile={mobile}
-              onEdit={edit}
+              onEdit={(x) => openForm(x, null)}
               onRemove={(x) => {
                 setErr(null);
                 setGone({ e: x, key: newKey() });
@@ -311,7 +303,7 @@ export function Experts({ mobile }: { mobile: boolean }) {
             variant="primary"
             size={mobile ? "touch" : "md"}
             disabled={!writable || projects.length === 0}
-            onClick={() => openForm(null, only ?? projects[0]?.project ?? null)}
+            onClick={() => openForm(null, first !== null && free.includes(first) ? first : null)}
           >
             New expert
           </Button>
@@ -353,17 +345,20 @@ export function Experts({ mobile }: { mobile: boolean }) {
           onClose={() => setGone(null)}
         />
       )}
-      {editing && (
+      {editing && all && (
         <editing.mod.ExpertForm
-          summary={editing.project === null ? ALL_LINE : `For ${editing.project}.`}
-          write={(cmd, key) => writeTo(editing.project, cmd, key)}
+          all={all}
           expert={editing.expert}
+          start={editing.start}
           writable={writable}
           mobile={mobile}
           onClose={() => setEditing(null)}
+          onPartial={reread}
           onSaved={(r) => {
             setEditing(null);
-            resultToast(r);
+            const shown = pick === null || (pick === GLOBAL ? r.global : r.projects.includes(pick));
+            const label = filters.find((x) => x.key === pick)?.label;
+            toast(r.tone, shown ? r.text : `${r.text} The list shows only ${label}.`);
             reread();
           }}
         />

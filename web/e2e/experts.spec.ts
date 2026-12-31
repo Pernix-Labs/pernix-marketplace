@@ -1,11 +1,14 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import type { ExpertSave, ProjectSaved, ReasonView } from "../src/api";
 import {
   expertDraft,
   expertMatrix,
   expertRemoved,
+  expertSaved,
   expertSaveRefused,
   expertsAll,
+  NEW_EXPERT,
   projectRow,
   projectView,
   settingsExperts,
@@ -48,6 +51,13 @@ const askRemove = async (page: Page, name: string) => {
   await row(page, name).getByRole("button", { name: "Remove", exact: true }).click();
   return page.getByRole("dialog");
 };
+const edit = (expert: string, fields: object, projects: object[] = []) => ({
+  kind: "save",
+  expert,
+  ...fields,
+  reason: null,
+  projects,
+});
 const saves = (fake: Fake) =>
   fake
     .mutations()
@@ -253,11 +263,6 @@ test("Edit and Remove sit under the text on phone, beside it on desktop", async 
 });
 
 const dialogNamed = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
-const sent = (fake: Fake) =>
-  fake
-    .mutations()
-    .filter((m) => m.path === "/api/project/commands")
-    .map((m) => m.body);
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
 test("creates an expert by hand, without the prompt box", async ({ fake, page }) => {
@@ -275,14 +280,16 @@ test("creates an expert by hand, without the prompt box", async ({ fake, page })
     .fill("You write release notes in plain words.");
   await dialog.getByRole("button", { name: "Create expert", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([
+  expect(saves(fake)).toEqual([
     {
-      kind: "add-expert",
-      git: true,
+      kind: "save",
+      expert: null,
       name: "Release Notes",
       description: "Ask it about release notes",
       instructions: "You write release notes in plain words.",
       agent: { agent: "claude", model: "opus", effort: "medium" },
+      reason: null,
+      projects: [{ op: "add", project: projectRow.name, git: false }],
     },
   ]);
   await expect(row(page, "Release Notes")).toBeVisible();
@@ -305,13 +312,12 @@ test("edit opens in Name with no prompt box, and saves a rename and model", asyn
   await page.getByRole("menuitemradio", { name: "Sonnet", exact: true }).click();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  const [saved] = sent(fake);
-  expect(saved).toEqual({
-    kind: "edit-expert",
-    expert: settingsExperts()[0].id,
-    name: "PostgreSQL Expert",
-    agent: { agent: "claude", model: "sonnet", effort: null },
-  });
+  expect(saves(fake)).toEqual([
+    edit(settingsExperts()[0].id, {
+      name: "PostgreSQL Expert",
+      agent: { agent: "claude", model: "sonnet", effort: null },
+    }),
+  ]);
   await expect(row(page, "PostgreSQL Expert")).toContainText("Sonnet");
 });
 
@@ -326,12 +332,8 @@ test("an edit that changes only the description sends only the description", asy
   await dialog.getByLabel("Ask it about").fill("Ask it about index design");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([
-    {
-      kind: "edit-expert",
-      expert: settingsExperts()[0].id,
-      description: "Ask it about index design",
-    },
+  expect(saves(fake)).toEqual([
+    edit(settingsExperts()[0].id, { description: "Ask it about index design" }),
   ]);
 });
 
@@ -344,15 +346,15 @@ test("a list read again while the form is open does not make its fields changed"
   await row(page, "PostgreSQL DBA").getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = dialogNamed(page, "Edit expert");
   await dialog.getByLabel("Ask it about").fill("Ask it about index design");
+  await expect(dialog.getByLabel("Model", { exact: true })).toContainText("Opus");
   const [expert] = settingsExperts();
   fake.setProject(projectRow.name, projectView({ experts: [{ ...expert, model: "sonnet" }] }));
   fake.resync();
   await expect(row(page, "PostgreSQL DBA")).toContainText("Sonnet");
+  await expect(dialog.getByLabel("Model", { exact: true })).toContainText("Sonnet");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([
-    { kind: "edit-expert", expert: expert.id, description: "Ask it about index design" },
-  ]);
+  expect(saves(fake)).toEqual([edit(expert.id, { description: "Ask it about index design" })]);
 });
 
 test("Save with nothing changed sends nothing and closes the form", async ({ fake, page }) => {
@@ -364,24 +366,465 @@ test("Save with nothing changed sends nothing and closes the form", async ({ fak
   await dialog.getByLabel("Name", { exact: true }).fill("PostgreSQL DBA");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([]);
+  expect(saves(fake)).toEqual([]);
 });
 
-test.describe("refused by the server", () => {
-  test.use({ allowed: [/status of 400 /] });
+const openEdit = async (page: Page, name: string) => {
+  await row(page, name).getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = dialogNamed(page, "Edit expert");
+  await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
+  return dialog;
+};
+type Dialog = ReturnType<typeof dialogNamed>;
+const box = (d: Dialog, name: string) => d.getByRole("checkbox", { name, exact: true });
+const git = (d: Dialog, project: string) => box(d, `Commit to git for ${project}`);
+const press = (d: Dialog, name: string) => d.getByRole("button", { name, exact: true }).click();
+const toggle = (d: Dialog, name: string) => box(d, name).locator("..").click();
+const toggleGit = (d: Dialog, project: string) => toggle(d, `Commit to git for ${project}`);
 
-  test("a taken name is refused at the field and the input stays", async ({ fake, page }) => {
-    seed(fake);
+test("ticks and git choices are saved as changed rows only, one checkbox leaves the other", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  await expect(git(dialog, "alpha")).toBeChecked();
+  await expect(git(dialog, "beta")).not.toBeChecked();
+  await toggleGit(dialog, "beta");
+  await expect(git(dialog, "beta")).toBeChecked();
+  await expect(box(dialog, "beta")).toBeChecked();
+  await toggle(dialog, "alpha");
+  await expect(git(dialog, "alpha")).toHaveCount(0);
+  await toggle(dialog, "alpha");
+  await expect(git(dialog, "alpha")).toBeChecked();
+  await expect(dialog.locator(".px-exp-at > :last-child")).toHaveClass("px-exp-at__rows");
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Saved for alpha and beta.")).toBeVisible();
+  const { id } = expertsAll().experts[0];
+  expect(saves(fake)).toEqual([edit(id, {}, [{ op: "git", project: "beta", git: true }])]);
+});
+
+test("Select all ticks what can be ticked, and a global expert moves only by a tick", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  await chip(page, "beta 2").click();
+  const dialog = await openEditGlobal(page);
+  await press(dialog, "Select all");
+  await expect(dialog.getByText("Now: all projects on this computer, not in git")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Select all", exact: true })).toBeDisabled();
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  expect(globalCommands(fake)).toEqual([]);
+  expect(saves(fake)).toEqual([
+    edit(expertsAll().experts[4].id, {}, [
+      { op: "add", project: "alpha", git: false },
+      { op: "add", project: "beta", git: false },
+    ]),
+  ]);
+});
+const openEditGlobal = async (page: Page) => {
+  await chip(page, "All 5").click();
+  return openEdit(page, "Ops Runbook");
+};
+
+test("a new expert starts in the narrowed project and says where it went", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  await chip(page, "beta 2").click();
+  await press(group(page), "New expert");
+  const dialog = dialogNamed(page, "New expert");
+  await expect(box(dialog, "beta")).toBeChecked();
+  await expect(git(dialog, "beta")).not.toBeChecked();
+  await expect(dialog.getByLabel("Describe the expert you need")).toBeFocused();
+  await toggle(dialog, "beta");
+  await dialog.getByLabel("Name", { exact: true }).fill("Cost Watcher");
+  await press(dialog, "Create expert");
+  await expect(dialog.getByRole("alert")).toHaveText("Tick at least one project.");
+  expect(saves(fake)).toEqual([]);
+  await toggle(dialog, "alpha");
+  await press(dialog, "Create expert");
+  await expect(page.getByText("Saved for alpha. The list shows only beta.")).toBeVisible();
+});
+
+test("a project that leaves the board while the form is open is named, and can be unticked", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "Release Notes");
+  await toggle(dialog, "beta");
+  const all = expertsAll();
+  fake.setExpertsAll({ ...all, projects: all.projects.filter((p) => p.project !== "beta") });
+  fake.resync();
+  await expect(dialog.getByRole("button", { name: "Why beta can't be changed" })).toBeVisible();
+  await press(dialog, "Save");
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "beta is no longer on the board. Untick it to save.",
+  );
+  await dialog.locator(".px-exp-at__row", { hasText: "beta" }).locator("label").first().click();
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  expect(saves(fake)).toEqual([]);
+});
+
+test("both info icons open by key and press, Esc gives focus back and keeps the form", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  await expect(
+    dialog.locator(".px-exp-at__row", { hasText: "delta" }).locator("input"),
+  ).toBeDisabled();
+  for (const [name, text] of [
+    ["About Commit to git", "On: the expert is saved in the project's repo."],
+    ["Why delta can't be changed", "Can't be changed now: its repo isn't open on this computer."],
+  ] as const) {
+    const icon = dialog.getByRole("button", { name, exact: true });
+    const pop = page.getByRole("dialog", { name, exact: true });
+    const openings = [() => icon.press("Enter"), () => icon.press("Space"), () => icon.click()];
+    for (const by of openings) {
+      await by();
+      await expect(pop).toContainText(text);
+      await expect(pop).toBeFocused();
+      const [i, p] = await Promise.all([icon.boundingBox(), pop.boundingBox()]);
+      expect(p?.y, "opens below its icon").toBeGreaterThanOrEqual((i?.y ?? 0) + (i?.height ?? 0));
+      await page.keyboard.press("Escape");
+      await expect(pop).toHaveCount(0);
+      await expect(icon).toBeFocused();
+      await expect(dialog).toBeVisible();
+    }
+  }
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+});
+
+test("the projects keep their look after a visit to the Projects page", async ({ fake, page }) => {
+  seedAll(fake);
+  await open(page, fake);
+  const look = async () => {
+    const dialog = await openEdit(page, "PostgreSQL DBA");
+    const css = await dialog.locator(".px-exp-at, .px-exp-at *").evaluateAll((els) =>
+      els.map((e) => {
+        const c = getComputedStyle(e);
+        return [e.className, c.display, c.padding, c.margin, c.border, c.font, c.color].join("|");
+      }),
+    );
+    await press(dialog, "Cancel");
+    await expect(dialog).toHaveCount(0);
+    return css;
+  };
+  const before = await look();
+  await page.evaluate(() => {
+    history.pushState(null, "", "/projects");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await page.goBack();
+  expect(await look()).toEqual(before);
+});
+
+test("only the effort changed while a copy is behind: agent and model are the newest", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "Cache expert");
+  const all = expertsAll();
+  all.experts[3] = { ...all.experts[3], model: "sonnet" };
+  fake.setExpertsAll(all);
+  fake.resync();
+  await expect(dialog.getByLabel("Model", { exact: true })).toContainText("Sonnet");
+  await dialog.getByLabel("Effort", { exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "high", exact: true }).click();
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  expect(saves(fake)).toEqual([
+    edit(all.experts[3].id, { agent: { agent: "claude", model: "sonnet", effort: "high" } }),
+  ]);
+});
+
+test("a picked model the newest agent does not offer goes back to the newest one", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  const model = dialog.getByLabel("Model", { exact: true });
+  await model.click();
+  await page.getByRole("menuitemradio", { name: "Sonnet", exact: true }).click();
+  const all = expertsAll();
+  all.experts[0] = { ...all.experts[0], agent: "codex", model: "gpt-5" };
+  fake.setExpertsAll(all);
+  fake.resync();
+  await expect(dialog.getByLabel("Agent", { exact: true })).toContainText("Codex");
+  await expect(model).toContainText(/gpt-5/i);
+});
+
+const why = (code: ReasonView["code"]): ReasonView => ({ code, repo: "rb", text: "server words" });
+
+test.describe("refused by the server", () => {
+  test.use({ allowed: [/status of (409|503) /] });
+
+  test("a taken name and a project that can't be written keep the input", async ({
+    fake,
+    page,
+  }) => {
+    seedAll(fake);
+    const refusals = [
+      expertSaveRefused("name-taken", [{ project: "alpha", reason: why("name-taken") }]),
+      expertSaveRefused("not-writable", [{ project: "beta", reason: why("repo-opening") }]),
+    ];
+    fake.onExpertSave(() => refusals.shift());
     await open(page, fake);
-    await row(page, "Release Notes").getByRole("button", { name: "Edit", exact: true }).click();
-    const dialog = dialogNamed(page, "Edit expert");
+    const dialog = await openEdit(page, "Release Notes");
     const name = dialog.getByLabel("Name", { exact: true });
     await name.fill("PostgreSQL DBA");
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(dialog).toContainText("Another expert already has this name.");
+    await toggle(dialog, "beta");
+    await press(dialog, "Save");
+    await expect(dialog).toContainText("alpha already has an expert with this name.");
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await press(dialog, "Save");
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Not saved: beta can't be changed now, its repo is still opening.",
+    );
     await expect(name).toHaveValue("PostgreSQL DBA");
-    await expect(dialog).toBeVisible();
+    await expect(box(dialog, "beta")).toBeChecked();
+    await expect(dialog).not.toContainText("server words");
   });
+});
+
+test("a save that some projects get later closes the form without success", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  fake.onExpertSave((b) => partly(b, "later"));
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  await dialog.getByLabel("Name", { exact: true }).fill("SQL");
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "Saved, but not everywhere. beta gets the change later: its repo is still opening.",
+    ),
+  ).toBeVisible();
+});
+
+function partly(b: ExpertSave, code: "later" | "failed") {
+  const r = expertSaved(b);
+  const at = (project: string) =>
+    r.projects.find((p) => p.project === project) ?? {
+      ...copyDone,
+      project,
+      git: project === "alpha",
+    };
+  const beta = { ...at("beta"), code, reason: why("repo-opening") };
+  return { status: 200, body: { ...r, complete: false, projects: [at("alpha"), beta] } };
+}
+const copyDone: ProjectSaved = {
+  project: "",
+  did: "edited",
+  code: "done",
+  reason: null,
+  git: true,
+  textInRepo: true,
+  held: 1,
+  repos: 1,
+  computer: null,
+};
+
+test.describe("Save again", () => {
+  test.use({ allowed: [/status of 503 |net::ERR_/] });
+  const dba = expertsAll().experts[0].id;
+  const add = (project: string) => ({ op: "add", project, git: false });
+  const nothing = () =>
+    expertSaveRefused("nothing-saved", [{ project: "alpha", reason: why("write-failed") }]);
+  const failed = (b: ExpertSave) => partly(b, "failed");
+  const PART = "Saved only in part. beta was not changed: its repo is still opening.";
+  const NOT = "Not saved. alpha: its repo could not be written.";
+  const LOST = /.+/;
+  const named = (name: string) => ({ name });
+
+  const rows: {
+    title: string;
+    create?: boolean;
+    replies: (
+      | "lost"
+      | ((b: ExpertSave) => ReturnType<typeof failed> | ReturnType<typeof nothing>)
+    )[];
+    says: string | RegExp;
+    next?: string;
+    stays?: boolean;
+    back?: boolean;
+    want: { key: number; body: object }[];
+  }[] = [
+    {
+      title: "create in part, unchanged: same request",
+      create: true,
+      replies: [failed],
+      says: PART,
+      want: [
+        { key: 0, body: { expert: null, name: "A", projects: [add("alpha"), add("beta")] } },
+        { key: 0, body: { expert: null, name: "A", projects: [add("alpha"), add("beta")] } },
+      ],
+    },
+    {
+      title: "create in part, changed: an edit that adds the failed project",
+      create: true,
+      replies: [failed],
+      says: PART,
+      next: "B",
+      want: [
+        { key: 0, body: { expert: null, name: "A" } },
+        { key: 1, body: edit(NEW_EXPERT, named("B"), [add("beta")]) },
+      ],
+    },
+    {
+      title: "edit in part, unchanged: same request",
+      replies: [failed],
+      says: PART,
+      want: [
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 0, body: edit(dba, named("A")) },
+      ],
+    },
+    {
+      title: "edit in part, changed: compared with what is done",
+      replies: [failed],
+      says: PART,
+      next: "B",
+      want: [
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 1, body: edit(dba, named("B")) },
+      ],
+    },
+    {
+      title: "nothing saved, unchanged: same request",
+      replies: [nothing],
+      says: NOT,
+      want: [
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 0, body: edit(dba, named("A")) },
+      ],
+    },
+    {
+      title: "nothing saved, changed: same kind of request",
+      create: true,
+      replies: [nothing],
+      says: NOT,
+      next: "B",
+      want: [
+        { key: 0, body: { expert: null, name: "A" } },
+        { key: 1, body: { expert: null, name: "B", projects: [add("alpha"), add("beta")] } },
+      ],
+    },
+    {
+      title: "no answer, unchanged: same request",
+      replies: ["lost"],
+      says: LOST,
+      want: [
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 0, body: edit(dba, named("A")) },
+      ],
+    },
+    {
+      title: "no answer, changed: the old request first, then the change",
+      replies: ["lost"],
+      says: LOST,
+      next: "B",
+      want: [
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 1, body: edit(dba, named("B")) },
+      ],
+    },
+    {
+      title: "no answer, field and tick put back, list shows the stored try: both are still sent",
+      replies: ["lost"],
+      says: LOST,
+      next: "PostgreSQL DBA",
+      back: true,
+      want: [
+        { key: 0, body: edit(dba, named("A"), [{ op: "remove", project: "beta" }]) },
+        { key: 0, body: edit(dba, named("A"), [{ op: "remove", project: "beta" }]) },
+        { key: 1, body: edit(dba, named("PostgreSQL DBA"), [add("beta")]) },
+      ],
+    },
+    {
+      title: "no answer again: nothing more is sent",
+      replies: ["lost", "lost"],
+      says: LOST,
+      next: "B",
+      stays: true,
+      want: [
+        { key: 0, body: edit(dba, named("A")) },
+        { key: 0, body: edit(dba, named("A")) },
+      ],
+    },
+  ];
+  for (const r of rows)
+    test(r.title, async ({ fake, page }) => {
+      seedAll(fake);
+      const replies = [...r.replies];
+      fake.onExpertSave((b) => {
+        const f = replies.shift();
+        return f === "lost" ? undefined : f?.(b);
+      });
+      // A dropped socket makes the browser send again by itself; a broken answer does not.
+      const send = async () => {
+        if (replies[0] === "lost") {
+          replies.shift();
+          fake.dropNext("POST /api/experts/save");
+        }
+        await press(dialog, r.create ? "Create expert" : "Save");
+      };
+      await open(page, fake);
+      if (r.create) await press(group(page), "New expert");
+      const dialog = r.create
+        ? dialogNamed(page, "New expert")
+        : await openEdit(page, "PostgreSQL DBA");
+      const name = dialog.getByLabel("Name", { exact: true });
+      // The form sets its first focus once it is open: typing before that lands in the prompt.
+      if (r.create) await expect(dialog.getByLabel("Describe the expert you need")).toBeFocused();
+      await name.fill("A");
+      if (r.create) await press(dialog, "Select all");
+      if (r.back) await toggle(dialog, "beta");
+      await send();
+      await expect(dialog.getByRole("alert")).toHaveText(r.says);
+      if (r.next) await name.fill(r.next);
+      if (r.back) {
+        await toggle(dialog, "beta");
+        const all = expertsAll();
+        const [e] = all.experts;
+        all.experts[0] = { ...e, name: "A", description: "Stored", copies: [e.copies[0]] };
+        fake.setExpertsAll(all);
+        fake.resync();
+        await expect(dialog.getByLabel("Ask it about")).toHaveValue("Stored");
+        await expect(name).toHaveValue("PostgreSQL DBA");
+        await expect(box(dialog, "beta")).toBeChecked();
+      }
+      await send();
+      await expect.poll(() => saves(fake).length).toBe(r.want.length);
+      if (r.stays) await expect(dialog.getByRole("alert")).toHaveText(r.says);
+      else await expect(dialog).toHaveCount(0);
+      const got = fake.mutations().filter((m) => m.path === "/api/experts/save");
+      const keys = [...new Set(got.map((m) => m.key))];
+      expect(got.map((m) => ({ key: keys.indexOf(m.key), body: m.body }))).toMatchObject(r.want);
+    });
 });
 
 test("closing with unsaved input asks first, and Discard drops it", async ({ fake, page }) => {
@@ -401,7 +844,7 @@ test("closing with unsaved input asks first, and Discard drops it", async ({ fak
     .getByRole("button", { name: "Discard", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([]);
+  expect(saves(fake)).toEqual([]);
 });
 
 test("the New expert form has no accessibility violations", async ({ fake, page }) => {
@@ -442,7 +885,7 @@ test("Fill in writes the draft into the form and saves nothing", async ({ fake, 
   const [body] = drafts(fake);
   expect(body.prompt).toBe("Someone for release notes");
   expect(body.form).toMatch(/^[0-9a-f-]{36}$/);
-  expect(sent(fake)).toEqual([]);
+  expect(saves(fake)).toEqual([]);
 });
 
 test("a field typed while filling in stays, focus moves to Stop and back", async ({
@@ -490,7 +933,7 @@ test("closing the form ends the request", async ({ fake, page }) => {
     .click();
   await run.closed;
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([]);
+  expect(saves(fake)).toEqual([]);
 });
 
 test("a second Fill in with nothing to change says so", async ({ fake, page }) => {
@@ -672,7 +1115,7 @@ test("a global expert is edited and removed as a global one", async ({ fake, pag
   await open(page, fake);
   await row(page, "Mongo DBA").getByRole("button", { name: "Edit", exact: true }).click();
   const form = dialogNamed(page, "Edit expert");
-  await expect(form).toContainText("For all projects on this computer.");
+  await expect(form).toContainText("Now: all projects on this computer, not in git");
   await form.getByLabel("Ask it about").fill("Ask it about shards");
   await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(form).toHaveCount(0);
@@ -687,7 +1130,7 @@ test("a global expert is edited and removed as a global one", async ({ fake, pag
     { kind: "edit-expert", expert, description: "Ask it about shards" },
     { kind: "rm-expert", expert },
   ]);
-  expect([...sent(fake), ...saves(fake)]).toEqual([]);
+  expect(saves(fake)).toEqual([]);
 });
 
 test("with no project, global experts are listed and New expert says what it needs", async ({
@@ -789,15 +1232,8 @@ test("an agent with no models is saved without one, and its locked fields stay s
     ).toBe(true);
   await dialog.getByRole("button", { name: "Create expert", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([
-    {
-      kind: "add-expert",
-      git: true,
-      name: "Schema Advisor",
-      description: "Ask it about schemas",
-      instructions: "You review schemas.",
-      agent: { agent: "claude", model: null, effort: null },
-    },
+  expect(saves(fake)).toMatchObject([
+    { name: "Schema Advisor", agent: { agent: "claude", model: null, effort: null } },
   ]);
 });
 

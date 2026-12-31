@@ -3,8 +3,7 @@ import { expect, test } from "vitest";
 import { settingsExperts } from "../../e2e/fake/fixtures";
 import type { Error as ApiError, ReasonView } from "../api";
 import type { Fail } from "../client/http";
-import { toastStore } from "../ui/toasts";
-import { addedText, ExpertRow, markText, resultToast } from "./Experts";
+import { addedText, ExpertRow, markText } from "./Experts";
 import { removeRefused } from "./Place";
 
 const [dba] = settingsExperts();
@@ -39,24 +38,6 @@ test("no mark while the state is unknown or not read", () => {
 test("the creator and reason stay after an edit by the human", () => {
   const edited = { ...dba, by: "human" as const, at: dba.at + 1000, reason: undefined };
   expect(addedText(edited)).toBe("Added by the foreman: design needs a DBA");
-});
-
-test("a save that is not complete is info, a complete one success", () => {
-  const complete = {
-    id: "pe_1",
-    held: 2,
-    repos: 2,
-    summary: "Saved in both repos of the project.",
-  };
-  const partial = {
-    ...complete,
-    summary: "Saved in alpha. Not yet in beta: repo rb is still opening.",
-  };
-  resultToast({ ...partial, partial: true });
-  expect(toastStore.get()).toMatchObject({ tone: "info", text: partial.summary });
-  resultToast(complete);
-  expect(toastStore.get()).toMatchObject({ tone: "success", text: complete.summary });
-  toastStore.set(null);
 });
 
 const api = (detail: ApiError["detail"]): Fail => ({

@@ -211,7 +211,7 @@
   padding-block: 10px;
 }
 .px-exp-form [data-field="description"] .px-field__input {
-  min-height: 0;
+  min-height: 1lh;
 }
 .px-exp-form__ask {
   display: flex;
@@ -230,6 +230,107 @@
   gap: var(--space-3);
 }
 .px-exp-form__filling {
+  color: var(--ink-2);
+  font: var(--type-caption-12);
+}
+.px-exp-at {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.px-exp-at__head {
+  display: flex;
+  align-items: center;
+}
+.px-exp-at__label {
+  font: var(--type-label-13-strong);
+}
+.px-exp-at__head > .px-btn {
+  margin-left: auto;
+}
+.px-exp-at__now,
+.px-exp-at__error {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  font: var(--type-caption-12);
+}
+.px-exp-at__now {
+  color: var(--ink-2);
+}
+.px-exp-at__now > .px-icon {
+  flex: none;
+}
+.px-exp-at__error {
+  color: var(--negative-600);
+}
+.px-exp-at__rows {
+  max-height: 226px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--control);
+  border-radius: var(--r-md);
+  list-style: none;
+}
+.px-exp-at__row {
+  display: flex;
+  align-items: stretch;
+  box-sizing: content-box;
+  min-height: 36px;
+}
+.px-exp-at__row + .px-exp-at__row {
+  border-top: 1px solid var(--hairline);
+}
+.px-exp-at__row > .px-check {
+  padding: var(--space-1) var(--space-3);
+}
+.px-exp-at__row > .px-check:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.px-exp-at__row > .px-check + .px-check {
+  flex: none;
+  border-left: 1px solid var(--hairline);
+}
+.px-exp-at__row > .px-check:has(input:disabled) {
+  color: var(--ink-2);
+}
+.px-exp-at__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.px-exp-at__row > .px-iconbtn {
+  align-self: center;
+}
+.px-exp-at__pop {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 20;
+}
+.px-exp-at__pop > .px-popover {
+  right: 0;
+  width: max-content;
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+}
+.px-exp-at__pop p {
+  margin: 0;
+  font: var(--type-caption-12);
+}
+@media (max-width: 639.98px) {
+  .px-exp-at__rows {
+    max-height: 274px;
+  }
+  .px-exp-at__row {
+    min-height: 44px;
+  }
+}
+.px-exp-form__source {
+  grid-column: 1 / -1;
+  margin: 0;
   color: var(--ink-2);
   font: var(--type-caption-12);
 }
