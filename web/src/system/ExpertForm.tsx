@@ -289,8 +289,20 @@ export function ExpertForm({
   const live = useRef(st);
   const last = useRef<Try | null>(null);
   const set = (next: Partial<State>) => {
-    live.current = { ...live.current, ...next };
-    setSt(live.current);
+    const was = live.current;
+    const now = { ...was, ...next };
+    live.current = now;
+    setSt(now);
+    // An error goes when its field changes; agent, model and effort are one field, as in the request.
+    const edited = fieldsOf(changedFields(now.f, was.f));
+    const at = (s: State, p: string) =>
+      JSON.stringify(choiceOf(s.base.saved, s.own, p, all.defaultGit));
+    setErr((e) =>
+      (e?.key && e.key in edited) ||
+      (e?.projects && known.current.some((p) => at(was, p) !== at(now, p)))
+        ? null
+        : e,
+    );
   };
   const update = (fn: (x: Fields) => Fields) => set({ f: fn(live.current.f) });
   // No change by the person: a try made from this input stays the same, and the projects it sent keep what the form shows.

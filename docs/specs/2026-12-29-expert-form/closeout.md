@@ -81,6 +81,23 @@ Not solved here, see the closeout of it_4d170cf0e7: L3, L15, P2.
 | "Too long for Claude (over 100 KiB). Edit by hand." text (task 1) | Foreman |
 | `--ai-blue` and `--ai-pink` are not in `design/build/core.py` (D26 names them). The drift test passes and the `--agent-*` colours stand in `:root` the same way | Task 7 verifier (ctx_f75fbdb4550a, msg_09d2820b9b38): no finding; coordinator |
 
+## Red results of the new tests (foreman H1, H2)
+
+Each test ran once in a scratch copy, desktop project, against the code before its fix.
+
+| Test in `web/e2e/experts.spec.ts` | Code | Failing line | Message |
+| --- | --- | --- | --- |
+| "the list is sorted by name without case, also narrowed and after a save" | `ab8fab0e4`, before `73c572cbc` | 168, `expect(names).toHaveText(["Cache expert", ...rest, "Release Notes"])` | `expect(locator).toHaveText(expected) failed`. Received: PostgreSQL DBA, Release Notes, mongo DBA, Cache expert, Ops Runbook |
+| "a removal that could not read a repo is an info toast with the reason" | `ab8fab0e4`, before `73c572cbc` | 126, `expect(row(page, "Release Notes")).toHaveCount(0)` | `expect(locator).toHaveCount(expected) failed`. Expected: 0, Received: 1 |
+| "the project error goes with a tick and with Select all" (H1) | `04aac25a1`, before the H1 fix | 490, `expect(error).toHaveCount(0)` after the tick | `expect(locator).toHaveCount(expected) failed`. Expected: 0, Received: 1 |
+| "a taken name and a project that can't be written keep the input", lines added for H1 | `04aac25a1`, before the H1 fix | 651, `expect(name).not.toHaveAttribute("aria-invalid")` | `expect(locator).not.toHaveAttribute() failed`. Received: have attribute |
+
+The removal check is red because of the old fake server (`web/e2e/fake/server.ts`), which kept a removed expert in its list. With the old app code and the fake server of `73c572cbc` it passes: the app had no defect there. The sort test is red with both fake servers.
+
+H1: no field error of the form went away on a change before. Now an error at Applies to goes when a tick or a git choice changes, and an error at a field goes when that field changes. Agent, model and effort count as one field. Errors of the whole form stay until the next save.
+
+Sizes with H1: `Experts.tsx` 35477 (+43), `ExpertForm.tsx` 47640 (+124), inside the slack of 1024, no line changed.
+
 ## Known gaps
 
 - No e2e test for Undo after a save without an answer.

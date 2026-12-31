@@ -476,6 +476,26 @@ test("a new expert starts in the narrowed project and says where it went", async
   await expect(page.getByText("Saved for alpha. The list shows only beta.")).toBeVisible();
 });
 
+test("the project error goes with a tick and with Select all", async ({ fake, page }) => {
+  seedAll(fake);
+  await open(page, fake);
+  await press(group(page), "New expert");
+  const dialog = dialogNamed(page, "New expert");
+  await expect(dialog.getByLabel("Describe the expert you need")).toBeFocused();
+  await dialog.getByLabel("Name", { exact: true }).fill("Cost Watcher");
+  const error = dialog.getByRole("alert");
+  await press(dialog, "Create expert");
+  await expect(error).toHaveText("Tick at least one project.");
+  await toggle(dialog, "alpha");
+  await expect(error).toHaveCount(0);
+  await toggle(dialog, "alpha");
+  await press(dialog, "Create expert");
+  await expect(error).toHaveText("Tick at least one project.");
+  await press(dialog, "Select all");
+  await expect(error).toHaveCount(0);
+  expect(saves(fake)).toEqual([]);
+});
+
 test("a project that leaves the board while the form is open is named, and can be unticked", async ({
   fake,
   page,
@@ -627,6 +647,9 @@ test.describe("refused by the server", () => {
     await press(dialog, "Save");
     await expect(dialog).toContainText("alpha already has an expert with this name.");
     await expect(name).toHaveAttribute("aria-invalid", "true");
+    await name.fill("PostgreSQL");
+    await expect(name).not.toHaveAttribute("aria-invalid");
+    await name.fill("PostgreSQL DBA");
     await press(dialog, "Save");
     await expect(dialog.getByRole("alert")).toHaveText(
       "Not saved: beta can't be changed now, its repo is still opening.",
