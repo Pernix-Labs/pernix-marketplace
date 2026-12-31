@@ -366,6 +366,7 @@ async function windowed(path: string, state: object | null) {
   vi.stubGlobal("history", h);
   vi.stubGlobal("scrollX", 0);
   vi.stubGlobal("scrollY", 640);
+  vi.stubGlobal("innerHeight", 800);
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
   const held = new Set<string>();
@@ -545,7 +546,9 @@ describe("view state (C1)", () => {
     };
     vi.stubGlobal(
       "scrollTo",
-      vi.fn((_: number, y: number) => vi.stubGlobal("scrollY", y)),
+      vi.fn((_: number, y: number) =>
+        vi.stubGlobal("scrollY", Math.min(y, w.root.scrollHeight - w.root.clientHeight)),
+      ),
     );
     back();
     return { ...w, back };
@@ -557,20 +560,27 @@ describe("view state (C1)", () => {
     let answer = () => {};
     track(new Promise<void>((ok) => (answer = ok)));
     w.back();
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
+    expect(scrollY).toBe(200);
     expect(w.root.classList.has("px-held")).toBe(true);
     for (const height of [3000, 10000, 9000]) {
       w.resize(height);
-      expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+      expect(scrollY).toBe(640);
     }
     w.resize(1200, 400);
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 400);
+    expect(scrollY).toBe(400);
     w.resize(5000);
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    expect(scrollY).toBe(640);
     answer();
     await w.tick();
     expect(w.root.classList.has("px-held")).toBe(false);
     expect(w.sizes.size).toBe(0);
+  });
+
+  test("the end of a page with a horizontal scrollbar is held exactly (R4.5)", async () => {
+    const w = await returned(1423);
+    w.root.clientHeight = 783;
+    w.back();
+    expect(scrollY).toBe(640);
   });
 
   test("a page that stays shorter is held until its reads are answered or failed, and 5 s at most (R4.5)", async () => {

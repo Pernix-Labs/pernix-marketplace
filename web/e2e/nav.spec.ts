@@ -452,6 +452,61 @@ test("Back holds the place when a part above grows and one below shrinks in the 
   await expect(page.locator("html")).not.toHaveClass(/px-held/);
 });
 
+for (const bar of ["is hidden", "hides during the hold"])
+  test(`Back on a phone holds the place on a page that is still short when the address bar ${bar} (R4.5)`, async ({
+    fake,
+    page,
+  }) => {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    // A hidden bar makes the visible height larger, `clientHeight` stays as with the bar.
+    await page.addInitScript((h) => {
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight");
+      Object.defineProperty(Element.prototype, "clientHeight", {
+        configurable: true,
+        get() {
+          return this === document.documentElement ? h : own?.get?.call(this);
+        },
+      });
+    }, height);
+    const hide = () => page.setViewportSize({ width, height: height + 80 });
+    const frames = (n: number) =>
+      page.evaluate(async (n) => {
+        for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));
+      }, n);
+    if (bar === "is hidden") await hide();
+    const id = "it_00000000f1";
+    const lines = Array.from({ length: 90 }, (_, i) => `<p>Line ${i + 1}</p>`).join("");
+    const last = page.getByText("Line 90", { exact: true });
+    fake.setItem({ ...item(id), descriptionHtml: lines });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${id}`);
+    await expect(last).toBeAttached();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await page.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+    await frames(2);
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "History" })
+      .click();
+    await expect(page).toHaveURL(/\/history$/);
+    const answer = fake.hold(`/api/items/${id}`);
+    await page.reload();
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${id}$`));
+    // Short, but longer than the window: the place is at the end of the page.
+    await page.evaluate(() => {
+      document.body.style.minHeight = "1500px";
+    });
+    await frames(5);
+    if (bar !== "is hidden") await hide();
+    await frames(5);
+    await expect(last).toHaveCount(0);
+    await expect(page.locator("html")).toHaveClass(/px-held/);
+    answer();
+    await expect(last).toBeAttached();
+    await expect.poll(() => scrollY(page)).toBe(1200);
+  });
+
 test("F2: reload on an item, then Back restores the board's window scroll once it has loaded (R4.2)", async ({
   fake,
   page,

@@ -219,16 +219,17 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
         root.classList.remove("px-held");
       };
       const over = () => gen !== seq || Date.now() > end;
-      // After the page's effects (R4.2). Late data still grows the page, also above the target; clamped, so a shorter page does not jump.
+      // After the page's effects (R4.2). Late data still grows the page, also above the target; the browser stops at the end of a shorter page.
       const go = () => {
-        const max = root.scrollHeight - root.clientHeight;
+        // Not `clientHeight`: on a phone it does not change when the address bar hides.
+        const max = root.scrollHeight - innerHeight;
         // Without scroll anchoring only a page that gets shorter moves itself, even if it has grown again since.
         // At an unchanged height it is the reader, also without input events, as a drag of the scrollbar.
         if (!over() && max === was && Math.abs(scrollY - at) > 1) seq++;
         if (over()) return stop();
         was = max;
-        at = Math.min(y, max);
-        scrollTo(x, at);
+        scrollTo(x, y);
+        at = scrollY;
       };
       const settle = () => {
         // An answer renders, and what it renders starts its own reads, within a few frames.
