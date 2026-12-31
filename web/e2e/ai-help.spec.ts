@@ -5,7 +5,7 @@ import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-const LINE = "Fills in the form for a new expert.";
+const LINE = "Fills in the form for a new expert and changes experts.";
 const open = async (page: Page, fake: Fake) => {
   fake.onAgents(() => ({ status: 200, body: agentMatrix("agents-only") }));
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });

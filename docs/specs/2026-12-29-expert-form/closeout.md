@@ -66,9 +66,10 @@ Not solved here, see the closeout of it_4d170cf0e7: L3, L15, P2.
 
 | Difference | Approved by |
 | --- | --- |
-| Save results are a line in the form, not a toast | Not recorded in the coordinator notes. To confirm with the coordinator. |
+| Save results are a line in the open form, not a toast | Foreman (msg_ace39c54c2a2) |
 | Light border colours are the values of the approved pictures | Human, approved pictures |
-| The list keeps the order of the API | Not recorded in the coordinator notes. To confirm with the coordinator. |
+| The list is sorted by name, ignoring case, in the page. The API sorts by the time an expert was added (`crates/pernix-engine/src/expert_all.rs`, `experts_all`) | Foreman (msg_ace39c54c2a2) |
+| AI help in Default agents says "Fills in the form for a new expert and changes experts." | Foreman (msg_ace39c54c2a2) |
 | `Checkbox.tsx` label type and `TextField.tsx` `key=box` changed outside the Files lines | Coordinator |
 | `expert copy` form row kept as `local()` for clap parity (`crates/pernix-cli/tests/parity.rs:262`) | Coordinator |
 | "Too long for Claude (over 100 KiB). Edit by hand." text (task 1) | Foreman |

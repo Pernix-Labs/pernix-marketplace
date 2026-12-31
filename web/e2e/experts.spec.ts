@@ -123,6 +123,8 @@ test("a removal that could not read a repo is an info toast with the reason", as
   await expect(page.locator(".px-toast--info")).toContainText(
     "Removed from alpha on this computer. Its repo isn't open on this computer. If the expert is in git there, it comes back.",
   );
+  await expect(row(page, "Release Notes")).toHaveCount(0);
+  await expect(chip(page, "alpha 2")).toBeVisible();
   await expect(page.locator(".px-toast--success")).toHaveCount(0);
 });
 
@@ -136,7 +138,7 @@ test("the chips narrow the list and count each expert once", async ({ fake, page
   await chip(page, "beta 2").click();
   await expect(chip(page, "beta 2")).toHaveAttribute("aria-pressed", "true");
   await expect(group(page)).toContainText("Showing 2 of 5 experts.");
-  await expect(rows.locator("strong")).toHaveText(["PostgreSQL DBA", "Mongo DBA"]);
+  await expect(rows.locator("strong")).toHaveText(["Mongo DBA", "PostgreSQL DBA"]);
   await expect(row(page, "PostgreSQL DBA").getByRole("listitem")).toHaveText([
     "alpha in git",
     "beta only on this computer, older text in the repo",
@@ -150,6 +152,27 @@ test("the chips narrow the list and count each expert once", async ({ fake, page
   fake.resync();
   await expect(rows).toHaveCount(5);
   await expect(chip(page, "All 5")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the list is sorted by name without case, also narrowed and after a save", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  const all = expertsAll();
+  all.experts[2].name = "mongo DBA";
+  fake.setExpertsAll(all);
+  await open(page, fake);
+  const names = group(page).locator(".px-exp__row strong");
+  const rest = ["mongo DBA", "Ops Runbook", "PostgreSQL DBA"];
+  await expect(names).toHaveText(["Cache expert", ...rest, "Release Notes"]);
+  await chip(page, "beta 2").click();
+  await expect(names).toHaveText(["mongo DBA", "PostgreSQL DBA"]);
+  await chip(page, "All 5").click();
+  const dialog = await openEdit(page, "Release Notes");
+  await field(dialog, "Name").fill("a release writer");
+  await press(dialog, "Save");
+  await expect(names).toHaveText(["a release writer", "Cache expert", ...rest]);
 });
 
 test("a row says which project is behind, and why", async ({ fake, page }) => {

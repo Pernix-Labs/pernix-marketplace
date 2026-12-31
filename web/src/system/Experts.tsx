@@ -151,7 +151,7 @@ type Editing = {
 export function Experts({ mobile }: { mobile: boolean }) {
   const { system, writable } = useLive();
   const { all, failed, read: reread } = useExpertsAll(!!system);
-  const experts = all?.experts ?? [];
+  const experts = [...(all?.experts ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const projects = all?.projects ?? [];
   const unread = [...new Set(all?.unreadable.map((u) => u.project))];
   const has = experts.length > 0;

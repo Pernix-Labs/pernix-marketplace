@@ -988,12 +988,22 @@ export async function startFake(opts: {
     if (b.kind !== "remove") return { status: 200, body: fx.expertSaved(b) };
     const all = allExperts();
     const gone = all.experts.find((x) => x.id === b.expert);
-    if (!gone) return missing("expert");
-    if (expertsAll) expertsAll = { ...all, experts: all.experts.filter((x) => x !== gone) };
+    return gone ? { status: 200, body: fx.expertRemoved(gone) } : missing("expert");
+  };
+  /** Also for an answer of `onExpertSave`: a copy goes when its project is done, the expert with its last copy. */
+  const storeRemoval = (id: string, r: ExpertSaved) => {
+    const all = allExperts();
+    const done = r.projects.filter((x) => x.code === "done").map((x) => x.project);
+    const left = (x: ExpertEverywhere) => x.copies.filter((c) => !done.includes(c.project));
+    if (all.experts.some((x) => x.id === id && left(x).length > 0)) {
+      const experts = all.experts.map((x) => (x.id === id ? { ...x, copies: left(x) } : x));
+      expertsAll = { ...all, experts };
+      return;
+    }
+    if (expertsAll) expertsAll = { ...all, experts: all.experts.filter((x) => x.id !== id) };
     for (const s of projects.values())
-      s.view = { ...s.view, experts: s.view.experts?.filter((x) => x.id !== b.expert) };
-    globalExperts = globalExperts.filter((x) => x.id !== b.expert);
-    return { status: 200, body: fx.expertRemoved(gone) };
+      s.view = { ...s.view, experts: s.view.experts?.filter((x) => x.id !== id) };
+    globalExperts = globalExperts.filter((x) => x.id !== id);
   };
   const draftHolds: ((res: ServerResponse) => void)[] = [];
   let draftLine: { error: string; agent: string } | null = null;
@@ -1829,8 +1839,10 @@ export async function startFake(opts: {
         return reply(badRequest("body"));
       const b = parsed as ExpertSave;
       const x = onExpertSave(b) ?? expertSave(b);
-      if (b.kind === "save" && x !== "destroy" && x.status === 200)
-        storeSave(b, x.body as ExpertSaved);
+      if (x !== "destroy" && x.status === 200) {
+        if (b.kind === "save") storeSave(b, x.body as ExpertSaved);
+        else storeRemoval(b.expert, x.body as ExpertSaved);
+      }
       return reply(x);
     }
     if (r === "POST /api/experts/draft") {
