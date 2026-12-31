@@ -583,9 +583,18 @@ test.describe("refused by the server", () => {
     page,
   }) => {
     seedAll(fake);
+    const all = expertsAll();
+    all.experts[1] = { ...all.experts[1], copies: [{ ...all.experts[1].copies[0], git: true }] };
+    fake.setExpertsAll(all);
+    const waiting = expertSaveRefused("nothing-saved", [
+      { project: "alpha", reason: why("write-failed") },
+      { project: "beta", reason: why("place-first") },
+    ]);
     const refusals = [
       expertSaveRefused("name-taken", [{ project: "alpha", reason: why("name-taken") }]),
       expertSaveRefused("not-writable", [{ project: "beta", reason: why("repo-opening") }]),
+      waiting,
+      waiting,
     ];
     fake.onExpertSave(() => refusals.shift());
     await open(page, fake);
@@ -601,6 +610,14 @@ test.describe("refused by the server", () => {
       "Not saved: beta can't be changed now, its repo is still opening.",
     );
     await expect(name).toHaveValue("PostgreSQL DBA");
+    await expect(box(dialog, "beta")).toBeChecked();
+    const failed = "Not saved. alpha: its repo could not be written. beta waits until";
+    await toggleGit(dialog, "alpha");
+    await press(dialog, "Save");
+    await expect(dialog).toContainText(`${failed} git is off in alpha.`);
+    await toggle(dialog, "alpha");
+    await press(dialog, "Save");
+    await expect(dialog).toContainText(`${failed} the expert is removed from alpha.`);
     await expect(box(dialog, "beta")).toBeChecked();
     await expect(dialog).not.toContainText("server words");
   });

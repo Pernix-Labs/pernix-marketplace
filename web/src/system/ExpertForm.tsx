@@ -174,8 +174,8 @@ const answered = (f: Fail) =>
 
 const bodyOf = (req: Request) => fieldsOf(req.json as Partial<Body>);
 const keysOf = (req: Request) => Object.keys(bodyOf(req)) as Key[];
-const projectsOf = (req: Request) =>
-  "projects" in req.json ? req.json.projects.map((p) => p.project) : [];
+const changesOf = (req: Request) => ("projects" in req.json ? req.json.projects : []);
+const projectsOf = (req: Request) => changesOf(req).map((p) => p.project);
 
 function request({ f, own, base }: State, named: readonly Key[]): Request | null {
   const projects = changes(base.saved, own);
@@ -405,9 +405,9 @@ export function ExpertForm({
       mutate: true,
     });
 
-  const refuse = (fail: Fail) => {
+  const refuse = (fail: Fail, t: Try) => {
     setBusy(false);
-    const r = saveRefused(fail, live.current.base.id === null);
+    const r = saveRefused(fail, live.current.base.id === null, changesOf(t.req));
     if (!r) return setErr(refused(fail, live.current.f.agent.value));
     setErr({
       key: r.at === "name" ? "name" : undefined,
@@ -441,10 +441,10 @@ export function ExpertForm({
     setBusy(true);
     if (t?.lost && !same) {
       const r = await post(t);
-      if (!r.ok && !answered(r.fail)) return refuse(r.fail);
+      if (!r.ok && !answered(r.fail)) return refuse(r.fail, t);
       if (!r.ok && conflict(r.fail)) {
         last.current = null;
-        return refuse(r.fail);
+        return refuse(r.fail, t);
       }
       if (r.ok) stored(t, r.value);
       named = keysOf(t.req);
@@ -463,7 +463,7 @@ export function ExpertForm({
         const again = r.fail.type === "api" && nothingSaved(r.fail);
         last.current = again ? { ...last.current, lost: false } : null;
       }
-      return refuse(r.fail);
+      return refuse(r.fail, t);
     }
     stored(t, r.value);
     if (!("editSaved" in r.value))
