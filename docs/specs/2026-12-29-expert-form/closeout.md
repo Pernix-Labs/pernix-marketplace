@@ -4,14 +4,18 @@
 
 Build on the branch before the merge of main with #313. #313 is open (head `4ca4d52d5`), not in main. The foreman approved both numbers (msg_e28ff56ff2a7).
 
-| Part | Old (B gzip) | New (B gzip) | Change |
-| --- | --- | --- | --- |
-| `src/system/Experts.tsx` | 31463 | 35434 | +3971 |
-| `src/system/ExpertForm.tsx` | 40055 | 47516 | +7461 |
-| entry | 60210 | 60215 | +5, within slack, line kept at 60210 |
-| `src/item/Experts.tsx` | 2661 | 3302 | +641, within slack, line kept at 2661 |
+| Part | Line on main (B gzip) | Recorded line here (B gzip) | Built at `1c30e3fe1` (B gzip) | Built minus recorded |
+| --- | --- | --- | --- | --- |
+| `src/system/Experts.tsx` | 31463 | 35434 | 35477 | +43 |
+| `src/system/ExpertForm.tsx` | 40055 | 47516 | 47640 | +124 |
+| entry | 60210 | 60210 | 60216 | +6 |
+| `src/item/Experts.tsx` | 2661 | 2661 | 3302 | +641 |
 
-"New" is the recorded line. After the G rework the build gives `Experts.tsx` 35474 and `ExpertForm.tsx` 47558, inside the slack of those lines, no line changed. No other size line changed. The final build after the merge of main with #313 is the coordinator's step before the PR.
+Built sizes are from `pnpm run build` at `1c30e3fe1` (exit 0). Each is inside the slack of 1024 of its recorded line. No line changed in this rework. The final build after the merge of main with #313 is the coordinator's step before the PR.
+
+## Built-screen pictures
+
+The pictures of the built screens are not in the repo or this diff. The coordinator keeps them. The foreman approved them in msg_1c856b51b361 (after msg_ace39c54c2a2). Not verified here: this rework did not open the set.
 
 ## Details added after design approval (foreman, 2026-12-29)
 
@@ -31,7 +35,7 @@ The texts come from the code, never from the server's words. Source: `web/src/sy
 | `no-project`, `not-in-project` | Texts of the design. | Line, input stays |
 | `idempotency-conflict` | "Not saved. This expert was changed somewhere else. Close the form and open it again." | Line, form stays open |
 
-Save again rules:
+Save again rules. Source: task 6 step 5 of `docs/specs/2026-12-29-expert-form/tasks.md` and the "Save again" table of design D28, from the foreman (msg_9133290f78c7, msg_c3b832b52f2c). Every rule below is in those sources.
 
 - "Changed" means any field, tick or git choice since that save.
 - Nothing changed: same request, same key. A create stays a create, never an edit with its key.
@@ -57,9 +61,12 @@ Not in the design "Texts". Source: `removedText` in `web/src/system/Place.tsx`.
 - FR4: the text of `GIT_OFF_NAME` is part of `GIT_HELP` for `--git` in `expert add` and `expert edit`. It names the computer of a repo that is off: "The repo of <project> now names it: <computer>." Built in task 3 (`crates/pernix-cli/src/expert.rs:1279`). This closes the waiver of TC1 of it_4d170cf0e7.
 - FR5: done in one place only, `no_machine` in `crates/pernix-engine/src/expert_save.rs:1112`. The text names the repo by its label and its id: "repo <label> (<id>) has no valid name for this computer". The id is the one `pernix repo login` takes. Left as they are, on the foreman's word (one place): the other repo-id texts in `crates/pernix-engine/src/core.rs:328`, `crates/pernix-cli/src/run.rs:750` and `crates/pernix-cli/src/out.rs:632`. When the repo has no name, the label reads as the id.
 
-## Built for FR1 to FR3
+## Points of it_4d170cf0e7 for the web form
 
-Both points under "For it_56b7d99f8d" in the closeout of it_4d170cf0e7 are solved (FR1 and FR2 above). Cited by item id: `pernix item show it_4d170cf0e7 --json` at this rework did not show that closeout text.
+Source: `docs/specs/2026-12-29-expert-projects/closeout.md`, section "For it_56b7d99f8d: the web form". That section says "Change no code for them". This form changes both points, as FR1 and FR2 above say. Both are solved:
+
+1. Quoted: "Only the effort is changed in the web form of a copy that is behind. Agent, model and effort go as one unit, so the old model that the form showed goes to every project." Solved by FR1: a field is sent only when it differs from the newest text, and agent, model and effort go as one unit. Test: "only the effort changed while a copy is behind" in `web/e2e/experts.spec.ts`.
+2. Quoted: "'Copy to project' in the web app makes a new expert from the row that is shown, with git on. When that copy is behind, its old text goes into the repo of the target project." Solved by FR2: the web app has no "Copy to project", and `pernix expert copy` is hidden and sends nothing.
 
 ## Still open from it_4d170cf0e7
 
@@ -103,7 +110,7 @@ Sizes with H1: `Experts.tsx` 35477 (+43), `ExpertForm.tsx` 47640 (+124), inside 
 - No e2e test for Undo after a save without an answer.
 - No real screen reader was tried.
 - `no-new-global` has no web text. The form never creates a global expert since H3 (no All projects choice), so the refusal is not reachable from the form (`web/src/system/Place.tsx`, `saveRefused`, default case returns null). Coordinator answer.
-- Not checked here: the closeout of it_4d170cf0e7 (not in this repo, not in the item text at this rework). The FR4 waiver and the points cited from it rest on the task text.
+- The closeout of it_4d170cf0e7 is not in this repo, and `pernix item show it_4d170cf0e7 --json` has no match for its "For it_56b7d99f8d" section. Its two web points are quoted from the expert-projects closeout (see "Points of it_4d170cf0e7"). The FR4 waiver rests on the task text.
 
 ## Commands of the list and form (R10.1)
 
