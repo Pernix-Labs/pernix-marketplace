@@ -340,6 +340,68 @@ for (const [name, place, phone] of [
       await expect(list.getByText("Dana waits for your answer")).toBeVisible();
     });
 
+    test("Shift+Tab to a text taller than the content shows its start, a link in it stays in view", async ({
+      fake,
+      page,
+    }) => {
+      if (!phone) await page.setViewportSize({ width: 700, height: 600 });
+      await open(page, fake);
+      const text = page.locator(".px-dnotes__text");
+      const start = async () => (await y(text)) - (await end(top(page)));
+      const blocks = [
+        '<p><a href="#a">Start link</a></p>',
+        ...Array.from({ length: 60 }, (_, i) => `<p>Line ${i + 1}</p>`),
+        '<p><a href="#b">End link</a></p>',
+        paras(20, "Rest"),
+      ];
+      fake.setItem({ ...long, descriptionHtml: blocks.join("") });
+      // The notes part draws the text anew once the text has the focus.
+      fake.setRendered(ID, "description", {
+        html: blocks.map((b, i) => `<div data-l="${i + 1}-${i + 1}">${b}</div>`).join(""),
+        lines: blocks.length,
+      });
+      fake.emit(event(ID));
+      const link = text.getByRole("link", { name: "End link" });
+      await expect(link).toBeAttached();
+      // Focus that the page sets moves nothing.
+      await scroll(page, 900);
+      await text.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      await expect(text.locator("[data-l]").first()).toBeAttached();
+      expect(await at(page)).toBe(900);
+      // From a link in the text, over the first link, to the text itself.
+      await link.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(text.getByRole("link", { name: "Start link" })).toBeFocused();
+      await scroll(page, 900);
+      await page.keyboard.press("Shift+Tab");
+      await expect(text).toBeFocused();
+      await expect.poll(start).toBe(0);
+      // Forward to a link far down: the link is in view, the text does not jump back to its start.
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(link).toBeFocused();
+      await expect
+        .poll(() =>
+          link.evaluate((el) =>
+            el.contains(
+              document.elementFromPoint(
+                el.getBoundingClientRect().left + 5,
+                el.getBoundingClientRect().top + 5,
+              ),
+            ),
+          ),
+        )
+        .toBe(true);
+      expect(await start()).toBeLessThan(-100);
+      // Forward from the top: the start stays in view.
+      await scroll(page, 5);
+      await page.locator('.px-item h1[tabindex="-1"]').focus();
+      while (!(await text.evaluate((el) => el === document.activeElement)))
+        await page.keyboard.press("Tab");
+      await expect.poll(start).toBeGreaterThanOrEqual(0);
+      expect(await start()).toBeLessThan(100);
+    });
+
     test("Page Down scrolls without a click", async ({ fake, page }) => {
       await open(page, fake);
       await page.keyboard.press("PageDown");
