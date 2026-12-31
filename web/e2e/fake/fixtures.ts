@@ -21,13 +21,21 @@ import type {
   ConsultSessionView,
   ConsultTurnView,
   ContextView,
+  CopyView,
   DagView,
+  Did,
   DocGate,
   DocKind,
   DocState,
   EventKind,
   EventView,
   ExpertDraft,
+  ExpertEverywhere,
+  ExpertSave,
+  ExpertSaveCode,
+  ExpertSaved,
+  ExpertSaveRefusal,
+  ExpertsAll,
   ExpertView,
   Field,
   Flag,
@@ -58,8 +66,10 @@ import type {
   PostView,
   Pre,
   PreFailure,
+  ProjectChange,
   ProjectEventView,
   ProjectRow,
+  ProjectSaved,
   ProjectView,
   PrState,
   PushPolicy,
@@ -2116,7 +2126,207 @@ export const settingsGlobalExperts = (): ExpertView[] => {
   return [dba, mongo];
 };
 
-/** What the prompt box fills in, for the fake draft route. */
+export const copyView = (project: string, git: boolean, o: Partial<CopyView> = {}): CopyView => ({
+  project,
+  here: true,
+  git,
+  state: "in-step",
+  reason: null,
+  by: "human",
+  at: T0 + 1000,
+  textInRepo: true,
+  ...o,
+});
+
+export const expertsAll = (): ExpertsAll => {
+  const foreman = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };
+  const expert = (n: number, name: string, o: Partial<ExpertEverywhere>): ExpertEverywhere => ({
+    id: peId("s", n),
+    rev: peId("s", n),
+    name,
+    description: `Ask it about ${name.toLowerCase()}`,
+    instructions: `You are ${name}.`,
+    instructionsHidden: false,
+    agent: "claude",
+    model: "opus",
+    effort: null,
+    by: foreman,
+    at: T0 + 1000 * n,
+    added: { by: foreman, at: T0 + 1000 * n },
+    global: false,
+    copies: [],
+    left: [],
+    ...o,
+  });
+  return {
+    experts: [
+      expert(1, "PostgreSQL DBA", {
+        description: "Ask it about indexes and query plans",
+        instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
+        reason: "design needs a DBA",
+        added: { by: foreman, at: T0 + 1000, reason: "design needs a DBA" },
+        copies: [copyView("alpha", true), copyView("beta", false)],
+      }),
+      expert(2, "Release Notes", {
+        description: "Ask it about release notes",
+        instructions: "You write release notes in plain words.",
+        model: null,
+        by: "human",
+        copies: [copyView("alpha", false)],
+      }),
+      expert(3, "Mongo DBA", {
+        description: "Ask it about document models",
+        instructions: "You are a MongoDB DBA. Answer with the document shape to use.",
+        agent: "codex",
+        model: "gpt-5",
+        by: "human",
+        copies: [copyView("beta", true, { state: "later", textInRepo: false })],
+        left: [{ project: "delta", place: "off", computer: "build-mac", textInRepo: true }],
+      }),
+      expert(4, "Cache expert", {
+        description: "Ask it about cache keys",
+        instructions: "You are a cache expert.",
+        copies: [
+          copyView("alpha", false, {
+            state: "name-taken",
+            textInRepo: false,
+            reason: {
+              code: "name-taken",
+              repo: null,
+              text: `Another expert here is named "Cache expert" (${peId("s", 9)}).`,
+            },
+          }),
+        ],
+      }),
+      expert(5, "Ops Runbook", {
+        description: "Ask it about the runbook",
+        instructions: "You know the runbook.",
+        global: true,
+      }),
+    ],
+    projects: [
+      { project: "alpha", reason: null },
+      { project: "beta", reason: null },
+      {
+        project: "delta",
+        reason: {
+          code: "repo-closed",
+          repo: "repo-d1",
+          text: "Its repo isn't open on this computer.",
+        },
+      },
+    ],
+    unreadable: [
+      {
+        project: "gamma",
+        reason: {
+          code: "data-unreadable",
+          repo: "repo-g1",
+          text: "Its project data can't be read.",
+        },
+      },
+      {
+        project: "gamma",
+        reason: {
+          code: "repo-read-only",
+          repo: "repo-g2",
+          text: "Its data is from a newer Pernix.",
+        },
+      },
+    ],
+    defaultGit: false,
+    facts: {
+      itemRecords: ["name", "agent", "computer", "questions", "answers"],
+      gitOffRecords: ["name"],
+      computer: "build-mac",
+    },
+  };
+};
+
+export const NEW_EXPERT = peId("n", 1);
+
+export const newExpert = (id: string): ExpertEverywhere => ({
+  id,
+  rev: id,
+  name: "",
+  description: "",
+  instructions: "",
+  instructionsHidden: false,
+  agent: "claude",
+  model: null,
+  effort: null,
+  by: "human",
+  at: T0 + 9000,
+  added: { by: "human", at: T0 + 9000 },
+  global: false,
+  copies: [],
+  left: [],
+});
+
+export const expertRemoved = (e: ExpertEverywhere): ExpertSaved => ({
+  expert: e.id,
+  complete: true,
+  editSaved: null,
+  projects: e.copies.map((c) => ({
+    project: c.project,
+    did: "removed",
+    code: "done",
+    reason: null,
+    git: null,
+    textInRepo: c.textInRepo,
+    held: 1,
+    repos: 1,
+    computer: null,
+  })),
+});
+
+export const expertSaved = (body: ExpertSave): ExpertSaved => {
+  if (body.kind === "remove")
+    return { expert: body.expert, complete: true, editSaved: null, projects: [] };
+  const did = (op: ProjectChange): Did =>
+    op.op === "add" ? "added" : op.op === "remove" ? "removed" : op.git ? "git-on" : "git-off";
+  return {
+    expert: body.expert ?? NEW_EXPERT,
+    complete: true,
+    editSaved: body.expert ? true : null,
+    projects: body.projects.map(
+      (op): ProjectSaved => ({
+        project: op.project,
+        did: did(op),
+        code: "done",
+        reason: null,
+        git: op.op === "remove" ? null : op.git,
+        textInRepo: op.op !== "remove",
+        held: 0,
+        repos: 1,
+        computer: "build-mac",
+      }),
+    ),
+  };
+};
+
+const SAVE_STATUS: Record<ExpertSaveCode, number> = {
+  "name-taken": 409,
+  "not-writable": 503,
+  "no-project": 409,
+  "nothing-saved": 503,
+  "no-new-global": 409,
+  "not-in-project": 409,
+};
+
+export const expertSaveRefused = (
+  code: ExpertSaveCode,
+  projects: ExpertSaveRefusal["projects"] = [],
+): { status: number; body: ApiError } => ({
+  status: SAVE_STATUS[code],
+  body: {
+    kind: "expert-save",
+    detail: { "expert-save": { code, projects } },
+    message: "Nothing was saved.",
+  } satisfies ApiError,
+});
+
+/** What a run for a new expert answers, for the fake draft route. */
 export const expertDraft = {
   name: "Release Notes",
   description: "Ask it about release notes",

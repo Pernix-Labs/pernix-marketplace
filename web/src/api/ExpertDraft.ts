@@ -2,6 +2,6 @@
 import type { Effort } from "./Effort";
 
 /**
- * What the prompt box fills in (expert-settings D7). Saved only by the person's Create.
+ * What a prompt-box run answers: a new expert or a changed one (expert-settings D7). Saved only by the person.
  */
 export type ExpertDraft = { name: string, description: string, instructions: string, agent: string, model?: string, effort?: Effort, };

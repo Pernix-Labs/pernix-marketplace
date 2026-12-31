@@ -14,7 +14,7 @@ import { toast } from "../ui/toasts";
 import { retryOnce } from "./model";
 import type { Line as LineType } from "./Row";
 
-const LINE = "Fills in the form for a new expert.";
+const LINE = "Fills in the form for a new expert and changes experts.";
 
 export function markText(s: AiHelpState | null): string | null {
   const name = s && agentLabel(s.agent);

@@ -259,6 +259,8 @@ fn every_form_route_is_in_routes() {
                     || (f.words.len() == 1 && LOCAL_ONLY.contains(&f.words[0]) && f.tag.is_none())
                     // R12.7: `worker` commands run on Orca and git only, never the daemon.
                     || (f.words[0] == "worker" && f.tag.is_none())
+                    // R10.7: the removed copy command is refused without a request.
+                    || f.words == ["expert", "copy"]
                     // R15.5: `spec validate` and `spec render --phase` run locally.
                     || LOCAL_SPEC.iter().any(|(w, g)| f.words == *w && f.group == *g),
                 "command {:?} has no route and is not local-only",
