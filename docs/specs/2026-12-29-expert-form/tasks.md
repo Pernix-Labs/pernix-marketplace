@@ -72,7 +72,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: existing draft tests unchanged and green.
   - Gate: Rust gate, `pernix-api` (`--lib`), `pernix-daemon` (`--test assist`).
 
-- [ ] 2 `pernix expert draft --expert`
+- [x] 2 `pernix expert draft --expert`
   - Deps: 1
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/tests/expert.rs
   - Agent: claude:claude-haiku-5-5:high
