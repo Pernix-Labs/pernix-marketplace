@@ -309,11 +309,15 @@ export function ExpertForm({
   const rebase = (next: Base, text = live.current.f, sent: string[] = []) => {
     const now = live.current;
     const same = last.current?.at === inputOf(now);
-    const shown = sent.map((p): [string, Choice] => [
-      p,
-      choiceOf(now.base.saved, now.own, p, all.defaultGit),
-    ]);
-    set({ base: next, f: text, own: prune(next.saved, new Map([...now.own, ...shown])) });
+    const shown = (own: Own): Own =>
+      new Map([
+        ...own,
+        ...sent.map((p): [string, Choice] => [p, choiceOf(now.base.saved, own, p, all.defaultGit)]),
+      ]);
+    // Undo's copy too: a project saved after the run goes back to what the form showed before it.
+    const w = wroteRef.current;
+    if (w) setWrote({ ...w, own: shown(w.own) });
+    set({ base: next, f: text, own: prune(next.saved, shown(now.own)) });
     if (last.current && same) last.current.at = inputOf(live.current);
   };
   const [prompt, setPrompt] = useState("");
@@ -549,7 +553,13 @@ export function ExpertForm({
     }
     if (!t || !same) {
       const req = request(live.current, named);
-      if (!req) return onClose();
+      if (!req) {
+        if (prompt.trim() === "") return onClose();
+        // Every earlier try has its answer by now.
+        last.current = null;
+        setBusy(false);
+        return setAsking(true);
+      }
       t = { req, key: newKey(), lost: true, at: inputOf(live.current) };
     }
     const before = same ? last.current : null;

@@ -105,8 +105,20 @@ H1: no field error of the form went away on a change before. Now an error at App
 
 Sizes with H1: `Experts.tsx` 35477 (+43), `ExpertForm.tsx` 47640 (+124), inside the slack of 1024, no line changed.
 
+## Code review round 1 of PR #314
+
+Both tests ran once, desktop project, against `ExpertForm.tsx` of `7f6c487d9`.
+
+| Test in `web/e2e/experts.spec.ts` | Finding | Failing check |
+| --- | --- | --- |
+| "Save with only a request for AI asks as Cancel does" | BUG-1 | "Discard changes?" is not found after Save |
+| "Undo after a save in part unticks and puts back git choices saved after the run" | BUG-2 | after Undo, gamma stays ticked and "Commit to git for alpha" stays ticked |
+
+Undo puts back every tick and git choice that a save after the run sent. A project the person did not touch and that changed elsewhere keeps following the newest state (design D3, D6).
+
 ## Known gaps
 
+- Save with real changes and a request in "What should change?" that was never sent saves the changes and closes the form. The request is dropped without a question. Foreman: not in PR #314.
 - No e2e test for Undo after a save without an answer.
 - No real screen reader was tried.
 - `no-new-global` has no web text. The form never creates a global expert since H3 (no All projects choice), so the refusal is not reachable from the form (`web/src/system/Place.tsx`, `saveRefused`, default case returns null). Coordinator answer.
