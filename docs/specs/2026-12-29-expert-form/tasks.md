@@ -122,7 +122,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: existing e2e unchanged and green.
   - Gate: Web gate, vitest `src/ui src/assign src/item`, e2e `experts.spec.ts item-experts.spec.ts`.
 
-- [ ] 5 List: every expert once
+- [x] 5 List: every expert once
   - Deps: 4
   - Files: web/src/system/Experts.tsx, web/src/system/Experts.test.tsx, web/src/system/Place.tsx, web/src/system/experts.css, web/e2e/experts.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Agent: claude:opus:medium
