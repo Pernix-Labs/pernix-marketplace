@@ -1,7 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:43:51Z
-updatedAt: 2026-12-31T00:33:29Z
+updatedAt: 2026-12-31T04:53:15Z
+completedAt: 2026-12-31T04:53:15Z
 approvedAt: 2026-12-31T00:34:07Z
 ---
 
@@ -189,7 +190,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: bar and marks match pictures and demo in dark, light, phone. Coordinator gets screenshots.
   - Gate: Web gate, vitest `src/system`, e2e `experts.spec.ts ai-help.spec.ts`.
 
-- [ ] 8 Final build and closeout notes
+- [x] 8 Final build and closeout notes
   - Deps: 3, 7
   - Files: web/scripts/size-limits.mjs, docs/specs/2026-12-29-expert-form/closeout.md
   - Agent: claude:claude-haiku-5-5:high
