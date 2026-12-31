@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-29T19:43:08Z
-updatedAt: 2026-12-29T19:44:10Z
-approvedAt: 2026-12-29T19:45:37Z
+updatedAt: 2026-12-31T00:36:00Z
+approvedAt: 2026-12-31T00:33:37Z
 ---
 
 <!--
@@ -48,7 +48,7 @@ Scope: list, form, AI help, `pernix expert draft`, removal of `pernix expert cop
 | `place-first` | "{project} waits until git is off in {projects}." or "... until the expert is removed from {projects}.", joined with "and" |
 | `later` only | As design: "Saved, but not everywhere.", project, reason |
 | `idempotency-conflict` | "Not saved. This expert was changed somewhere else. Close the form and open it again." |
-| Reasons not in design | `project-not-here` "it isn't on this computer". `no-repo` "it has no repo Pernix can use here". `names-unreadable` "the names of its other experts can't be read now". `name-taken` "another expert there has this name". `local-store` "Pernix could not save on this computer". `write-failed` "its repo could not be written". `repo-closed` for a git off without valid Pernix name: server's own reason text |
+| Reasons not in design | `project-not-here` "it isn't on this computer". `no-repo` "it has no repo Pernix can use here". `names-unreadable` "the names of its other experts can't be read now". `name-taken` "another expert there has this name". `local-store` "Pernix could not save on this computer". `write-failed` "its repo could not be written". `computer-name-missing`: text in design |
 
 Save again (foreman msg_9133290f78c7). Read request and key in Playwright. "Changed" = any field, tick or git choice since the failed save:
 
@@ -164,7 +164,7 @@ Expected:
 - 2: beta's row line `later`. Remove refused, beta, reason and way over Edit named, nothing removed.
 - 3: `later` goes from the row without reload.
 - 4: refused `not-writable`, beta named, input kept, nothing written.
-- 5: refused, reason is the server's text about the computer's Pernix name, not "repo isn't open".
+- 5: refused, code `computer-name-missing`, its screen text of the design, not "repo isn't open".
 
 ### TC6 Global expert, as it is and into projects
 
@@ -316,6 +316,22 @@ Expected:
 - 6: refused with exit of a rule refusal, new way named, nothing changed, not in help. Refusal on `b` names computer and new way, no `expert copy`.
 - 7: no `expert copy`, `draft --expert` in all.
 
+### TC14 Only the effort changed while a copy is behind
+
+Covers: R3.2, R3.7, R3.8
+
+Rig D. Second agent: `rig stop mac-a`, in `$(root a)/orca-fixtures/preflight.installedAgents.json` set `agents` to `["claude","codex"]`, `rig start mac-a`. Repeat `rig tick; px a agents` until both are listed, each with `opus-5.5` and `sonnet-5.5`.
+
+1. `px a expert add Beh --about "B1" --persona "P1" --agent claude --model opus-5.5 --effort low --add-project alpha --git alpha=on --add-project beta`. Note id. `sync ra a`.
+2. `deny a ra`. `px a expert edit <id> --about "B2" --persona "P2" --agent codex --model sonnet-5.5 --effort medium`: exit 54. List narrowed to alpha: wait for `later` in the row.
+3. Edit from that row. Look at the fields. Change only the effort to `high`, Save. Read request in Playwright.
+4. `allow a ra`, `sync ra a`. Repeat `rig tick; px a --json expert list --all` until alpha is `in-step`. `sync ra a`, `lines ra`.
+
+Expected:
+
+- 3: form opens with "B2", "P2", `codex`, `sonnet-5.5`, `medium`. Request holds `agent` as one unit `codex`, `sonnet-5.5`, `high`, no name, description or instructions, `projects` empty. Result: `later` for alpha.
+- 4: one Beh, same id, "B2", `codex`, `sonnet-5.5`, `high`, alpha and beta `in-step`. Newest line of Beh in `ra` has the same values and "P2". Nothing of step 1 is newest anywhere.
+
 ## Left to other checks
 
 | Criteria | Where |
@@ -332,3 +348,4 @@ Expected:
 
 - 2026-12-29: first draft, with foreman's texts for save results (msg_c3b832b52f2c).
 - 2026-12-29: foreman msg_9133290f78c7: Save again of a new expert (Save results, TC7 steps 6-10, one table test).
+- 2026-12-31: foreman msg_ae69e9a6bf15: TC14, only the effort changed while a copy is behind. msg_4677d3d7299f: `computer-name-missing` has its own text (Save results, TC5 step 5).
