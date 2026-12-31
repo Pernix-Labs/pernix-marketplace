@@ -88,7 +88,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: saved expert is unchanged after each call.
   - Gate: Rust gate, `pernix-cli` (`--lib --test expert --test parity --test alloc`).
 
-- [ ] 3 `pernix expert copy` goes, help of `--git`, skill and docs
+- [x] 3 `pernix expert copy` goes, help of `--git`, skill and docs
   - Deps: 2
   - Files: crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/src/expert_ask.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/expert_ask.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/alloc.rs, crates/pernix-engine/src/expert_save.rs, crates/pernix-engine/tests/project.rs, docs/architecture/experts.md, src/pernix/skills/pernix/experts.md, pernix/skills/pernix/experts.md, pernix/agy/skills/pernix/experts.md, pernix/opencode/skills/pernix/experts.md
   - Agent: claude:claude-haiku-5-5:high
