@@ -13,20 +13,21 @@ use pernix_model::command::{CommandKind, CreateItem, MoveArgs};
 use pernix_model::expert_assign::{ItemExperts, MissingExperts};
 use pernix_model::history::{Channel, Op};
 use pernix_model::status::Status;
-use pernix_model::wire::ExpertLookup;
 use pernix_model::wire::{
     AddListenAddr, AgentMatrixView, AiHelpState, AiHelpView, AnswerMessage, Applied, AskMessage,
     AutoApproveDefault, AutoMergeDefault, Board, BoardEntry, BoardQuery, CardsPerColumn, CmdTag,
     ConsultSessionView, Error, ErrorDetail, EventView, EventsQuery, ExpertAvailability,
-    ExpertDraft, FinishMessage, FocusTerminal, Health, ItemPath, ItemView, ListenView, LoginBound,
-    LoginRequest, LoginsRequest, MarkRead, MessageEvent, Messages, Notes, OwnLogins,
-    OwnModelChange, OwnModelsView, PairLink, PairRequest, PauseRequest, Pauses, ProjectCommand,
-    ProjectEventView, ProjectView, ProjectWriteResult, PushPolicy, PushPolicyRequest, ReadMark,
-    RenderRequest, Rendered, RepoRequest, RepoSynced, Restored, ResumeRequest, Revoked, RoleAgents,
-    SealChanges, SearchHits, SessionExchange, SessionToken, SetAiHelp, SetAutoApproveDefault,
-    SetAutoMergeDefault, SetCardsPerColumn, SetLimit, SetRoleAgent, Staged, StartPhase,
-    SubmitMessage, SystemStatus, TasksCheck, WatchAck, WatchHello, WatchLine,
+    ExpertDraft, ExpertSave, ExpertSaveRefusal, ExpertSaved, FinishMessage, FocusTerminal, Health,
+    ItemPath, ItemView, ListenView, LoginBound, LoginRequest, LoginsRequest, MarkRead,
+    MessageEvent, Messages, Notes, OwnLogins, OwnModelChange, OwnModelsView, PairLink, PairRequest,
+    PauseRequest, Pauses, ProjectCommand, ProjectEventView, ProjectView, ProjectWriteResult,
+    PushPolicy, PushPolicyRequest, ReadMark, RenderRequest, Rendered, RepoRequest, RepoSynced,
+    Restored, ResumeRequest, Revoked, RoleAgents, SealChanges, SearchHits, SessionExchange,
+    SessionToken, SetAiHelp, SetAutoApproveDefault, SetAutoMergeDefault, SetCardsPerColumn,
+    SetLimit, SetRoleAgent, Staged, StartPhase, SubmitMessage, SystemStatus, TasksCheck, WatchAck,
+    WatchHello, WatchLine,
 };
+use pernix_model::wire::{ExpertLookup, ExpertsAll};
 use ts_rs::{Config, TS};
 
 const API: &str = "web/src/api";
@@ -113,6 +114,9 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         Pauses,
         ExpertDraft,
         ExpertAvailability,
+        ExpertSave,
+        ExpertSaved,
+        ExpertSaveRefusal,
         ItemExperts,
         StartBlockedLine,
         StartPhase,
@@ -121,6 +125,7 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         OwnModelChange,
     );
     all!(ExpertLookup<'static>);
+    all!(ExpertsAll<'static>);
     let dir = root.join(API);
     let mut files: BTreeMap<String, String> = fs::read_dir(&dir)
         .unwrap()
@@ -766,7 +771,8 @@ fn generated_types_additive() {
 /// R7.2: the refusal unions and the action list equal the main-era lines, plus only the
 /// members spec-engine (D6), project-store (D7), p119 P1, listen-addresses (DD7) and
 /// it_59e90fcbf6, it_d947492da5, pause-agents (C2, C3), expert-settings (`ErrorKind`) and
-/// assist-agent (`RuleError` `ai-help`; `ErrorKind` renames `claude-missing`) append:
+/// assist-agent (`RuleError` `ai-help`; `ErrorKind` renames `claude-missing`) and expert-projects
+/// (`ErrorKind` `expert-save`, `ErrorDetail` with its `ExpertSaveRefusal`) append:
 /// (file, appended members, added imports).
 #[test]
 fn refusal_unions_unchanged() {
@@ -789,10 +795,14 @@ fn refusal_unions_unchanged() {
         ("TextError.ts", "", &[]),
         // it_3402bde059 NAME-3: the machine label of a note.
         ("TextField.ts", r#" | "machine""#, &[]),
-        ("ErrorDetail.ts", "", &[]),
+        (
+            "ErrorDetail.ts",
+            r#" | { "expert-save": ExpertSaveRefusal }"#,
+            &[r#"import type { ExpertSaveRefusal } from "./ExpertSaveRefusal";"#][..],
+        ),
         (
             "ErrorKind.ts",
-            r#" | "draft-busy" | "agent-missing" | "ai-help-agent""#,
+            r#" | "draft-busy" | "agent-missing" | "ai-help-agent" | "expert-save""#,
             &[],
         ),
         (
@@ -812,8 +822,9 @@ fn refusal_unions_unchanged() {
         let want: Vec<String> = old[name]
             .iter()
             .map(removed)
+            // The last line of a declaration, also one wrapped over lines (`ErrorDetail`).
             .map(|l| match l.strip_suffix(';') {
-                Some(head) if l.starts_with("export type ") => format!("{head}{grown};"),
+                Some(head) if !l.starts_with("import ") => format!("{head}{grown};"),
                 _ => l.clone(),
             })
             .collect();

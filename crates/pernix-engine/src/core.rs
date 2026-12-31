@@ -414,6 +414,8 @@ pub enum CoreError {
     NoWatch,
     /// Unknown `ruling`, `context` or `project` (project-store D7, DV5): `not-found` with this id.
     NoEntry(&'static str),
+    /// A refused expert save: its code and each project's reason (expert-projects D6).
+    ExpertSave(wire::ExpertSaveRefusal),
 }
 
 pub struct Core {
@@ -3412,6 +3414,13 @@ impl Core {
             return Err(CoreError::BadRequest("command"));
         }
         pernix_rules::project::authorize(cmd, actor).map_err(crate::project::refused)?;
+        // New experts belong to projects (expert-projects R10.8): only the web form adds a global one.
+        if matches!(cmd, C::AddExpert { .. }) && channel != Channel::Ui {
+            return Err(CoreError::ExpertSave(wire::ExpertSaveRefusal {
+                code: wire::ExpertSaveCode::NoNewGlobal,
+                projects: vec![],
+            }));
+        }
         // A broken `experts` is the server's state, not the request's: one answer for all three.
         if self.settings.experts_bad {
             return Err(CoreError::Unavailable("experts"));
@@ -3422,13 +3431,19 @@ impl Core {
             held: 0,
             repos: 0,
             summary: "Saved.".into(),
+            partial: None,
         };
         let key = settings::global_key();
-        let fold = pernix_rules::project::fold(self.settings.experts.iter(), &key);
-        let ev = match self.checked_event(&fold, key, cmd, k, actor, channel)? {
+        let fold =
+            pernix_rules::project::fold(self.settings.experts.iter(), std::iter::empty(), &key);
+        let mut ev = match self.checked_event(&fold, key, cmd, k, actor, channel)? {
             crate::project::Checked::Repeat(id) => return Ok(done(id)),
             crate::project::Checked::New(ev) => *ev,
         };
+        // A copy in a project can have a later line (expert-projects D7).
+        if let C::EditExpert { expert, .. } | C::RmExpert { expert, .. } = cmd {
+            ev.at = self.line_time(*expert);
+        }
         let id = ev.id;
         let mut next = self.settings.clone();
         // shortcut: no cap, each add or edit keeps up to 100 KB of instructions; cap it when settings.json grows.
@@ -3438,6 +3453,8 @@ impl Core {
         })?;
         self.save_settings(next)?;
         self.log.resync();
+        // An expert that is in projects too: its copies there follow.
+        self.sync_experts();
         Ok(done(id))
     }
 
@@ -4233,11 +4250,21 @@ impl Core {
         };
         let (repos, src, cache) = (&mut self.repos, &self.src, &mut self.expert_lines);
         let starts = &mut self.start_lines;
-        let (projects, global) = (&self.projects, &self.settings.experts);
+        let (projects, local, global) = (
+            &self.projects,
+            &self.settings.local_experts,
+            &self.settings.experts,
+        );
         let mut load = |id| {
             let (slot, mut item) = load_from(repos, ctx.index, src, id)?;
-            let missing =
-                crate::item_experts::missing_in(cache, &mut repos[slot], projects, global, &item);
+            let missing = crate::item_experts::missing_in(
+                cache,
+                &mut repos[slot],
+                projects,
+                local,
+                global,
+                &item,
+            );
             // Start-blocked lines replay as item events (wait-permission D15); this copy is never saved.
             for l in cached_starts(repos, starts, slot, id) {
                 fold_start(&mut item, l);

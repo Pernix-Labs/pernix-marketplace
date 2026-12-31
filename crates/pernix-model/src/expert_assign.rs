@@ -24,7 +24,7 @@ pub enum ItemPart {
 }
 
 /// One line of `items/<id>/experts.jsonl` (D2). Name and agent unit are kept beside the id, plus
-/// the computer of a global expert, so another computer can show the row without a lookup (D4).
+/// the computer of a global or local expert, so another computer can show the row without a lookup (D4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "line",
@@ -44,7 +44,7 @@ pub enum ExpertAssignLine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<ModelName>,
         part: ItemPart,
-        /// The computer of a global expert; absent for a project expert.
+        /// The computer of a global or a local expert; absent for an expert in git.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         computer: Option<MachineName>,
         /// Absent: not required (required-consult D1).
@@ -66,7 +66,7 @@ pub enum ExpertAssignLine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<ModelName>,
         part: ItemPart,
-        /// The computer of a global expert; absent for a project expert.
+        /// The computer of a global or a local expert; absent for an expert in git.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         computer: Option<MachineName>,
         /// Absent: not required (required-consult D1).
@@ -145,7 +145,7 @@ pub enum ExpertAssignPost {
 }
 
 /// Whether an assigned expert's row is live, or why not (D5): its project removed it, this
-/// computer removed the global expert, or the global expert lives only on another computer.
+/// computer removed the global expert, or the expert lives only on another computer.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

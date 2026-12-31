@@ -802,6 +802,7 @@ fn consult(c: &mut Core, id: ItemId) {
         instructions: "You are a DBA.".into(),
         agent: None,
         reason: None,
+        git: Some(true),
     };
     let pe = c
         .project_command(

@@ -36,8 +36,8 @@ pub(crate) const QUARANTINE_MANIFEST: &str = "quarantine.jsonl";
 /// `<login>/project/events.jsonl` (project-store D2): no project key in the path (R5.8).
 pub(crate) const PROJECT_DIR: &str = "project";
 pub(crate) const PROJECT_EVENTS: &str = "events.jsonl";
-/// `<login>/project/experts.jsonl` (experts D4): expert events, a file an older pernixd never
-/// reads (D10).
+/// `<login>/project/experts.jsonl` (experts D4): expert events. pernixd v0.0.31 reads it too
+/// (expert-projects D1).
 pub(crate) const PROJECT_EXPERTS: &str = "experts.jsonl";
 /// `<login>/project/models.jsonl` (custom-models D6): one `{"name":..}` line per wide model name,
 /// a file an older pernixd never reads.

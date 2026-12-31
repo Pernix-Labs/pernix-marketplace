@@ -101,7 +101,11 @@ pub(crate) fn ask(
     // D18 3 (it_03a183860d): the item, not the terminal, decides where the expert works.
     let item = get(d, &format!("/api/items/{}", a.item), err)?;
     let item = item.get("item").unwrap_or(&item);
-    let (Some(repo), Some(status)) = (item["repo"].as_str(), item["status"].as_str()) else {
+    let (Some(repo), Some(status), Some(pkey)) = (
+        item["repo"].as_str(),
+        item["status"].as_str(),
+        item["project"].as_str(),
+    ) else {
         return Err(project::internal(err));
     };
     let sys = get(d, "/api/system", err)?;
@@ -120,7 +124,7 @@ pub(crate) fn ask(
     // D18 5: the expert, live and not ambiguous: project, else global here (global-experts R3).
     let lv = crate::expert::lookup_value(d, &format!("item={}", a.item), err)?;
     let experts = crate::expert::rows_of(&lv, err)?;
-    let e: &ExpertView<'_> = crate::expert::named(&experts, &a.name, err)?;
+    let e: &ExpertView<'_> = crate::expert::named_ask(&experts, &a.name, pkey, err)?;
     // D18 6: agent installed, model in its catalog; no model and no fallback: none checked
     // (expert-agents D5).
     let av = get(d, "/api/agents", err)?;

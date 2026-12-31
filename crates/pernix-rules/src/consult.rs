@@ -122,21 +122,19 @@ pub fn global_expert<'f, 'a>(
     global.experts.iter().find(|x| x.id() == added)
 }
 
-/// Which expert a `started` line asked: its scope and add event id. None for a global line
-/// whose `rev` leads to no expert here.
-pub fn expert_of(line: &ConsultLine, global: &Fold<'_>) -> Option<(ExpertRef, ProjectEventId)> {
+/// Which expert a `started` line asked: its add event id, whatever its scope. None for a global
+/// line whose `rev` leads to no expert here.
+pub fn expert_of(line: &ConsultLine, global: &Fold<'_>) -> Option<ProjectEventId> {
     match line {
         ConsultLine::Started {
             expert: ExpertRef::Project(pe),
             ..
-        } => Some((ExpertRef::Project(*pe), *pe)),
+        } => Some(*pe),
         ConsultLine::Started {
             expert: ExpertRef::Global,
             rev,
             ..
-        } => rev
-            .and_then(|r| global_expert(r, global))
-            .map(|x| (ExpertRef::Global, x.id())),
+        } => rev.and_then(|r| global_expert(r, global)).map(|x| x.id()),
         _ => None,
     }
 }
