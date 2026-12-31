@@ -27,6 +27,7 @@ import type {
   EventView,
   ExpertEverywhere,
   ExpertSave,
+  ExpertSaved,
   ExpertsAll,
   ExpertView,
   Flag,
@@ -967,6 +968,22 @@ export async function startFake(opts: {
       unreadable: [],
     };
   };
+  const storeSave = (b: Extract<ExpertSave, { kind: "save" }>, r: ExpertSaved) => {
+    const all = allExperts();
+    const old = all.experts.find((x) => x.id === r.expert);
+    const { name, description, instructions, agent } = b;
+    const text = r.editSaved === false ? {} : { name, description, instructions, ...agent };
+    const e = { ...(old ?? fx.newExpert(r.expert)) };
+    for (const [k, v] of Object.entries(text)) if (v !== undefined) Object.assign(e, { [k]: v });
+    const done = r.projects.filter((x) => x.code === "done");
+    e.copies = [
+      ...e.copies.filter((c) => !done.some((x) => x.project === c.project)),
+      ...done.flatMap((x) => (x.git === null ? [] : [fx.copyView(x.project, x.git)])),
+    ].sort((x, y) => x.project.localeCompare(y.project));
+    if (done.length > 0) e.global = false;
+    const experts = old ? all.experts.map((x) => (x === old ? e : x)) : [...all.experts, e];
+    expertsAll = { ...all, experts };
+  };
   const expertSave = (b: ExpertSave): CommandReply => {
     if (b.kind !== "remove") return { status: 200, body: fx.expertSaved(b) };
     const all = allExperts();
@@ -1810,8 +1827,11 @@ export async function startFake(opts: {
     if (r === "POST /api/experts/save") {
       if (!parsed || typeof parsed !== "object" || !("kind" in parsed))
         return reply(badRequest("body"));
-      const o = onExpertSave(parsed as ExpertSave);
-      return reply(o ?? expertSave(parsed as ExpertSave));
+      const b = parsed as ExpertSave;
+      const x = onExpertSave(b) ?? expertSave(b);
+      if (b.kind === "save" && x !== "destroy" && x.status === 200)
+        storeSave(b, x.body as ExpertSaved);
+      return reply(x);
     }
     if (r === "POST /api/experts/draft") {
       const o = onExpertDraft();

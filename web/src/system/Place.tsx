@@ -1,7 +1,22 @@
-import type { CopyView, ExpertEverywhere, ExpertReason, ExpertSaved, ReasonView } from "../api";
+import type { ComponentChildren } from "preact";
+import { useId, useRef, useState } from "preact/hooks";
+import type {
+  CopyView,
+  Did,
+  ExpertEverywhere,
+  ExpertReason,
+  ExpertSaved,
+  ProjectChange,
+  ProjectSaved,
+  ReasonView,
+} from "../api";
 import type { Fail } from "../client/http";
 import { joinNames } from "../text/pause";
+import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Checkbox";
 import { Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+import { Popover } from "../ui/Popover";
 
 export { joinNames as names };
 
@@ -137,5 +152,271 @@ export function Behind({ e }: { e: ExpertEverywhere }) {
         );
       })}
     </>
+  );
+}
+
+export type Choice = { on: boolean; git: boolean };
+export type Saved = ReadonlyMap<string, boolean>;
+export type Own = ReadonlyMap<string, Choice>;
+
+export const choiceOf = (saved: Saved, own: Own, project: string, git: boolean): Choice =>
+  own.get(project) ?? { on: saved.has(project), git: saved.get(project) ?? git };
+
+const same = (saved: Saved, project: string, c: Choice) =>
+  c.on ? saved.get(project) === c.git : !saved.has(project);
+
+export const prune = (saved: Saved, own: Own): Own =>
+  new Map([...own].filter(([p, c]) => !same(saved, p, c)));
+
+export function changes(saved: Saved, own: Own): ProjectChange[] {
+  return [...prune(saved, own)].map(([project, c]): ProjectChange => {
+    if (!c.on) return { op: "remove", project };
+    return { op: saved.has(project) ? "git" : "add", project, git: c.git };
+  });
+}
+
+export const NONE_TICKED = "Tick at least one project.";
+export const HOW_TO_DELETE = "To delete the expert, use Remove in the list.";
+export const OFF_BOARD = "it is no longer on the board";
+export const GLOBAL_NOW = "Now: all projects on this computer, not in git";
+
+export const goneText = (gone: string[]): string =>
+  gone.length > 1
+    ? `${joinNames(gone)} are no longer on the board. Untick them to save.`
+    : `${gone[0]} is no longer on the board. Untick it to save.`;
+
+type Refused = { at: "name" | "projects" | "form"; text: string };
+
+export const conflict = (f: Fail): boolean =>
+  f.type === "api" && "rule" in f.error.detail && f.error.detail.rule === "idempotency-conflict";
+
+export function saveRefused(f: Fail, isNew: boolean): Refused | null {
+  if (f.type !== "api") return null;
+  if (conflict(f))
+    return {
+      at: "form",
+      text: "Not saved. This expert was changed somewhere else. Close the form and open it again.",
+    };
+  if (!("expert-save" in f.error.detail)) return null;
+  const { code, projects } = f.error.detail["expert-save"];
+  const names = joinNames(projects.map((p) => p.project));
+  switch (code) {
+    case "name-taken":
+      return {
+        at: "name",
+        text: `${names} already ${projects.length > 1 ? "have" : "has"} an expert with this name.`,
+      };
+    case "not-writable":
+      return {
+        at: "projects",
+        text: `Not saved: ${projects
+          .map(
+            (p) =>
+              `${p.project} can't be changed now${p.reason ? `, ${reasonText(p.reason)}` : ""}.`,
+          )
+          .join(" ")}`,
+      };
+    case "no-project":
+      return { at: "projects", text: isNew ? NONE_TICKED : `${NONE_TICKED} ${HOW_TO_DELETE}` };
+    case "not-in-project":
+      return {
+        at: "projects",
+        text: `Not saved: the expert is no longer in ${names}. Close the form and open it again.`,
+      };
+    case "nothing-saved":
+      return { at: "form", text: ["Not saved.", ...byReason(projects)].join(" ") };
+    default:
+      return null;
+  }
+}
+
+function byReason(projects: Blocked[]): string[] {
+  const by = new Map<string, string[]>();
+  for (const p of projects) {
+    const why = p.reason ? reasonText(p.reason) : reasonText({ code: "write-failed" });
+    by.set(why, [...(by.get(why) ?? []), p.project]);
+  }
+  return [...by].map(([why, ps]) => `${joinNames(ps)}: ${why}.`);
+}
+
+function waits(r: ExpertSaved): string {
+  const open = (did: Did) =>
+    joinNames(r.projects.filter((p) => p.did === did && p.code !== "done").map((p) => p.project));
+  const off = open("git-off");
+  const removed = open("removed");
+  return [
+    off && `until git is off in ${off}`,
+    removed && `until the expert is removed from ${removed}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+}
+
+const notDone = (r: ExpertSaved, p: ProjectSaved, plain: string): string => {
+  if (p.reason?.code === "place-first" && waits(r)) return `${p.project} waits ${waits(r)}.`;
+  return `${p.project} ${plain}${p.reason ? `: ${reasonText(p.reason)}` : ""}.`;
+};
+
+export function savedText(
+  r: ExpertSaved,
+  at: string[],
+): { tone: "success" | "info"; partial: boolean; text: string } {
+  const later = r.projects.filter((p) => p.code === "later");
+  const failed = r.projects.filter((p) => p.code === "failed");
+  const partial = failed.length > 0 || r.editSaved === false;
+  const rest = [
+    ...failed.map((p) => notDone(r, p, "was not changed")),
+    ...later.map((p) => notDone(r, p, "gets the change later")),
+  ];
+  if (partial)
+    return {
+      tone: "info",
+      partial,
+      text: [
+        "Saved only in part.",
+        ...(r.editSaved === false ? ["The edit was not saved."] : []),
+        ...rest,
+      ].join(" "),
+    };
+  if (!r.complete)
+    return { tone: "info", partial, text: ["Saved, but not everywhere.", ...rest].join(" ") };
+  return { tone: "success", partial, text: at.length ? `Saved for ${joinNames(at)}.` : "Saved." };
+}
+
+function Info({
+  label,
+  mobile,
+  children,
+}: {
+  label: string;
+  mobile: boolean;
+  children: ComponentChildren;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [top, setTop] = useState<number | null>(null);
+  const toggle = () => {
+    const b = ref.current;
+    const field = b?.closest(".px-exp-at");
+    if (!b || !field || top !== null) return setTop(null);
+    setTop(b.getBoundingClientRect().bottom - field.getBoundingClientRect().top + 4);
+  };
+  return (
+    <>
+      <IconButton
+        ref={ref}
+        icon="info"
+        label={label}
+        size={mobile ? "touch" : "sm"}
+        class="px-exp-at__i"
+        aria-expanded={top !== null}
+        onClick={toggle}
+      />
+      {top !== null && (
+        <div class="px-exp-at__pop" style={{ top: `${top}px` }}>
+          <Popover label={label} opener={ref} onClose={() => setTop(null)}>
+            <p>{children}</p>
+          </Popover>
+        </div>
+      )}
+    </>
+  );
+}
+
+export type PlaceRow = Choice & { project: string; why: string | null; locked: boolean };
+
+export function Projects({
+  rows,
+  global,
+  error,
+  mobile,
+  writable,
+  onSet,
+  onAll,
+}: {
+  rows: PlaceRow[];
+  global: boolean;
+  error: string | null;
+  mobile: boolean;
+  writable: boolean;
+  onSet(project: string, c: Choice): void;
+  onAll(): void;
+}) {
+  const id = useId();
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset brings its own frame and legend.
+    <div
+      class="px-exp-at"
+      role="group"
+      aria-labelledby={id}
+      aria-describedby={error ? `${id}-e` : undefined}
+    >
+      <div class="px-exp-at__head">
+        <span class="px-exp-at__label" id={id}>
+          Applies to
+        </span>
+        <Info label="About Commit to git" mobile={mobile}>
+          <strong>Commit to git.</strong> On: the expert is saved in the project's repo. Off: it
+          stays on this computer, only its chats on items go to the repo.
+        </Info>
+        <Button
+          variant="ghost"
+          size={mobile ? "touch" : "sm"}
+          disabled={!writable || rows.every((r) => r.on || r.why !== null)}
+          onClick={onAll}
+        >
+          Select all
+        </Button>
+      </div>
+      {global && (
+        <p class="px-exp-at__now">
+          <Computer />
+          <span>{GLOBAL_NOW}</span>
+        </p>
+      )}
+      {error && (
+        <p class="px-exp-at__error" id={`${id}-e`} role="alert">
+          {error}
+        </p>
+      )}
+      <ul class="px-exp-at__rows">
+        {rows.map((r) => {
+          const off = !writable || r.locked;
+          const why = r.why && <span class="px-sr-only">, can't be changed now: {r.why}</span>;
+          return (
+            <li key={r.project} class="px-exp-at__row">
+              <Checkbox
+                label={
+                  <span class="px-exp-at__name">
+                    {r.project}
+                    {why}
+                  </span>
+                }
+                checked={r.on}
+                disabled={off}
+                onChange={(on) => onSet(r.project, { on, git: r.git })}
+              />
+              {r.on && (
+                <Checkbox
+                  label={
+                    <span>
+                      Commit to git<span class="px-sr-only"> for {r.project}</span>
+                      {why}
+                    </span>
+                  }
+                  checked={r.git}
+                  disabled={off}
+                  onChange={(git) => onSet(r.project, { on: true, git })}
+                />
+              )}
+              {r.why && (
+                <Info label={`Why ${r.project} can't be changed`} mobile={mobile}>
+                  Can't be changed now: {r.why}.
+                </Info>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

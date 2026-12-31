@@ -1,15 +1,20 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type {
+  AgentMatrixView,
   ErrorDetail,
   ExpertDraft,
+  ExpertEverywhere,
+  ExpertSave,
+  ExpertSaved,
+  ExpertsAll,
   ExpertView,
   ProjectCommand,
   ProjectWriteResult,
 } from "../api";
 import { useMatrix } from "../assign/matrix";
 import { MatrixPickers } from "../assign/Pickers";
-import { call, type Fail, type Result } from "../client/http";
+import { call, type Fail, refusal } from "../client/http";
 import { newKey } from "../client/key";
 import { aiHelp, roleAgents } from "../client/settings";
 import { onResync } from "../live";
@@ -21,16 +26,38 @@ import { Textarea } from "../ui/Textarea";
 import { TextField } from "../ui/TextField";
 import {
   apply,
+  type Body,
   changedFields,
   dirty,
   type Fields,
+  fieldsOf,
+  follow,
   fresh,
+  KEYS,
   type Key,
   payload,
   pick,
   refused,
   typed,
 } from "./expertFields";
+import {
+  type Choice,
+  changes,
+  choiceOf,
+  conflict,
+  goneText,
+  HOW_TO_DELETE,
+  NONE_TICKED,
+  OFF_BOARD,
+  type Own,
+  type PlaceRow,
+  Projects,
+  prune,
+  reasonText,
+  type Saved,
+  savedText,
+  saveRefused,
+} from "./Place";
 import { Line } from "./Row";
 import "./experts.css";
 
@@ -84,45 +111,152 @@ export function fillFailed(
   return f.type === "api" ? FILL_FAILED : LOST;
 }
 
+function sourceText(m: AgentMatrixView, agent: string): string | null {
+  if (m.agents.length === 0)
+    return "Orca has not listed any agents yet. Try again once Orca answers.";
+  if (m.source !== "stale" || m.agents.find((a) => a.name === agent)?.models.length) return null;
+  return `This agent list is from Orca's last answer. ${agentLabel(agent)} may have changed since.`;
+}
+
+const nothingSaved = (f: Fail) =>
+  f.type === "api" &&
+  "expert-save" in f.error.detail &&
+  f.error.detail["expert-save"].code === "nothing-saved";
+
+type Base = { id: string | null; global: boolean; text: Fields; saved: Saved; away: number };
+type State = { f: Fields; own: Own; base: Base };
+type Request = {
+  path: "/api/experts/save" | "/api/experts/commands";
+  json: ExpertSave | ProjectCommand;
+};
+type Try = { req: Request; key: string; lost: boolean; at: string };
+type Err = { key?: Key; projects?: boolean; text: string };
+
+export type Saving = {
+  tone: "success" | "info";
+  text: string;
+  projects: string[];
+  global: boolean;
+};
+
+const textOf = (e: ExpertView): Fields =>
+  fresh({
+    name: e.name,
+    description: e.description,
+    instructions: e.instructions ?? "",
+    agent: e.agent,
+    model: e.model ?? "",
+    effort: e.effort ?? "",
+  });
+
+const baseOf = (e: ExpertEverywhere): Base => ({
+  id: e.id,
+  global: e.global,
+  text: textOf(e),
+  saved: new Map(e.copies.filter((c) => c.here).map((c) => [c.project, c.git])),
+  away: e.copies.filter((c) => !c.here).length,
+});
+
+const NEW: Base = {
+  id: null,
+  global: false,
+  text: fresh({ agent: "claude" }),
+  saved: new Map(),
+  away: 0,
+};
+
+const inputOf = ({ f, own }: State): string =>
+  JSON.stringify([KEYS.map((k) => f[k].value), [...own].sort(([a], [b]) => (a < b ? -1 : 1))]);
+
+/** `not-writable` and `nothing-saved` are 503 and still answers. */
+const answered = (f: Fail) =>
+  refusal(f) !== null || (f.type === "api" && "expert-save" in f.error.detail);
+
+const bodyOf = (req: Request) => fieldsOf(req.json as Partial<Body>);
+const keysOf = (req: Request) => Object.keys(bodyOf(req)) as Key[];
+const projectsOf = (req: Request) =>
+  "projects" in req.json ? req.json.projects.map((p) => p.project) : [];
+
+function request({ f, own, base }: State, named: readonly Key[]): Request | null {
+  const projects = changes(base.saved, own);
+  const save = (expert: string | null, fields: Partial<Body>): Request => ({
+    path: "/api/experts/save",
+    json: { kind: "save", expert, ...fields, reason: null, projects },
+  });
+  if (base.id === null) return save(null, payload(f));
+  const fields = changedFields(f, base.text, named);
+  if (projects.length === 0 && Object.keys(fields).length === 0) return null;
+  return base.global && projects.length === 0
+    ? { path: "/api/experts/commands", json: { kind: "edit-expert", expert: base.id, ...fields } }
+    : save(base.id, fields);
+}
+
+function settle(base: Base, req: Request, r: ExpertSaved | null): Base {
+  const saved = new Map(base.saved);
+  const done = r?.projects.filter((p) => p.code === "done") ?? [];
+  for (const p of done) {
+    if (p.git === null) saved.delete(p.project);
+    else saved.set(p.project, p.git);
+  }
+  const text = { ...base.text };
+  if (r?.editSaved !== false) {
+    const sent = fresh(bodyOf(req));
+    for (const k of keysOf(req)) text[k] = sent[k];
+  }
+  return {
+    ...base,
+    id: r?.expert ?? base.id,
+    global: base.global && done.length === 0,
+    text,
+    saved,
+  };
+}
+
 export function ExpertForm({
-  summary,
-  write,
+  all,
   expert,
+  start,
   writable,
   mobile,
   onSaved,
+  onPartial,
   onClose,
 }: {
-  summary: string;
-  write(cmd: ProjectCommand, key: string): Promise<Result<ProjectWriteResult>>;
-  expert: ExpertView | null;
+  all: ExpertsAll;
+  expert: ExpertEverywhere | null;
+  start: string | null;
   writable: boolean;
   mobile: boolean;
-  onSaved(result: ProjectWriteResult): void;
+  onSaved(s: Saving): void;
+  onPartial(): void;
   onClose(): void;
 }) {
   const isNew = expert === null;
-  const [preset, setPreset] = useState<Partial<Record<Key, string>>>({ agent: "claude" });
-  // An edit compares with the values it was opened with, also when the list is read again.
-  const [opened] = useState<Fields | null>(() =>
-    expert
-      ? fresh({
-          name: expert.name,
-          description: expert.description,
-          instructions: expert.instructions ?? "",
-          agent: expert.agent,
-          model: expert.model ?? "",
-          effort: expert.effort ?? "",
-        })
-      : null,
-  );
-  const base: Fields = opened ?? fresh(preset);
-  const [f, setF] = useState<Fields>(base);
-  // Source of truth for Fill in: its reply reads the fields as they are when it arrives (D8).
-  const live = useRef(f);
-  const update = (fn: (x: Fields) => Fields) => {
-    live.current = fn(live.current);
-    setF(live.current);
+  const [st, setSt] = useState<State>(() => {
+    const base = expert ? baseOf(expert) : NEW;
+    const own: Own = new Map(start === null ? [] : [[start, { on: true, git: all.defaultGit }]]);
+    return { f: base.text, own, base };
+  });
+  const [opened] = useState(st);
+  const { f, own, base } = st;
+  // Source of truth for Fill in and Save: both read the form as it is when an answer arrives (D8).
+  const live = useRef(st);
+  const last = useRef<Try | null>(null);
+  const set = (next: Partial<State>) => {
+    live.current = { ...live.current, ...next };
+    setSt(live.current);
+  };
+  const update = (fn: (x: Fields) => Fields) => set({ f: fn(live.current.f) });
+  // No change by the person: a try made from this input stays the same, and the projects it sent keep what the form shows.
+  const rebase = (next: Base, text = live.current.f, sent: string[] = []) => {
+    const now = live.current;
+    const same = last.current?.at === inputOf(now);
+    const shown = sent.map((p): [string, Choice] => [
+      p,
+      choiceOf(now.base.saved, now.own, p, all.defaultGit),
+    ]);
+    set({ base: next, f: text, own: prune(next.saved, new Map([...now.own, ...shown])) });
+    if (last.current && same) last.current.at = inputOf(live.current);
   };
   const [prompt, setPrompt] = useState("");
   const [run, setRun] = useState<AbortController | null>(null);
@@ -135,12 +269,13 @@ export function ExpertForm({
   const { m } = matrix;
   // The default agent must be one Orca's matrix marks `expert` (EXPERT_AGENTS in pernix-model).
   useEffect(() => {
-    if (!isNew || !m) return;
+    if (!isNew || !m || base.id !== null) return;
     void roleAgents().then((r) => {
       if (!r.ok || !m.agents.some((a) => a.name === r.value.builtIn.agent && a.expert)) return;
       const b = r.value.builtIn;
       const p = { agent: b.agent, model: b.model ?? "", effort: b.effort ?? "" };
-      setPreset(p);
+      if (live.current.base.id !== null) return;
+      set({ base: { ...live.current.base, text: fresh(p) } });
       // Presets stay untouched (not mine); a pick or fill-in made before the read wins.
       update((x) =>
         x.agent.value !== "claude" || x.model.value || x.effort.value || x.agent.mine
@@ -154,6 +289,20 @@ export function ExpertForm({
       );
     });
   }, [m]);
+  const offers = (agent: string, model: string, effort?: string) => {
+    if (!m) return true;
+    const mo = m.agents.find((x) => x.name === agent)?.models.find((x) => x.id === model);
+    return !!mo && (effort === undefined || mo.efforts.some((x) => x === effort));
+  };
+  useEffect(() => {
+    const now = live.current;
+    const e = all.experts.find((x) => x.id === now.base.id);
+    if (!e) return;
+    const next = baseOf(e);
+    const lost = last.current?.lost ? last.current.req : null;
+    const text = follow(now.f, now.base.text, next.text, offers, lost ? keysOf(lost) : []);
+    rebase(next, text, lost ? projectsOf(lost) : []);
+  }, [all]);
   const [helpAgent, setHelpAgent] = useState<string | null>(null);
   useEffect(() => {
     if (!isNew) return;
@@ -165,10 +314,14 @@ export function ExpertForm({
     return onResync(run);
   }, []);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<{ key?: Key; text: string } | null>(null);
+  const [err, setErr] = useState<Err | null>(null);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const changed = dirty(f, base) || prompt.trim() !== "";
+  const changed =
+    dirty(f, base.text) ||
+    inputOf({ ...st, f: opened.f }) !== inputOf(opened) ||
+    last.current !== null ||
+    prompt.trim() !== "";
   const guard = useLeaveGuard(changed, busy, undefined, undefined, UNSAVED);
   const size = mobile ? "touch" : "md";
 
@@ -216,7 +369,7 @@ export function ExpertForm({
           ? (m.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model)?.efforts ??
             [])
           : [draft.effort ?? ""];
-      const out = apply(live.current, draft, offered);
+      const out = apply(live.current.f, draft, offered);
       update(() => out.fields);
       if (!out.changed) setNote({ error: false, text: NOTHING });
       return;
@@ -226,17 +379,107 @@ export function ExpertForm({
 
   const close = () => (changed ? setAsking(true) : onClose());
 
-  const save = async () => {
-    if (expert && !dirty(f, base)) return onClose();
-    setBusy(true);
-    setErr(null);
-    const cmd: ProjectCommand = expert
-      ? { kind: "edit-expert", expert: expert.id, ...changedFields(f, base) }
-      : { kind: "add-expert", git: true, ...payload(f) };
-    const r = await write(cmd, newKey());
-    if (r.ok) return onSaved(r.value);
+  const known = useRef<string[]>([]);
+  for (const p of [...all.projects.map((x) => x.project), ...base.saved.keys()])
+    if (!known.current.includes(p)) known.current.push(p);
+  const rows = known.current.map((project): PlaceRow => {
+    const offer = all.projects.find((x) => x.project === project);
+    const why = offer ? offer.reason && reasonText(offer.reason) : OFF_BOARD;
+    const locked = why !== null && !own.has(project);
+    return { project, ...choiceOf(base.saved, own, project, all.defaultGit), why, locked };
+  });
+  const setPlaces = (to: [string, Choice][]) =>
+    set({ own: prune(live.current.base.saved, new Map([...live.current.own, ...to])) });
+
+  useEffect(() => {
+    if (err)
+      box.current
+        ?.querySelector('.px-exp-form__error, .px-exp-at__error, [aria-invalid="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+  }, [err]);
+
+  const post = (t: Try) =>
+    call<ExpertSaved | ProjectWriteResult>("POST", t.req.path, {
+      json: t.req.json,
+      key: t.key,
+      mutate: true,
+    });
+
+  const refuse = (fail: Fail) => {
     setBusy(false);
-    setErr(refused(r.fail, f.agent.value));
+    const r = saveRefused(fail, live.current.base.id === null);
+    if (!r) return setErr(refused(fail, live.current.f.agent.value));
+    setErr({
+      key: r.at === "name" ? "name" : undefined,
+      projects: r.at === "projects",
+      text: r.text,
+    });
+  };
+
+  const stored = (t: Try, v: ExpertSaved | ProjectWriteResult) =>
+    rebase(
+      settle(live.current.base, t.req, "editSaved" in v ? v : null),
+      undefined,
+      projectsOf(t.req),
+    );
+
+  const save = async () => {
+    const ticked = rows.filter((r) => r.on).map((r) => r.project);
+    const gone = ticked.filter(
+      (p) => !base.saved.has(p) && !all.projects.some((x) => x.project === p),
+    );
+    if (gone.length > 0) return setErr({ projects: true, text: goneText(gone) });
+    if (ticked.length === 0 && base.away === 0 && !base.global)
+      return setErr({
+        projects: true,
+        text: base.id === null ? NONE_TICKED : `${NONE_TICKED} ${HOW_TO_DELETE}`,
+      });
+    let t = last.current;
+    const same = t?.at === inputOf(live.current);
+    let named: Key[] = [];
+    setErr(null);
+    setBusy(true);
+    if (t?.lost && !same) {
+      const r = await post(t);
+      if (!r.ok && !answered(r.fail)) return refuse(r.fail);
+      if (!r.ok && conflict(r.fail)) {
+        last.current = null;
+        return refuse(r.fail);
+      }
+      if (r.ok) stored(t, r.value);
+      named = keysOf(t.req);
+    }
+    if (!t || !same) {
+      const req = request(live.current, named);
+      if (!req) return onClose();
+      t = { req, key: newKey(), lost: true, at: inputOf(live.current) };
+    }
+    const before = same ? last.current : null;
+    last.current = { ...t, lost: true };
+    const r = await post(t);
+    if (!r.ok) {
+      if (r.fail.type === "offline") last.current = before && t;
+      else if (answered(r.fail)) {
+        const again = r.fail.type === "api" && nothingSaved(r.fail);
+        last.current = again ? { ...last.current, lost: false } : null;
+      }
+      return refuse(r.fail);
+    }
+    stored(t, r.value);
+    if (!("editSaved" in r.value))
+      return onSaved({
+        tone: r.value.partial ? "info" : "success",
+        text: r.value.summary,
+        projects: [],
+        global: true,
+      });
+    const out = savedText(r.value, ticked);
+    if (!out.partial)
+      return onSaved({ tone: out.tone, text: out.text, projects: ticked, global: false });
+    last.current = { ...last.current, lost: false };
+    setBusy(false);
+    setErr({ text: out.text });
+    onPartial();
   };
 
   const fieldErr = (k: Key) => (err?.key === k ? err.text : undefined);
@@ -245,7 +488,6 @@ export function ExpertForm({
   return (
     <Overlay
       title={expert ? "Edit expert" : "New expert"}
-      summary={summary}
       size="md"
       contentHeight={mobile}
       onClose={close}
@@ -313,11 +555,28 @@ export function ExpertForm({
             )}
           </div>
         )}
-        {err && !err.key && (
-          <Line tone="error" alert>
-            {err.text}
-          </Line>
+        {err && !err.key && !err.projects && (
+          <div class="px-exp-form__error">
+            <Line tone="error" alert>
+              {err.text}
+            </Line>
+          </div>
         )}
+        <Projects
+          rows={rows}
+          global={base.global}
+          error={err?.projects ? err.text : null}
+          mobile={mobile}
+          writable={writable}
+          onSet={(p, c) => setPlaces([[p, c]])}
+          onAll={() =>
+            setPlaces(
+              rows
+                .filter((r) => !r.on && r.why === null)
+                .map((r) => [r.project, { on: true, git: r.git }]),
+            )
+          }
+        />
         <div data-field="name">
           <TextField
             label="Name"
@@ -352,12 +611,16 @@ export function ExpertForm({
           onInput={(e) => update((x) => typed(x, "instructions", e.currentTarget.value))}
         />
         <div class="px-exp-form__picks">
+          {m && sourceText(m, f.agent.value) && (
+            <p class="px-exp-form__source">{sourceText(m, f.agent.value)}</p>
+          )}
           <MatrixPickers
+            noSourceNotice
             values={{ agent: f.agent.value, model: f.model.value, effort: f.effort.value }}
             saved={{
-              agent: expert?.agent ?? "",
-              model: expert?.model ?? "",
-              effort: expert?.effort ?? "",
+              agent: isNew ? "" : base.text.agent.value,
+              model: isNew ? "" : base.text.model.value,
+              effort: isNew ? "" : base.text.effort.value,
             }}
             state={{
               agent: { readOnly: !writable, error: fieldErr("agent") },
