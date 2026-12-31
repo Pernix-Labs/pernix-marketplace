@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2026-12-30T14:49:57Z
-updatedAt: 2026-12-30T15:20:37Z
-approvedAt: 2026-12-30T15:20:37Z
+updatedAt: 2026-12-31T00:59:42Z
+approvedAt: 2026-12-31T01:00:27Z
 ---
 
 <!--
@@ -38,7 +38,7 @@ Rig S, page, desktop. Per row: read top, open "⋯", press each entry until its 
 | a. Screenshot: thread 2h, newer design for human, dependency 2h | "Waiting on you 2h", "Blocked by 2h" | "Open thread" + "2" | List: "Open thread", "Review design". Move to…, Edit |
 | b. As a, design older than thread | same chips | "Review design" + "2" | List: design first |
 | c. Two threads wait | "Waiting on you" once | "Open thread" + "2" | List names both threads by title |
-| d. Thread for human, design for foreman | no chip for the design | "Open thread", no number | "Review design" in "⋯" |
+| d. Thread for human, design for foreman | no chip for the design | "Open thread", no number | no "Review design" in "⋯" while the thread asks the human (R2.5, F7), the design is on tab Docs |
 | e. Only design for foreman | "Waiting on foreman" | none | "Review design" in "⋯" |
 | f. Nothing waits, In Progress | none | none | Move to…, Edit |
 | g. Run failed, nothing waits | "Run failed 12m", no "i" | "Request restart" | Drop assignment |
@@ -272,3 +272,4 @@ Not cases, no `pernix qa run` result. Three checks, about one test item with lon
 - 2026-12-30: first draft.
 - 2026-12-30: review: TC1 row p (agent waits longest), TC2 dependency after merge and item of another login.
 - 2026-12-30: human's change: chip "Blocked by" without id, id is a link in its tooltip. TC1, TC2, TC8, preconditions.
+- 2026-12-31: QA run 1, TC1 `fail:case`: row d expected "Review design" in "⋯", but a doc for the foreman raises no flag while a thread asks the human (R2.5, F7).
