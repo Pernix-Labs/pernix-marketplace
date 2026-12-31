@@ -1038,7 +1038,10 @@ for (const place of ["page", "dialog"] as const)
         expect(await whole(page)).toBe(true);
       });
 
-      /** The targets a tap hits on less than 44 px, counted in whole pixels from their middle. */
+      /**
+       * The targets a tap hits on less than 44 px, in whole and in half pixels. A hit test looks at a square of 1 px
+       * from its point on, so half steps are taken in their middle: on a shared edge the neighbour would win.
+       */
       const small = (page: Page, sel: string) =>
         page.evaluate(async (sel) => {
           await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => 0)));
@@ -1051,18 +1054,20 @@ for (const place of ["page", "dialog"] as const)
             };
             if (bar) bar.scrollLeft += mid()[0] - innerWidth / 2;
             const [x, y] = mid();
-            const on = (dx: number, dy: number) =>
-              document.elementFromPoint(x + dx, y + dy)?.closest("a, button") === el;
-            const reach = (dx: number, dy: number) => {
-              let n = 0;
-              while (on(dx * (n + 1), dy * (n + 1))) n++;
-              return n;
+            const size = (step: number, dx: number, dy: number) => {
+              const on = (i: number) => {
+                const d = i * step + (step < 1 ? step / 2 : 0);
+                const at = document.elementFromPoint(x + dx * d, y + dy * d);
+                return at?.closest("a, button") === el;
+              };
+              if (!on(0)) return 0;
+              let [from, to] = [0, 1];
+              while (on(from - 1)) from--;
+              while (on(to)) to++;
+              return (to - from) * step;
             };
-            const w = on(0, 0) ? reach(-1, 0) + 1 + reach(1, 0) : 0;
-            const h = on(0, 0) ? reach(0, -1) + 1 + reach(0, 1) : 0;
-            // The areas of the row above lie over the first pixels of a cut title.
-            const least = el.matches(".px-ihead__cut") ? 39 : 44;
-            return w >= 44 && h >= least ? [] : [`${el.className} ${el.textContent} ${w}x${h}`];
+            const sizes = [size(1, 1, 0), size(1, 0, 1), size(0.5, 1, 0), size(0.5, 0, 1)];
+            return Math.min(...sizes) >= 44 ? [] : [`${el.className} ${el.textContent} ${sizes}`];
           });
           return all.length ? found : [`nothing at ${sel}`];
         }, sel);
@@ -1104,6 +1109,13 @@ for (const place of ["page", "dialog"] as const)
           for (const top of [0, 600]) {
             await scrollTo(page, top);
             expect(await small(page, HEAD), `${shown} at ${top}`).toEqual([]);
+            if (shown !== ".px-ihead__cut") continue;
+            const title = page.locator(shown);
+            await title.tap();
+            await expect(title).toHaveAttribute("aria-expanded", "true");
+            expect(await small(page, HEAD), `open title at ${top}`).toEqual([]);
+            await title.tap();
+            await expect(title).toHaveAttribute("aria-expanded", "false");
           }
         }
       });

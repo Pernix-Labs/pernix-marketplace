@@ -135,7 +135,7 @@ html:has(.px-item__top) {
   }
   .px-sheet__head a.px-ihead__id::after,
   .px-sheet__head .px-copy__area {
-    top: calc(50% - 1px);
+    top: calc(50% - 2px);
   }
 }
 .px-ihead__h1 {
@@ -167,6 +167,21 @@ html:has(.px-item__top) {
   overflow-wrap: anywhere;
   cursor: pointer;
   user-select: text;
+}
+@media (pointer: coarse) {
+  /* The areas of the chips lie over the first 5 px of the title, so its own goes on below it, in the gap. */
+  .px-ihead__cut {
+    position: relative;
+  }
+  .px-ihead__cut::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 6px;
+  }
+  .px-ihead__meta {
+    z-index: 1;
+  }
 }
 .px-ihead__state {
   display: inline-flex;
@@ -676,6 +691,8 @@ button.px-ihead__wait:focus-visible {
   .px-ihead__meta {
     flex-wrap: nowrap;
     overflow: auto hidden;
+    /* This box reaches over the title and the buttons, so it stays below them. */
+    z-index: auto;
     /* Room for the touch area and the focus ring, which the scroll box cuts. */
     margin-block: -10px;
     padding-block: 10px;
