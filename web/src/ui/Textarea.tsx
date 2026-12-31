@@ -9,11 +9,19 @@ export type TextareaProps = FieldText &
     submit?: RefObject<HTMLButtonElement | null>;
   };
 
-export function Textarea({ label, helper, error, size = "md", submit, ...rest }: TextareaProps) {
+export function Textarea({
+  label,
+  helper,
+  error,
+  mark,
+  size = "md",
+  submit,
+  ...rest
+}: TextareaProps) {
   const id = useId();
   const ta = useRef<HTMLTextAreaElement>(null);
   useGrow(ta);
-  const t = { label, helper, error };
+  const t = { label, helper, error, mark };
   return (
     <FieldShell
       id={id}

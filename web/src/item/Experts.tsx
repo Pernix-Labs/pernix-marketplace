@@ -11,6 +11,7 @@ import { call, refusal } from "../client/http";
 import { useItemExperts, useLive } from "../live";
 import { loader } from "../pages/lazy";
 import { Link } from "../router";
+import { LOAD_FAILED, NO_EXPERTS, NONE_ASSIGNED } from "../text/experts";
 import { agentLabel } from "../text/labels";
 import { ROLE_NAMES } from "../text/roles";
 import { RECONNECT, readOnlyText } from "../threads/title";
@@ -26,9 +27,7 @@ const assignPart = loader(() => import("./ExpertAssign"));
 type Availability = Partial<Record<string, ExpertAvailability>>;
 
 const TITLE = "Experts";
-const NONE_ASSIGNED = "No experts assigned.";
 const ALL_ASSIGNED = "All experts are assigned.";
-const LOAD_FAILED = "Can't load the experts.";
 
 const STATE: Record<Exclude<ExpertRowState, "here">, (a: AssignedExpert) => string> = {
   "removed-project": () => "Removed from the project",
@@ -257,7 +256,7 @@ export function Experts({ view }: PartProps) {
       )}
       {none && (
         <p class="px-ex__empty">
-          No experts yet. Add one in <Link href="/settings#px-set-experts">Settings</Link>.
+          {NO_EXPERTS} Add one in <Link href="/settings#px-set-experts">Settings</Link>.
         </p>
       )}
       {dlg && (

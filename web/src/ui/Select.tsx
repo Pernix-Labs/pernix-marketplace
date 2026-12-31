@@ -42,7 +42,17 @@ export type SelectProps = Common &
   );
 
 export function Select(props: SelectProps) {
-  const { label, helper, error, options, placeholder, size = "md", disabled, readOnly } = props;
+  const {
+    label,
+    helper,
+    error,
+    mark,
+    options,
+    placeholder,
+    size = "md",
+    disabled,
+    readOnly,
+  } = props;
   const id = useId();
   const mobile = useMobile();
   const [open, setOpen] = useState(false);
@@ -93,6 +103,7 @@ export function Select(props: SelectProps) {
       label={label}
       helper={helper}
       error={error}
+      mark={mark}
       size={size}
       disabled={disabled}
       readOnly={readOnly}
@@ -117,7 +128,7 @@ export function Select(props: SelectProps) {
       {readOnly ? (
         <input
           class={`px-select${props.multiple ? " px-sr-only" : ""}`}
-          {...helpAttrs(id, { label, helper, error })}
+          {...helpAttrs(id, { label, helper, error, mark })}
           readOnly
           aria-readonly="true"
           value={chosen.map(labelOf).join(", ")}
@@ -127,7 +138,7 @@ export function Select(props: SelectProps) {
           ref={button}
           type="button"
           class="px-select"
-          {...helpAttrs(id, { label, helper, error })}
+          {...helpAttrs(id, { label, helper, error, mark })}
           disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}

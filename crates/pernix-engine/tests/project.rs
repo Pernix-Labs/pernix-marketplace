@@ -1765,7 +1765,7 @@ fn global_experts_add_edit_remove_survive_reopen() {
         reason: None,
         git: Some(true),
     };
-    // A new global expert comes from the web form only (R10.8).
+    // A new global expert is accepted on the web UI's channel only (R10.8).
     let g = |core: &mut Core, k: &str, c: ProjectCommand, a: &Actor| {
         let ch = match c {
             ProjectCommand::AddExpert { .. } => Channel::Ui,
@@ -3428,6 +3428,12 @@ fn one_save_edits_adds_removes_and_switches() {
     assert_eq!(
         reasons(&r),
         [("beta", Some(ExpertReason::ComputerNameMissing))]
+    );
+    assert_eq!(
+        r.projects[0].reason.as_ref().map(|x| &*x.text),
+        Some(
+            "repo beta (beta) has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login beta --login <login> --machine <name>"
+        )
     );
     assert_eq!(stores(&core), before);
 

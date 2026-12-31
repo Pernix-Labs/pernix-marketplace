@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Icon } from "./Icon";
 
 export function Checkbox({
@@ -6,7 +7,7 @@ export function Checkbox({
   disabled,
   onChange,
 }: {
-  label: string;
+  label: ComponentChildren;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;

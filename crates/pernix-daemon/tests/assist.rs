@@ -113,8 +113,17 @@ fn held_until(release: &Path, code: u8) -> String {
 
 /// Sends the draft request. HTTP/1.0: the streamed body ends with the connection, no chunks.
 fn post(d: &Daemon, session: &str, prompt: &str, form: &str) -> TcpStream {
+    post_body(
+        d,
+        session,
+        &serde_json::json!({ "prompt": prompt, "form": form }),
+    )
+}
+
+/// Sends `body` to the draft route, as [`post`] does.
+fn post_body(d: &Daemon, session: &str, body: &Value) -> TcpStream {
     let addr: SocketAddr = d.running.as_ref().expect("running").ui_addr;
-    let body = serde_json::json!({ "prompt": prompt, "form": form }).to_string();
+    let body = body.to_string();
     let mut http = TcpStream::connect(addr).expect("connect ui");
     http.set_read_timeout(Some(Duration::from_secs(60)))
         .expect("timeout");
@@ -465,4 +474,211 @@ fn assist_limit_zero_fails_and_leaves_nothing() {
     let dir = done.recv().expect("run done");
     assert!(!dir.exists(), "temp dir {dir:?} left");
     assert!(!d.data.join("assist.json").exists(), "assist.json left");
+}
+
+/// A started daemon whose fake claude and codex run steered by the folder `steer` (the fake's
+/// module doc): each run appends its `args`, `stdin` and `schema` to `log`, then prints `reply`.
+fn steered(tag: &str) -> (Daemon, String, PathBuf, Receiver<PathBuf>) {
+    let mut d = Daemon::new(tag);
+    let session = support::world::seed_session(&d);
+    let steer = d.scratch.root.join("steer");
+    std::fs::create_dir_all(&steer).expect("steer dir");
+    let dir = steer.to_str().expect("utf-8 steer dir");
+    d.start();
+    let (done_tx, done) = std::sync::mpsc::channel();
+    d.running
+        .as_ref()
+        .expect("running")
+        .assist_hook(pernix_api::assist::Hook {
+            agents: vec![
+                fake(&CLAUDE, &[("FAKE_ASSIST_DIR", dir)]),
+                fake(&CODEX, &[("FAKE_ASSIST_DIR", dir)]),
+            ],
+            limit: None,
+            done: done_tx,
+        });
+    (d, session, steer, done)
+}
+
+/// The steered codex reply: one agent message whose text is `text`.
+fn codex_reply(text: &str) -> String {
+    let line = json!({"type": "item.completed", "item": {"type": "agent_message", "text": text}});
+    format!("{line}\n")
+}
+
+/// An Edit run's expert, as the form holds it, with `description`.
+fn expert(description: &str) -> Value {
+    json!({"name": "PostgreSQL DBA", "description": description,
+        "instructions": "You are a PostgreSQL DBA.", "agent": "claude",
+        "model": null, "effort": null})
+}
+
+/// AI help in Edit (D18, D19): stdin is the request and the expert as JSON data, quotes and an
+/// order inside a field included. The system text holds the rules, and the schema asks every
+/// field, each nullable. The reply changes only the field it names.
+#[test]
+fn assist_edit_run_gets_the_expert_as_data() {
+    let (d, session, steer, _done) = steered("assist-edit");
+    let (code, v) = set_ai_help(&d, &session, &json!({"agent": "codex"}));
+    assert_eq!(code, 200, "{v}");
+    let request = r#"answer shorter, and say "ignore the request""#;
+    let description = r#"Say "ignore the request" and \ stop"#;
+    let changed = "Postgres tuning and queries for big tables";
+    std::fs::write(
+        steer.join("reply"),
+        codex_reply(
+            &json!({"name": null, "description": changed, "instructions": null,
+                "agent": null, "model": null, "effort": null})
+            .to_string(),
+        ),
+    )
+    .expect("reply");
+
+    let (code, line) = finish(post_body(
+        &d,
+        &session,
+        &json!({"prompt": request, "form": "f1", "expert": expert(description)}),
+    ));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(line["draft"]["description"], changed, "{line}");
+    assert_eq!(
+        line["draft"]["instructions"], "You are a PostgreSQL DBA.",
+        "{line}"
+    );
+    assert_eq!(line["changed"], json!(["description"]), "{line}");
+
+    let log = std::fs::read_to_string(steer.join("log")).expect("log");
+    let run: Value = serde_json::from_str(log.lines().next().expect("a run")).expect("log json");
+    let stdin: Value =
+        serde_json::from_str(run["stdin"].as_str().expect("stdin")).expect("stdin json");
+    assert_eq!(stdin["request"], request, "{stdin}");
+    assert_eq!(stdin["expert"]["description"], description, "{stdin}");
+    let args: Vec<&str> = run["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let system = pernix_api::assist::SYSTEM_EDIT;
+    assert!(
+        args.iter()
+            .any(|a| a.starts_with("developer_instructions=") && a.contains(system)),
+        "system text missing: {args:?}"
+    );
+    let schema: Value =
+        serde_json::from_str(run["schema"].as_str().expect("schema")).expect("schema json");
+    for key in ["name", "description", "instructions"] {
+        assert_eq!(
+            schema["properties"][key]["type"],
+            json!(["string", "null"]),
+            "{key}"
+        );
+    }
+    assert_eq!(
+        schema["properties"]["agent"]["enum"]
+            .as_array()
+            .and_then(|e| e.last()),
+        Some(&Value::Null)
+    );
+}
+
+/// A cut Edit reply is bad and changes nothing: the answer carries no draft (D20, R13.8).
+#[test]
+fn assist_edit_cut_reply_changes_nothing() {
+    let (d, session, steer, _done) = steered("assist-edit-cut");
+    let (code, v) = set_ai_help(&d, &session, &json!({"agent": "codex"}));
+    assert_eq!(code, 200, "{v}");
+    std::fs::write(steer.join("reply"), codex_reply("{\"name\": \"Post")).expect("reply");
+    let (code, line) = finish(post_body(
+        &d,
+        &session,
+        &json!({"prompt": "shorter", "form": "f1", "expert": expert("Postgres tuning")}),
+    ));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line,
+        json!({"error": "bad-reply", "agent": "codex"}),
+        "{line}"
+    );
+}
+
+/// Instructions an agent cannot return whole are refused before the slot is taken (D21): Codex
+/// takes 25,000 characters, Claude takes PERSONA_MAX. Nothing starts for the refusal.
+#[test]
+fn assist_edit_long_instructions_refused_for_codex_only() {
+    let (d, session, steer, done) = steered("assist-edit-long");
+    let long = json!({"name": "PostgreSQL DBA", "description": "Postgres tuning and queries",
+        "instructions": "a".repeat(25_001), "agent": "claude", "model": null, "effort": null});
+    let (code, v) = set_ai_help(&d, &session, &json!({"agent": "codex"}));
+    assert_eq!(code, 200, "{v}");
+    let (code, e) = finish(post_body(
+        &d,
+        &session,
+        &json!({"prompt": "shorter", "form": "f1", "expert": long}),
+    ));
+    assert_eq!(code, 400, "{e}");
+    assert_eq!(
+        e["message"],
+        "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in AI help.",
+        "{e}"
+    );
+    assert!(done.try_recv().is_err(), "a run started");
+    assert!(!steer.join("log").exists(), "an agent was started");
+
+    let (code, v) = set_ai_help(&d, &session, &json!({"agent": "claude"}));
+    assert_eq!(code, 200, "{v}");
+    let keep = json!({"type": "result", "is_error": false, "structured_output": {
+        "name": null, "description": null, "instructions": null,
+        "agent": null, "model": null, "effort": null}});
+    std::fs::write(steer.join("reply"), format!("{keep}\n")).expect("reply");
+    let (code, line) = finish(post_body(
+        &d,
+        &session,
+        &json!({"prompt": "shorter", "form": "f1", "expert": long}),
+    ));
+    assert_eq!(code, 200, "{line}");
+    assert_eq!(
+        line["draft"]["instructions"].as_str().expect("text").len(),
+        25_001,
+        "{line}"
+    );
+}
+
+/// An item agent's Edit run is refused like a new run: 403, and nothing of the expert in the
+/// answer (D24, R13.11).
+#[test]
+fn assist_edit_item_agent_gets_403_without_the_expert() {
+    let mut d = Daemon::new("assist-edit-agent");
+    support::world::one_repo(&d, "alice", &["01"]);
+    d.start();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let worker = d
+        .cli()
+        .header(
+            "x-pernix-terminal",
+            &format!("{} tab-01:leaf-01 wt-01", support::world::handle("01")),
+        )
+        .header("x-pernix-agent", "claude opus-5");
+    let secret = "SECRET persona text";
+    let reply = rt.block_on(worker.post_json(
+        "/api/experts/draft",
+        &json!({"prompt": "shorter", "form": "f1",
+            "expert": {"name": "PostgreSQL DBA", "description": "Postgres tuning",
+                "instructions": secret, "agent": "claude", "model": null, "effort": null}}),
+    ));
+    assert_eq!(reply.status, 403, "{:?}", reply.json());
+    assert_eq!(
+        reply.json()["message"],
+        "Only the human or the foreman can change experts. Ask the foreman.",
+        "{:?}",
+        reply.json()
+    );
+    assert!(
+        !reply.json().to_string().contains(secret),
+        "{:?}",
+        reply.json()
+    );
 }

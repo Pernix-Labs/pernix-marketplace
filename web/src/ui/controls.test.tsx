@@ -87,6 +87,22 @@ describe("Select", () => {
     );
   });
 
+  test("mark is in the field's description, its full text read at the field", () => {
+    const s = renderToString(
+      <Select
+        label="Effort"
+        mark={{ short: "AI", full: "AI changed this" }}
+        options={opts}
+        value="high"
+        onChange={noop}
+      />,
+    );
+    const id = s.match(/for="([^"]+)"/)?.[1];
+    expect(s).toContain(`aria-describedby="${id}-mark"`);
+    expect(s).toContain(`<span id="${id}-mark" class="px-sr-only">AI changed this</span>`);
+    expect(s).toContain('<span class="px-field__mark" aria-hidden="true">AI</span>');
+  });
+
   test("leading avatar is decorative", () => {
     const s = renderToString(
       <Select label="Agent" avatar="claude" options={[]} value="claude" onChange={noop} />,

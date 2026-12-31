@@ -7,6 +7,7 @@ import { logoFor } from "../ui/Avatar";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Select, type SelectOption } from "../ui/Select";
+import type { Mark } from "../ui/TextField";
 import {
   AGENT_DEFAULT,
   AGENT_FIRST,
@@ -41,6 +42,8 @@ export function MatrixPickers({
   asGiven = false,
   only,
   matrix,
+  marks,
+  noSourceNotice = false,
 }: {
   values: Saved;
   saved: Saved;
@@ -55,6 +58,10 @@ export function MatrixPickers({
   only?: readonly string[];
   /** The parent's `useMatrix()`, so its Retry refreshes the parent too; own read when absent. */
   matrix?: ReturnType<typeof useMatrix>;
+  /** Marks of AI-written fields, each on its own Select. */
+  marks?: Partial<Record<Key, Mark>>;
+  /** Hides the source notice of the agent list; the caller says what it needs instead. */
+  noSourceNotice?: boolean;
 }) {
   const own = useMatrix(!matrix);
   const { m, failed, retry } = matrix ?? own;
@@ -89,6 +96,7 @@ export function MatrixPickers({
         value=""
         size={size}
         {...state[k]}
+        mark={marks?.[k]}
         helper={state[k].error ? state[k].helper : helper}
         readOnly
         onChange={() => {}}
@@ -112,7 +120,7 @@ export function MatrixPickers({
           />
         </div>
       )}
-      {l?.notice && (
+      {l?.notice && !noSourceNotice && (
         <div class="px-pickers__notice">
           <Banner tone={l.notice.tone} title={l.notice.title} size={banner}>
             {l.notice.body}
@@ -134,6 +142,7 @@ export function MatrixPickers({
           avatar={v.agent ? logoFor(v.agent) : undefined}
           size={size}
           {...ro("agent")}
+          mark={marks?.agent}
           onChange={(a) => a !== v.agent && pick(agentChange(a))}
         />
       </div>
@@ -167,6 +176,7 @@ export function MatrixPickers({
               value={asGiven && v.agent ? v.model : v.model || null}
               size={size}
               {...ro("model")}
+              mark={marks?.model}
               helper={typed !== null && typed === v.model ? SAVED_IN_SETTINGS : ro("model").helper}
               head={
                 ownAgent && m ? (
@@ -204,6 +214,7 @@ export function MatrixPickers({
                 value={v.effort}
                 size={size}
                 {...ro("effort")}
+                mark={marks?.effort}
                 onChange={(effort) => pick({ effort })}
               />
             </div>

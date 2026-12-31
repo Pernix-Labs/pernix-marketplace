@@ -3413,7 +3413,7 @@ pub enum ItemRecord {
     Answers,
 }
 
-/// What the prompt box fills in (expert-settings D7). Saved only by the person's Create.
+/// What a prompt-box run answers: a new expert or a changed one (expert-settings D7). Saved only by the person.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

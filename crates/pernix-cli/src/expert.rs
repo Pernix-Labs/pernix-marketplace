@@ -1,5 +1,5 @@
 //! `pernix expert` (expert-settings D7, D9, D14, Appendix B; global-experts D8, D9): add, edit, rm,
-//! copy, draft, show, list, log and verify. A project's add, edit, rm and copy save over
+//! draft, show, list, log and verify. A project's add, edit and rm save over
 //! `POST /api/experts/save`; `--global` writes go to `POST /api/experts/commands`. Reads go to `GET /api/experts` (the lookup),
 //! `GET /api/agents`, `GET /api/experts/availability` and `GET /api/items/{id}/consultations`;
 //! `draft` to `POST /api/experts/draft`. The expert-run guard is in `http::request`.
@@ -80,6 +80,10 @@ fn flow(
             "--all-projects cannot be used with --project.",
         ));
     }
+    // `copy` needs no daemon: it is refused before the daemon is opened (R10.7).
+    if let Expert::Copy(c) = &a.verb {
+        return Err(copy_gone(c, err));
+    }
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
     // The project key: `--project`, else the project of the repo at the current directory.
     let key = |err: &mut dyn Write| match &a.project {
@@ -100,13 +104,13 @@ fn flow(
         Expert::Stop(x) => crate::expert_ask::stop(&d, x, global, env, out, err),
         Expert::Log(l) => log(&d, global, l, out, err),
         Expert::Verify(v) => verify(&d, v, out, err),
-        Expert::Draft(x) => draft(&d, x, global, out, err),
+        Expert::Draft(x) => draft(&d, &scope, x, global, out, err),
         Expert::Show(n) => show(&d, &scope, n, global, out, err),
         Expert::List(l) => list(&d, &scope, l, global, out, err),
         Expert::Add(w) => add(&d, &scope, &a.project, w, global, out, err),
         Expert::Edit(e) => edit(&d, &scope, e, global, out, err),
         Expert::Rm(r) => rm(&d, &scope, r, global, out, err),
-        Expert::Copy(c) => copy(&d, &key(err)?, c, global, out, err),
+        Expert::Copy(c) => Err(copy_gone(c, err)),
         Expert::Assign(x) => expert_assign::assign(&d, x, global, out, err),
         Expert::Change(x) => expert_assign::change(&d, x, global, out, err),
         Expert::Unassign(x) => expert_assign::unassign(&d, x, global, out, err),
@@ -118,6 +122,7 @@ fn is_global(verb: &Expert) -> bool {
     match verb {
         Expert::Add(w) => w.global,
         Expert::Edit(e) => e.write.global,
+        Expert::Draft(x) => x.global,
         Expert::Rm(r) => r.global,
         Expert::Show(n) => n.global,
         Expert::List(l) => l.global,
@@ -256,12 +261,18 @@ fn named_with<'a, 'b>(
                         m = x.machine
                     )
                 }
-                None => writeln!(
-                    err,
-                    "{n} lives only on {m}. Ask from that computer, or run: pernix expert copy \"{n}\" --project",
-                    n = x.name,
-                    m = x.machine
-                ),
+                None => {
+                    let form = match x.global {
+                        true => "--global --add-project <project> --git <project>=on",
+                        false => "--add-project <project> --git <project>=on",
+                    };
+                    writeln!(
+                        err,
+                        "{n} lives only on {m}. Ask from that computer, or switch git on for <project> there: pernix expert edit \"{n}\" {form}",
+                        n = x.name,
+                        m = x.machine
+                    )
+                }
             };
             Err(exit::code(ErrorKind::Rule))
         }
@@ -1016,11 +1027,23 @@ fn refused_agent(v: Option<&Value>) -> String {
 /// `expert draft "<prompt>"` (expert-settings D3, D4, D7): the reply as text or `--json`. Saves nothing.
 fn draft(
     d: &Daemon,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
     x: &ExpertDraftArgs,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    // The expert to change, as its newest text holds it (draft D18, D19); none for a new one.
+    let expert = match &x.expert {
+        Some(name) => Some(edit_source(d, scope, name, err)?),
+        None if x.global => {
+            return Err(project::usage(
+                err,
+                "--global needs --expert: it names the expert to change.",
+            ));
+        }
+        None => None,
+    };
     let prompt = if x.prompt == "-" {
         let mut s = String::new();
         io::stdin()
@@ -1031,8 +1054,12 @@ fn draft(
         x.prompt.clone()
     };
     let form = form_id(err)?;
-    // shortcut: the request body is two strings, serializing it cannot fail.
-    let body = serde_json::to_vec(&json!({ "prompt": prompt, "form": form })).unwrap_or_default();
+    // shortcut: the request body is strings and the expert's fields, serializing it cannot fail.
+    let mut req = json!({ "prompt": prompt, "form": form });
+    if let Some(e) = &expert {
+        req["expert"] = e.clone();
+    }
+    let body = serde_json::to_vec(&req).unwrap_or_default();
     let (head, raw) = d.stream("/api/experts/draft", &body, err)?;
     if head.status != 200 {
         return Err(draft_refusal(&raw, err));
@@ -1046,38 +1073,50 @@ fn draft(
     if let Some(f) = v.get("draft") {
         let f: ExpertDraft =
             serde_json::from_value(f.clone()).map_err(|_| project::internal(err))?;
+        if expert.is_some() {
+            let changed: Vec<&str> = v["changed"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            return edit_out(out, err, &f, &changed, global.json);
+        }
         if global.json {
             return line(out, &to_json(&f));
         }
-        let mut s = String::new();
-        let _ = writeln!(s, "Name: {}", f.name);
-        let _ = writeln!(s, "Ask it about: {}", f.description);
-        let _ = writeln!(s, "Agent: {}", f.agent);
-        if let Some(m) = &f.model {
-            let _ = writeln!(s, "Model: {m}");
-        }
-        if let Some(e) = &f.effort {
-            let _ = writeln!(s, "Effort: {}", e.as_str());
-        }
-        // Last field: its line breaks stay as Claude wrote them.
-        let _ = writeln!(s, "Instructions: {}", f.instructions.trim());
-        return write_out(out, &s);
+        return write_out(out, &draft_text(&f));
     }
     // The agent named is the one that ran (assist-agent D11), not the setting's.
     let agent = display(v["agent"].as_str().unwrap_or_default());
     let unavailable = exit::code(ErrorKind::Unavailable);
+    let edit = expert.is_some();
     let (code, msg) = match v["error"].as_str() {
         Some("signed-out") => (
             exit::code(ErrorKind::Auth),
             format!("{agent} is signed out on this computer. Sign in and try again."),
         ),
+        Some("bad-reply") if edit => (
+            unavailable,
+            format!("{agent}'s reply didn't fit the form. Try again or change it yourself."),
+        ),
         Some("bad-reply") => (
             unavailable,
             format!("{agent}'s reply didn't fit the form. Try again or fill it in yourself."),
         ),
+        Some("timed-out") => (
+            unavailable,
+            format!(
+                "{agent} took longer than 5 minutes. Ask for a smaller change, or edit the fields yourself."
+            ),
+        ),
         Some("too-old") => (
             unavailable,
             format!("{agent} is too old for AI help. Update {agent} and try again."),
+        ),
+        Some("failed") if edit => (
+            unavailable,
+            format!(
+                "{agent} couldn't change the form. Try again or check `pernix settings ai-help`."
+            ),
         ),
         Some("failed") => (
             unavailable,
@@ -1099,6 +1138,96 @@ fn form_id(err: &mut dyn Write) -> Result<String, u8> {
         Local::Local.code()
     })?;
     Ok(format!("{:016x}", u64::from_le_bytes(b)))
+}
+
+/// The expert `--expert` names, as its newest text holds it: the six fields the draft run gets
+/// (draft D18, D19). Refused with nothing sent when its instructions are hidden from this reader.
+fn edit_source(
+    d: &Daemon,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
+    name: &str,
+    err: &mut dyn Write,
+) -> Result<Value, u8> {
+    let id = match expert_id(name) {
+        Some(id) => id,
+        None => {
+            let s = scope(err)?;
+            let v = lookup_value(d, &s.query(), err)?;
+            let rows = rows_of(&v, err)?;
+            expert_to_change(&rows, &s, name, None, err)?.id
+        }
+    };
+    let body = d.answer(Method::Get, ALL_PATH, &[], None, err)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
+    let all = ExpertsAll::deserialize(&v).map_err(|_| project::internal(err))?;
+    let Some(x) = all.experts.iter().find(|x| x.expert.id == id) else {
+        return Err(no_id(&id.to_string(), err));
+    };
+    let e = &x.expert;
+    if e.instructions_hidden {
+        let _ = writeln!(err, "{FOREMAN_ONLY}");
+        return Err(exit::code(ErrorKind::Rule));
+    }
+    Ok(json!({
+        "name": e.name,
+        "description": e.description,
+        "instructions": e.instructions.as_deref().unwrap_or_default(),
+        "agent": e.agent,
+        "model": e.model,
+        "effort": e.effort.as_ref().map(Effort::as_str),
+    }))
+}
+
+/// An edit draft's answer: the whole expert and the keys the run changed (draft D20). Saves nothing.
+fn edit_out(
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    f: &ExpertDraft,
+    changed: &[&str],
+    json: bool,
+) -> Result<(), u8> {
+    if json {
+        let mut v = serde_json::to_value(f).map_err(|_| project::internal(err))?;
+        v["changed"] = json!(changed);
+        return line(out, &to_json(&v));
+    }
+    let head = match changed.is_empty() {
+        true => "Nothing changed.\n".to_owned(),
+        false => {
+            let labels: Vec<&str> = changed.iter().map(|k| field_label(k)).collect();
+            format!("Changed: {}\n", labels.join(", "))
+        }
+    };
+    write_out(out, &format!("{head}{}", draft_text(f)))
+}
+
+/// The text label of a changed key of an edit draft.
+fn field_label(key: &str) -> &'static str {
+    match key {
+        "name" => "Name",
+        "description" => "Ask it about",
+        "instructions" => "Instructions",
+        "agent" => "Agent",
+        "model" => "Model",
+        "effort" => "Effort",
+        other => panic!("draft changed an unknown key: {other}"),
+    }
+}
+
+/// The text of a draft's fields. Instructions come last: their line breaks stay as Claude wrote them.
+fn draft_text(f: &ExpertDraft) -> String {
+    let mut s = String::new();
+    let _ = writeln!(s, "Name: {}", f.name);
+    let _ = writeln!(s, "Ask it about: {}", f.description);
+    let _ = writeln!(s, "Agent: {}", f.agent);
+    if let Some(m) = &f.model {
+        let _ = writeln!(s, "Model: {m}");
+    }
+    if let Some(e) = &f.effort {
+        let _ = writeln!(s, "Effort: {}", e.as_str());
+    }
+    let _ = writeln!(s, "Instructions: {}", f.instructions.trim());
+    s
 }
 
 /// A draft refused before any run: the approved text of its kind, else the daemon's own line.
@@ -1163,7 +1292,7 @@ const ALL_PATH: &str = "/api/experts/all";
 /// Help of `--add-project`, `--git`, `--rm-project` and `--all-projects`, and of `rm`: the texts
 /// their results print (R2.9, R3.3, R3.6, R3.7, R4.5, R10.7).
 pub(crate) const ADD_PROJECT_HELP: &str = "A project the expert joins (repeatable). The expert itself is stored only on this computer. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>. With --global, projects you did not choose can no longer use this expert.";
-pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
+pub(crate) const GIT_HELP: &str = "Git choice of a project, on or off (repeatable). --git on without a key is for the project of --project. on: Everyone who can read the repo of <project> can read this expert. You can turn this off later, but text that was committed can't be fully taken back. off: New changes stay on this computer. The repo of <project> now names it: <computer>. The text saved so far stays in the repo, and everyone who can read the repo can still read it. Your other computers can no longer use this expert in <project>. When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
 pub(crate) const REMOVE_PROJECT_HELP: &str = "A project the expert leaves (repeatable). The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
 pub(crate) const REMOVE_HELP: &str = "Remove an expert from the project, or from every project with --all-projects. The expert is removed from <project>. Its saved text stays in the repo and in its git history. A project that is not on this computer keeps its copy.";
 pub(crate) const GLOBAL_HELP: &str = "The expert for all projects on this computer, not the project's. A new one is refused: choose projects with --add-project.";
@@ -2238,80 +2367,17 @@ fn rm(
     post_save(d, &body, &s, global, out, err)
 }
 
-/// `copy <name> [--item <id>]`: the expert for all projects, added to `project` with its
-/// fields (global-experts R5) and git on (R10.9, R3.3). Refused with nothing sent when this reader
-/// can't see its instructions.
-fn copy(
-    d: &Daemon,
-    project: &str,
-    c: &ExpertCopy,
-    global: &Global,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<(), u8> {
-    let v = lookup_value(d, &Scope::Global.query(), err)?;
-    let rows = rows_of(&v, err)?;
-    // R13.4: a global expert's name wins, else its id picks it among the same rows.
-    let by_name = rows.iter().find_map(|r| match r {
-        ExpertLookup::Global(e) if pernix_model::same_name(e.name, &c.name) => Some(e),
-        _ => None,
-    });
-    let found = by_name.or_else(|| {
-        let id = expert_id(&c.name)?;
-        rows.iter().find_map(|r| match r {
-            ExpertLookup::Global(e) if e.id == id => Some(e),
-            _ => None,
-        })
-    });
-    let Some(e) = found else {
-        // The item's record may name it on another computer: say where it lives (R5.6).
-        if let Some(item) = c.item {
-            let v = lookup_value(d, &format!("item={item}"), err)?;
-            let rows = rows_of(&v, err)?;
-            let elsewhere = rows.iter().find_map(|r| match r {
-                ExpertLookup::Elsewhere(x) if pernix_model::same_name(&x.name, &c.name) => Some(x),
-                _ => None,
-            });
-            if let Some(x) = elsewhere {
-                // The rule exit of `ask` for the same state (R4.4), not a usage error.
-                let _ = writeln!(
-                    err,
-                    "{} lives only on {}. Run the copy there.",
-                    x.name, x.machine
-                );
-                return Err(exit::code(ErrorKind::Rule));
-            }
-        }
-        return Err(missing(true, &c.name, err));
+/// `copy`, removed (R10.7): any arguments, nothing sent, refused with the way to tick the project.
+fn copy_gone(c: &ExpertCopy, err: &mut dyn Write) -> u8 {
+    let name = match c.args.first() {
+        Some(a) if !a.starts_with('-') => a.as_str(),
+        _ => "<name>",
     };
-    if e.instructions_hidden {
-        let _ = writeln!(err, "{FOREMAN_ONLY}");
-        return Err(exit::code(ErrorKind::Rule));
-    }
-    let agent = AgentName::new(e.agent).ok_or_else(|| project::internal(err))?;
-    let role = RoleAgent {
-        agent,
-        model: e.model.and_then(ModelName::new),
-        effort: e.effort,
-    };
-    let body = json!({
-        "kind": "save",
-        "name": e.name,
-        "description": e.description,
-        "instructions": e.instructions.as_deref().unwrap_or_default(),
-        "agent": role,
-        "projects": [{"op": "add", "project": project, "git": true}],
-    });
-    let s = Saving {
-        id: None,
-        new: true,
-        whole: false,
-        global_into: false,
-        unknown: false,
-        by_name: false,
-        unreadable: Vec::new(),
-    };
-    post_save(d, &body, &s, global, out, err)
+    let _ = writeln!(
+        err,
+        "`expert copy` is gone. Tick the project for \"{name}\" instead: in the web app under Settings, Experts, Edit, or with `pernix expert edit \"{name}\" --add-project <project> --git <project>=on`, for a global expert with `--global`. Nothing was changed."
+    );
+    exit::code(ErrorKind::Rule)
 }
 
 /// `--persona` or `--persona-file` text (`-` reads stdin); `None` when neither is given.
@@ -4014,8 +4080,14 @@ mod body_tests {
     fn help_holds_the_texts() {
         let item_use = "When it is used on an item, its name, its agent, this computer's name, the questions and the answers are saved with the item in the repo of <project>.";
         let removed = "The expert is removed from <project>. Its saved text stays in the repo and in its git history.";
-        // R3.3, R3.6 (without its computer sentence) and the second sentence of R2.9.
-        for text in [GIT_ON_NOTE, GIT_OFF_HEAD, GIT_OFF_TAIL, item_use] {
+        // R3.3, R3.6 and the second sentence of R2.9.
+        for text in [
+            GIT_ON_NOTE,
+            GIT_OFF_HEAD,
+            GIT_OFF_NAME,
+            GIT_OFF_TAIL,
+            item_use,
+        ] {
             assert!(GIT_HELP.contains(text), "{text}");
         }
         assert!(REMOVE_PROJECT_HELP.contains(removed));

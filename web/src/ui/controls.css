@@ -1,5 +1,17 @@
 /* Form controls (02.3, 02.4): Select, Radio and the Menu rows they add (Toggle: toggle.css). Ships with the form chunk. */
 
+.px-field__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.px-field__mark {
+  margin-left: auto;
+  color: var(--ink-2);
+  font: var(--type-label-13);
+  text-align: right;
+}
 .px-field__box:has(> .px-select) {
   position: relative;
 }

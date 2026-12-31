@@ -286,12 +286,13 @@ pub enum Expert {
     Add(ExpertWrite),
     /// Change an expert
     Edit(ExpertEdit),
-    /// Fill in an expert from a description
+    /// Fill in a new expert from a description, or change one with --expert
     Draft(ExpertDraftArgs),
     /// Remove an expert. Past chats stay
     #[command(long_about = crate::expert::REMOVE_HELP)]
     Rm(ExpertRm),
-    /// Copy an expert for all projects into one project
+    /// Removed: tick the project in `edit`
+    #[command(hide = true)]
     Copy(ExpertCopy),
     /// Show one expert in full
     Show(ExpertShow),
@@ -425,11 +426,18 @@ pub struct ExpertEdit {
     pub rm_project: Vec<ProjectKey>,
 }
 
-/// `pernix expert draft "<prompt>" [--json]`: `-` reads the prompt from stdin.
+/// `pernix expert draft "<prompt>" [--json]`: `-` reads the prompt from stdin. With `--expert`,
+/// `draft --expert <name> [--project <key> | --global] "<request>"` changes that expert and saves nothing.
 #[derive(Debug, Args)]
 pub struct ExpertDraftArgs {
-    /// What the expert is for; `-` reads stdin.
+    /// What the expert is for, or with `--expert` what to change; `-` reads stdin.
     pub prompt: String,
+    /// The expert to change: its name or id.
+    #[arg(long, value_name = "name|id")]
+    pub expert: Option<String>,
+    /// The expert for all projects on this computer (with `--expert`)
+    #[arg(long)]
+    pub global: bool,
 }
 
 /// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).
@@ -484,14 +492,12 @@ pub struct ExpertRm {
     pub all_projects: bool,
 }
 
-/// `pernix expert copy <name> [--project [<key>]] [--item <id>]`: the global expert, added to the project.
+/// The removed copy command (R10.7): takes any arguments, refused with nothing sent.
 #[derive(Debug, Args)]
 pub struct ExpertCopy {
-    /// The name or id of the expert, among the experts for all projects on this computer.
-    pub name: String,
-    /// Item whose record names an expert on another computer.
-    #[arg(long, value_parser = de::<ItemId>)]
-    pub item: Option<ItemId>,
+    /// Any arguments the old command took.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+    pub args: Vec<String>,
 }
 
 /// `pernix expert show <name>`.
@@ -889,7 +895,7 @@ pub enum Settings {
     /// Set or unset the global agent for a role (human, or foreman with --quote).
     /// PUT /api/settings/role-agents
     RoleAgent(RoleAgentArgs),
-    /// Agent for Pernix's own AI help, such as filling in a new expert.
+    /// Agent for Pernix's own AI help, such as filling in a new expert or changing one.
     AiHelp(AiHelpArgs),
     /// Your own model names for opencode, codex and antigravity. GET /api/settings/models
     Models(ModelsArgs),

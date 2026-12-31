@@ -1116,7 +1116,7 @@ impl Core {
         }
         let (repo, id) = (slot.label(), &slot.orca_id);
         let text = format!(
-            "repo {repo} has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login {id} --login <login> --machine <name>"
+            "repo {repo} ({id}) has no valid name for this computer (git setting pernix.machine). Set one with: pernix repo login {id} --login <login> --machine <name>"
         );
         Some(reason(ExpertReason::ComputerNameMissing, Some(repo), text))
     }
