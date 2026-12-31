@@ -142,7 +142,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: list matches pictures in dark, light, phone. Coordinator gets screenshots.
   - Gate: Web gate, vitest `src/system`, e2e `experts.spec.ts`.
 
-- [ ] 6 Form: projects, "Commit to git" and save
+- [x] 6 Form: projects, "Commit to git" and save
   - Deps: 5
   - Files: web/src/system/ExpertForm.tsx, web/src/system/Experts.tsx, web/src/system/Experts.test.tsx, web/src/system/Place.tsx, web/src/system/Place.test.ts, web/src/system/expertFields.ts, web/src/system/expertFields.test.ts, web/src/system/experts.css, web/e2e/experts.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Agent: claude:opus:medium
