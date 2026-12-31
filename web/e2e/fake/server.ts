@@ -25,6 +25,8 @@ import type {
   DocState,
   Effort,
   EventView,
+  ExpertSave,
+  ExpertsAll,
   ExpertView,
   Flag,
   FlagReason,
@@ -172,6 +174,10 @@ export type Fake = {
   onItemExperts(fn: (id: string, method: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
   onExpertDraft(fn: () => CommandReply | undefined): void;
+  /** `GET /api/experts/all`: the view served, default `fx.expertsAll()`. */
+  setExpertsAll(v: ExpertsAll): void;
+  /** `POST /api/experts/save` before its default: a refusal or a partial result, undefined to answer `fx.expertSaved`. */
+  onExpertSave(fn: (body: ExpertSave) => CommandReply | undefined): void;
   /** The reply line a draft run without a hold ends with: an error, or null for the draft (default). */
   setDraftLine(line: { error: string; agent: string } | null): void;
   /** The next draft run sends one blank line and waits for `end`; default `{draft: fx.expertDraft}`. */
@@ -940,6 +946,8 @@ export async function startFake(opts: {
     return { status: 200, body: next };
   }
   let onExpertDraft = (): CommandReply | undefined => undefined;
+  let onExpertSave = (_body: ExpertSave): CommandReply | undefined => undefined;
+  let expertsAll: ExpertsAll = fx.expertsAll();
   const draftHolds: ((res: ServerResponse) => void)[] = [];
   let draftLine: { error: string; agent: string } | null = null;
   const project = (
@@ -1645,6 +1653,7 @@ export async function startFake(opts: {
       r === "POST /api/messages" ||
       /^POST \/api\/messages\/[^/]+\/answer$/.test(r) ||
       r === "POST /api/experts/commands" ||
+      r === "POST /api/experts/save" ||
       /^POST \/api\/items\/[^/]+\/commands$/.test(r);
     if (isMutation && !k) {
       return send(res, 400, {
@@ -1767,6 +1776,13 @@ export async function startFake(opts: {
       return isReply(w) ? reply(w) : send(res, 200, w);
     }
     if (r === "GET /api/experts/availability") return reply(onExpertAvailability());
+    if (r === "GET /api/experts/all") return send(res, 200, expertsAll);
+    if (r === "POST /api/experts/save") {
+      if (!parsed || typeof parsed !== "object" || !("kind" in parsed))
+        return reply(badRequest("body"));
+      const o = onExpertSave(parsed as ExpertSave);
+      return reply(o ?? { status: 200, body: fx.expertSaved(parsed as ExpertSave) });
+    }
     if (r === "POST /api/experts/draft") {
       const o = onExpertDraft();
       if (o) return reply(o);
@@ -1776,7 +1792,12 @@ export async function startFake(opts: {
         "Content-Type": "application/x-ndjson",
       });
       const held = draftHolds.shift();
-      if (!held) return res.end(`\n${JSON.stringify(draftLine ?? { draft: fx.expertDraft })}\n`);
+      const edit = !!parsed && typeof parsed === "object" && "expert" in parsed;
+      const line = draftLine ?? {
+        draft: fx.expertDraft,
+        ...(edit ? { changed: ["instructions"] } : {}),
+      };
+      if (!held) return res.end(`\n${JSON.stringify(line)}\n`);
       res.write("\n");
       return held(res);
     }
@@ -2101,6 +2122,12 @@ export async function startFake(opts: {
     },
     onExpertDraft(fn) {
       onExpertDraft = fn;
+    },
+    setExpertsAll(v) {
+      expertsAll = v;
+    },
+    onExpertSave(fn) {
+      onExpertSave = fn;
     },
     setDraftLine(line) {
       draftLine = line;

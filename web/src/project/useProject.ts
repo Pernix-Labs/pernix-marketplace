@@ -4,6 +4,8 @@ import type { Fail, Result } from "../client/http";
 import { onResync } from "../live";
 import * as api from "./api";
 
+export { refusal } from "./text";
+
 export type ProjectReadError = { kind: "key" } | { kind: "failed" };
 
 export const readError = (f: Fail): ProjectReadError =>
