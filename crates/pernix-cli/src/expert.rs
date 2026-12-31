@@ -80,6 +80,10 @@ fn flow(
             "--all-projects cannot be used with --project.",
         ));
     }
+    // `copy` needs no daemon: it is refused before the daemon is opened (R10.7).
+    if let Expert::Copy(c) = &a.verb {
+        return Err(copy_gone(c, err));
+    }
     let d = Daemon::open(global, env, err).ok_or(Local::Unreachable.code())?;
     // The project key: `--project`, else the project of the repo at the current directory.
     let key = |err: &mut dyn Write| match &a.project {
@@ -2365,11 +2369,10 @@ fn rm(
 
 /// `copy`, removed (R10.7): any arguments, nothing sent, refused with the way to tick the project.
 fn copy_gone(c: &ExpertCopy, err: &mut dyn Write) -> u8 {
-    let name = c
-        .args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .map_or("<name>", String::as_str);
+    let name = match c.args.first() {
+        Some(a) if !a.starts_with('-') => a.as_str(),
+        _ => "<name>",
+    };
     let _ = writeln!(
         err,
         "`expert copy` is gone. Tick the project for \"{name}\" instead: in the web app under Settings, Experts, Edit, or with `pernix expert edit \"{name}\" --add-project <project> --git <project>=on`, for a global expert with `--global`. Nothing was changed."
