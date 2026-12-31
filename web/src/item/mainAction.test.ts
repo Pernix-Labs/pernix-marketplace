@@ -237,6 +237,9 @@ describe("mainAction: what waits, the main action, the menu", () => {
     expect(list({ flags: [expert] })).toEqual([
       { what: "terminal", since: 4, text: "An expert waits for your answer" },
     ]);
+    expect(mainAction(base({ flags: [expert] }), { ...NO_OPTS, expert: "Dana" }).waiting).toEqual([
+      { what: "terminal", since: 4, text: "Dana waits for your answer" },
+    ]);
     expect(list({ flags: [expert], waits: [wait] })).toEqual([own]);
     expect(list({ flags: [blocked], waits: [wait] })).toEqual([own, agentWaits]);
   });

@@ -66,7 +66,11 @@ const RAISED: Record<Name, Raise[]> = {
   "dependency merge abandoned": mergeDep,
   capacity: one("blocked", ["planned"], ALL),
   "doc-approval design": one("waiting-human", OPEN, ["spec"]),
-  "doc-approval test-cases": one("waiting-human", OPEN, ST, { skip: true }),
+  "doc-approval test-cases": [
+    ...one("waiting-human", OPEN, ST, { skip: true }),
+    // In Auto Approve the foreman approves; flags.rs raises it without a look at skips.
+    ...one("waiting-foreman", OPEN, ST, { skip: true }),
+  ],
   "thread-turn": one("waiting-human", OPEN, ALL),
   "merge-permission": one("waiting-human", PR, ST),
   proposal: one("waiting-human", ["draft"], ALL),
@@ -361,6 +365,8 @@ function viewOf(c: Cell, o: Partial<ItemView> = {}): ItemView {
     flags: [{ kind: c.kind, reason: reasonOf(c.name), raisedAt: 0 }],
     // What waits is read from the item itself, not from its flag.
     threads: c.name === "thread-turn" ? [asking] : [],
+    autoApprove:
+      c.name === "doc-approval test-cases" && c.kind === "waiting-foreman" ? ["test-cases"] : [],
     docs: c.name.startsWith("doc-approval ") ? docs(c.name.split(" ")[1]) : base.docs,
     ...o,
   };
@@ -709,7 +715,14 @@ const CHIP: Record<Name, (c: Cell) => { chip: string; tip?: string }> = {
   }),
   capacity: () => ({ chip: "Item limit reached", tip: "3 of 3 items are in progress." }),
   "doc-approval design": () => ({ chip: HUMAN }),
-  "doc-approval test-cases": () => ({ chip: HUMAN }),
+  "doc-approval test-cases": (c) => {
+    if (c.kind === "waiting-human") return { chip: HUMAN };
+    if (closed(c))
+      return { chip: FOREMAN, tip: `The foreman has to approve the test cases. ${TIP_DONE}` };
+    // Skipped: no step is left, so no "i"; the doc head says that they need no approval.
+    if (c.cond === "skipped") return { chip: FOREMAN };
+    return { chip: FOREMAN, tip: "The foreman has to approve the test cases." };
+  },
   "thread-turn": () => ({ chip: HUMAN }),
   "merge-permission": (c) => ({ chip: closed(c) ? "Merged" : HUMAN }),
   proposal: () => ({ chip: HUMAN }),
@@ -945,6 +958,13 @@ describe("chip list: states beside the one flag", () => {
     expect(tip(c, o)).toBe(
       `The foreman has to approve the design. The foreman has to approve the tasks. ${ASKED}`,
     );
+  });
+
+  test("test cases with QA skipped are no step of the foreman: his other steps stay, none leaves no text", () => {
+    const c = cell("doc-approval test-cases", { kind: "waiting-foreman", cond: "skipped" });
+    expect(tip(c)).toBeUndefined();
+    expect(tip(c, { standing: asked })).toBe(ASKED);
+    expect(tip({ ...c, cond: "" })).toBe("The foreman has to approve the test cases.");
   });
 
   test("an open QA environment failure is a step behind another flag, a waived or old one is not", () => {

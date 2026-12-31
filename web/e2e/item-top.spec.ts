@@ -1,6 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { event, flag, itemFor, post, SYS_NOW, spec, thread, WAIT_SETS } from "./fake/fixtures";
+import {
+  chats,
+  event,
+  flag,
+  itemFor,
+  post,
+  SYS_NOW,
+  spec,
+  thread,
+  WAIT_SETS,
+} from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { choose, more } from "./menu";
 import { expect, test } from "./test";
@@ -278,6 +288,56 @@ for (const [name, place, phone] of [
       await page.keyboard.press("Enter");
       await expect(title).toHaveAttribute("aria-expanded", "false");
       expect((await h1.boundingBox())?.height).toBe(cut);
+    });
+
+    test("Enter opens a cut title while other text is selected, a click after selecting the title does not", async ({
+      fake,
+      page,
+    }) => {
+      if (!phone) await page.setViewportSize({ width: 700, height: 600 });
+      await open(page, fake);
+      fake.setItem({ ...full, title: `${full.title} and ${full.title}` });
+      fake.emit(event(ID));
+      const title = page.locator('.px-item h1[tabindex="-1"]').getByRole("button");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      const select = (l: Locator) =>
+        l.evaluate((el) => {
+          getSelection()?.selectAllChildren(el);
+          return getSelection()?.toString();
+        });
+      expect(await select(line(page, 2))).toBe("Line 2");
+      await title.focus();
+      await page.keyboard.press("Enter");
+      await expect(title).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Space");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      expect(await select(title)).toContain(full.title);
+      // The click that ends a selection by mouse; a real press would clear this one first.
+      await title.dispatchEvent("click");
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+    });
+
+    test("the list of waiting things names the expert, as the chip does", async ({
+      fake,
+      page,
+    }) => {
+      const wait = { ...chats.a, item: ID, expertName: "Dana" };
+      fake.setConsults(ID, [wait]);
+      await open(page, fake);
+      const raised = { raisedAt: 1, kind: "waiting-human" } as const;
+      fake.setItem({
+        ...full,
+        flags: [{ ...raised, reason: { "expert-waiting": wait.id } }],
+        waits: [],
+        standing: undefined,
+      } as ItemView);
+      fake.emit(event(ID));
+      await expect(
+        page.getByRole("button", { name: "Reason: Dana waits for your answer." }),
+      ).toBeAttached();
+      await page.getByRole("button", { name: "3 things wait for you" }).click();
+      const list = page.getByRole("dialog", { name: "3 things wait for you" });
+      await expect(list.getByText("Dana waits for your answer")).toBeVisible();
     });
 
     test("Page Down scrolls without a click", async ({ fake, page }) => {

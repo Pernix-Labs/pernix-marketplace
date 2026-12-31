@@ -760,7 +760,7 @@ describe("start, terminal gone and dag cap notices (DS4)", () => {
   });
   test("CL7: no model names the agent only", () =>
     expect(noticeFor(ASSIGN.noModel)?.body).toBe("Waiting for the foreman to start OpenCode."));
-  test("terminal gone: Error, agent name, heartbeat time, Open History", () => {
+  test("terminal gone: Error, agent name, heartbeat time, Open history", () => {
     const n = noticeFor(ASSIGN.gone);
     expect(n?.tone).toBe("error");
     expect(n?.title).toBe("Claude's terminal is gone");
