@@ -59,7 +59,7 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 - Design C1 names two scrollers, the window and the dialog body. A dialog on a phone has a third one, the body of the sheet.
 - The dialogs that the top opens are children of the item, not of the top. So they lie over the app bar.
 - Each limit and the start request have their own notice, also beside an urgent one.
-- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37891 B (+5656), `src/item/edit.tsx` 50590 B (+5646), entry 60595 B (+385). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
+- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37932 B (+5697), `src/item/edit.tsx` 50627 B (+5683), entry 60600 B (+390). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
 - Step 2 of TC3 in `test-cases.md` must run on a Task. A Spec with QA skipped hides its test cases.
 
 ## PR body
@@ -103,10 +103,10 @@ Lines of `web/src/item/Header.tsx` on `24e59905b`:
 - On a phone the chips stand in one row. Those that do not fit are behind "x More".
 - The notice under the tabs no longer repeats most chips. It stays where it adds a fact or an action, for example for a tampered item, a gone terminal, a waiting agent, a review, QA or task limit and a pending start request. Each of these limits and the start request have their own notice.
 - The age in most chips of the top has more contrast. In "Waiting on you" it is unchanged.
-- Every tab is at least 44 px wide on touch. The Windows run found "Docs" at 41 px with the narrower font there. The touch areas and the room for "x More" no longer depend on the font.
+- Every tab is at least 44 px wide on a phone. The Windows run found "Docs" at 41 px with the narrower font there. The touch areas and the room for "x More" no longer depend on the font.
 - On a phone, the item id in the head of the dialog and the copy button beside the id have a touch area of 44 px. They look the same as before.
 - In the item dialog on a phone, a tap hits the "i" of a chip, the link chip and "x More" on 44 px. Before, the sheet cut their areas off at 36 px. In the list of waiting things, the link to a terminal and its copy button have 44 px too, before 20 and 24. Nothing looks different.
-- A title that is cut takes taps on 39 of its 44 px. The areas of the chips above it lie over the rest.
+- A title that is cut takes taps on 46 px, closed, and on its whole length, open. The areas of the chips lie over its first pixels, so its own area goes on 6 px below it, in the free gap. In low windows see Known limits.
 - Back returns to the line the reader left, also on a phone when panels above it load late. The page holds the place until its late parts are loaded or have failed, 5 seconds at most. A key, click, touch or scroll of the reader ends the hold at once. If the page is now shorter, the reader stands at the nearest place that still exists.
 - Back also holds the place when the code of a page loads late. The page then took over the focus from its skeleton and jumped to its heading. Changed on the item page, "Needs you", the project list, a project, System, Settings and the form. The heading still gets the focus. No page with this call is left out: all seven lost the place in the test.
 - With Shift+Tab, a text taller than the content shows its start under the tabs.
@@ -135,7 +135,7 @@ Each was seen red on the code before its part of the change, by the agent that w
 |---|---|
 | `web/e2e/item-top.spec.ts` | The top stays in place while the content scrolls. On a phone, the number in "x More" is the number of chips in the popup, and no chip is cut. |
 | `web/e2e/item-top.spec.ts` | On a phone, page and dialog, the touch areas of the id link and the copy button are 44 px and do not lie over each other, Back or Close. |
-| `web/e2e/item-top.spec.ts` | On a phone, page and dialog, at rest and scrolled, a tap hits every target of the top and of its popups on 44 px, a cut title on 39. Measured by what a tap hits, no longer by the size of `::after`. Red before for the chips in the dialog, and for the terminal links in the list on both. |
+| `web/e2e/item-top.spec.ts` | On a phone, page and dialog, at rest and scrolled, a tap hits every target of the top and of its popups on at least 44 px, a cut title too, closed and open. Measured in whole and in half pixels by what a tap hits, no longer by the size of `::after`. Red before for the chips, the id link and the copy button in the dialog, and for the cut title and the terminal links in the list on both. |
 | `web/src/item/flag-matrix.test.tsx` | The header has no sentence for any reason or state, and at most one primary button. |
 | `web/src/item/item.test.tsx` | A failed GitHub sign-in alone shows no notice, because its chip says it. A review limit together with a task limit shows two notices. |
 | `web/e2e/nav.spec.ts` | On a phone, Back returns to the same line when "Spec docs", "Attachments" or "Experts" loads late above it. |
@@ -158,9 +158,9 @@ Gzip, in bytes.
 
 | Part | Before | Now | Growth |
 |---|---|---|---|
-| `src/item/ItemPage.tsx` | 32235 | 37891 | +5656 |
-| `src/item/edit.tsx`, includes the item page | 44944 | 50590 | +5646 |
-| Entry | 60210 | 60595 | +385 |
+| `src/item/ItemPage.tsx` | 32235 | 37932 | +5697 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 50627 | +5683 |
+| Entry | 60210 | 60600 | +390 |
 
 `web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth of 0.4 KB is allowed by the foreman and inside the slack too.
 
@@ -170,11 +170,18 @@ Gzip, in bytes.
 - Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
 - Unit tests: 129 files, 4738 tests passed.
 - Build with size check: exit 0.
-- Full Playwright run on the last code change, desktop and phone: 2212 passed, 281 skipped, 0 failed.
-- The runs below with other fonts, the 10 repeats and the slow CPU were made before the last code changes: a few lines in `web/src/router.ts` for a hidden address bar, the touch areas at the id, the touch areas of the chips and the waiting list, and the focus after a skeleton. After the first: `nav.spec.ts` and the 24 positions at normal speed, with and without scroll anchoring. After the second: the tests of the 44 px touch areas with Arial Narrow and Verdana. After the third: a hit test of every target at 390 and 320 px in the own font, Arial Narrow and Verdana. After the fourth: the changed tests of `nav.spec.ts` at normal speed.
+- Full Playwright run, desktop and phone: 2212 passed, 281 skipped, 0 failed. It was made before the last CSS change, the areas of the cut title and of the id and copy button in the dialog. After it: `item-top`, `item`, `copy`, `copy-popup`, `tabs-fit`, `nav`, `board`, `board-height`, `item-move-lazy`, `item-experts` and `nested`, desktop and phone: 535 passed, 39 skipped, 0 failed. The full run is left to CI.
+- The runs below with other fonts, the 10 repeats and the slow CPU were made before the last code changes: a few lines in `web/src/router.ts` for a hidden address bar, the touch areas at the id, the touch areas of the chips and the waiting list, and the focus after a skeleton. After the first: `nav.spec.ts` and the 24 positions at normal speed, with and without scroll anchoring. After the second: the tests of the 44 px touch areas with Arial Narrow and Verdana. After the third: a hit test of every target at 390 and 320 px in the own font, Arial Narrow and Verdana. After the fourth: the changed tests of `nav.spec.ts` at normal speed. After the last CSS change: the hit test of every target again, in whole and half pixels, all at least 44 × 44 at 390 and 320 × 844.
 - `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), `nav.spec.ts` with the narrower one, on a Mac: all passed. The fonts of the CI runners were not tested there.
 - Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop. The same with a CPU slowed down 6 times, and without scroll anchoring.
 - `nav.spec.ts` and `item-top.spec.ts` 10 times each, at normal speed and with a CPU slowed down 6 times: all passed.
+
+### Known limits
+
+R5.4 asks for 44 px for each touch target of the top. Two cases stay below it:
+
+- A closed cut title in a window up to 640 px high, on touch. It has one line there, as in the approved design, so that the content keeps its room. A tap hits it on 24 px at 320 × 568 and 390 × 640, on 28 px at 844 × 390, page and dialog. The full title can still be opened there.
+- From 640 px width on, a touch device gets the desktop layout with its sizes, as in the approved design. Measured at 844 × 390, heights a tap hits: main button, number, "New follow-up", "⋯", Back and Close 28 px, entries of the "⋯" menu 32, tabs 40 (the narrowest 35 wide), doc marks 24, copy button at the id 24, id link in the dialog 17, link chip 18, "i" 44 on the page and 39 in the dialog. A build of `main` measured at the same size has the same heights for buttons, Back, Close, tabs, doc marks, copy button and id link. The number, the "⋯" menu and the link chip of the top were not measured there. Touch from 640 px width on becomes an item of its own for the whole app.
 
 ### Not verified
 
