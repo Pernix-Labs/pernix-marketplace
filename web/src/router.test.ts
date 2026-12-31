@@ -565,6 +565,17 @@ describe("view state (C1)", () => {
     vi.stubGlobal("scrollY", 500);
     w.scroll();
     free();
+    // Against the growth, and further than it: both in the moment the page grows.
+    for (const [height, y] of [
+      [5000, 500],
+      [3100, 1640],
+    ]) {
+      w.back();
+      vi.mocked(scrollTo).mockClear();
+      w.resize(height, y);
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(w.sizes.size).toBe(0);
+    }
   });
 
   test("a push lands without saved views", async () => {

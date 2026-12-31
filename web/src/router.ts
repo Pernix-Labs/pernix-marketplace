@@ -214,26 +214,26 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
       const gen = seq;
       // After the page's effects (R4.2); late data can still grow the page, also above the target,
       // so hold it until the page is as high as it was or user input. Clamped, so a shorter page does not jump.
-      let was = 0;
+      let [was, at] = [0, 0];
       const stop = () => {
         size.disconnect();
-        removeEventListener("scroll", moved);
+        removeEventListener("scroll", go);
       };
       const go = () => {
         if (gen !== seq) return stop();
-        was = document.documentElement.scrollHeight;
-        const to = Math.max(0, Math.min(y, was - innerHeight));
-        scrollTo(x, to);
-        if (was >= height && to === y) stop();
-      };
-      // The browser moves the page when its height changes (scroll anchoring); any other scroll is the reader's.
-      const moved = () => {
-        if (document.documentElement.scrollHeight !== was) return go();
-        if (Math.abs(scrollY - Math.max(0, Math.min(y, was - innerHeight))) > 1) stop();
+        const h = document.documentElement.scrollHeight;
+        const [by, grown] = [scrollY - at, h - was];
+        // Scroll anchoring moves the page with its height and never further; any other scroll is the reader's.
+        if (was && Math.abs(by) > 1 && (by * grown <= 0 || Math.abs(by) > Math.abs(grown) + 1))
+          return stop();
+        was = h;
+        at = Math.max(0, Math.min(y, h - innerHeight));
+        scrollTo(x, at);
+        if (h >= height && at === y) stop();
       };
       const size = new ResizeObserver(go);
       requestAnimationFrame(() => {
-        addEventListener("scroll", moved);
+        addEventListener("scroll", go);
         size.observe(document.body);
         go();
       });
