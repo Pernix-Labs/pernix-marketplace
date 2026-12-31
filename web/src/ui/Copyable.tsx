@@ -5,11 +5,14 @@ export function Copyable({
   text,
   label = `Copy ${text}`,
   shown,
+  area,
   children,
 }: {
   text: string;
   label?: string;
   shown?: boolean;
+  /** Holds a larger touch area; the button's own ::before and ::after draw its icon. */
+  area?: boolean;
   children: ComponentChildren;
 }) {
   return (
@@ -23,7 +26,9 @@ export function Copyable({
           e.stopPropagation();
           void copyFrom(e.currentTarget, text);
         }}
-      />
+      >
+        {area && <i class="px-copy__area" />}
+      </button>
     </span>
   );
 }

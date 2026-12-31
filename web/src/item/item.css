@@ -89,6 +89,27 @@ html:has(.px-item__top) {
   color: var(--ink-2);
   font: var(--type-mono-12);
 }
+@media (pointer: coarse) {
+  .px-sheet__head a.px-ihead__id {
+    position: relative;
+  }
+  .px-sheet__head a.px-ihead__id::after,
+  :is(.px-mhead, .px-sheet__head) .px-copy__area {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+  /* From the end of the id, over the gap, to the free side. */
+  :is(.px-mhead, .px-sheet__head) .px-copy__area {
+    right: auto;
+    left: calc(-1 * var(--space-1));
+    width: 44px;
+  }
+}
 .px-ihead__h1 {
   flex: 1;
   min-width: 0;

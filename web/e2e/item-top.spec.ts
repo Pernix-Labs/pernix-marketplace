@@ -1067,4 +1067,53 @@ for (const place of ["page", "dialog"] as const)
         await expect(page.locator(".px-ihead__meta .px-flag--link")).toBeVisible();
         expect(await small()).toEqual([]);
       });
+
+      test("the targets at the id are 44 px and end where the next one starts", async ({
+        fake,
+        page,
+      }) => {
+        await show(page, fake, chipped([]));
+        const areas = await page.evaluate(() => {
+          const head =
+            document.querySelector(".px-sheet__head") ?? document.querySelector(".px-mhead");
+          const all = [...(head?.querySelectorAll("a, button") ?? [])];
+          const name = (el?: Element | null) =>
+            !el ? "" : el.matches(".px-copy") ? "copy" : el.matches("a") ? "id" : "button";
+          const at = (x: number, y: number) =>
+            document.elementFromPoint(x, y)?.closest("a, button") ?? null;
+          return all.map((el) => {
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width / 2;
+            const y = r.top + r.height / 2;
+            const reach = (dx: number, dy: number) => {
+              let n = 0;
+              while (at(x + dx * (n + 0.5), y + dy * (n + 0.5)) === el) n += 0.5;
+              return n;
+            };
+            const [left, right, up, down] = [reach(-1, 0), reach(1, 0), reach(0, -1), reach(0, 1)];
+            const corners = [-left, right].every((dx) =>
+              [-up, down].every((dy) => at(x + dx * 0.9, y + dy * 0.9) === el),
+            );
+            return {
+              name: name(el),
+              big: left + right >= 43 && up + down >= 43 && corners,
+              size: `${left + right}x${up + down}`,
+              before: name(at(x - left - 1, y)),
+              after: name(at(x + right + 1, y)),
+            };
+          });
+        });
+        const big = { big: true, size: expect.any(String) };
+        const button = { name: "button", ...big, before: "", after: "" };
+        const copy = { name: "copy", ...big, before: "", after: "" };
+        expect(areas).toEqual(
+          place === "page"
+            ? [button, copy]
+            : [
+                { name: "id", ...big, before: "", after: "copy" },
+                { ...copy, before: "id" },
+                button,
+              ],
+        );
+      });
     });

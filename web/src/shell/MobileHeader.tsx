@@ -62,7 +62,7 @@ export function MobileHeader(props: MobileHeaderProps) {
       return (
         <div class="px-mhead px-mhead--back">
           <Back to={props.fallback} />
-          <Copyable text={props.id}>
+          <Copyable text={props.id} area>
             <span class="px-mhead__id">{props.id}</span>
           </Copyable>
         </div>

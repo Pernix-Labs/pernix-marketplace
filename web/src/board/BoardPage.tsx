@@ -371,7 +371,7 @@ function ItemDialog({
         closeOnOutside
         title={`${item} ${title}`.trim()}
         heading={
-          <Copyable text={item}>
+          <Copyable text={item} area>
             <a
               class="px-ihead__id"
               href={`/items/${item}`}
