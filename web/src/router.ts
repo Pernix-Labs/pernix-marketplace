@@ -2,7 +2,7 @@ import { type AnchorHTMLAttributes, h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dialogHref, lastQuery } from "./board/query";
 import { type Nav, notFound, PARAM, type Params, type Route, routes } from "./routes";
-import { store, useStore } from "./store";
+import { pending, store, useStore } from "./store";
 
 export type Match = { route: Route; params: Params };
 
@@ -45,20 +45,18 @@ function sync(): void {
 }
 
 const views = new Map<string, () => unknown>();
-/** `scroll`: x, y and the height of the page, which says when all that stood above y is there again. */
-type Scroll = [number, number, number?];
-type Saved = { scroll?: Scroll; view?: Record<string, unknown> };
+type Saved = { scroll?: [number, number]; view?: Record<string, unknown> };
 // Entries left by popstate can no longer be written, so their state lives here, by entry key (R4.1).
 const saved = new Map<string, Saved>();
 const newKey = () => Math.random().toString(36).slice(2);
 // By popstate the browser has already moved the window, so popstate saves the last scroll seen.
 let seen: [number, number] = [0, 0];
-const snapshot = ([x, y]: [number, number] = [scrollX, scrollY]): Saved => ({
-  scroll: [x, y, document.documentElement.scrollHeight],
+const snapshot = (scroll: [number, number] = [scrollX, scrollY]): Saved => ({
+  scroll,
   view: Object.fromEntries([...views].map(([k, get]) => [k, get()])),
 });
 let back: Saved | null = null;
-let restore: Scroll | null = null;
+let restore: [number, number] | null = null;
 let seq = 0;
 
 export type NavOpts = { replace?: boolean; inPlace?: boolean };
@@ -209,33 +207,42 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
     const was = last;
     last = p;
     if (restore) {
-      const [x, y, height = 0] = restore;
+      const [x, y] = restore;
       restore = null;
       const gen = seq;
-      // After the page's effects (R4.2); late data can still grow the page, also above the target,
-      // so hold it until the page is as high as it was or user input. Clamped, so a shorter page does not jump.
-      let [was, at] = [0, 0];
+      const end = Date.now() + 5000;
+      const root = document.documentElement;
+      let [at, was, quiet] = [0, -1, 0];
       const stop = () => {
         size.disconnect();
         removeEventListener("scroll", go);
+        root.classList.remove("px-held");
       };
+      const over = () => gen !== seq || Date.now() > end;
+      // After the page's effects (R4.2). Late data still grows the page, also above the target; clamped, so a shorter page does not jump.
       const go = () => {
-        if (gen !== seq) return stop();
-        const h = document.documentElement.scrollHeight;
-        const [by, grown] = [scrollY - at, h - was];
-        // Scroll anchoring moves the page with its height and never further; any other scroll is the reader's.
-        if (was && Math.abs(by) > 1 && (by * grown <= 0 || Math.abs(by) > Math.abs(grown) + 1))
-          return stop();
-        was = h;
-        at = Math.max(0, Math.min(y, h - innerHeight));
+        const max = root.scrollHeight - root.clientHeight;
+        // Without scroll anchoring only a page that gets shorter moves itself, even if it has grown again since.
+        // At an unchanged height it is the reader, also without input events, as a drag of the scrollbar.
+        if (!over() && max === was && Math.abs(scrollY - at) > 1) seq++;
+        if (over()) return stop();
+        was = max;
+        at = Math.min(y, max);
         scrollTo(x, at);
-        if (h >= height && at === y) stop();
+      };
+      const settle = () => {
+        // An answer renders, and what it renders starts its own reads, within a few frames.
+        quiet = pending() ? 0 : quiet + 1;
+        if (over() || quiet > 6) stop();
+        else requestAnimationFrame(settle);
       };
       const size = new ResizeObserver(go);
       requestAnimationFrame(() => {
+        root.classList.add("px-held");
         addEventListener("scroll", go);
         size.observe(document.body);
         go();
+        settle();
       });
     }
     if (!focusNext) return;

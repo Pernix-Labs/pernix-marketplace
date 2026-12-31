@@ -591,12 +591,9 @@ for (const [name, place, phone] of [
           await scroll(page, 900);
           const was = await y(line(page, 45));
           fake.down(true);
-          await expect
-            .poll(async () => {
-              await page.clock.runFor(1_000);
-              return banner.count();
-            })
-            .toBe(1);
+          await expect(page.getByText(/Reconnecting to pernixd…$/)).toBeVisible();
+          await page.clock.fastForward(10_000);
+          await expect(banner).toHaveCount(1);
           expect(await end(header)).toBeGreaterThan(bar + 20);
           await expect.poll(gap).toBe(0);
           await expect.poll(() => y(line(page, 45))).toBe(was);
@@ -608,12 +605,8 @@ for (const [name, place, phone] of [
           await expect.poll(gap).toBe(0);
           await scroll(page, 900);
           fake.down(false);
-          await expect
-            .poll(async () => {
-              await page.clock.runFor(1_000);
-              return banner.count();
-            })
-            .toBe(0);
+          await page.clock.fastForward(5_000);
+          await expect(banner).toHaveCount(0);
           await expect.poll(gap).toBe(0);
           expect(await end(header)).toBe(bar);
         });

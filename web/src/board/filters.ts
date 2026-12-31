@@ -2,7 +2,7 @@ import type { BoardEntry } from "../api/BoardEntry";
 import type { FlagKind } from "../api/FlagKind";
 import type { ItemType } from "../api/ItemType";
 import type { SystemStatus } from "../api/SystemStatus";
-import { store } from "../store";
+import { store, track } from "../store";
 import { quietLabel } from "../text/labels";
 
 export type Filters = {
@@ -52,6 +52,7 @@ export function searchText(text: string): void {
     if (t === "") return;
     // Pending until the first answer (R2.7); search.ts keeps it for the same text.
     hits.set({ text: t, ids: null, pending: true });
+    track(new Promise<void>((done) => hits.sub(() => hits.get().pending || done())));
     const p = import("./search");
     search = p;
     p.catch(() => {

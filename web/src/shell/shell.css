@@ -272,3 +272,8 @@
     bottom: calc(100% - 6px);
   }
 }
+
+/* While the router holds a place. On every element: Chrome also anchors to the focused one, whatever its parents say. */
+.px-held * {
+  overflow-anchor: none;
+}

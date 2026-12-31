@@ -2,11 +2,13 @@ import type { Page } from "@playwright/test";
 import {
   board,
   boardOf,
+  event,
   item,
   NEEDS,
   needsBoard,
   spec,
   systemHealthy,
+  WAIT_SETS,
   withEvents,
   withProjects,
 } from "./fake/fixtures";
@@ -160,6 +162,8 @@ async function boardAt(page: Page, fake: Fake, mobile: boolean) {
     );
   const to = async (n: number) => {
     await frames();
+    // A scroll by script is no input: while the router holds the place, it could put it back.
+    await expect(page.locator("html")).not.toHaveClass(/px-held/);
     if (mobile) await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), n);
     else await cols(page).evaluate((el, x) => el.scrollTo({ left: x, behavior: "instant" }), n);
     await frames();
@@ -206,6 +210,7 @@ test("Back and Forward on an item page restore the place the human left (R4.5)",
     );
   const to = async (y: number) => {
     await frames();
+    await expect(page.locator("html")).not.toHaveClass(/px-held/);
     await page.evaluate((v) => scrollTo({ top: v, behavior: "instant" }), y);
     await frames();
     expect(await scrollY(page)).toBe(y);
@@ -319,6 +324,133 @@ for (const [late, lines, anchoring, reads] of [
     } else if (anchoring) expect(await top()).toBe(read);
     else expect(await scrollY(page)).toBe(y - 120);
   });
+
+for (const [update, short, anchoring] of [
+  ["a notice above", 70, true],
+  ["a notice above", 70, false],
+  ["text at the end", 30, true],
+  ["text at the end", 30, false],
+] as const)
+  test(`Back to a page that is now shorter: once its reads are answered, ${update} leaves the line in place, ${anchoring ? "with" : "without"} scroll anchoring (R4.5)`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    const notice = update === "a notice above";
+    test.skip(isMobile && !notice, "on a phone the description is not the end of the page");
+    if (!anchoring)
+      await page.addInitScript(() => {
+        const supports = CSS.supports.bind(CSS);
+        CSS.supports = (p: string, v?: string) =>
+          p !== "overflow-anchor" && (v === undefined ? supports(p) : supports(p, v));
+        addEventListener("DOMContentLoaded", () => {
+          const s = new CSSStyleSheet();
+          s.replaceSync("* { overflow-anchor: none !important }");
+          document.adoptedStyleSheets = [s];
+        });
+      });
+    const id = "it_00000000f1";
+    const lines = (n: number) => ({
+      ...item(id),
+      descriptionHtml: Array.from({ length: n }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+    });
+    const frames = (n: number) =>
+      page.evaluate(async (n) => {
+        for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));
+      }, n);
+    fake.setItem(lines(90));
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${id}`);
+    await expect(page.getByText("Line 90", { exact: true })).toBeAttached();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await page.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+    await frames(2);
+    expect(await scrollY(page)).toBe(1200);
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "History" })
+      .click();
+    await expect(page).toHaveURL(/\/history$/);
+    const read = page.waitForResponse((r) => r.url().endsWith(`/api/items/${id}`));
+    fake.setItem(lines(short));
+    fake.emit(event(id));
+    await read;
+    await frames(3);
+    const answer = fake.hold(`/api/items/${id}/experts`);
+    await page.goBack();
+    await expect(page.locator(".px-ex[aria-busy=true]")).toBeAttached();
+    await expect(page.getByText(`Line ${short + 1}`, { exact: true })).toHaveCount(0);
+    answer();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await frames(20);
+    const [name, top] = await page.evaluate(() => {
+      const p = [...document.querySelectorAll(".px-item p")].filter(
+        (p) => /^Line/.test(p.textContent ?? "") && p.getBoundingClientRect().top > 100,
+      )[0];
+      return [String(p.textContent), Math.round(p.getBoundingClientRect().top)] as const;
+    });
+    const y = Number(await scrollY(page));
+    expect(y).toBeGreaterThan(0);
+    fake.setItem(notice ? { ...lines(short), ...WAIT_SETS.one } : lines(short + 20));
+    fake.emit(event(id));
+    await expect(
+      page.getByText(notice ? "An agent waits for you" : `Line ${short + 20}`, { exact: true }),
+    ).toBeAttached();
+    await frames(3);
+    const line = page.getByText(name, { exact: true });
+    expect(await line.evaluate((p) => Math.round(p.getBoundingClientRect().top))).toBe(top);
+    if (!notice) expect(await scrollY(page)).toBe(y);
+  });
+
+test("Back holds the place when a part above grows and one below shrinks in the same frame, and leaves no trace (R4.5)", async ({
+  fake,
+  page,
+}) => {
+  const id = "it_00000000f1";
+  const lines = Array.from({ length: 90 }, (_, i) => `<p>Line ${i + 1}</p>`).join("");
+  fake.setItem({ ...item(id), descriptionHtml: lines });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${id}`);
+  await expect(page.getByText("Line 90", { exact: true })).toBeAttached();
+  await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+  const frames = (n: number) =>
+    page.evaluate(async (n) => {
+      for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));
+    }, n);
+  await page.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+  await frames(2);
+  await page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: "History" })
+    .click();
+  await expect(page).toHaveURL(/\/history$/);
+  const answer = fake.hold(`/api/items/${id}/experts`);
+  await page.goBack();
+  await expect(page.locator(".px-ex[aria-busy=true]")).toBeAttached();
+  await expect.poll(() => scrollY(page)).toBe(1200);
+  const pad = (first: number, last: number) =>
+    page.evaluate(
+      ([first, last]) => {
+        const p = [...document.querySelectorAll<HTMLElement>(".px-item p")].filter((p) =>
+          /^Line/.test(p.textContent ?? ""),
+        );
+        p[0].style.paddingBottom = `${first}px`;
+        p[p.length - 1].style.paddingBottom = `${last}px`;
+      },
+      [first, last],
+    );
+  await pad(0, 300);
+  await frames(2);
+  await pad(400, 0);
+  await frames(2);
+  expect(await scrollY(page)).toBe(1200);
+  await pad(0, 300);
+  await frames(2);
+  expect(await scrollY(page)).toBe(1200);
+  answer();
+  await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveClass(/px-held/);
+});
 
 test("F2: reload on an item, then Back restores the board's window scroll once it has loaded (R4.2)", async ({
   fake,

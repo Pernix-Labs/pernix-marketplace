@@ -67,7 +67,7 @@ function draw(src: string, dark: boolean): Promise<Drawn> {
   return p;
 }
 
-export function drawDiagrams(root: Element, signal: AbortSignal): void {
+export function drawDiagrams(root: Element, signal: AbortSignal): Promise<unknown> {
   const system = matchMedia("(prefers-color-scheme: dark)");
   const isDark = () => {
     const t = document.documentElement.dataset.theme;
@@ -80,28 +80,32 @@ export function drawDiagrams(root: Element, signal: AbortSignal): void {
   }));
   const all = () => {
     const dark = isDark();
-    for (const b of blocks)
-      draw(b.src, dark).then(
-        ({ svg, css }) => {
-          if (signal.aborted || dark !== isDark()) return;
-          const box = document.createElement("div");
-          box.className = "px-md__diagram";
-          box.tabIndex = 0;
-          box.setAttribute("role", "region");
-          box.setAttribute("aria-label", "Diagram, scrolls sideways");
-          show(box.attachShadow({ mode: "open" }), svg, css);
-          if (b.box) b.box.replaceWith(box);
-          // Annotations anchor to source lines, so there the source stays under the diagram.
-          else if (b.pre.querySelector("[data-row]")) b.pre.before(box);
-          else b.pre.replaceWith(box);
-          b.box = box;
-        },
-        () => {},
-      );
+    return Promise.all(
+      blocks.map((b) =>
+        draw(b.src, dark).then(
+          ({ svg, css }) => {
+            if (signal.aborted || dark !== isDark()) return;
+            const box = document.createElement("div");
+            box.className = "px-md__diagram";
+            box.tabIndex = 0;
+            box.setAttribute("role", "region");
+            box.setAttribute("aria-label", "Diagram, scrolls sideways");
+            show(box.attachShadow({ mode: "open" }), svg, css);
+            if (b.box) b.box.replaceWith(box);
+            // Annotations anchor to source lines, so there the source stays under the diagram.
+            else if (b.pre.querySelector("[data-row]")) b.pre.before(box);
+            else b.pre.replaceWith(box);
+            b.box = box;
+          },
+          () => {},
+        ),
+      ),
+    );
   };
-  all();
+  const drawn = all();
   const theme = new MutationObserver(all);
   theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
   signal.addEventListener("abort", () => theme.disconnect());
   system.addEventListener("change", all, { signal });
+  return drawn;
 }

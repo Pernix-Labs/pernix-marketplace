@@ -10,7 +10,7 @@ import type {
 import { call, configureClient } from "./client/http";
 import * as client from "./client/routes";
 import { openStream } from "./client/stream";
-import { type Store, store, useStore } from "./store";
+import { type Store, store, track, useStore } from "./store";
 
 export type Conn = "starting" | "ready" | "reconnecting" | "offline" | "session-ended" | "no-data";
 export type LiveState = {
@@ -294,6 +294,8 @@ export const live: {
   start() {
     if (started) return;
     started = true;
+    // No read is on its way while the stream opens, but the page still waits for the first board.
+    track(new Promise<void>((done) => state.sub(() => conn() !== "starting" && done())));
     addEventListener("px-project", reread);
     addEventListener("px-message", reread);
     attempt();

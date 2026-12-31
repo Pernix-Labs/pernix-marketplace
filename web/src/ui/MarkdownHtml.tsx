@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { track } from "../store";
 import { copyButtonEl } from "./copy";
 import "./markdown.css";
 import { label, onTermClick, TERM_RE } from "./TermLink";
@@ -50,11 +51,14 @@ export function MarkdownHtml({ html, class: cls }: { html: string; class?: strin
   }, [html]);
   useEffect(() => {
     const root = ref.current;
+    for (const i of root?.querySelectorAll("img") ?? []) track(i.decode());
     if (!root?.querySelector("code.language-mermaid")) return;
     const stop = new AbortController();
-    import("./diagram").then(
-      (m) => stop.signal.aborted || m.drawDiagrams(root, stop.signal),
-      () => {},
+    track(
+      import("./diagram").then(
+        (m) => (stop.signal.aborted ? undefined : m.drawDiagrams(root, stop.signal)),
+        () => {},
+      ),
     );
     return () => stop.abort();
   }, [html]);

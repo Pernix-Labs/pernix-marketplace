@@ -191,7 +191,6 @@ describe("navigate", () => {
     vi.stubGlobal("scrollTo", scroll);
     vi.stubGlobal("scrollX", 0);
     vi.stubGlobal("scrollY", 120);
-    vi.stubGlobal("document", { documentElement: { scrollHeight: 900 } });
     return { h, scroll };
   };
 
@@ -199,7 +198,7 @@ describe("navigate", () => {
     const { h, scroll } = stub();
     navigate("/projects/a?t=rulings");
     expect(h.replaceState).toHaveBeenCalledWith(
-      { scroll: [0, 120, 900], view: {}, key: expect.any(String) },
+      { scroll: [0, 120], view: {}, key: expect.any(String) },
       "",
     );
     expect(h.pushState).toHaveBeenCalledWith(
@@ -369,9 +368,17 @@ async function windowed(path: string, state: object | null) {
   vi.stubGlobal("scrollY", 640);
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
-  const root = { scrollHeight: 10000 };
+  const held = new Set<string>();
+  const root = {
+    scrollHeight: 10000,
+    clientHeight: 800,
+    classList: {
+      add: (c: string) => held.add(c),
+      remove: (c: string) => held.delete(c),
+      has: (c: string) => held.has(c),
+    },
+  };
   const on: Record<string, () => void> = {};
-  vi.stubGlobal("innerHeight", 800);
   vi.stubGlobal("document", {
     title: "",
     documentElement: root,
@@ -413,7 +420,25 @@ async function windowed(path: string, state: object | null) {
     if (at !== undefined) vi.stubGlobal("scrollY", at);
     for (const fn of [...sizes]) fn();
   };
-  return { r, loc, h, frames, focus, root, on, pop: () => pop(), scroll, resize, sizes, effects };
+  const tick = async (n = 20) => {
+    await Promise.resolve();
+    for (let i = 0; i < n; i++) for (const f of frames.splice(0)) f();
+  };
+  return {
+    tick,
+    r,
+    loc,
+    h,
+    frames,
+    focus,
+    root,
+    on,
+    pop: () => pop(),
+    scroll,
+    resize,
+    sizes,
+    effects,
+  };
 }
 
 describe("view state (C1)", () => {
@@ -440,7 +465,7 @@ describe("view state (C1)", () => {
     expect(w.h.replaceState).toHaveBeenCalledWith(
       {
         px: true,
-        scroll: [0, 640, 10000],
+        scroll: [0, 640],
         view: { board: { left: 428, expanded: ["qa"] } },
         key: expect.any(String),
       },
@@ -458,8 +483,9 @@ describe("view state (C1)", () => {
     expect(w.frames).toHaveLength(1);
     w.frames[0]();
     expect(scrollTo).toHaveBeenCalledWith(0, 640);
+    const frames = w.frames.length;
     w.effects("/board?mine=1");
-    expect(w.frames).toHaveLength(1);
+    expect(w.frames).toHaveLength(frames);
   });
 
   test("leaving by popstate saves the leaving entry, so Back after Forward restores the newer scroll and view (R4.1)", async () => {
@@ -525,27 +551,68 @@ describe("view state (C1)", () => {
     return { ...w, back };
   };
 
-  test("the place is held until the page is as high as it was, then no more (R4.2, R4.5)", async () => {
+  test("the place is held while late parts load, whatever changes in one frame, and not after (R4.2, R4.5)", async () => {
+    const { track } = await import("./store");
     const w = await returned(1000);
+    let answer = () => {};
+    track(new Promise<void>((ok) => (answer = ok)));
+    w.back();
     expect(scrollTo).toHaveBeenLastCalledWith(0, 200);
-    w.resize(3000);
+    expect(w.root.classList.has("px-held")).toBe(true);
+    for (const height of [3000, 10000, 9000]) {
+      w.resize(height);
+      expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    }
+    w.resize(1200, 400);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 400);
+    w.resize(5000);
     expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
-    // A panel above comes and scroll anchoring moves the page by its height.
-    w.resize(10000, 7640);
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    answer();
+    await w.tick();
+    expect(w.root.classList.has("px-held")).toBe(false);
     expect(w.sizes.size).toBe(0);
-    vi.mocked(scrollTo).mockClear();
-    w.resize(11000, 1640);
-    w.scroll();
-    expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  test("a scroll event that comes before the size is known puts the page back too", async () => {
-    const w = await returned(3000);
-    w.root.scrollHeight = 5000;
-    vi.stubGlobal("scrollY", 2640);
-    w.scroll();
-    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+  test("a page that stays shorter is held until its reads are answered or failed, and 5 s at most (R4.5)", async () => {
+    const w = await returned(1000);
+    const { track } = await import("./store");
+    const free = () => {
+      expect(w.sizes.size).toBe(0);
+      expect(w.root.classList.has("px-held")).toBe(false);
+      expect(w.frames).toHaveLength(0);
+      vi.mocked(scrollTo).mockClear();
+      w.resize(1100, 300);
+      w.scroll();
+      expect(scrollTo).not.toHaveBeenCalled();
+    };
+    await w.tick();
+    free();
+    for (const end of ["answer", "fail"]) {
+      let settle = () => {};
+      track(new Promise<void>((ok, no) => (settle = end === "answer" ? ok : no))).catch(() => {});
+      w.back();
+      await w.tick();
+      w.back();
+      await w.tick();
+      expect(w.sizes.size).toBe(1);
+      expect(w.root.classList.has("px-held")).toBe(true);
+      settle();
+      await w.tick();
+      free();
+    }
+    track(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      w.back();
+      vi.advanceTimersByTime(4900);
+      await w.tick();
+      expect(w.sizes.size).toBe(1);
+      vi.advanceTimersByTime(200);
+      await w.tick(1);
+      free();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("user input, or a scroll of the reader without any, ends the hold (R4.2)", async () => {
@@ -555,6 +622,7 @@ describe("view state (C1)", () => {
       w.resize(5000, 1640);
       expect(scrollTo).not.toHaveBeenCalled();
       expect(w.sizes.size).toBe(0);
+      expect(w.root.classList.has("px-held")).toBe(false);
     };
     for (const t of ["wheel", "touchstart", "keydown", "pointerdown"]) {
       w.on[t]();
@@ -565,17 +633,13 @@ describe("view state (C1)", () => {
     vi.stubGlobal("scrollY", 500);
     w.scroll();
     free();
-    // Against the growth, and further than it: both in the moment the page grows.
-    for (const [height, y] of [
-      [5000, 500],
-      [3100, 1640],
-    ]) {
-      w.back();
-      vi.mocked(scrollTo).mockClear();
-      w.resize(height, y);
-      expect(scrollTo).not.toHaveBeenCalled();
-      expect(w.sizes.size).toBe(0);
-    }
+    w.back();
+    w.resize(5000, 500);
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 640);
+    expect(w.sizes.size).toBe(1);
+    vi.stubGlobal("scrollY", 500);
+    w.scroll();
+    free();
   });
 
   test("a push lands without saved views", async () => {
