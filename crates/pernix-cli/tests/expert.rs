@@ -1484,6 +1484,125 @@ fn draft_text_and_json_save_nothing() {
     assert_eq!(list, "[]\n", "draft saves nothing");
 }
 
+/// The reply of an edit run that changes the instructions only: every other field null (draft D18).
+#[cfg(unix)]
+const EDIT_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":null,"description":null,"instructions":"You are a PostgreSQL DBA. Answer with SQL.","agent":null,"model":null,"effort":null}}"#;
+
+/// The reply of an edit run that changes nothing.
+#[cfg(unix)]
+const SAME_REPLY: &str = r#"{"type":"result","is_error":false,"structured_output":{"name":null,"description":null,"instructions":null,"agent":null,"model":null,"effort":null}}"#;
+
+/// `draft --expert` shows the changed fields as text and as `--json`, says so when nothing changed,
+/// and saves nothing: the expert reads the same after each call. An unknown name is refused
+/// before any run.
+#[cfg(unix)]
+#[test]
+fn draft_expert_changes_and_saves_nothing() {
+    let (d, fakes) = world("expert-draft-edit");
+    let fm = foreman_env(&d);
+    let env = env_ref(&fm);
+    expect(
+        &d,
+        &fakes,
+        &env,
+        &ex(&[
+            "expert",
+            "add",
+            "PostgreSQL DBA",
+            "--about",
+            "Postgres tuning and queries",
+            "--persona",
+            "You are a DBA.",
+            "--agent",
+            "claude",
+        ]),
+        0,
+    );
+    let before = expect(&d, &fakes, &env, &ex(&["--json", "expert", "list"]), 0);
+    fake_claude_reply(&d, true, EDIT_REPLY);
+    let text = expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&[
+            "expert",
+            "draft",
+            "--expert",
+            "PostgreSQL DBA",
+            "Answer with SQL too",
+        ]),
+        0,
+    );
+    assert_eq!(
+        text,
+        "Changed: Instructions\n\
+         Name: PostgreSQL DBA\n\
+         Ask it about: Postgres tuning and queries\n\
+         Agent: claude\n\
+         Instructions: You are a PostgreSQL DBA. Answer with SQL.\n"
+    );
+    let json = expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&[
+            "--json",
+            "expert",
+            "draft",
+            "--expert",
+            "PostgreSQL DBA",
+            "Answer with SQL too",
+        ]),
+        0,
+    );
+    let v: Value = serde_json::from_str(&json).expect("json");
+    assert_eq!(
+        v,
+        json!({
+            "name": "PostgreSQL DBA",
+            "description": "Postgres tuning and queries",
+            "instructions": "You are a PostgreSQL DBA. Answer with SQL.",
+            "agent": "claude",
+            "changed": ["instructions"],
+        })
+    );
+    fake_claude_reply(&d, true, SAME_REPLY);
+    let text = expect(
+        &d,
+        &fakes,
+        &[],
+        &ex(&[
+            "expert",
+            "draft",
+            "--expert",
+            "PostgreSQL DBA",
+            "Say nothing new",
+        ]),
+        0,
+    );
+    assert_eq!(
+        text,
+        "Nothing changed.\n\
+         Name: PostgreSQL DBA\n\
+         Ask it about: Postgres tuning and queries\n\
+         Agent: claude\n\
+         Instructions: You are a DBA.\n"
+    );
+    let refusal = refused(
+        &d,
+        &fakes,
+        &[],
+        &ex(&["expert", "draft", "--expert", "Nobody", "x"]),
+        2,
+    );
+    assert_eq!(
+        refusal,
+        "No expert named \"Nobody\" in this project. Run pernix expert list --item <id>.\n"
+    );
+    let after = expect(&d, &fakes, &env, &ex(&["--json", "expert", "list"]), 0);
+    assert_eq!(after, before, "draft --expert saves nothing");
+}
+
 /// A signed-out Claude refuses the draft with its approved line and exit 12.
 #[cfg(unix)]
 #[test]
