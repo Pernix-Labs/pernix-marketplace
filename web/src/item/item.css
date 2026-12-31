@@ -165,7 +165,11 @@ html:has(.px-item__top) {
 .px-chips__more::after {
   content: "";
   position: absolute;
-  inset: -13px 0;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 44px;
+  transform: translateY(-50%);
 }
 .px-chips__more .px-icon {
   width: 14px;
@@ -192,7 +196,11 @@ html:has(.px-item__top) {
   .px-chips__chip .px-flag--link::after {
     content: "";
     position: absolute;
-    inset: -14px 0;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 44px;
+    transform: translateY(-50%);
   }
 }
 .px-linktip {
@@ -221,7 +229,11 @@ html:has(.px-item__top) {
   .px-linktip__box a::after {
     content: "";
     position: absolute;
-    inset: -14px 0;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 44px;
+    transform: translateY(-50%);
   }
 }
 .px-ihead__actions {
