@@ -1059,6 +1059,8 @@ for (const [size, was, text] of [
     fake,
     page,
   }) => {
+    // Room to grow: at the usual height the dialog is full and any text fits the same.
+    await page.setViewportSize({ width: page.viewportSize()?.width ?? 1440, height: 1300 });
     seedAll(fake);
     const all = expertsAll();
     all.experts[0] = { ...all.experts[0], instructions: was };

@@ -473,6 +473,9 @@
 .px-exp-at__row > .px-check:has(input:disabled) {
   color: var(--ink-2);
 }
+.px-exp-at__row input:disabled:checked + .px-check__box {
+  background: var(--ink-2);
+}
 .px-exp-at__name {
   min-width: 0;
   overflow-wrap: anywhere;
