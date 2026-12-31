@@ -2,6 +2,7 @@
 status: approved
 createdAt: 2026-12-29T10:03:29Z
 updatedAt: 2026-12-31T00:30:43Z
+approvedAt: 2026-12-31T00:33:24Z
 ---
 
 <!--
