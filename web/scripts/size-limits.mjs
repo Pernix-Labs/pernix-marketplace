@@ -17,7 +17,7 @@ export const SIZES = {
 
   "src/form/FormPage.tsx": 33277,
 
-  "src/item/ItemPage.tsx": 32235,
+  "src/item/ItemPage.tsx": 37286,
 
   "src/move/MoveTo.tsx": 7750,
 
@@ -45,7 +45,7 @@ export const SIZES = {
   "src/item/approvals.tsx": 3390,
 
   // Includes the ItemPage chunk, loaded before edit.tsx (it imports Message and ROWS from it); the edit part itself is 1781 B gzip.
-  "src/item/edit.tsx": 44944,
+  "src/item/edit.tsx": 49977,
 
   "src/item/confirm.tsx": 5099,
 
@@ -144,7 +144,6 @@ export const ENTRY_MODULES = [
   "src/router.ts",
   "src/routes.ts",
   "src/shell/AvatarMenu.tsx",
-  "src/shell/HeaderSlot.tsx",
   "src/shell/MobileHeader.tsx",
   "src/shell/NoData.tsx",
   "src/shell/OfflineBanner.tsx",

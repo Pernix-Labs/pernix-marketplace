@@ -21,7 +21,7 @@ test("a copy inside the Approve dialog: copies the id, announces it, keeps focus
   await expect(approve).toBeVisible();
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
   await approve.click();
-  const confirm = page.getByRole("dialog", { name: "Approve Design?" });
+  const confirm = page.getByRole("dialog", { name: "Approve design?" });
   await expect(confirm).toBeVisible();
   const copy = confirm.getByRole("button", { name: /^Copy / });
   const full = ((await copy.getAttribute("aria-label")) ?? "").replace(/^Copy /, "");

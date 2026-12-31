@@ -194,7 +194,7 @@ test("Escape in an Approve confirm closes only the confirm; the Docs page stays"
   await signIn(page, fake, `${BASE}?doc=design`);
   await expect(body(page).locator("h1")).toHaveText("design.md");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  const confirm = page.getByRole("dialog", { name: "Approve Design?" });
+  const confirm = page.getByRole("dialog", { name: "Approve design?" });
   await expect(confirm).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);

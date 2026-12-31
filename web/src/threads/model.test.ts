@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ActorView, Flag, PostView, ThreadStateView, ThreadView } from "../api";
-import { excerpt, sortThreads, turnOf } from "./model";
+import { asks, excerpt, sortThreads, turnOf } from "./model";
 import { threadStateText } from "./text";
 import { threadFallback, titleOf } from "./title";
 
@@ -150,4 +150,48 @@ test("sortThreads: open first, latest post desc, then id", () => {
 test("threadStateText covers every variant", () => {
   const all: ThreadStateView[] = ["open", resolved];
   expect(all.map(threadStateText)).toEqual(["Open", "Resolved"]);
+});
+
+describe("asks: the post that waits for the human (turn_at)", () => {
+  const sys: ActorView = "system";
+  test.each([
+    ["agent asks, nothing after", [post(claude, "<p>Q1</p>", 1, true)], 0],
+    [
+      "agent asks, agent follows up without a question: still asks",
+      [post(claude, "<p>Q1</p>", 1, true), post(claude, "<p>more</p>", 2)],
+      0,
+    ],
+    [
+      "agent asks again: the newer question",
+      [post(claude, "<p>Q1</p>", 1, true), post(claude, "<p>Q2</p>", 2, true)],
+      1,
+    ],
+    [
+      "system post between does not change the turn",
+      [post(claude, "<p>Q1</p>", 1, true), post(sys, "<p>note</p>", 2)],
+      0,
+    ],
+    [
+      "human answers: nobody asks",
+      [post(claude, "<p>Q1</p>", 1, true), post("human", "<p>yes</p>", 2)],
+      null,
+    ],
+    [
+      "human asks the agent: the agent's turn, not the human's",
+      [post("human", "<p>Do X</p>", 1, true)],
+      null,
+    ],
+    [
+      "agent answers a human question without a question: nobody",
+      [post("human", "<p>Do X</p>", 1, true), post(codex, "<p>done</p>", 2)],
+      null,
+    ],
+  ])("%s", (_, posts, want) => {
+    const got = asks(thread("t1", posts));
+    expect(got === null ? null : posts.indexOf(got)).toBe(want);
+  });
+
+  test("a resolved thread asks nothing", () => {
+    expect(asks(thread("t1", [post(claude, "<p>Q1</p>", 1, true)], resolved))).toBeNull();
+  });
 });

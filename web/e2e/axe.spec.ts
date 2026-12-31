@@ -25,6 +25,7 @@ import {
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { expect, test } from "./test";
 
 const ID = "it_0123456789";
@@ -153,6 +154,26 @@ for (const scheme of ["light", "dark"] as const) {
     await scan(page, "item with two waits", scheme);
   });
 
+  test(`axe: more chips open on a phone ${scheme}`, async ({ fake, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: scheme });
+    fake.setItem(
+      itemFor("in-progress", {
+        id: ID,
+        flags: [
+          { kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW },
+          { kind: "waiting-human", reason: { "thread-turn": "th_0123456789" }, raisedAt: SYS_NOW },
+          { kind: "waiting-foreman", reason: "asked", raisedAt: SYS_NOW },
+          { kind: "paused", reason: "paused", raisedAt: SYS_NOW },
+        ],
+      }),
+    );
+    const path = `/items/${ID}`;
+    await signIn(page, fake, path);
+    await page.getByRole("button", { name: /^\d+ More chips$/ }).click();
+    await expect(page.getByRole("dialog", { name: "More chips" })).toBeVisible();
+    await scan(page, path, scheme);
+  });
   test(`axe: missing expert note on the item page and in the approve dialog ${scheme}`, async ({
     fake,
     page,
@@ -172,7 +193,7 @@ for (const scheme of ["light", "dark"] as const) {
       .getByRole("link", { name: "Docs", exact: true })
       .click();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Approve Design?" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Approve design?" })).toBeVisible();
     await scan(page, "approve dialog with missing expert note", scheme);
   });
 
@@ -432,8 +453,7 @@ const W5_STATES: State[] = [
     name: "DAG override dialog",
     setup: async (page, fake) => {
       await signIn(page, fake, `/items/${dagCapped.id}`);
-      const override = page.locator(".px-ihead__actions button", { hasText: /^Override$/ });
-      await override.click();
+      await choose(page, "Override");
       await expect(page.getByRole("dialog")).toContainText("Override the DAG cap?");
     },
   },
@@ -441,9 +461,7 @@ const W5_STATES: State[] = [
     name: "revoke confirm",
     setup: async (page, fake) => {
       await signIn(page, fake, `/items/${prGranted.id}`);
-      await page
-        .locator(".px-ihead__actions button", { hasText: /^Take back merge approval$/ })
-        .click();
+      await choose(page, "Take back merge approval");
       await expect(page.getByRole("dialog")).toContainText("Take back merge approval?");
     },
   },

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { dagCapped, dagSpec, dagTwo, ruleError } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, expectEntry } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -19,8 +20,6 @@ const test = shared.extend<{ allowed: RegExp[] }>({
 
 const banner = (page: Page) => page.locator(".px-item__notice > .px-banner");
 const dialog = (page: Page) => page.getByRole("dialog");
-const override = (page: Page) =>
-  page.locator(".px-ihead__actions button", { hasText: /^Override$/ });
 const dags = (fake: Fake) => fake.commands().filter((c) => c.body?.kind === "dag");
 
 async function open(page: Page, fake: Fake, id: string) {
@@ -30,7 +29,7 @@ async function open(page: Page, fake: Fake, id: string) {
 
 async function ask(page: Page, fake: Fake, id: string) {
   await open(page, fake, id);
-  await override(page).click();
+  await choose(page, "Override");
   await expect(dialog(page)).toContainText("Override the DAG cap?");
 }
 
@@ -41,11 +40,11 @@ test("dag-cap banner offers Override to H while writable; body says you or the f
   await open(page, fake, dagCapped.id);
   await expect(banner(page)).toContainText("DAG task 2 hit its rework cap.");
   await expect(banner(page)).toContainText("You or the foreman can override the limit.");
-  await expect(override(page)).toHaveCount(1);
+  await expectEntry(page, "Override");
   fake.setItem({ ...dagCapped, writable: false });
   await page.reload();
   await expect(banner(page)).toContainText("cap.The foreman can override the limit.");
-  await expect(override(page)).toHaveCount(0);
+  await expectEntry(page, "Override", false);
 });
 
 test("one coord preselected; several coords none; blank reason keeps confirm disabled", async ({
@@ -62,7 +61,7 @@ test("one coord preselected; several coords none; blank reason keeps confirm dis
   await dialog(page).getByRole("button", { name: "Cancel" }).click();
 
   await page.goto(`/items/${dagTwo.id}`);
-  await override(page).click();
+  await choose(page, "Override");
   const radios = dialog(page).getByRole("radio");
   await expect(radios).toHaveCount(2);
   await expect(dialog(page).locator(".px-radio")).toHaveText(["1 · Task 1", "2 · Task 2"]);
@@ -91,7 +90,7 @@ test("confirm sends dag override with one key per opening; closes on 200", async
   await dialog(page).getByRole("button", { name: "Override" }).click();
   await expect(page.locator(".px-toasts")).toContainText("DAG cap overridden.");
   await expect(dialog(page)).toHaveCount(0);
-  await expect(override(page)).toHaveCount(0);
+  await expectEntry(page, "Override", false);
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
   expect(dags(fake).map((c) => [c.body, c.key])).toEqual([

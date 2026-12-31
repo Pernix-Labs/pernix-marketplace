@@ -106,7 +106,7 @@ export function NeedsPage() {
   const [note, setNote] = useState<Note | null>(null);
   const focusH1 = useRef(false);
   useLayoutEffect(() => {
-    if (takeSkeletonFocus()) h1.current?.focus();
+    if (takeSkeletonFocus()) h1.current?.focus({ preventScroll: true });
   }, []);
   // R14.3: runs after the dialog's unmount restore, whose opener a success disables or removes.
   useLayoutEffect(() => {

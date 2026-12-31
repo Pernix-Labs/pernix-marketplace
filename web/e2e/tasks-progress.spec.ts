@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
 import { dagIncomplete, dagSpec, event } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -72,7 +73,8 @@ test("move to Code Review refused with dag-incomplete names the open coords", as
   allowed.push(/status of 409 /);
   fake.onCommand(() => dagIncomplete);
   await open(page, fake, `/items/${dagSpec.id}`);
-  await page.getByRole("button", { name: isMobile ? "More" : "Move to…" }).click();
+  await choose(page, "Move to…");
+  await expect(page.getByRole("dialog", { name: "Move to…" })).toHaveCount(isMobile ? 1 : 0);
   await page.getByRole("menuitemradio", { name: /^Code Review/ }).click();
   const dialog = page.getByRole("dialog", { name: "Can't move to Code Review" });
   await expect(dialog).toContainText("DAG tasks not approved: 3, 5 (2 of 4).");

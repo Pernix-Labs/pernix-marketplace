@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
 import { AT, event, flag, hashOf, itemFor, ruleError, SPEC } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, expectEntry } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 const test = shared.extend<{ allowed: RegExp[] }>({
@@ -87,13 +88,13 @@ test.describe("Approve doc", () => {
     expect(lazy, "confirm chunk loads on the gesture only").toEqual([]);
 
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(dialog(page)).toContainText("Approve Design?");
+    await expect(dialog(page)).toContainText("Approve design?");
     await expect(dialog(page)).toContainText("You are approving Design version 0000000");
     expect(lazy.length).toBeGreaterThan(0);
     expect(fake.commands()).toEqual([]);
 
     const release = fake.hold(`/api/items/${SPEC}/commands`);
-    await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+    await dialog(page).getByRole("button", { name: "Approve design" }).click();
     await expect(dialog(page).getByRole("button", { name: "Approving…" })).toBeDisabled();
     await expect(page.locator(".px-dochead__head")).toContainText("Pending review");
     await expect(page.locator(".px-docswitch .px-pip").nth(1)).toHaveClass(
@@ -128,7 +129,7 @@ test.describe("Approve doc", () => {
       await expect(dialog(page)).toContainText("version 0000000");
       // A new version lands with no doc event: only the refusal can bring it on screen.
       const a = fake.swapDoc("design");
-      await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+      await dialog(page).getByRole("button", { name: "Approve design" }).click();
       await expect(dialog(page)).toHaveCount(0);
       await expect(page.getByRole("alert")).toContainText(
         "Design changed since you read it. A newer version is shown. Review it before approving.",
@@ -149,9 +150,9 @@ test.describe("Approve doc", () => {
     const keys = await failOnce(page);
     await signIn(page, fake, DOCS);
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+    await dialog(page).getByRole("button", { name: "Approve design" }).click();
     await expect(dialog(page)).toContainText("Couldn't approve. Try again.");
-    await dialog(page).getByRole("button", { name: "Approve Design" }).click();
+    await dialog(page).getByRole("button", { name: "Approve design" }).click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.locator(".px-dochead__head")).toContainText("DesignApproved");
     expect(keys).toHaveLength(2);
@@ -213,7 +214,7 @@ test.describe("Override", () => {
     fake.setItem(capped());
     await signIn(page, fake, `/items/${CAP}`);
     await expect(page.getByText("Third rejection from Code Review")).toBeVisible();
-    await headerButton(page, "Override").click();
+    await choose(page, "Override");
     await expect(dialog(page)).toContainText("Override the round cap?");
     await expect(dialog(page)).toContainText(
       `${CAP} “Cap fixture” has 3 rejections from Code Review. Override allows one more round and moves the item back to In Progress. The reason goes to History.`,
@@ -236,12 +237,12 @@ test.describe("Override", () => {
     const release = fake.hold(`/api/items/${CAP}/commands`);
     await confirm.click();
     await expect(dialog(page).getByRole("button", { name: "Overriding…" })).toBeDisabled();
-    await expect(headerButton(page, "Override")).toHaveCount(1);
+    await expect(page.locator(".px-ihead")).toContainText("Review limit reached");
     await expect(page.getByText("Third rejection from Code Review")).toBeVisible();
     release();
     await expect(page.locator(".px-toasts")).toContainText("Round cap overridden.");
     await expect(dialog(page)).toHaveCount(0);
-    await expect(headerButton(page, "Override")).toHaveCount(0);
+    await expectEntry(page, "Override", false);
     await expect(page.getByText("Third rejection from Code Review")).toHaveCount(0);
     expect(fake.commands().map((c) => c.body)).toEqual([
       { kind: "override", reason: "Flaky reviewer, one more round" },
@@ -251,7 +252,7 @@ test.describe("Override", () => {
   test("item outside the held stage: no move-back sentence", async ({ fake, page }) => {
     fake.setItem(capped("in-progress"));
     await signIn(page, fake, `/items/${CAP}`);
-    await headerButton(page, "Override").click();
+    await choose(page, "Override");
     await expect(dialog(page)).toContainText(
       `${CAP} “Cap fixture” has 3 rejections from Code Review. Override allows one more round. The reason goes to History.`,
     );
@@ -263,7 +264,7 @@ test.describe("Override", () => {
       fake.setItem(capped());
       fake.onCommand(() => ({ status: 409, body: ruleError("nothing-held") }));
       await signIn(page, fake, `/items/${CAP}`);
-      await headerButton(page, "Override").click();
+      await choose(page, "Override");
       const reason = dialog(page).getByRole("textbox", { name: "Reason" });
       await reason.fill("One more");
       await dialog(page).getByRole("button", { name: "Override" }).click();
@@ -277,7 +278,7 @@ test.describe("Override", () => {
     fake.setItem(capped());
     const keys = await failOnce(page);
     await signIn(page, fake, `/items/${CAP}`);
-    await headerButton(page, "Override").click();
+    await choose(page, "Override");
     await dialog(page).getByRole("textbox", { name: "Reason" }).fill("One more");
     await dialog(page).getByRole("button", { name: "Override" }).click();
     await expect(dialog(page)).toContainText("Couldn't override. Try again.");
@@ -292,7 +293,7 @@ test.describe("Override", () => {
     const v = capped();
     fake.setItem(v);
     await signIn(page, fake, `/items/${CAP}`);
-    await headerButton(page, "Override").click();
+    await choose(page, "Override");
     await expect(dialog(page)).toContainText("rejections from Code Review");
     fake.setItem({
       ...v,

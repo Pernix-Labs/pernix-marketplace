@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { itemFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { entry, more } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 // The aborted form chunk logs one resource error per load attempt.
@@ -86,6 +87,7 @@ type Control = {
   path: string;
   ready: (p: Page) => Promise<void>;
   at: (p: Page) => Locator;
+  next?: (p: Page) => Promise<void>;
   opened: (p: Page) => Locator;
 };
 const CONTROLS: Control[] = [
@@ -100,7 +102,8 @@ const CONTROLS: Control[] = [
     name: "item Edit",
     path: `/items/${ID}`,
     ready: (p) => expect(p.locator("main h1")).toHaveText("Lazy form"),
-    at: (p) => p.getByRole("link", { name: "Edit", exact: true }),
+    at: more,
+    next: (p) => entry(p, "Edit").click(),
     opened: title,
   },
 ];
@@ -128,6 +131,7 @@ for (const c of CONTROLS) {
       await c.at(page).hover();
       await c.at(page).focus();
       await c.at(page).click();
+      await c.next?.(page);
       await expect(c.opened(page)).toBeVisible();
       expect(loads).toHaveLength(1);
     });

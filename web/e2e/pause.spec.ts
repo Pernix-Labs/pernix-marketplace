@@ -82,7 +82,7 @@ test("A1 page shows the project banner only, other flags stay", async ({ page, f
   await expect(banner.getByRole("button", { name: "Resume agents" })).toBeEnabled();
   await expect(page.locator(".px-banner")).toHaveCount(1);
   await expect(page.getByText("The agent is paused.")).toHaveCount(0);
-  await expect(page.getByText("Messages from Pernix have not reached the agent")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reason: Messages do not arrive." })).toBeVisible();
 });
 
 test("top bar follows the projects on screen without reload", async ({ page, fake }) => {

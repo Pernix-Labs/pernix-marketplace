@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { ItemView } from "../src/api";
-import { ASSIGN, assignment, boardOf, NEEDS_NOW, needsBoard } from "./fake/fixtures";
+import { ASSIGN, boardOf, NEEDS_NOW, needsBoard } from "./fake/fixtures";
 import { expect, test } from "./test";
 
 async function ready(page: Page, fake: { issueToken(): string }, path = "/board") {
@@ -83,15 +83,18 @@ test("F4: an id in a sentence sits on the baseline of the words around it", asyn
   fake,
   page,
 }) => {
+  // Replaced by an item the board does not know: the notice names its id inside its sentence.
   const v: ItemView = {
     ...ASSIGN.working,
-    assignments: [assignment({ pause: { at: 1, sha: "4e1b9c0aa11ce5f0", note: null } })],
-    flags: [{ kind: "paused", reason: "paused", raisedAt: 1 }],
+    status: "abandoned",
+    outcome: { superseded: "it_4e1b9c0a11" },
+    flags: [],
   };
   fake.setItem(v);
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(`/items/${v.id}`);
-  const id = page.locator(".px-banner .px-copyable");
+  // First: the id in the title sentence. The action "Open it_…" has a second one.
+  const id = page.locator(".px-banner .px-copyable").first();
   await expect(id).toContainText("4e1b9c0");
   // Same font on both sides, so equal text boxes mean equal baselines.
   const [word, inside] = await id.evaluate((el) =>

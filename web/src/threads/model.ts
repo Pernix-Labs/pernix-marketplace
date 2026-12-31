@@ -31,6 +31,27 @@ export function turnOf(t: ThreadView, flags: Flag[]): "you" | { agent: string | 
   return { agent: typeof a === "object" ? a.agent.agent : null };
 }
 
+/** The post that waits for the human, or null. Same fold as `turn_at` (pernix-rules threads.rs). */
+export function asks(t: ThreadView): PostView | null {
+  if (t.state !== "open") return null;
+  let turn: "nobody" | "human" | "agents" = "nobody";
+  let asked: PostView | null = null;
+  for (const p of t.posts) {
+    if (p.author === "system") continue;
+    if (p.author === "human") {
+      turn = p.needsReply ? "agents" : "nobody";
+      asked = null;
+    } else if (p.needsReply) {
+      turn = "human";
+      asked = p;
+    } else if (turn === "agents") {
+      turn = "nobody";
+      asked = null;
+    }
+  }
+  return turn === "human" ? asked : null;
+}
+
 export function sortThreads(ts: ThreadView[]): ThreadView[] {
   return [...ts].sort(
     (a, b) =>

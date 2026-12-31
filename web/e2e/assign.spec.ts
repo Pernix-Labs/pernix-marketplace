@@ -3,13 +3,16 @@ import type { ItemView } from "../src/api";
 import {
   ASSIGN,
   board,
+  dagCapped,
   event,
   prMerged,
   SYS_NOW,
   startRefusal,
   systemHealthy,
+  WAIT_SETS,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, entry, expectEntry, openMenu } from "./menu";
 import { agentPicker } from "./picker";
 import { collectErrors, expect, test as shared } from "./test";
 
@@ -36,7 +39,11 @@ const card = (page: Page, title: string) =>
 const action = (page: Page, name: string) =>
   page.locator(".px-ihead__actions button", { hasText: new RegExp(`^${name}$`) });
 const banner = (page: Page) => page.locator(".px-item__notice > .px-banner");
-const waits = (page: Page) => page.locator(".px-ihead__waits");
+const why = (page: Page, chip: string, text: string) =>
+  page.locator(".px-ihead .px-flag", { hasText: chip }).getByRole("button", {
+    name: `Reason: ${text}`,
+    exact: true,
+  });
 const said = (page: Page) => page.locator('.px-item > [aria-live="polite"]');
 const toasts = (page: Page) => page.locator(".px-toasts");
 const sent = (fake: Fake, id: string) =>
@@ -93,8 +100,11 @@ test("Start -> request-start; banner, busy Start and locked pickers come from th
   await expect(said(page)).toHaveText("Start requested.");
   await expect(banner(page)).toContainText("Start requested");
   await expect(banner(page)).toContainText("Waiting for the foreman to start Claude · Opus.");
-  await expect(action(page, "Start")).toBeDisabled();
-  await expect(action(page, "Start")).toHaveAttribute("aria-busy", "true");
+  await expect(action(page, "Start")).toHaveCount(0);
+  await openMenu(page);
+  await expect(entry(page, "Start")).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Start")).toContainText("Waits for the foreman to start the agent.");
+  await page.keyboard.press("Escape");
   await expect(card(page, "Start").getByLabel("Agent", { exact: true })).toHaveAttribute(
     "aria-readonly",
     "true",
@@ -212,19 +222,19 @@ test("Terminal gone: Error banner, Request restart sends request-start", async (
   await open(page, fake, ASSIGN.gone, isMobile);
   await expect(banner(page)).toHaveClass(/px-banner--error/);
   await expect(banner(page)).toContainText("Claude's terminal is gone");
-  await expect(banner(page)).toContainText(
-    /No heartbeat since \d\d:\d\d\. The branch and its pushed commits stay\./,
-  );
-  await expect(banner(page).getByRole("link", { name: "Open History" })).toHaveAttribute(
+  await expect(banner(page)).toContainText(/No heartbeat since \d\d:\d\d\./);
+  await expect(banner(page).getByRole("link", { name: "Open history" })).toHaveAttribute(
     "href",
     `/items/${ASSIGN.gone.id}/history`,
   );
   await expect(action(page, "Request restart")).toHaveClass(/px-btn--primary/);
-  await expect(action(page, "Drop assignment")).toHaveClass(/px-btn--secondary/);
+  await expectEntry(page, "Drop assignment");
   await action(page, "Request restart").click();
   await expect.poll(() => sent(fake, ASSIGN.gone.id)).toEqual([{ kind: "request-start" }]);
   await expect(said(page)).toHaveText("Restart requested.");
-  await expect(banner(page)).toContainText("Claude's terminal is gone");
+  await expect(banner(page)).toHaveCount(2);
+  await expect(banner(page).first()).toContainText("Claude's terminal is gone");
+  await expect(banner(page).last()).toContainText("Restart requested");
 });
 
 test("Run failed: after Request restart, Cancel request is on every tab and sends the cancel", async ({
@@ -244,7 +254,7 @@ test("Run failed: after Request restart, Cancel request is on every tab and send
   await expect(cancel).toHaveCount(1);
   for (const path of ["", "/threads", "/reports", "/history", "/assignments"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(banner(page)).toContainText("The agent's run failed. It needs a restart.");
+    await expect(banner(page)).toContainText("Restart requested");
     await expect(cancel).toHaveCount(1);
   }
   await cancel.click();
@@ -253,13 +263,13 @@ test("Run failed: after Request restart, Cancel request is on every tab and send
     .toEqual([{ kind: "request-start" }, { kind: "cancel-start-request", reason: null }]);
   await expect(said(page)).toHaveText("Start request cancelled.");
   await expect(cancel).toHaveCount(0);
-  await expect(banner(page)).toContainText("The agent's run failed.");
+  await expect(banner(page)).toHaveCount(0);
   await expect(action(page, "Request restart")).toBeEnabled();
 });
 
 test("Drop assignment opens the Move back to Planned confirm", async ({ fake, page, isMobile }) => {
   await open(page, fake, ASSIGN.gone, isMobile);
-  await action(page, "Drop assignment").click();
+  await choose(page, "Drop assignment");
   const d = page.getByRole("dialog", { name: `Move ${ASSIGN.gone.id} back to Planned?` });
   await expect(d).toBeVisible();
   await expect(d).toContainText("This drops the current assignment.");
@@ -284,11 +294,9 @@ test("Run failed in QA: no restart, Drop assignment says the cost and sends the 
     flags: [{ kind: "attention", reason: "dispatch-failed", raisedAt: SYS_NOW }],
   };
   await open(page, fake, v, isMobile);
-  await expect(banner(page)).toContainText(
-    "The agent's run failed. Drop the assignment to start again from Planned. The branch and any open pull request stay.",
-  );
+  await expect(banner(page)).toHaveCount(0);
   await expect(action(page, "Request restart")).toHaveCount(0);
-  await action(page, "Drop assignment").click();
+  await choose(page, "Drop assignment");
   const d = page.getByRole("dialog", { name: `Move ${v.id} back to Planned?` });
   await expect(d).toContainText("This drops the current assignment.");
   await d.getByRole("button", { name: "Move to Planned" }).click();
@@ -297,7 +305,7 @@ test("Run failed in QA: no restart, Drop assignment says the cost and sends the 
     .toEqual([expect.objectContaining({ kind: "move", to: "planned" })]);
 });
 
-test("Run failed after the merge: no drop on any tab, and who finishes the item", async ({
+test("Run failed after the merge: no drop on any tab, and the chip Merged", async ({
   fake,
   page,
   isMobile,
@@ -312,12 +320,9 @@ test("Run failed after the merge: no drop on any tab, and who finishes the item"
   await open(page, fake, v, isMobile);
   for (const path of ["/assignments", "", "/threads"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(banner(page)).toContainText("The agent's run failed.");
-    await expect(page.locator(".px-ihead")).toContainText(
-      "The pull request is merged. The foreman cleans up and moves the item to Done.",
-    );
-    await expect(action(page, "Move to…")).toBeVisible();
-    await expect(action(page, "Drop assignment")).toHaveCount(0);
+    await expect(page.locator(".px-ihead .px-flag", { hasText: "Merged" })).toBeVisible();
+    await expectEntry(page, "Move to…");
+    await expectEntry(page, "Drop assignment", false);
     await expect(page.getByText("Drop the assignment")).toHaveCount(0);
   }
 });
@@ -335,9 +340,13 @@ test("Spike report: the sentence on every tab leads to Accept report, which send
   await open(page, fake, v, isMobile);
   for (const path of ["/history", "/threads"]) {
     await page.goto(`/items/${v.id}${path}`);
-    await expect(waits(page)).toHaveText(
-      "You or the foreman can accept the Spike report. Accept report is under Details on the Overview tab.",
-    );
+    await expect(
+      why(
+        page,
+        "Waiting on foreman",
+        "You or the foreman can accept the report on the Overview tab.",
+      ),
+    ).toHaveCount(1);
   }
   await page.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("button", { name: "Accept report" }).click();
@@ -402,7 +411,10 @@ test("offline disables Start, Cancel request, pickers, Request restart and Drop 
   fake.down(true);
   await expect(action(page, "Request restart")).toBeDisabled();
   await expect(action(page, "Request restart")).toHaveAttribute("title", "Reconnect to send.");
-  await expect(action(page, "Drop assignment")).toBeDisabled();
+  await openMenu(page);
+  await expect(entry(page, "Drop assignment")).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Drop assignment")).toContainText("Reconnect to send.");
+  await page.keyboard.press("Escape");
   fake.down(false);
   await expect(action(page, "Request restart")).toBeEnabled({ timeout: 15_000 });
   expect(fake.commands()).toEqual([]);
@@ -434,7 +446,11 @@ test("SSE updates banner, buttons and cards without reload", async ({ fake, page
   });
   push(fake, { ...ASSIGN.ready, startRequest: { by: "system", at: 0, restart: false } }, "sse-1");
   await expect(banner(page)).toContainText("Start requested");
-  await expect(action(page, "Start")).toBeDisabled();
+  await expect(action(page, "Start")).toHaveCount(0);
+  await openMenu(page);
+  await expect(entry(page, "Start")).toHaveAttribute("aria-disabled", "true");
+  await expect(entry(page, "Start")).toContainText("Waits for the foreman to start the agent.");
+  await page.keyboard.press("Escape");
   push(fake, { ...ASSIGN.working, id: ASSIGN.ready.id }, "sse-2");
   await expect(banner(page)).toHaveCount(0);
   await expect(card(page, "Current assignment")).toContainText("working · ");
@@ -523,7 +539,7 @@ test.describe("start preconditions", () => {
   });
 });
 
-test("CL10: the header limit sentence follows each board read's count/limit (R7.5, F2, F11)", async ({
+test("CL10: the tooltip of the limit chip follows each board read's count/limit (R7.5, F2, F11)", async ({
   fake,
   page,
   isMobile,
@@ -535,10 +551,10 @@ test("CL10: the header limit sentence follows each board read's count/limit (R7.
   };
   fake.setBoard({ ...board, inProgress: { count: 3, limit: 5 } });
   await open(page, fake, v, isMobile);
-  await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
+  await expect(why(page, "Item limit reached", "3 of 5 items are in progress.")).toHaveCount(1);
   fake.setBoard({ ...board, inProgress: { count: 4, limit: 6 } });
   push(fake, v, "k-ip");
-  await expect(waits(page)).toHaveText("In-progress item limit reached (4/6).");
+  await expect(why(page, "Item limit reached", "4 of 6 items are in progress.")).toHaveCount(1);
 });
 
 test("CL10: a capacity-blocked item names the in-progress limit once on every tab (R7.4)", async ({
@@ -558,8 +574,8 @@ test("CL10: a capacity-blocked item names the in-progress limit once on every ta
   for (const path of ["/assignments", "", "/threads", "/reports", "/history"]) {
     await page.goto(`/items/${v.id}${path}`);
     if (path === "/assignments") await expect(card(page, "Start")).toBeVisible();
-    await expect(page.getByText("In-progress item limit reached")).toHaveCount(1);
-    await expect(waits(page)).toHaveText("In-progress item limit reached (3/5).");
+    await expect(page.getByText("Item limit reached")).toHaveCount(1);
+    await expect(why(page, "Item limit reached", "3 of 5 items are in progress.")).toHaveCount(1);
   }
 });
 
@@ -607,3 +623,82 @@ test("Last push with age present and absent, current and history", async ({
   await expect(last()).toContainText(/Last push\s*4e1b9c0 · 5m ago$/);
   await expect(rows()).toHaveText(["4e1b9c0 · 5m ago", "2f8e7aa · 20h ago"]);
 });
+
+const twoLimits: ItemView = {
+  ...dagCapped,
+  descriptionHtml: Array.from({ length: 80 }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+  review: { ...dagCapped.review, rejections: 3, heldSince: 1 },
+};
+
+test("a waiting agent and two limits: three banners that do not touch", async ({ fake, page }) => {
+  fake.setItem({ ...twoLimits, ...WAIT_SETS.one });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${twoLimits.id}`);
+  await expect(banner(page)).toHaveCount(3);
+  await expect(banner(page).first()).toContainText("An agent waits for you");
+  const gaps = () =>
+    banner(page).evaluateAll((els) => {
+      const box = els.map((el) => el.getBoundingClientRect());
+      return box.slice(1).map((b, i) => Math.round(b.top - box[i].bottom));
+    });
+  // As far apart as the other blocks of the page.
+  const gap = await page
+    .locator(".px-item")
+    .evaluate((el) => Math.round(Number.parseFloat(getComputedStyle(el).rowGap)));
+  expect(gap).toBeGreaterThan(0);
+  await expect.poll(gaps).toEqual([gap, gap]);
+});
+
+for (const place of ["page", "dialog"] as const)
+  test(`limits and a start request that come and go keep the line in place without scroll anchoring, ${place}`, async ({
+    fake,
+    page,
+  }) => {
+    // As Safari: no `overflow-anchor`.
+    await page.addInitScript(() => {
+      const real = CSS.supports.bind(CSS) as (...a: string[]) => boolean;
+      CSS.supports = (...a: string[]) => a[0] !== "overflow-anchor" && real(...a);
+      addEventListener("DOMContentLoaded", () => {
+        const s = new CSSStyleSheet();
+        s.replaceSync("* { overflow-anchor: none !important }");
+        document.adoptedStyleSheets = [s];
+      });
+    });
+    const none = { ...twoLimits, flags: [], dag: undefined, review: dagCapped.review };
+    fake.setItem(none);
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(place === "page" ? `/items/${none.id}` : `/board?item=${none.id}`);
+    const line = page.getByText("Line 45", { exact: true });
+    const y = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    await expect(line).toBeVisible();
+    await expect.poll(() => fake.streams()).toBe(1);
+    // The dialog is scaled while it opens.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.querySelector(".px-dialog, .px-sheet")?.getAnimations().length ?? 0,
+        ),
+      )
+      .toBe(0);
+    await page.evaluate(() =>
+      (
+        document.querySelector(".px-dialog__body, .px-sheet__body") ?? document.documentElement
+      ).scrollTo({ top: 900, behavior: "instant" }),
+    );
+    const was = await y();
+    const requested = { ...twoLimits, startRequest: ASSIGN.requested.startRequest };
+    for (const [step, [v, count]] of (
+      [
+        [twoLimits, 2],
+        [requested, 3],
+        [twoLimits, 2],
+        [{ ...twoLimits, ...WAIT_SETS.one }, 3],
+        [twoLimits, 2],
+        [none, 0],
+      ] as const
+    ).entries()) {
+      push(fake, v, `limits-${step}`);
+      await expect(banner(page)).toHaveCount(count);
+      await expect.poll(y).toBe(was);
+    }
+  });

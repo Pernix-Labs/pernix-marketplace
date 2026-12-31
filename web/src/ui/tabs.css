@@ -21,6 +21,7 @@
   text-decoration: none;
 }
 .px-tabs--touch .px-tabs__tab {
+  min-width: 44px;
   height: 44px;
   font: var(--type-touch-15-strong);
 }
@@ -37,6 +38,7 @@
   display: inline-flex;
   flex: 1;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 0 4px;
   border-radius: var(--r-sm);

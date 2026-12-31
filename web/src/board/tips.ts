@@ -38,7 +38,9 @@ export function attachTips(
   const place = (t: HTMLDivElement, icon: HTMLElement) => {
     const r = icon.getBoundingClientRect();
     const above = r.top - t.offsetHeight - GAP;
-    t.style.top = `${above >= 0 ? above : r.bottom + GAP}px`;
+    // In a popup of chips, above would cover the chip before it.
+    const below = above < 0 || icon.closest(".px-popover");
+    t.style.top = `${below ? r.bottom + GAP : above}px`;
     const left = r.left + r.width / 2 - t.offsetWidth / 2;
     t.style.left = `${Math.min(Math.max(left, EDGE), innerWidth - t.offsetWidth - EDGE)}px`;
   };
@@ -171,7 +173,8 @@ export function attachTips(
     },
     { signal },
   );
-  const infoOf = (e: Event) => (e.target as Element).closest<HTMLElement>(`:is(${host}) .px-info`);
+  const infoOf = (e: Event) =>
+    (e.target as Element).closest<HTMLElement>(`:is(${host}) .px-info[data-tip]`);
   root.addEventListener(
     "click",
     (e) => {

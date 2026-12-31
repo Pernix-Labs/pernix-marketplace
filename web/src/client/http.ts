@@ -1,4 +1,5 @@
 import type { Error as ApiError } from "../api";
+import { track } from "../store";
 import { newKey } from "./key";
 
 export type Fail =
@@ -41,11 +42,12 @@ function isError(v: unknown): v is ApiError {
   );
 }
 
-export async function call<T>(
-  method: "GET" | "POST" | "PUT" | "DELETE",
-  path: string,
-  opts: CallOpts = {},
-): Promise<Result<T>> {
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+export const call = <T>(method: Method, path: string, opts?: CallOpts): Promise<Result<T>> =>
+  track(send<T>(method, path, opts));
+
+async function send<T>(method: Method, path: string, opts: CallOpts = {}): Promise<Result<T>> {
   if (opts.mutate && !config.writable()) return { ok: false, fail: { type: "offline" } };
   const headers: Record<string, string> = { Accept: "application/json" };
   let body: BodyInit | undefined;

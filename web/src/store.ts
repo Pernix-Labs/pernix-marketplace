@@ -19,6 +19,16 @@ export function store<T>(init: T): Store<T> {
   };
 }
 
+let open = 0;
+/** Counts a read or a chunk until it is answered or failed: aria-busy marks only some late parts of a page. */
+export function track<T>(p: Promise<T>): Promise<T> {
+  open++;
+  const end = () => void open--;
+  p.then(end, end);
+  return p;
+}
+export const pending = (): boolean => open > 0;
+
 export function useStore<T>(s: Store<T>): T {
   const [value, setValue] = useState(() => s.get());
   // In the commit, not a passive effect: those wait up to 35 ms, and a change made meanwhile was not seen.

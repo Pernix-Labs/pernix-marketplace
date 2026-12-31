@@ -17,9 +17,9 @@ export async function focusOrCopy(el: HTMLElement, h: string): Promise<void> {
   if (!(await focusTerminal(h))) await copyWithTip(el, h);
 }
 
-export function TermLink({ handle }: { handle: string }) {
+export function TermLink({ handle, area }: { handle: string; area?: boolean }) {
   return (
-    <Copyable text={handle} label="Copy handle" shown>
+    <Copyable text={handle} label="Copy handle" shown area={area}>
       <button
         type="button"
         class="px-link px-link--mono"

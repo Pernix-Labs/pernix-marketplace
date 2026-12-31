@@ -2,17 +2,21 @@ import type { Page } from "@playwright/test";
 import {
   board,
   boardOf,
+  event,
   item,
   NEEDS,
   needsBoard,
+  spec,
   systemHealthy,
+  WAIT_SETS,
+  withEvents,
   withProjects,
 } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
 // web-nav F1: the item's project link opens the project by its Orca key, never the first by name.
-test("F1: the header project link of a pernix-e2e-sandbox item opens pernix-e2e-sandbox", async ({
+test("F1: the project link of a pernix-e2e-sandbox item opens pernix-e2e-sandbox", async ({
   fake,
   page,
 }) => {
@@ -21,13 +25,18 @@ test("F1: the header project link of a pernix-e2e-sandbox item opens pernix-e2e-
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/items/it_00000000f1");
   await expect(page.getByRole("heading", { level: 1, name: "Sandbox item" })).toBeVisible();
-  await page.locator(".px-ihead").getByRole("link", { name: "pernix-e2e-sandbox" }).click();
+  await projectLink(page).click();
   await expect(page).toHaveURL(/\/projects\/orca-1$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("pernix-e2e-sandbox");
   await expect(page.getByRole("heading", { name: "Claude-Forvox-PA" })).toHaveCount(0);
 });
 
 const SANDBOX = "pernix-e2e-sandbox";
+const projectLink = (page: Page) =>
+  page
+    .locator(".px-panel")
+    .filter({ has: page.getByRole("heading", { name: "Details", exact: true }) })
+    .getByRole("link", { name: SANDBOX });
 const FORVOX = "Claude-Forvox-PA";
 
 async function open(page: Page, fake: Fake, path: string) {
@@ -153,6 +162,8 @@ async function boardAt(page: Page, fake: Fake, mobile: boolean) {
     );
   const to = async (n: number) => {
     await frames();
+    // A scroll by script is no input: while the router holds the place, it could put it back.
+    await expect(page.locator("html")).not.toHaveClass(/px-held/);
     if (mobile) await page.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), n);
     else await cols(page).evaluate((el, x) => el.scrollTo({ left: x, behavior: "instant" }), n);
     await frames();
@@ -178,6 +189,398 @@ test("F2: Back after Forward restores the newer position, not the first visit's 
   await expect(page).toHaveURL(/\/board/);
   await expect.poll(b.pos).toBe(160);
 });
+
+test("Back and Forward on an item page restore the place the human left (R4.5)", async ({
+  fake,
+  page,
+}) => {
+  const long = (id: string, title: string) => ({
+    ...item(id),
+    title,
+    descriptionHtml: Array.from({ length: 90 }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+  });
+  fake.setItem(long("it_00000000f1", "First item"));
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/items/it_00000000f1");
+  await expect(h1(page)).toHaveText("First item");
+  // Two frames: a pending frame-based restore has run, and the router has seen the scroll event.
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+    );
+  const to = async (y: number) => {
+    await frames();
+    await expect(page.locator("html")).not.toHaveClass(/px-held/);
+    await page.evaluate((v) => scrollTo({ top: v, behavior: "instant" }), y);
+    await frames();
+    expect(await scrollY(page)).toBe(y);
+  };
+  await to(700);
+  await page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: "History" })
+    .click();
+  await expect(page).toHaveURL(/\/history$/);
+  await expect.poll(() => scrollY(page)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/it_00000000f1$/);
+  await expect.poll(() => scrollY(page)).toBe(700);
+  await expect(h1(page)).toBeFocused();
+  await to(500);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/history$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/it_00000000f1$/);
+  await expect.poll(() => scrollY(page)).toBe(500);
+});
+
+const LATE = {
+  "Spec docs": /\/assets\/stages-[^/]*\.js/,
+  Attachments: /\/assets\/(AttachmentsCard|AssignTab)-[^/]*\.js/,
+  Experts: /\/assets\/(Experts|ExpertChats)-[^/]*\.js/,
+};
+for (const [late, lines, anchoring, reads] of [
+  ["Spec docs", 5, true, false],
+  ["Spec docs", 80, true, false],
+  ["Attachments", 5, true, false],
+  ["Attachments", 80, true, false],
+  ["Experts", 5, true, false],
+  ["Experts", 80, true, false],
+  ["Spec docs", 80, false, false],
+  ["Attachments", 80, true, true],
+  ["Attachments", 80, false, true],
+] as const)
+  test(`Back on a phone: "${late}" that loads late above the reader ${reads ? "does not pull back one who scrolls" : "leaves his line in place"}, ${lines} lines, ${anchoring ? "with" : "without"} scroll anchoring (R4.5)`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "one column only on a phone");
+    if (!anchoring)
+      await page.addInitScript(() =>
+        addEventListener("DOMContentLoaded", () => {
+          const s = new CSSStyleSheet();
+          s.replaceSync("* { overflow-anchor: none !important }");
+          document.adoptedStyleSheets = [s];
+        }),
+      );
+    fake.setItem({
+      ...spec,
+      descriptionHtml: Array.from({ length: lines }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+      history: withEvents(60, spec.id),
+    });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${spec.id}`);
+    const heading = (name: string) =>
+      page.locator(".px-item").getByRole("heading", { name, exact: true });
+    const line = heading("Details");
+    const top = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const frames = () =>
+      page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0)))),
+      );
+    for (const name of Object.keys(LATE)) await expect(heading(name)).toBeVisible();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await line.evaluate((el) =>
+      scrollBy({ top: el.getBoundingClientRect().top - 300, behavior: "instant" }),
+    );
+    await frames();
+    const [y, was] = [Number(await scrollY(page)), await top()];
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "History" })
+      .click();
+    await expect(page).toHaveURL(/\/history$/);
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route(LATE[late], async (r) => {
+      await held;
+      await r.continue();
+    });
+    // After a reload the parts of the page load again.
+    await page.reload();
+    await expect(h1(page)).toBeVisible();
+    await page.goBack();
+    await expect(line).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(y);
+    await expect(heading(late)).toHaveCount(0);
+    await frames();
+    if (reads) {
+      await page.mouse.move(200, 500);
+      await page.mouse.wheel(0, -120);
+      await expect.poll(() => scrollY(page)).toBe(y - 120);
+      await frames();
+    }
+    const read = await top();
+    release();
+    await expect(heading(late)).toBeVisible();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await frames();
+    if (!reads) {
+      await expect.poll(top).toBe(was);
+      expect(await scrollY(page)).toBe(y);
+    } else if (anchoring) expect(await top()).toBe(read);
+    else expect(await scrollY(page)).toBe(y - 120);
+  });
+
+for (const [update, short, anchoring] of [
+  ["a notice above", 70, true],
+  ["a notice above", 70, false],
+  ["text at the end", 30, true],
+  ["text at the end", 30, false],
+] as const)
+  test(`Back to a page that is now shorter: once its reads are answered, ${update} leaves the line in place, ${anchoring ? "with" : "without"} scroll anchoring (R4.5)`, async ({
+    fake,
+    page,
+    isMobile,
+  }) => {
+    const notice = update === "a notice above";
+    test.skip(isMobile && !notice, "on a phone the description is not the end of the page");
+    if (!anchoring)
+      await page.addInitScript(() => {
+        const supports = CSS.supports.bind(CSS);
+        CSS.supports = (p: string, v?: string) =>
+          p !== "overflow-anchor" && (v === undefined ? supports(p) : supports(p, v));
+        addEventListener("DOMContentLoaded", () => {
+          const s = new CSSStyleSheet();
+          s.replaceSync("* { overflow-anchor: none !important }");
+          document.adoptedStyleSheets = [s];
+        });
+      });
+    const id = "it_00000000f1";
+    const lines = (n: number) => ({
+      ...item(id),
+      descriptionHtml: Array.from({ length: n }, (_, i) => `<p>Line ${i + 1}</p>`).join(""),
+    });
+    const frames = (n: number) =>
+      page.evaluate(async (n) => {
+        for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));
+      }, n);
+    fake.setItem(lines(90));
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${id}`);
+    await expect(page.getByText("Line 90", { exact: true })).toBeAttached();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await page.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+    await frames(2);
+    expect(await scrollY(page)).toBe(1200);
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "History" })
+      .click();
+    await expect(page).toHaveURL(/\/history$/);
+    const read = page.waitForResponse((r) => r.url().endsWith(`/api/items/${id}`));
+    fake.setItem(lines(short));
+    fake.emit(event(id));
+    await read;
+    await frames(3);
+    const answer = fake.hold(`/api/items/${id}/experts`);
+    await page.goBack();
+    await expect(page.locator(".px-ex[aria-busy=true]")).toBeAttached();
+    await expect(page.getByText(`Line ${short + 1}`, { exact: true })).toHaveCount(0);
+    answer();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await frames(20);
+    const [name, top] = await page.evaluate(() => {
+      const p = [...document.querySelectorAll(".px-item p")].filter(
+        (p) => /^Line/.test(p.textContent ?? "") && p.getBoundingClientRect().top > 100,
+      )[0];
+      return [String(p.textContent), Math.round(p.getBoundingClientRect().top)] as const;
+    });
+    const y = Number(await scrollY(page));
+    expect(y).toBeGreaterThan(0);
+    fake.setItem(notice ? { ...lines(short), ...WAIT_SETS.one } : lines(short + 20));
+    fake.emit(event(id));
+    await expect(
+      page.getByText(notice ? "An agent waits for you" : `Line ${short + 20}`, { exact: true }),
+    ).toBeAttached();
+    await frames(3);
+    const line = page.getByText(name, { exact: true });
+    expect(await line.evaluate((p) => Math.round(p.getBoundingClientRect().top))).toBe(top);
+    if (!notice) expect(await scrollY(page)).toBe(y);
+  });
+
+test("Back holds the place when a part above grows and one below shrinks in the same frame, and leaves no trace (R4.5)", async ({
+  fake,
+  page,
+}) => {
+  const id = "it_00000000f1";
+  const lines = Array.from({ length: 90 }, (_, i) => `<p>Line ${i + 1}</p>`).join("");
+  fake.setItem({ ...item(id), descriptionHtml: lines });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto(`/items/${id}`);
+  await expect(page.getByText("Line 90", { exact: true })).toBeAttached();
+  await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+  const frames = (n: number) =>
+    page.evaluate(async (n) => {
+      for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));
+    }, n);
+  await page.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+  await frames(2);
+  await page
+    .getByRole("navigation", { name: "Item" })
+    .getByRole("link", { name: "History" })
+    .click();
+  await expect(page).toHaveURL(/\/history$/);
+  const answer = fake.hold(`/api/items/${id}/experts`);
+  await page.goBack();
+  await expect(page.locator(".px-ex[aria-busy=true]")).toBeAttached();
+  await expect.poll(() => scrollY(page)).toBe(1200);
+  const pad = (first: number, last: number) =>
+    page.evaluate(
+      ([first, last]) => {
+        const p = [...document.querySelectorAll<HTMLElement>(".px-item p")].filter((p) =>
+          /^Line/.test(p.textContent ?? ""),
+        );
+        p[0].style.paddingBottom = `${first}px`;
+        p[p.length - 1].style.paddingBottom = `${last}px`;
+      },
+      [first, last],
+    );
+  await pad(0, 300);
+  await frames(2);
+  await pad(400, 0);
+  await frames(2);
+  expect(await scrollY(page)).toBe(1200);
+  await pad(0, 300);
+  await frames(2);
+  expect(await scrollY(page)).toBe(1200);
+  answer();
+  await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveClass(/px-held/);
+});
+
+const TAKES_FOCUS = [
+  "/needs-you",
+  "/projects",
+  "/projects/orca-1",
+  "/system",
+  "/settings",
+  "/items/new",
+  `/items/${spec.id}/edit`,
+];
+/** Holds the code of the pages back until the returned function is called. */
+const holdPages = async (page: Page) => {
+  let load = () => {};
+  const go = new Promise<void>((done) => {
+    load = done;
+  });
+  await page.route(/\/assets\/(Form|Item|Needs|Project|System)Page-[^/]*\.js$/, async (route) => {
+    await go;
+    await route.continue();
+  });
+  return load;
+};
+
+test("Back holds the place when a page takes over the focus from its skeleton (R4.5)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the same code, and a phone has no link away from a form");
+  // Every page and its skeleton are longer than the window.
+  await page.addInitScript(() =>
+    addEventListener("DOMContentLoaded", () => {
+      document.body.style.minHeight = "3000px";
+    }),
+  );
+  await open(page, fake, "/board");
+  for (const path of TAKES_FOCUS)
+    await test.step(path, async () => {
+      await page.goto(path);
+      await expect(page.locator("main [aria-busy=true]")).toHaveCount(0);
+      expect(await scrollY(page)).toBe(0);
+      await page.evaluate(() => scrollTo({ top: 700, behavior: "instant" }));
+      await expect.poll(() => scrollY(page)).toBe(700);
+      await page
+        .getByRole("navigation", { name: "Main" })
+        .getByRole("link", { name: "Board" })
+        .click();
+      await expect(page).toHaveURL(/\/board/);
+      const load = await holdPages(page);
+      await page.reload();
+      // The shell sets the title in the effect that also moves the focus: Back before it moves none.
+      await expect(page).toHaveTitle(/ · Pernix$/);
+      await page.goBack();
+      const waits = page.locator('main [aria-busy=true] h1[tabindex="-1"]');
+      await expect(waits).toBeFocused();
+      const skeleton = await waits.elementHandle();
+      await expect.poll(() => scrollY(page)).toBe(700);
+      load();
+      await expect.poll(() => skeleton?.evaluate((h1) => h1.isConnected)).toBe(false);
+      await expect(page.locator('main h1[tabindex="-1"]')).toBeFocused();
+      await expect(page.locator("html")).not.toHaveClass(/px-held/);
+      expect.soft(await scrollY(page), path).toBe(700);
+      await page.unrouteAll();
+    });
+});
+
+for (const bar of ["is hidden", "hides during the hold"])
+  test(`Back on a phone holds the place on a page that is still short when the address bar ${bar} (R4.5)`, async ({
+    fake,
+    page,
+  }) => {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    // A hidden bar makes the visible height larger, `clientHeight` stays as with the bar.
+    await page.addInitScript((h) => {
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight");
+      Object.defineProperty(Element.prototype, "clientHeight", {
+        configurable: true,
+        get() {
+          return this === document.documentElement ? h : own?.get?.call(this);
+        },
+      });
+    }, height);
+    const hide = () => page.setViewportSize({ width, height: height + 80 });
+    const frames = (n: number) =>
+      page.evaluate(async (n) => {
+        for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r));
+      }, n);
+    if (bar === "is hidden") await hide();
+    const id = "it_00000000f1";
+    const lines = Array.from({ length: 90 }, (_, i) => `<p>Line ${i + 1}</p>`).join("");
+    const last = page.getByText("Line 90", { exact: true });
+    fake.setItem({ ...item(id), descriptionHtml: lines });
+    await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+    await page.goto(`/items/${id}`);
+    await expect(last).toBeAttached();
+    await expect(page.locator(".px-item [aria-busy=true]")).toHaveCount(0);
+    await page.evaluate(() => scrollTo({ top: 1200, behavior: "instant" }));
+    await frames(2);
+    await page
+      .getByRole("navigation", { name: "Item" })
+      .getByRole("link", { name: "History" })
+      .click();
+    await expect(page).toHaveURL(/\/history$/);
+    const answer = fake.hold(`/api/items/${id}`);
+    const load = await holdPages(page);
+    await page.reload();
+    await expect(page).toHaveTitle(/ · Pernix$/);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`${id}$`));
+    // Short, but longer than the window: the place is at the end of the page.
+    await page.evaluate(() => {
+      document.body.style.minHeight = "1500px";
+    });
+    await expect
+      .poll(() => scrollY(page))
+      .toBe(bar === "is hidden" ? 1420 - height : 1500 - height);
+    // Only now the page takes over from its skeleton, and with it the focus.
+    const skeleton = await page.locator('main h1[tabindex="-1"]').elementHandle();
+    load();
+    await expect.poll(() => skeleton?.evaluate((h1) => h1.isConnected)).toBe(false);
+    await expect(page.locator('main h1[tabindex="-1"]')).toBeFocused();
+    await frames(5);
+    if (bar !== "is hidden") await hide();
+    await frames(5);
+    await expect(last).toHaveCount(0);
+    await expect(page.locator("html")).toHaveClass(/px-held/);
+    answer();
+    await expect(last).toBeAttached();
+    await expect.poll(() => scrollY(page)).toBe(1200);
+  });
 
 test("F2: reload on an item, then Back restores the board's window scroll once it has loaded (R4.2)", async ({
   fake,
@@ -356,10 +759,8 @@ test("P157 desktop: no breadcrumb, one Back that opens the project board", async
   await openItem(page, fake);
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
   const head = page.locator(".px-ihead");
-  await expect(head.getByRole("link", { name: SANDBOX })).toHaveAttribute(
-    "href",
-    "/projects/orca-1",
-  );
+  await expect(head.getByRole("link", { name: SANDBOX })).toHaveCount(0);
+  await expect(projectLink(page)).toHaveAttribute("href", "/projects/orca-1");
   await expect(head.getByText(ITEM)).toHaveCount(1);
   const back = page.getByRole("button", { name: "Back" });
   await expect(back).toHaveCount(1);
@@ -389,7 +790,7 @@ test("item -> item by a dependency link: the Back chevron opens the project boar
   await expect(page.locator(".px-card").first()).toBeVisible();
 });
 
-test("F10 mobile: the project is a link under the title; Back on a deep load goes to the project board", async ({
+test("F10 mobile: the project is a link in Details; Back on a deep load goes to the project board", async ({
   fake,
   page,
   isMobile,
@@ -397,7 +798,7 @@ test("F10 mobile: the project is a link under the title; Back on a deep load goe
   test.skip(!isMobile, "mobile item header (390x844)");
   await page.setViewportSize({ width: 390, height: 844 });
   await openItem(page, fake);
-  const link = page.locator(".px-ihead").getByRole("link", { name: SANDBOX });
+  const link = projectLink(page);
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute("href", "/projects/orca-1");
   await page.getByRole("button", { name: "Back" }).click();

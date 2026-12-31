@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ASSIGN, system } from "../../e2e/fake/fixtures";
 import type { BoardEntry, Flag, Needs, SystemStatus } from "../api";
 import type { Result } from "../client/http";
-import { noticeFor } from "../item/Notice";
+import { noticesFor } from "../item/Notice";
 import { type Conn, live } from "../live";
 import { beginMove, type Target } from "../move/flow";
 import { needItem } from "../move/MoveTo";
@@ -289,13 +289,9 @@ describe("Card", () => {
     const red = applyFilters([conflict, gone, nobody], { ...EMPTY, flags: ["attention"] });
     expect(red.map((e) => e.id)).toEqual(["g", "n"]);
     const page = { ...ASSIGN.working, flags: [at("pr-conflict")] };
-    expect(noticeFor(page)).toMatchObject({ tone: "info", title: "Merge conflict" });
+    expect(noticesFor(page)).toEqual([]);
     const both = { ...page, flags: [at("pr-conflict"), at("ci-auth")] };
-    const n = noticeFor(both);
-    expect([n?.tone, renderToString(<>{n?.body}</>)]).toEqual([
-      "error",
-      expect.stringContaining("GitHub sign-in fails"),
-    ]);
+    expect(noticesFor(both)).toEqual([]);
   });
 
   test("Replaced comes after the flags", () => {
@@ -372,6 +368,7 @@ describe("who has to act (quiet-items R10)", () => {
   const stopped = red({ "agent-stopped": { woken: WOKEN } }, 35);
   const never = red({ "agent-stopped": {} }, 35);
   const none = red("no-agent", 480);
+  const failed = red("dispatch-failed", 12);
   const conflict = red("pr-conflict", 60);
   const step = flag("waiting-foreman", 42);
   type Row = [string, Partial<BoardEntry>, string[], string];
@@ -425,6 +422,12 @@ describe("who has to act (quiet-items R10)", () => {
       { flags: [flag("attention", 50)], standing: { red: stopped } },
       ["attention: Needs attention 50m"],
       "Needs attention 50m",
+    ],
+    [
+      "a failed run names its fault",
+      { flags: [failed], standing: { red: failed } },
+      ["attention: Run failed 12m"],
+      "Run failed 12m",
     ],
     [
       "a grey reason gives way to the red one",

@@ -67,12 +67,28 @@ export function flagLabel(k: FlagKind): string {
   }
 }
 
+export const isStanding = (r: FlagReason): boolean =>
+  r === "no-agent" || (typeof r === "object" && "agent-stopped" in r);
+
+// Red failures of the chip list, table 2.
+const RED_REASON: Partial<Record<string, string>> = {
+  "dispatch-failed": "Run failed",
+  "dispatch-lost": "Run lost",
+  "terminal-gone": "Terminal gone",
+  "no-heartbeat": "No sign of life",
+  "agent-unreachable": "Agent not reachable",
+  "ci-auth": "GitHub sign-in fails",
+  "pr-conflict": "Merge conflict",
+};
+
 /** Chip text of a reason that says by itself who has to act (quiet-items R10.10); null: the text of its kind. */
 export const reasonLabel = (r: FlagReason): string | null =>
-  r === "no-agent"
-    ? "No agent"
-    : typeof r === "object" && "agent-stopped" in r
-      ? "Agent stopped"
+  isStanding(r)
+    ? r === "no-agent"
+      ? "No agent"
+      : "Agent stopped"
+    : typeof r === "string"
+      ? (RED_REASON[r] ?? null)
       : null;
 
 /** Label of an `attention` flag shown without red (no human needed); null: loud. The one decision. */
@@ -151,6 +167,8 @@ export function docLabel(d: DocKind): string {
       return assertNever(d, String(d));
   }
 }
+
+export const docName = (d: DocKind): string => docLabel(d).toLowerCase();
 
 export function gateLabel(g: DocGate): string {
   switch (g) {

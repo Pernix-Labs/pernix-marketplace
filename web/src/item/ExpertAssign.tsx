@@ -2,7 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import type { AssignedExpert, ItemExperts, ItemPart } from "../api";
 import { call, refusal } from "../client/http";
 import { newKey } from "../client/key";
-import { docLabel, modelLabel } from "../text/labels";
+import { docName, modelLabel } from "../text/labels";
 import { ruleText } from "../text/rules";
 import { logoFor } from "../ui/Avatar";
 import { Button } from "../ui/Button";
@@ -63,7 +63,7 @@ export function ExpertAssign({
       ? NO_DOCS
       : part === "whole"
         ? WHOLE
-        : `Flags the ${docLabel(part).toLowerCase()} until this expert answers. You or the foreman can still approve it.`;
+        : `Flags the ${docName(part)} until this expert answers. You or the foreman can still approve it.`;
 
   const save = async () => {
     if (same) return onClose();

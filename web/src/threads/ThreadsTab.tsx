@@ -1,4 +1,5 @@
 import "./threads.css";
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { PartProps } from "../item/panels";
 import { useLive } from "../live";
@@ -37,6 +38,17 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
     painted.current = true;
     requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:threads-paint"), 0));
   }, []);
+
+  const pane = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (!t || !el) return;
+    const from = document.querySelector(".px-item__top")?.getBoundingClientRect().bottom ?? 0;
+    const body = el.closest(".px-dialog__body, .px-sheet__body");
+    const to = body?.getBoundingClientRect().bottom ?? innerHeight;
+    const y = el.getBoundingClientRect().top;
+    if (y < from || y > (from + to) / 2) el.scrollIntoView({ behavior: "instant" });
+  }, [t?.id]);
 
   const ro = view.status === "done" || view.status === "abandoned" || !view.writable;
   const io: Io = { view, set, fresh };
@@ -113,7 +125,7 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
   );
 
   return (
-    <section class="px-threads" aria-label="Threads">
+    <section class="px-threads" aria-label="Threads" ref={mobile ? pane : undefined}>
       {banner}
       {dialog}
       {mobile ? (
@@ -130,7 +142,9 @@ export function ThreadsTab({ view, set, fresh }: TabProps) {
       ) : (
         <div class="px-threads__split">
           {list}
-          <div class="px-threads__open">{right}</div>
+          <div class="px-threads__open" ref={pane as RefObject<HTMLDivElement>}>
+            {right}
+          </div>
         </div>
       )}
     </section>

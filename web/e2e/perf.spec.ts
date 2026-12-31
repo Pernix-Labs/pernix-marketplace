@@ -18,6 +18,7 @@ import {
 } from "./fake/fixtures";
 import { mixDoc } from "./fake/mix";
 import type { Fake } from "./fake/server";
+import { entry, more, openMenu } from "./menu";
 import { expect, test } from "./test";
 
 // Local targets in design "Budgets"; asserts are the CI ceilings (6x).
@@ -456,21 +457,21 @@ test("B11 warm form chunk: Edit click -> filled form incl. item read <= 600 ms",
   await ready(page, fake, board);
   await page.goto(`/items/${e.id}`);
   await expect(page.locator("main h1")).toContainText(e.title);
-  const edit = page.getByRole("link", { name: "Edit", exact: true });
   const warm = page.waitForResponse((r) => FORM_CHUNK.test(new URL(r.url()).pathname));
-  await edit.hover();
+  await more(page).hover();
   await warm;
+  await openMenu(page);
   const reads = () => fake.requests.filter((r) => r === `GET /api/items/${e.id}`).length;
   const before = reads();
   const xs = await formClicks(
     page,
     async () => {
-      await edit.click();
+      await entry(page, "Edit").click();
       await expect(page.getByLabel("Title", { exact: true })).toHaveValue(e.title);
     },
     async () => {
       await page.goBack();
-      await expect(edit).toBeVisible();
+      await openMenu(page);
     },
   );
   expect(reads() - before, "each edit page reads the item").toBeGreaterThanOrEqual(RUNS);

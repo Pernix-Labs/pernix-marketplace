@@ -1,6 +1,7 @@
 import type { ComponentType, VNode } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Params } from "../routes";
+import { track } from "../store";
 import { Button } from "../ui/Button";
 import { ErrorPage } from "../ui/ErrorPage";
 import { useMobile } from "../ui/media";
@@ -73,7 +74,7 @@ export function loader<M>(imp: () => Promise<M>) {
   let prefetched = false;
   const load = (): Promise<M> => {
     if (!memo) {
-      const p = imp();
+      const p = track(imp());
       memo = p;
       p.catch(() => {
         if (memo === p) memo = null;

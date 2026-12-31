@@ -72,7 +72,7 @@ vi.mock("../client/seal", () => ({
   },
 }));
 
-const { actionsFor, Header, humanActions, startAction } = await import("./Header");
+const { actionsFor, doingsOf, Header, humanActions, startAction } = await import("./Header");
 const { announcement } = await import("../move/flow");
 const { toastStore } = await import("../ui/toasts");
 const confirm = await import("./confirm");
@@ -81,6 +81,23 @@ const { Notice } = await import("./Notice");
 const ID = "it_0123456789";
 const flag = (reason: Flag["reason"]): Flag => ({ kind: "waiting-human", reason, raisedAt: 0 });
 const v = (o: Partial<ItemView> = {}): ItemView => ({ ...item(ID), ...o });
+const askingThread = (o: { at?: number } = {}) =>
+  ({
+    id: "th_0123456789",
+    title: "Which one?",
+    state: "open",
+    at: 0,
+    posts: [
+      { author: { agent: { handle: "term_1" } }, at: 0, needsReply: true, bodyHtml: "", ...o },
+    ],
+  }) as unknown as ItemView["threads"][number];
+const waitingDesign = ["approved", "pending-review", "draft", "draft"].map((gate) => ({
+  gate,
+  current: null,
+  submittedAt: 0,
+  approval: null,
+  changesOn: null,
+})) as ItemView["docs"];
 const held = { ...item(ID).review, rejections: 3, heldSince: 0 };
 const dag = {
   from: null,
@@ -107,6 +124,7 @@ const all = v({
   status: "code-review",
   review: held,
   pr: { number: 41 } as ItemView["pr"],
+  docs: waitingDesign,
   flags: [
     flag({ "doc-approval": "design" }),
     flag("merge-permission"),
@@ -124,6 +142,14 @@ const props = (view: ItemView, set = vi.fn(), fresh = async () => null) => ({
 });
 const html = (view: ItemView) => renderToString(<Header {...props(view)} />);
 
+const menuOf = (view: ItemView, canMove = false) => {
+  const { steps, item, rare } = doingsOf(view, canMove, H.writable, null).menu;
+  return [...steps, ...item, ...rare];
+};
+const inMenu = (view: ItemView, canMove = false) => menuOf(view, canMove).map((d) => d.label);
+const entry = (view: ItemView, label: string, canMove = false) =>
+  menuOf(view, canMove).find((d) => d.label === label);
+
 type P = Record<string, unknown> & { children?: unknown };
 function find(n: unknown, ok: (n: VNode<P>) => boolean): VNode<P> | undefined {
   if (!n || typeof n !== "object") return;
@@ -137,6 +163,21 @@ function find(n: unknown, ok: (n: VNode<P>) => boolean): VNode<P> | undefined {
   const x = n as VNode<P>;
   return ok(x) ? x : find(x.props?.children, ok);
 }
+type Item = { label: string; disabled?: boolean; helper?: string; onSelect(): void };
+function pick(render: () => VNode, label: string) {
+  const dots = find(render(), (n) => n.props?.["aria-label"] === "More");
+  if (!dots) throw new Error("no menu button");
+  const ref = (dots.props.ref ?? dots.ref) as { current: unknown };
+  ref.current = {};
+  if (!dots.props["aria-expanded"]) (dots.props.onClick as () => void)();
+  const menu = find(render(), (n) => n.props?.label === "More" && Array.isArray(n.props.groups));
+  const groups = (menu?.props.groups ?? []) as { items: Item[] }[];
+  const found = groups.flatMap((g) => g.items).find((i) => i.label === label);
+  if (!menu || !found) throw new Error(`no ${label}`);
+  found.onSelect();
+  (menu.props.onClose as () => void)();
+}
+const click = { currentTarget: {} };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -159,18 +200,23 @@ describe("flags -> header actions", () => {
       dag: false,
       revoke: false,
       restore: false,
-      threads: [],
       openSystem: false,
     });
     const s = html(all);
-    expect(s).toContain(`href="/items/${ID}/docs?doc=design"`);
-    expect(s).toContain(">Review Design<");
-    expect(s).toMatch(/px-btn--primary[^>]*>Approve merge</);
-    expect(s).toMatch(/px-btn--danger[^>]*>Override</);
+    expect(s).toMatch(
+      new RegExp(`px-btn--primary[^>]*href="/items/${ID}/docs\\?doc=design"[^>]*>Review design<`),
+    );
+    expect(s).toContain('aria-label="2 things wait for you"');
+    expect(doingsOf(all, false, true, null).waiting.map((w) => w.action?.label)).toEqual([
+      "Review design",
+      "Approve merge",
+    ]);
+    expect(inMenu(all)).toContain("Override");
   });
   test("no flags, no actions", () => {
     const s = html(v());
     for (const no of ["Review", "Approve merge", "Override"]) expect(s).not.toContain(`>${no}<`);
+    expect(inMenu(v())).not.toContain("Override");
   });
   test("read-only (terminal or other login) hides Approve merge and Override", () => {
     for (const view of [
@@ -179,7 +225,8 @@ describe("flags -> header actions", () => {
     ]) {
       const s = html(view);
       expect(s).not.toContain(">Approve merge<");
-      expect(s).not.toContain(">Override<");
+      expect(inMenu(view)).not.toContain("Approve merge");
+      expect(inMenu(view)).not.toContain("Override");
     }
   });
 });
@@ -209,10 +256,10 @@ describe("DAG Override and Take back merge approval (D9, D10)", () => {
     expect(humanActions({ ...pr(5, null), writable: false }).revoke).toBe(false);
     expect(humanActions(v()).revoke).toBe(false);
   });
-  test("buttons: Override danger, Take back merge approval secondary", () => {
-    expect(html(capped)).toMatch(/px-btn--danger[^>]*>Override</);
-    expect(html(pr(5, null))).toMatch(/px-btn--secondary[^>]*>Take back merge approval</);
-    expect(html(pr(5, "abc"))).not.toContain("Take back merge approval");
+  test("menu: Override, Take back merge approval", () => {
+    expect(inMenu(capped)).toContain("Override");
+    expect(inMenu(pr(5, null))).toContain("Take back merge approval");
+    expect(inMenu(pr(5, "abc"))).not.toContain("Take back merge approval");
   });
 });
 
@@ -224,21 +271,20 @@ describe("Restore sealed version", () => {
   };
   const refusal = api("human-only");
   const notTampered = api("not-tampered");
-  test("on a tampered terminal item, danger; ignores writable", () => {
+  test("on a tampered terminal item, in the menu; ignores writable", () => {
     expect(tampered.status).toBe("done");
     expect(humanActions({ ...tampered, writable: false }).restore).toBe(true);
-    const s = html(tampered);
-    expect(s).toMatch(/px-btn--danger[^>]*>Restore sealed version</);
-    expect(s).not.toMatch(/disabled[^>]*>Restore sealed version</);
+    expect(entry(tampered, "Restore sealed version")).toMatchObject({ disabled: undefined });
+    expect(html(tampered)).toContain('aria-label="More"');
   });
   test("disabled while the shell is not writable", () => {
     H.writable = false;
-    expect(html(tampered)).toMatch(/disabled[^>]*>Restore sealed version</);
+    expect(entry(tampered, "Restore sealed version")?.disabled).toBe("Reconnect to send.");
   });
   test("absent without tampered", () => {
     const { tampered: _, ...bare } = tampered;
-    expect(html(bare)).not.toContain("Restore sealed version");
-    expect(html(v())).not.toContain("Restore sealed version");
+    expect(inMenu(bare)).not.toContain("Restore sealed version");
+    expect(inMenu(v())).not.toContain("Restore sealed version");
   });
   const set = vi.fn();
   const fresh = vi.fn(async () => null);
@@ -258,9 +304,7 @@ describe("Restore sealed version", () => {
     return (d.props.onConfirm as () => Promise<void>)();
   };
   const open = async () => {
-    const btn = find(render(), (n) => n.props?.children === "Restore sealed version");
-    if (!btn) throw new Error("no button");
-    (btn.props.onClick as () => void)();
+    pick(render, "Restore sealed version");
     await tick();
     return dialog()?.props as unknown as { kind: string; onConfirm(): Promise<void> };
   };
@@ -296,7 +340,7 @@ describe("Restore sealed version", () => {
     expect(dialog()?.props.error).toEqual(["Couldn't restore. Try again."]);
     expect(set).not.toHaveBeenCalled();
     expect(fresh).not.toHaveBeenCalled();
-    expect(find(render(), (n) => n.props?.children === "Restore sealed version")).toBeDefined();
+    expect(inMenu(tampered)).toContain("Restore sealed version");
     done = again();
     H.pending[2](notTampered);
     await done;
@@ -308,18 +352,30 @@ describe("Restore sealed version", () => {
 
 describe("Open PR", () => {
   const url = "https://git.example.test/o/r/pull/41";
-  test.each([false, true])("present with prUrl (mobile %s), absent without", (mobile) => {
-    const r = (view: ItemView) => renderToString(<Header {...props(view)} mobile={mobile} />);
-    expect(r({ ...all, prUrl: url })).toMatch(
-      new RegExp(`href="${url}" target="_blank" rel="noopener noreferrer">Open PR<`),
-    );
-    expect(r(all)).not.toContain(">Open PR<");
+  test("in the menu with prUrl, opens a new tab without an opener; absent without", () => {
+    expect(inMenu(all)).not.toContain("Open PR");
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    H.hooks = false;
+    const view = { ...all, prUrl: url };
+    pick(() => {
+      H.hooks = true;
+      H.slot = 0;
+      try {
+        return Header(props(view)) as VNode;
+      } finally {
+        H.hooks = false;
+      }
+    }, "Open PR");
+    vi.unstubAllGlobals();
+    expect(open).toHaveBeenCalledWith(url, "_blank", "noopener");
   });
 });
 
 describe("send owned by Header", () => {
   const set = vi.fn();
-  const render = (view = all) => {
+  const waitsForMerge = { ...all, docs: item(ID).docs, flags: [flag("merge-permission")] };
+  const render = (view: ItemView = waitsForMerge) => {
     H.hooks = true;
     H.slot = 0;
     try {
@@ -332,7 +388,7 @@ describe("send owned by Header", () => {
     const btn = find(render(), (n) => n.props?.children === "Approve merge");
     if (!btn) throw new Error("no button");
     expect(btn.props.onPointerEnter).toBeTypeOf("function");
-    (btn.props.onClick as () => void)();
+    (btn.props.onClick as (e: unknown) => void)(click);
     await tick();
     const d = find(render(), (n) => n.type === confirm.ConfirmAction);
     if (!d) throw new Error("no dialog");
@@ -383,9 +439,7 @@ describe("send owned by Header", () => {
       qa: { ...item(ID).qa, rejections: 3, heldSince: 0 },
       flags: [flag({ "round-cap": "qa" })],
     };
-    const btn = find(render(qa), (n) => n.props?.children === "Override");
-    if (!btn) throw new Error("no button");
-    (btn.props.onClick as () => void)();
+    pick(() => render(qa), "Override");
     await tick();
     const d = find(
       render({ ...qa, qa: item(ID).qa, flags: [] }),
@@ -431,15 +485,15 @@ describe("Start controls (DS3)", () => {
     expect(startAction({ ...ip, status: "qa", flags: [goneFlag] })).toBeNull();
     expect(startAction({ ...ip, status: "pr", flags: [goneFlag] })).toBeNull();
   });
-  test("Start is the first Primary; Move to… and Edit stay (DV8)", () => {
+  test("Start is the main button; Move to… and Edit are in the menu (DV8)", () => {
     const s = renderToString(<Header {...props(planned)} canMove />);
     expect(s).toMatch(/^.*?<div class="px-ihead__actions"><button[^>]*px-btn--primary[^>]*>Start</);
-    expect(s).toContain(">Move to…<");
-    expect(s).toContain(">Edit<");
+    expect(inMenu(planned, true)).toEqual(["Move to…", "Edit"]);
   });
-  test("busy and disabled while a start request is set", () => {
-    const s = html({ ...planned, startRequest: { by: "human", at: 0, restart: false } });
-    expect(s).toMatch(/<button[^>]*aria-busy="true"[^>]*disabled[^>]*>Start</);
+  test("while a start request is set: no main button, Start is off in the menu with its reason", () => {
+    const asked = { ...planned, startRequest: { by: "human" as const, at: 0, restart: false } };
+    expect(html(asked)).not.toContain("px-btn--primary");
+    expect(entry(asked, "Start")?.disabled).toBe("Waits for the foreman to start the agent.");
   });
   test("offline: disabled with the reconnect reason", () => {
     H.writable = false;
@@ -447,19 +501,22 @@ describe("Start controls (DS3)", () => {
       /<button[^>]*disabled[^>]*title="Reconnect to send."[^>]*>Start</,
     );
   });
-  test("terminal gone: Request restart (Primary) and Drop assignment (Secondary)", () => {
-    const s = renderToString(
-      <Header {...props(v({ status: "in-progress", flags: [goneFlag] }))} canMove />,
-    );
+  test("terminal gone: Request restart (Primary), Drop assignment in the menu", () => {
+    const gone = v({ status: "in-progress", flags: [goneFlag] });
+    const s = renderToString(<Header {...props(gone)} canMove />);
     expect(s).toMatch(/px-btn--primary[^>]*>Request restart</);
-    expect(s).toMatch(/px-btn--secondary[^>]*>Drop assignment</);
+    expect(inMenu(gone, true)).toEqual(["Move to…", "Edit", "Drop assignment"]);
     expect(s).not.toMatch(/>Start</);
   });
-  test("review 2 F11: terminal gone and a doc to review: Request restart is Secondary", () => {
-    const s = html(
-      v({ status: "specifying", flags: [goneFlag, flag({ "doc-approval": "design" })] }),
-    );
-    expect(s).toMatch(/px-btn--secondary[^>]*>Request restart</);
+  test("review 2 F11: terminal gone and a doc to review: Request restart is first in the menu", () => {
+    const both = v({
+      status: "specifying",
+      docs: waitingDesign,
+      flags: [goneFlag, flag({ "doc-approval": "design" })],
+    });
+    const s = html(both);
+    expect(s).toMatch(/px-btn--primary[^>]*>Review design</);
+    expect(inMenu(both)[0]).toBe("Request restart");
     expect(s.match(/px-btn--primary/g)).toHaveLength(1);
   });
 
@@ -477,7 +534,7 @@ describe("Start controls (DS3)", () => {
   const press = (view: ItemView, label: string) => {
     const btn = find(render(view), (n) => n.props?.children === label);
     if (!btn) throw new Error(`no ${label}`);
-    (btn.props.onClick as () => Promise<void>)();
+    (btn.props.onClick as (e: unknown) => void)(click);
   };
   beforeEach(() => {
     set.mockClear();
@@ -613,17 +670,16 @@ describe("waiting on you: what it waits for, and the action", () => {
     const s = shown(d);
     expect(s).toMatch(new RegExp(`<a [^>]*href="/items/${ID}/edit#agent"[^>]*>Choose agent<`));
     expect(s).not.toContain(">Move to Planned<");
-    expect(s.indexOf(">Choose agent<")).toBeLessThan(s.indexOf(">Edit<"));
-    expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
-    expect(s).toContain("Before it can move to Planned, choose an agent.");
+    expect(inMenu(d, true).sort()).toEqual(["Edit", "Move to…"]);
+    expect(s).toContain("Reason: Missing before Planned: agent.");
   });
-  test("Draft without a model: Choose agent, and the line says choose a model", () => {
+  test("Draft without a model: Choose agent, and the tooltip says model", () => {
     const d = v({ status: "draft", agent: "claude", moves: refusedAt(["model-set"]) });
     expect(actionsFor(d, true, false, ["model-set"])).toEqual(["agent", "edit", "move"]);
     const s = shown(d);
     expect(s).toContain(">Choose agent<");
     expect(s).not.toContain(">Move to Planned<");
-    expect(s).toContain("Before it can move to Planned, choose a model.");
+    expect(s).toContain("Reason: Missing before Planned: model.");
   });
   test("Draft without a description: no Choose agent, Edit is the action", () => {
     const d = v({
@@ -636,10 +692,10 @@ describe("waiting on you: what it waits for, and the action", () => {
     const s = shown(d);
     expect(s).not.toContain(">Choose agent<");
     expect(s).not.toContain(">Move to Planned<");
-    expect(s).toContain(">Edit<");
-    expect(s).toContain("Before it can move to Planned, add a description.");
+    expect(inMenu(d, true)).toContain("Edit");
+    expect(s).toContain("Reason: Missing before Planned: description.");
   });
-  test("Draft missing a description and an agent: Choose agent and both needs in one line", () => {
+  test("Draft missing a description and an agent: Choose agent and both needs in one tooltip", () => {
     const d = v({ status: "draft", moves: refusedAt(["description-set", "agent-set"]) });
     expect(actionsFor(d, true, false, ["description-set", "agent-set"])).toEqual([
       "agent",
@@ -648,21 +704,19 @@ describe("waiting on you: what it waits for, and the action", () => {
     ]);
     const s = shown(d);
     expect(s).toContain(">Choose agent<");
-    expect(s).toContain("Before it can move to Planned, add a description and choose an agent.");
+    expect(s).toContain("Reason: Missing before Planned: description and agent.");
   });
-  test("Draft missing all three: one line lists every need", () => {
+  test("Draft missing all three: one tooltip lists every need", () => {
     const failed = ["description-set", "agent-set", "model-set"];
     const d = v({ status: "draft", moves: refusedAt(failed) });
-    expect(shown(d)).toContain(
-      "Before it can move to Planned, add a description, choose an agent and choose a model.",
-    );
+    expect(shown(d)).toContain("Reason: Missing before Planned: description, agent and model.");
   });
   test("Draft allowed to Planned: Move to Planned, Edit, Move to…", () => {
     const d = v({ status: "draft", agent: "claude", model: "m", moves: movesFor("draft") });
     expect(actionsFor(d, true, true)).toEqual(["planned", "edit", "move"]);
     const s = shown(d);
-    expect(s.indexOf(">Move to Planned<")).toBeLessThan(s.indexOf(">Edit<"));
-    expect(s.indexOf(">Edit<")).toBeLessThan(s.indexOf(">Move to…<"));
+    expect(s).toMatch(/px-btn--primary[^>]*>Move to Planned</);
+    expect(inMenu(d, true).sort()).toEqual(["Edit", "Move to…"]);
     expect(s).not.toContain(">Choose agent<");
   });
   test("Draft: Move to… closes it from the page, on desktop and phone", () => {
@@ -673,24 +727,7 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(shown(v({ status: "in-progress" }))).not.toContain(">Choose agent<");
     const ro = shown(v({ status: "draft", writable: false, moves: refusedAt(["agent-set"]) }));
     expect(ro).not.toContain(">Choose agent<");
-    expect(ro).not.toContain("Before it can move to Planned");
-  });
-  test.each<[string, Flag["reason"], string]>([
-    ["proposal", "proposal", "This Draft waits for your go."],
-    ["doc-approval", { "doc-approval": "design" }, "The Design doc waits for your approval."],
-    [
-      "merge-permission",
-      "merge-permission",
-      "The pull request waits for your permission to merge.",
-    ],
-    ["thread-turn", { "thread-turn": THREAD }, "A thread waits for your reply."],
-    ["agent-blocked", "agent-blocked", "The agent waits for your input in its terminal."],
-  ])("%s shows its sentence", (_, reason, text) => {
-    expect(shown(v({ status: "in-progress", flags: [waiting(reason)] }))).toContain(text);
-  });
-  test("no sentence without a waiting-human flag", () => {
-    const s = shown(v({ status: "in-progress" }));
-    expect(s).not.toContain("waits for");
+    expect(ro).not.toContain("Missing before Planned");
   });
   test("agent-blocked on a Spec in progress: no Open assignments (D19), never Override", () => {
     const blocked = {
@@ -698,7 +735,7 @@ describe("waiting on you: what it waits for, and the action", () => {
       flags: [waiting("agent-blocked")],
     };
     const s = shown(blocked);
-    expect(s).not.toContain(">Override<");
+    expect(inMenu(blocked, true)).not.toContain("Override");
     expect(s).not.toContain(">Open assignments<");
     expect(humanActions(blocked).dag).toBe(false);
   });
@@ -719,7 +756,13 @@ describe("waiting on you: what it waits for, and the action", () => {
     expect(d).not.toContain("href=");
   });
   test("thread-turn: Open thread links to that thread", () => {
-    const s = shown(v({ status: "in-progress", flags: [waiting({ "thread-turn": THREAD })] }));
+    const s = shown(
+      v({
+        status: "in-progress",
+        threads: [askingThread()],
+        flags: [waiting({ "thread-turn": THREAD })],
+      }),
+    );
     expect(s).toMatch(
       new RegExp(`<a [^>]*href="/items/${ID}/threads\\?thread=${THREAD}"[^>]*>Open thread<`),
     );
@@ -727,26 +770,42 @@ describe("waiting on you: what it waits for, and the action", () => {
 });
 
 describe("L3: the action that resolves the wait comes first", () => {
-  const labels = (view: ItemView) => {
+  const top = (view: ItemView) => {
     const s = renderToString(<Header {...props(view)} canMove />);
-    const actions = s.slice(s.indexOf("px-ihead__actions"));
-    return [...actions.matchAll(/>([^<]+)<\/(?:a|button)>/g)].map((m) => m[1]);
+    return [...s.matchAll(/px-btn--primary[^>]*>([^<]+)</g)].map((m) => m[1]);
   };
-  test("Review, Approve merge, then Move to… and Edit, then Override", () => {
-    const got = labels(all);
-    expect(got.indexOf("Review Design")).toBe(0);
-    expect(got.indexOf("Approve merge")).toBe(1);
-    expect(got.indexOf("Move to…")).toBeGreaterThan(1);
-    expect(got.indexOf("Edit")).toBeGreaterThan(1);
-    expect(got.at(-1)).toBe("Override");
+  test("Review is main and Approve merge waits behind the number; Override is last in the menu", () => {
+    expect(top(all)).toEqual(["Review design", "2"]);
+    expect(inMenu(all, true)).toEqual(["Move to…", "Edit", "Override"]);
   });
-  test("Open thread comes before Move to… and Edit", () => {
-    const got = labels(
-      v({ status: "in-progress", flags: [flag({ "thread-turn": "th_0123456789" })] }),
+  test("the older of a thread and a design is main", () => {
+    const at = (thread: number) =>
+      v({
+        status: "specifying",
+        docs: waitingDesign,
+        threads: [askingThread({ at: thread })],
+        flags: [flag({ "thread-turn": "th_0123456789" })],
+      });
+    expect(top(at(-1))).toEqual(["Open thread", "2"]);
+    expect(top(at(1))).toEqual(["Review design", "2"]);
+  });
+  test("only terminals wait: a secondary button with the number, no main button", () => {
+    const wait = (role: "architect" | "qa", since: number) => ({
+      role,
+      agent: "claude",
+      kind: "permission" as const,
+      since,
+      terminal: `term_${since}`,
+    });
+    const s = html(v({ status: "specifying", waits: [wait("architect", 1), wait("qa", 2)] }));
+    expect(s).toMatch(/px-btn--secondary[^>]*aria-label="2 things wait for you"/);
+    expect(s).not.toContain("px-btn--primary");
+  });
+  test("a Done item: New follow-up, secondary", () => {
+    expect(html(v({ status: "done" }))).toMatch(
+      new RegExp(`px-btn--secondary[^>]*href="/items/new\\?from=${ID}"[^>]*>New follow-up<`),
     );
-    expect(got[0]).toBe("Open thread");
-    expect(got.indexOf("Move to…")).toBeGreaterThan(0);
-    expect(got.indexOf("Edit")).toBeGreaterThan(0);
+    expect(html(v({ status: "abandoned" }))).not.toContain("New follow-up");
   });
 });
 
@@ -763,9 +822,13 @@ describe("every flag reason: its sentence, its action, and Override only for a l
         <Header {...props(view)} canMove />
         <Notice view={view} mobile={false} />
       </>,
-    );
+    ) +
+    menuOf(view, true)
+      .map((d) => `<button title="${d.disabled ?? ""}">${d.label}</button>`)
+      .join("");
   const count = (s: string, text: string) => s.split(text).length - 1;
-  const textOf = (s: string) => s.replace(/<[^>]+>/g, "");
+  const textOf = (s: string) =>
+    s.replace(/<[^>]+>/g, (t) => t.match(/aria-label="(Reason: [^"]*)"/)?.[1] ?? "");
   type Tag<T> = T extends string ? T : keyof T;
   type Row = {
     kind: Flag["kind"];
@@ -783,48 +846,49 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     dependency: {
       kind: "blocked",
       reason: abandoned,
-      text: "it_1111111111 was abandoned. Remove or replace this dependency.",
+      text: "Reason: it_1111111111 was abandoned. Remove or replace this dependency.",
       action: "Edit",
     },
     capacity: {
       kind: "blocked",
       at: { status: "planned", assignee: "none", assignments: [] },
-      text: "In-progress item limit reached.",
+      text: "Item limit reached",
       action: "Start",
     },
     "doc-approval": {
       kind: "waiting-foreman",
       reason: { "doc-approval": "design" },
-      at: { status: "specifying" },
-      text: "Design waits for approval.",
-      action: "Review Design",
+      at: { status: "specifying", docs: waitingDesign, autoApprove: ["design"] },
+      text: "Reason: The foreman has to approve the design.",
+      action: "Review design",
     },
     "thread-turn": {
       kind: "waiting-human",
       reason: { "thread-turn": "th_0123456789" },
-      text: "A thread waits for your reply.",
+      at: { threads: [askingThread()] },
+      text: "Waiting on you",
       action: "Open thread",
     },
     "merge-permission": {
       kind: "waiting-human",
       at: { status: "pr" },
-      text: "The pull request waits for your permission to merge.",
+      text: "Waiting on you",
       action: "Approve merge",
     },
     proposal: {
       kind: "waiting-human",
       at: { status: "draft", assignments: [], moves: movesFor("draft") },
-      text: "This Draft waits for your go.",
+      text: "Waiting on you",
       action: "Move to Planned",
     },
     "agent-blocked": {
       kind: "waiting-human",
-      text: "The agent waits for your input in its terminal.",
+      text: "Reason: The agent waits for your answer.",
     },
     "pr-verdict": {
       kind: "waiting-foreman",
       at: { status: "pr" },
-      text: "The pull request waits for the foreman's verdict.",
+      text: "Reason: The foreman has to review the pull request.",
     },
     "round-cap": {
       kind: "waiting-foreman",
@@ -836,16 +900,16 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     "qa-env": {
       kind: "waiting-foreman",
       at: { status: "qa" },
-      text: "The QA environment is not ready. The foreman has to fix it.",
+      text: "Reason: The QA environment is not ready. The foreman has to fix it.",
     },
     "dispatch-failed": {
       kind: "attention",
-      text: "The agent's run failed. It needs a restart.",
+      text: "",
       action: "Request restart",
     },
     "dispatch-lost": {
       kind: "attention",
-      text: "The agent's run was lost. It needs a restart.",
+      text: "",
       action: "Request restart",
     },
     "terminal-gone": {
@@ -855,10 +919,10 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "no-heartbeat": {
       kind: "attention",
-      text: "The agent has shown no activity since it started. It may need a restart.",
+      text: "",
       action: "Request restart",
     },
-    paused: { kind: "paused", text: "The agent is paused. Ask the foreman to resume it." },
+    paused: { kind: "paused", text: "Reason: Ask the foreman to resume it." },
     "seal-mismatch": {
       kind: "tampered",
       at: tamperedItem(ID),
@@ -879,7 +943,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     },
     "pr-conflict": {
       kind: "attention",
-      text: "The pull request conflicts with its base branch. The agent has to resolve it.",
+      text: "Reason: The agent has to resolve it.",
     },
     "merge-refused": {
       kind: "attention",
@@ -888,41 +952,41 @@ describe("every flag reason: its sentence, its action, and Override only for a l
         pr: { ...merging.pr, number: 41 } as ItemView["pr"],
         prUrl: "https://git.example.test/o/r/pull/41",
       },
-      text: "GitHub refused the merge.",
+      text: "",
       action: "Open PR",
     },
     "spike-review": {
       kind: "waiting-foreman",
       at: { type: "spike" },
-      text: "You or the foreman can accept the Spike report.",
+      text: "Reason: You or the foreman can accept the report on the Overview tab.",
     },
     "ci-auth": {
       kind: "attention",
-      text: "GitHub sign-in fails, so CI results are not read.",
-      action: "Open System",
+      text: "Reason: Test results of the pull request are not read.",
+      action: "Open system",
     },
     "agent-unreachable": {
       kind: "attention",
-      text: "Messages from Pernix have not reached the agent for a while. Check the agent's terminal.",
+      text: "Reason: Messages do not arrive. Check the agent's terminal.",
     },
     "expert-waiting": {
       kind: "waiting-human",
       reason: { "expert-waiting": "cs_0123456789" },
-      text: "An expert waits for you in its terminal.",
+      text: "",
     },
     // The label says it all (quiet-items R10.10).
     "agent-stopped": { kind: "attention", reason: { "agent-stopped": { woken: 0 } }, text: "" },
     "no-agent": { kind: "attention", text: "" },
-    asked: { kind: "waiting-foreman", text: "The coordinator asked the foreman." },
+    asked: { kind: "waiting-foreman", text: "Reason: The coordinator asked the foreman." },
     close: {
       kind: "waiting-foreman",
       at: { type: "spike" },
-      text: "The report is accepted. The foreman moves the item to Done.",
+      text: "Reason: The foreman has to move the item to Done.",
     },
     "ci-stalled": {
       kind: "attention",
-      text: "The GitHub CLI did not answer in time, so CI results are not read. Pernix tries again by itself. Open System for the next read.",
-      action: "Open System",
+      text: "Reason: GitHub did not answer in time. Pernix tries again by itself.",
+      action: "Open system",
     },
   };
   const all = Object.entries(rows).map(([tag, r]) => ({ ...r, tag }));
@@ -937,17 +1001,17 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const at = r.tag === "round-cap" ? { review: held } : r.tag === "dag-cap" ? { dag } : {};
     expect(count(page(spec([raised(r)], at)), ">Override<")).toBe(cap ? 1 : 0);
   });
-  test.each(all)("$tag: its sentence once, and its action", (r) => {
+  test.each(all)("$tag: said once, and its action", (r) => {
     const s = page(spec([raised(r)], r.at));
     if (r.text) expect(count(textOf(s), r.text)).toBe(1);
     if (r.action) expect(s).toContain(`>${r.action}<`);
   });
-  test("several flags: every sentence once, and each action", () => {
-    const tags = ["dispatch-failed", "agent-blocked", "dependency", "paused"];
+  test("several flags: each said once, with its action", () => {
+    const tags = ["dispatch-failed", "agent-blocked", "dependency"];
     const on = all.filter((r) => tags.includes(r.tag));
     const s = page(spec(on.map(raised)));
     for (const r of on) {
-      expect(count(textOf(s), r.text)).toBe(1);
+      if (r.text) expect(count(textOf(s), r.text)).toBe(1);
       if (r.action) expect(s).toContain(`>${r.action}<`);
     }
     expect(s).not.toContain(">Override<");
@@ -965,7 +1029,7 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const flags = [raised({ ...rows["agent-blocked"], tag: "agent-blocked" })];
     const one = textOf(page(spec(flags, { waits: [wait("architect", 5)] })));
     expect(count(one, "An agent waits for you")).toBe(1);
-    expect(count(one, "Architect waits for your permission")).toBe(1);
+    expect(count(one, "Architect waits for your permission")).toBe(2);
     expect(count(one, "The agent waits for your input in its terminal.")).toBe(0);
     const two = page(spec(flags, { waits: [wait("qa", 9), wait("architect", 5)] }));
     const t = textOf(two);
@@ -977,8 +1041,8 @@ describe("every flag reason: its sentence, its action, and Override only for a l
     const at = { startRequest: { by: "human" as const, at: 0, restart: true } };
     const on = all.filter((r) => ["dispatch-lost", "start-requested"].includes(r.tag));
     const s = page(spec(on.map(raised), at));
-    expect(count(s, ">Waits for the foreman to start the agent.<")).toBe(1);
-    expect(s).toMatch(/disabled[^>]*title="Waits for the foreman[^>]*>Request restart</);
+    expect(count(textOf(s), "Reason: The foreman has to start the agent.")).toBe(1);
+    expect(s).toMatch(/title="Waits for the foreman[^>]*>Request restart</);
   });
   const restarts = ["dispatch-failed", "dispatch-lost", "no-heartbeat", "terminal-gone"] as const;
   const stages = ["specifying", "in-progress", "code-review", "qa", "pr"] as const;
@@ -990,22 +1054,8 @@ describe("every flag reason: its sentence, its action, and Override only for a l
       expect(count(s, ">Request restart<")).toBe(live ? 1 : 0);
       expect(count(s, ">Drop assignment<")).toBe(1);
       if (r.reason === "terminal-gone") return expect(s).not.toContain("needs a restart");
-      expect(/It (needs|may need) a restart\./.test(s)).toBe(live);
-      expect(
-        count(
-          s,
-          "Drop the assignment to start again from Planned. The branch and any open pull request stay.",
-        ),
-      ).toBe(live ? 0 : 1);
     },
   );
-  test("a restart reason behind another notice: the header sentence follows the stage too", () => {
-    const flags: Flag[] = [{ kind: "attention", reason: "dispatch-failed", raisedAt: 0 }];
-    const at = { ...tamperedItem(ID), type: "spec" as const, flags };
-    const text = (status: ItemView["status"]) => html({ ...at, status });
-    expect(text("in-progress")).toContain("The agent's run failed. It needs a restart.");
-    expect(text("qa")).toContain("The agent's run failed. Drop the assignment");
-  });
   test("no restart where the daemon refuses one", () => {
     for (const reason of ["dispatch-failed", "dispatch-lost", "no-heartbeat"] as const)
       for (const status of ["code-review", "qa", "pr"] as const)

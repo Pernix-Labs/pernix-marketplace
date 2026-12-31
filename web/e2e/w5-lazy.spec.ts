@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { settled } from "./clock";
 import { boardOf, dagCapped, PROJECT_KEY, prGranted, SYS_NOW, systemSample } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { entry, openMenu } from "./menu";
 import { collectErrors, expect, test as shared } from "./test";
 
 // An aborted chunk logs one resource error per load attempt.
@@ -111,7 +112,8 @@ const GESTURES: Gesture[] = [
     failed: "Can't load this dialog",
     open: async (page, fake) => {
       await signIn(page, fake, `/items/${dagCapped.id}`);
-      return page.locator(".px-ihead__actions button", { hasText: /^Override$/ });
+      await openMenu(page);
+      return entry(page, "Override");
     },
     shown: (page) => page.getByRole("dialog").filter({ hasText: "Override the DAG cap?" }),
   },
@@ -121,9 +123,8 @@ const GESTURES: Gesture[] = [
     failed: "Can't load this dialog",
     open: async (page, fake) => {
       await signIn(page, fake, `/items/${prGranted.id}`);
-      return page.locator(".px-ihead__actions button", {
-        hasText: /^Take back merge approval$/,
-      });
+      await openMenu(page);
+      return entry(page, "Take back merge approval");
     },
     shown: (page) => page.getByRole("dialog").filter({ hasText: "Take back merge approval?" }),
   },

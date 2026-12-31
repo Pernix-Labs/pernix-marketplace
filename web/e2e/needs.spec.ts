@@ -552,15 +552,20 @@ test("D6a 5a: a waiting expert shows on Needs you, its card and its item until i
   const card = board.locator(`[data-id="${CHATS}"]`);
   await expect(card.locator(".px-flag--waiting-human")).toContainText("Waiting on you");
 
+  const top = item.locator(".px-item__top");
+  const waitChip = top.locator(".px-flag--waiting-human", { hasText: "Waiting on you" });
+  const info = (text: string) => top.getByRole("button", { name: `Reason: ${text}` });
   const release = fake.hold(`/api/items/${CHATS}/consultations`);
   await item.goto(`/items/${CHATS}`);
-  await expect(
-    item.getByText("An expert waits for you in its terminal.", { exact: true }),
-  ).toBeVisible();
+  await expect(waitChip).toBeVisible();
+  await info("An expert waits for your answer.").click();
+  await expect(item.getByRole("tooltip")).toContainText("An expert waits for your answer.");
+  await item.keyboard.press("Escape");
   release();
-  await expect(
-    item.getByText("PostgreSQL DBA waits for you in its terminal.", { exact: true }),
-  ).toBeVisible();
+  await expect(info("PostgreSQL DBA waits for your answer.")).toBeVisible();
+  await info("PostgreSQL DBA waits for your answer.").click();
+  await expect(item.getByRole("tooltip")).toContainText("PostgreSQL DBA waits for your answer.");
+  await item.keyboard.press("Escape");
   await expect(item.locator('[aria-busy="true"]')).toHaveCount(0);
   const { violations } = await new AxeBuilder({ page: item })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -573,7 +578,7 @@ test("D6a 5a: a waiting expert shows on Needs you, its card and its item until i
   fake.emit(event(CHATS));
   await expect(group(page, "An expert waits for you")).toHaveCount(0);
   await expect(card.locator(".px-flag--waiting-human")).toHaveCount(0);
-  await expect(item.getByText(/waits for you in its terminal/)).toHaveCount(0);
+  await expect(waitChip).toHaveCount(0);
   expect([...boardErrors, ...itemErrors], "console errors").toEqual([]);
 });
 

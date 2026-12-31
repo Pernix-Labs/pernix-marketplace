@@ -3,6 +3,7 @@ import type { BoardEntry, ItemView } from "../src/api";
 import { advance, settled } from "./clock";
 import { boardOf, itemOf, movesFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, entry, more } from "./menu";
 import { expect, test } from "./test";
 
 test.skip(({ isMobile }) => isMobile, "the Move to menu is desktop only");
@@ -171,14 +172,13 @@ async function itemPage(page: Page, fake: Fake, e: BoardEntry) {
   await expect(page.locator(".px-conn--connected")).toBeVisible();
 }
 
-test("item header: Escape in Move to returns focus to the Move to… button", async ({
-  fake,
-  page,
-}) => {
+test("item header: Escape in Move to returns focus to the More button", async ({ fake, page }) => {
   const e = setup(fake);
   await itemPage(page, fake, e);
-  const button = page.getByRole("button", { name: "Move to…" });
+  const button = more(page);
   await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(entry(page, "Move to…")).toBeFocused();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu", { name: "Move to" });
   await expect(menu.locator('[data-state="allowed"]').first()).toBeFocused();
@@ -196,7 +196,7 @@ test("item header move is announced and its own event causes no second read", as
   await itemPage(page, fake, e);
   const get = `GET /api/items/${e.id}`;
   const n = fake.requests.filter((r) => r === get).length;
-  await page.getByRole("button", { name: "Move to…" }).click();
+  await choose(page, "Move to…");
   await page
     .getByRole("menu", { name: "Move to" })
     .getByRole("menuitemradio", { name: /^QA/ })

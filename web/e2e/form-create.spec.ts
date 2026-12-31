@@ -572,7 +572,7 @@ test("prefill from the board filter", async ({ fake, page }) => {
   expect(createBodies(fake)[0]).toMatchObject({ project: "pernix", repo: "repo-1" });
 });
 
-test("follow-up from the Done banner sends relatesTo", async ({ fake, page }) => {
+test("follow-up from the top of a Done item sends relatesTo", async ({ fake, page }) => {
   const done = "it_00000000d1";
   fake.setBoard({ ...board, entries: [{ ...entry(1), id: done, status: "done" }] });
   fake.setItem(itemFor("done", { id: done, title: "Finished work" }));
@@ -580,7 +580,7 @@ test("follow-up from the Done banner sends relatesTo", async ({ fake, page }) =>
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(`/items/${done}`);
   await expect.poll(() => fake.streams()).toBe(1);
-  await page.getByRole("link", { name: "New follow-up" }).click();
+  await page.locator(".px-ihead").getByRole("link", { name: "New follow-up" }).click();
   await expect(page).toHaveURL(new RegExp(`/items/new\\?from=${done}$`));
   await expect(page.getByRole("link", { name: `Follow-up of ${done}` })).toBeVisible();
   await expect(select(page, "Project")).toHaveText("pernix");
@@ -597,7 +597,7 @@ test("Cancel on a follow-up goes back to the item", async ({ fake, page }) => {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto(`/items/${done}`);
   await expect.poll(() => fake.streams()).toBe(1);
-  await page.getByRole("link", { name: "New follow-up" }).click();
+  await page.locator(".px-ihead").getByRole("link", { name: "New follow-up" }).click();
   await expect(page).toHaveURL(new RegExp(`/items/new\\?from=${done}$`));
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page).toHaveURL(new RegExp(`/items/${done}$`));

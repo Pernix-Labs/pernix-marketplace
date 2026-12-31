@@ -118,7 +118,7 @@ const STATES: State[] = [
       );
       await expect(page.getByRole("link", { name: "Request changes" })).toBeVisible();
       await approve(page).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Approve Requirements" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Approve requirements" }).click();
       await expect(head(page)).toContainText("RequirementsApproved");
     },
   },
@@ -130,7 +130,7 @@ const STATES: State[] = [
       await expect(page.getByText("Tasks comes after Design")).toBeVisible();
       await expect(page.getByText(/writes Tasks once Design is approved\./)).toBeVisible();
       await expect(head(page)).toHaveCount(0);
-      await page.getByRole("link", { name: "Open Design" }).click();
+      await page.getByRole("link", { name: "Open design" }).click();
       await expect(page).toHaveURL(`${BASE}?doc=design`);
       await expect(head(page)).toContainText("DesignPending review");
     },
@@ -217,7 +217,7 @@ test("Task item: no Docs tab, /docs shows the empty state", async ({ fake, page 
   await signIn(page, fake, `/items/${ONE_OFF}/docs`);
   await expect(page.getByText("This item has no spec docs.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Docs", exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Go to Overview" }).click();
+  await page.getByRole("link", { name: "Go to overview" }).click();
   await expect(page).toHaveURL(`/items/${ONE_OFF}`);
 });
 

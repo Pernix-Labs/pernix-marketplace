@@ -217,7 +217,8 @@ function Form({
   useLayoutEffect(() => {
     if (painted.current) return;
     painted.current = true;
-    if (takeSkeletonFocus()) document.querySelector<HTMLElement>(".px-form h1")?.focus();
+    if (takeSkeletonFocus())
+      document.querySelector<HTMLElement>(".px-form h1")?.focus({ preventScroll: true });
     requestAnimationFrame(() => setTimeout(() => performance.mark("pernix:form-paint"), 0));
   }, []);
 

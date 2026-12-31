@@ -2659,3 +2659,29 @@ export const needsWithWait = (): Board => ({
     e.id === NEEDS.blocked ? { ...e, wait: architectWait } : e,
   ),
 });
+/** The moves of a Draft that lacks what `failed` names. */
+export const refusedPlanned = (failed: string[]) =>
+  movesFor("draft", "preconditions").map((m) =>
+    m.to === "planned" && typeof m.verdict === "object" && "rejected" in m.verdict
+      ? {
+          ...m,
+          verdict: {
+            rejected: {
+              error: {
+                preconditions: {
+                  row: "T3",
+                  checked: ["title-valid", "description-set", "agent-set", "model-set"],
+                  failed,
+                  primary: {
+                    "description-set": "description-missing",
+                    "agent-set": "agent-missing",
+                    "model-set": "model-missing",
+                  }[failed[0]],
+                },
+              },
+              needs: m.verdict.rejected.needs,
+            },
+          },
+        }
+      : m,
+  ) as unknown as ItemView["moves"];

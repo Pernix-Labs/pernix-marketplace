@@ -52,7 +52,7 @@ A Spike goes from Planned to In Progress to Done, with no branch, review or PR.
 
 Each item page shows its docs and their gates, threads, review and QA reports, history and the agents assigned to it.
 
-![An item page: a Spec in Specifying with requirements approved and design pending review, a Review Design button, and the item's details and approvals.](docs/images/item.png)
+![An item page: a Spec in Specifying that waits on you, with requirements approved and design pending review, a Review design button beside the title, the tabs, and the item's details and approvals.](docs/images/item.png)
 
 <img align="right" width="260" src="docs/images/phone-needs-you.png" alt="Needs you on a phone: a merge waiting for permission with an Approve 1 merge button, a thread waiting for your reply and a design doc waiting for approval.">
 

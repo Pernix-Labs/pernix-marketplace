@@ -2,7 +2,7 @@ import { type AnchorHTMLAttributes, h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { dialogHref, lastQuery } from "./board/query";
 import { type Nav, notFound, PARAM, type Params, type Route, routes } from "./routes";
-import { store, useStore } from "./store";
+import { pending, store, useStore } from "./store";
 
 export type Match = { route: Route; params: Params };
 
@@ -211,15 +211,40 @@ export function useRouteEffects({ route, params, url: u }: Match & { url: string
       restore = null;
       const gen = seq;
       const end = Date.now() + 5000;
-      // After the page's effects (R4.2); late data can still grow the page, so retry the saved
-      // target until reached, user input or 5 s. Clamped each frame, so a shorter page does not jump.
-      const go = () => {
-        if (gen !== seq) return;
-        scrollTo(x, Math.max(0, Math.min(y, document.documentElement.scrollHeight - innerHeight)));
-        if (Math.abs(scrollX - x) + Math.abs(scrollY - y) > 1 && Date.now() < end)
-          requestAnimationFrame(go);
+      const root = document.documentElement;
+      let [at, was, quiet] = [0, -1, 0];
+      const stop = () => {
+        size.disconnect();
+        removeEventListener("scroll", go);
+        root.classList.remove("px-held");
       };
-      requestAnimationFrame(go);
+      const over = () => gen !== seq || Date.now() > end;
+      // After the page's effects (R4.2). Late data still grows the page, also above the target; the browser stops at the end of a shorter page.
+      const go = () => {
+        // Not `clientHeight`: on a phone it does not change when the address bar hides.
+        const max = root.scrollHeight - innerHeight;
+        // Without scroll anchoring only a page that gets shorter moves itself, even if it has grown again since.
+        // At an unchanged height it is the reader, also without input events, as a drag of the scrollbar.
+        if (!over() && max === was && Math.abs(scrollY - at) > 1) seq++;
+        if (over()) return stop();
+        was = max;
+        scrollTo(x, y);
+        at = scrollY;
+      };
+      const settle = () => {
+        // An answer renders, and what it renders starts its own reads, within a few frames.
+        quiet = pending() ? 0 : quiet + 1;
+        if (over() || quiet > 6) stop();
+        else requestAnimationFrame(settle);
+      };
+      const size = new ResizeObserver(go);
+      requestAnimationFrame(() => {
+        root.classList.add("px-held");
+        addEventListener("scroll", go);
+        size.observe(document.body);
+        go();
+        settle();
+      });
     }
     if (!focusNext) return;
     focusNext = false;

@@ -150,7 +150,7 @@ test("missing doc: comes-after empty state with Open previous; Requirements has 
   expect(h).toContain(
     "Claude writes Tasks once Design is approved. Approval goes Requirements, then Design, then Test cases and Tasks.",
   );
-  expect(h).toMatch(/href="\/items\/it_0123456789\/docs\?doc=design"[^>]*>Open Design/);
+  expect(h).toMatch(/href="\/items\/it_0123456789\/docs\?doc=design"[^>]*>Open design/);
   expect(h).not.toContain("px-dochead__head");
   const none = spec(ds("missing", "r"), ds("missing", "d"), ds("missing", "t"));
   const r = tab(none);
@@ -169,7 +169,7 @@ test("Task: the docs switch holds only Test cases, its empty state names it (R3.
 test("Task: no spec docs, link to Overview", () => {
   const h = tab({ ...item(ID), docs: null });
   expect(h).toContain("This item has no spec docs.");
-  expect(h).toMatch(/href="\/items\/it_0123456789"[^>]*>Go to Overview/);
+  expect(h).toMatch(/href="\/items\/it_0123456789"[^>]*>Go to overview/);
   expect(h).not.toContain("px-docswitch");
 });
 
@@ -225,4 +225,34 @@ test("the Docs tab is a page section, not a dialog (R4.1 amended)", () => {
   expect(h).toContain('<section class="px-docs" aria-label="Docs">');
   expect(h).not.toContain('role="dialog"');
   expect(h).not.toContain("px-docs-dialog");
+});
+
+test("an earlier doc changed: an info banner on the doc it is about only (R1.7, C6)", () => {
+  const v: ItemView = { ...base(), standing: { decisions: ["design"] } };
+  expect(tab(v, `/items/${ID}/docs?doc=design`)).toContain(
+    "An earlier doc changed. The coordinator decides whether this doc still fits.",
+  );
+  expect(tab(v, `/items/${ID}/docs?doc=requirements`)).not.toContain("An earlier doc changed");
+});
+
+test("QA skipped: test cases waiting for approval say no approval is needed, on them only (R1.7, C6)", () => {
+  const t = ds("pending-review", "tests", { submittedAt: NOW - 3_600_000 });
+  const v: ItemView = {
+    ...spec(ds("approved", "req", { approval: approval() }), ds("missing", "design"), t),
+    docs: [
+      ds("approved", "req", { approval: approval() }),
+      ds("missing", "design"),
+      t,
+      ds("missing", "tasks"),
+    ],
+    skips: ["qa"],
+    type: "task",
+    needsQa: true,
+  };
+  expect(tab(v, `/items/${ID}/docs?doc=test-cases`)).toContain(
+    "QA is skipped, so the test cases need no approval.",
+  );
+  expect(tab({ ...v, skips: [] }, `/items/${ID}/docs?doc=test-cases`)).not.toContain(
+    "QA is skipped",
+  );
 });

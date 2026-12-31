@@ -1,6 +1,7 @@
 import type { Locator, Page, Route } from "@playwright/test";
 import { AT, agentMatrix, boardOf, ONE_OFF, oneOff, SPEC, withProjects } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
+import { choose, more } from "./menu";
 import { expect, test } from "./test";
 
 // The page clock is stopped, so what the app defers past a paint runs only in `later`.
@@ -269,13 +270,13 @@ test.describe("desktop popups", () => {
   test("Move to gives focus back when its click did not focus it", async ({ fake, page }) => {
     await clickLikeSafari(page);
     fake.setItem(oneOff);
-    await open(page, fake, `/items/${ONE_OFF}`, button(page, "Move to…"));
-    await button(page, "Move to…").click();
+    await open(page, fake, `/items/${ONE_OFF}`, more(page));
+    await choose(page, "Move to…");
     const menu = page.getByRole("menu", { name: "Move to" });
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
-    await expect(button(page, "Move to…")).toBeFocused();
+    await expect(more(page)).toBeFocused();
   });
 });
 

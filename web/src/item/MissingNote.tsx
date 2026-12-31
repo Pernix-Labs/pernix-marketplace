@@ -1,5 +1,5 @@
 import type { MissingExperts } from "../api";
-import { docLabel } from "../text/labels";
+import { docName } from "../text/labels";
 import { Banner } from "../ui/Banner";
 
 /** required-consult D4: one note per doc that waits for a required expert's answer. */
@@ -8,7 +8,7 @@ export function MissingNote({ list, mobile }: { list?: MissingExperts[]; mobile:
     <>
       {list?.map((m) => {
         const names = m.experts.map((e) => e.name);
-        const doc = docLabel(m.doc).toLowerCase();
+        const doc = docName(m.doc);
         const text =
           names.length === 1
             ? `No answer from ${names[0]} yet. This expert is required for the ${doc}.`
