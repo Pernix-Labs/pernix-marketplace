@@ -425,6 +425,10 @@
 .px-exp-at__head > .px-btn {
   margin-left: auto;
 }
+.px-exp-at__head > .px-btn[aria-disabled="true"] {
+  background: none;
+  color: var(--ink-disabled);
+}
 .px-exp-at__now,
 .px-exp-at__error {
   display: flex;

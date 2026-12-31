@@ -452,9 +452,13 @@ test("Select all ticks what can be ticked, and a global expert moves only by a t
   await open(page, fake);
   await chip(page, "beta 2").click();
   const dialog = await openEditGlobal(page);
-  await press(dialog, "Select all");
+  const all = dialog.getByRole("button", { name: "Select all", exact: true });
+  await all.focus();
+  await page.keyboard.press("Enter");
   await expect(dialog.getByText("Now: all projects on this computer, not in git")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Select all", exact: true })).toBeDisabled();
+  await expect(all).toBeDisabled();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "About Commit to git" })).toBeFocused();
   await press(dialog, "Save");
   await expect(dialog).toHaveCount(0);
   expect(globalCommands(fake)).toEqual([]);

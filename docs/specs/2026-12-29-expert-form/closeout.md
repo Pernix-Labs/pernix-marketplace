@@ -116,6 +116,23 @@ Both tests ran once, desktop project, against `ExpertForm.tsx` of `7f6c487d9`.
 
 Undo puts back every tick and git choice that a save after the run sent. A project the person did not touch and that changed elsewhere keeps following the newest state (design D3, D6).
 
+## QA run 1 of PR #314
+
+Head `9771146ef`. Rulings: foreman msg_c95f769cd594.
+
+- TC1: the differences D1 to D7 of the QA report are accepted: sizes and gaps of Pernix's shared controls, and D7 is the focus ring of the drawing that a tap does not show. Touch areas are confirmed at 44 px (R8.9).
+- TC5, known point: after a restart with a closed repo Pernix does not know that the expert is there. The row is off and locked.
+- TC11, exception to design D14: OpenCode takes own model names, so a missing list does not limit it (R7.3). The Model field says itself that it is empty, and there is no line at Agent.
+- TC7, fixed: a project that turns git off or loses the expert, and answers `done` with a reason, counts as the one the others wait for.
+- TC12, fixed: after "Select all" by keyboard the focus stays on the button.
+
+Both checks ran once against the code of `9771146ef`.
+
+| Test | Finding | Failing check |
+| --- | --- | --- |
+| "a git off or removal that is done with a reason is what the others wait for" (`web/src/system/Place.test.ts`) | TC7 | Received "alpha was not changed: Pernix can't change it now." in place of "alpha waits until git is off in gamma." |
+| "Select all ticks what can be ticked, and a global expert moves only by a tick" (`web/e2e/experts.spec.ts`), lines added | TC12 | Shift+Tab after Enter on "Select all": "About Commit to git" is not focused |
+
 ## Known gaps
 
 - Save with real changes and a request in "What should change?" that was never sent saves the changes and closes the form. The request is dropped without a question. Foreman: not in PR #314.

@@ -262,7 +262,9 @@ function waits(off: { project: string }[], removed: { project: string }[]): stri
 }
 
 const notDone = (r: ExpertSaved, p: ProjectSaved, plain: string): string => {
-  const open = (did: Did) => r.projects.filter((x) => x.did === did && x.code !== "done");
+  // `done` with a reason: not in every repo of the project yet, so the others still wait for it.
+  const open = (did: Did) =>
+    r.projects.filter((x) => x.did === did && (x.code !== "done" || x.reason));
   const until = waits(open("git-off"), open("removed"));
   if (p.reason?.code === "place-first" && until) return `${p.project} waits ${until}.`;
   return `${p.project} ${plain}${p.reason ? `: ${reasonText(p.reason)}` : ""}.`;
@@ -353,6 +355,7 @@ export function Projects({
   onAll(): void;
 }) {
   const id = useId();
+  const allOn = rows.every((r) => r.on || r.why !== null);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset brings its own frame and legend.
     <div
@@ -372,8 +375,10 @@ export function Projects({
         <Button
           variant="ghost"
           size={mobile ? "touch" : "sm"}
-          disabled={!writable || rows.every((r) => r.on || r.why !== null)}
-          onClick={onAll}
+          disabled={!writable}
+          // Not `disabled`: the button would lose the focus when its own press ticks the last row.
+          aria-disabled={allOn || undefined}
+          onClick={allOn ? undefined : onAll}
         >
           Select all
         </Button>
