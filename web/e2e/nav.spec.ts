@@ -452,6 +452,71 @@ test("Back holds the place when a part above grows and one below shrinks in the 
   await expect(page.locator("html")).not.toHaveClass(/px-held/);
 });
 
+const TAKES_FOCUS = [
+  "/needs-you",
+  "/projects",
+  "/projects/orca-1",
+  "/system",
+  "/settings",
+  "/items/new",
+  `/items/${spec.id}/edit`,
+];
+/** Holds the code of the pages back until the returned function is called. */
+const holdPages = async (page: Page) => {
+  let load = () => {};
+  const go = new Promise<void>((done) => {
+    load = done;
+  });
+  await page.route(/\/assets\/(Form|Item|Needs|Project|System)Page-[^/]*\.js$/, async (route) => {
+    await go;
+    await route.continue();
+  });
+  return load;
+};
+
+test("Back holds the place when a page takes over the focus from its skeleton (R4.5)", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "the same code, and a phone has no link away from a form");
+  // Every page and its skeleton are longer than the window.
+  await page.addInitScript(() =>
+    addEventListener("DOMContentLoaded", () => {
+      document.body.style.minHeight = "3000px";
+    }),
+  );
+  await open(page, fake, "/board");
+  for (const path of TAKES_FOCUS)
+    await test.step(path, async () => {
+      await page.goto(path);
+      await expect(page.locator("main [aria-busy=true]")).toHaveCount(0);
+      expect(await scrollY(page)).toBe(0);
+      await page.evaluate(() => scrollTo({ top: 700, behavior: "instant" }));
+      await expect.poll(() => scrollY(page)).toBe(700);
+      await page
+        .getByRole("navigation", { name: "Main" })
+        .getByRole("link", { name: "Board" })
+        .click();
+      await expect(page).toHaveURL(/\/board/);
+      const load = await holdPages(page);
+      await page.reload();
+      // The shell sets the title in the effect that also moves the focus: Back before it moves none.
+      await expect(page).toHaveTitle(/ · Pernix$/);
+      await page.goBack();
+      const waits = page.locator('main [aria-busy=true] h1[tabindex="-1"]');
+      await expect(waits).toBeFocused();
+      const skeleton = await waits.elementHandle();
+      await expect.poll(() => scrollY(page)).toBe(700);
+      load();
+      await expect.poll(() => skeleton?.evaluate((h1) => h1.isConnected)).toBe(false);
+      await expect(page.locator('main h1[tabindex="-1"]')).toBeFocused();
+      await expect(page.locator("html")).not.toHaveClass(/px-held/);
+      expect.soft(await scrollY(page), path).toBe(700);
+      await page.unrouteAll();
+    });
+});
+
 for (const bar of ["is hidden", "hides during the hold"])
   test(`Back on a phone holds the place on a page that is still short when the address bar ${bar} (R4.5)`, async ({
     fake,
@@ -490,13 +555,23 @@ for (const bar of ["is hidden", "hides during the hold"])
       .click();
     await expect(page).toHaveURL(/\/history$/);
     const answer = fake.hold(`/api/items/${id}`);
+    const load = await holdPages(page);
     await page.reload();
+    await expect(page).toHaveTitle(/ · Pernix$/);
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`${id}$`));
     // Short, but longer than the window: the place is at the end of the page.
     await page.evaluate(() => {
       document.body.style.minHeight = "1500px";
     });
+    await expect
+      .poll(() => scrollY(page))
+      .toBe(bar === "is hidden" ? 1420 - height : 1500 - height);
+    // Only now the page takes over from its skeleton, and with it the focus.
+    const skeleton = await page.locator('main h1[tabindex="-1"]').elementHandle();
+    load();
+    await expect.poll(() => skeleton?.evaluate((h1) => h1.isConnected)).toBe(false);
+    await expect(page.locator('main h1[tabindex="-1"]')).toBeFocused();
     await frames(5);
     if (bar !== "is hidden") await hide();
     await frames(5);

@@ -126,7 +126,7 @@ export function ProjectPage({ params }: { params: Params }) {
   const h1 = useRef<HTMLHeadingElement>(null);
   const { url } = useRoute();
   useLayoutEffect(() => {
-    if (takeSkeletonFocus()) h1.current?.focus();
+    if (takeSkeletonFocus()) h1.current?.focus({ preventScroll: true });
   }, []);
   const projects = system?.projects ?? [];
   const q = new URLSearchParams(url.split("?")[1]);

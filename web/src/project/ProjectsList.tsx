@@ -13,7 +13,7 @@ export function ProjectsList() {
   const mobile = useMobile();
   const h1 = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (takeSkeletonFocus()) h1.current?.focus();
+    if (takeSkeletonFocus()) h1.current?.focus({ preventScroll: true });
   }, []);
   const entries = board?.entries ?? [];
   const rows = [...(system?.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name));

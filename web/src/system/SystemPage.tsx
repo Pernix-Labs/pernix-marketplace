@@ -78,7 +78,7 @@ export function SystemPage() {
   const [got, failed, retry, reread] = usePoll();
   const keys = useRef(new Keys());
   useLayoutEffect(() => {
-    if (takeSkeletonFocus()) h1.current?.focus();
+    if (takeSkeletonFocus()) h1.current?.focus({ preventScroll: true });
   }, []);
   const s = got?.s;
   useNow(); // re-renders every minute, so ages count while the poll is paused (F5)

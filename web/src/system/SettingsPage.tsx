@@ -169,7 +169,7 @@ export function SettingsPage() {
   const latest = useRef(got);
   latest.current = got;
   useLayoutEffect(() => {
-    if (takeSkeletonFocus()) h1.current?.focus();
+    if (takeSkeletonFocus()) h1.current?.focus({ preventScroll: true });
   }, []);
   // The card is the last section: follow it down until the user scrolls, types or clicks. Parts above it load late and in any order (status, network, default agents, AI help, experts).
   const rootRef = useRef<HTMLDivElement>(null);

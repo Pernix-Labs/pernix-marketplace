@@ -80,7 +80,9 @@ export function ItemPage({ params }: { params: Params }) {
   }, [view]);
   useLayoutEffect(() => {
     if (takeSkeletonFocus())
-      document.querySelector<HTMLElement>('.px-item h1[tabindex="-1"]')?.focus();
+      document
+        .querySelector<HTMLElement>('.px-item h1[tabindex="-1"]')
+        ?.focus({ preventScroll: true });
   });
 
   if (!view && fail && notFound(fail))
