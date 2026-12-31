@@ -100,7 +100,7 @@ fn flow(
         Expert::Stop(x) => crate::expert_ask::stop(&d, x, global, env, out, err),
         Expert::Log(l) => log(&d, global, l, out, err),
         Expert::Verify(v) => verify(&d, v, out, err),
-        Expert::Draft(x) => draft(&d, x, global, out, err),
+        Expert::Draft(x) => draft(&d, &scope, x, global, out, err),
         Expert::Show(n) => show(&d, &scope, n, global, out, err),
         Expert::List(l) => list(&d, &scope, l, global, out, err),
         Expert::Add(w) => add(&d, &scope, &a.project, w, global, out, err),
@@ -118,6 +118,7 @@ fn is_global(verb: &Expert) -> bool {
     match verb {
         Expert::Add(w) => w.global,
         Expert::Edit(e) => e.write.global,
+        Expert::Draft(x) => x.global,
         Expert::Rm(r) => r.global,
         Expert::Show(n) => n.global,
         Expert::List(l) => l.global,
@@ -1016,11 +1017,23 @@ fn refused_agent(v: Option<&Value>) -> String {
 /// `expert draft "<prompt>"` (expert-settings D3, D4, D7): the reply as text or `--json`. Saves nothing.
 fn draft(
     d: &Daemon,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
     x: &ExpertDraftArgs,
     global: &Global,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), u8> {
+    // The expert to change, as its newest text holds it (draft D18, D19); none for a new one.
+    let expert = match &x.expert {
+        Some(name) => Some(edit_source(d, scope, name, err)?),
+        None if x.global => {
+            return Err(project::usage(
+                err,
+                "--global needs --expert: it names the expert to change.",
+            ));
+        }
+        None => None,
+    };
     let prompt = if x.prompt == "-" {
         let mut s = String::new();
         io::stdin()
@@ -1031,8 +1044,12 @@ fn draft(
         x.prompt.clone()
     };
     let form = form_id(err)?;
-    // shortcut: the request body is two strings, serializing it cannot fail.
-    let body = serde_json::to_vec(&json!({ "prompt": prompt, "form": form })).unwrap_or_default();
+    // shortcut: the request body is strings and the expert's fields, serializing it cannot fail.
+    let mut req = json!({ "prompt": prompt, "form": form });
+    if let Some(e) = &expert {
+        req["expert"] = e.clone();
+    }
+    let body = serde_json::to_vec(&req).unwrap_or_default();
     let (head, raw) = d.stream("/api/experts/draft", &body, err)?;
     if head.status != 200 {
         return Err(draft_refusal(&raw, err));
@@ -1046,38 +1063,50 @@ fn draft(
     if let Some(f) = v.get("draft") {
         let f: ExpertDraft =
             serde_json::from_value(f.clone()).map_err(|_| project::internal(err))?;
+        if expert.is_some() {
+            let changed: Vec<&str> = v["changed"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            return edit_out(out, err, &f, &changed, global.json);
+        }
         if global.json {
             return line(out, &to_json(&f));
         }
-        let mut s = String::new();
-        let _ = writeln!(s, "Name: {}", f.name);
-        let _ = writeln!(s, "Ask it about: {}", f.description);
-        let _ = writeln!(s, "Agent: {}", f.agent);
-        if let Some(m) = &f.model {
-            let _ = writeln!(s, "Model: {m}");
-        }
-        if let Some(e) = &f.effort {
-            let _ = writeln!(s, "Effort: {}", e.as_str());
-        }
-        // Last field: its line breaks stay as Claude wrote them.
-        let _ = writeln!(s, "Instructions: {}", f.instructions.trim());
-        return write_out(out, &s);
+        return write_out(out, &draft_text(&f));
     }
     // The agent named is the one that ran (assist-agent D11), not the setting's.
     let agent = display(v["agent"].as_str().unwrap_or_default());
     let unavailable = exit::code(ErrorKind::Unavailable);
+    let edit = expert.is_some();
     let (code, msg) = match v["error"].as_str() {
         Some("signed-out") => (
             exit::code(ErrorKind::Auth),
             format!("{agent} is signed out on this computer. Sign in and try again."),
         ),
+        Some("bad-reply") if edit => (
+            unavailable,
+            format!("{agent}'s reply didn't fit the form. Try again or change it yourself."),
+        ),
         Some("bad-reply") => (
             unavailable,
             format!("{agent}'s reply didn't fit the form. Try again or fill it in yourself."),
         ),
+        Some("timed-out") => (
+            unavailable,
+            format!(
+                "{agent} took longer than 5 minutes. Ask for a smaller change, or edit the fields yourself."
+            ),
+        ),
         Some("too-old") => (
             unavailable,
             format!("{agent} is too old for AI help. Update {agent} and try again."),
+        ),
+        Some("failed") if edit => (
+            unavailable,
+            format!(
+                "{agent} couldn't change the form. Try again or check `pernix settings ai-help`."
+            ),
         ),
         Some("failed") => (
             unavailable,
@@ -1099,6 +1128,95 @@ fn form_id(err: &mut dyn Write) -> Result<String, u8> {
         Local::Local.code()
     })?;
     Ok(format!("{:016x}", u64::from_le_bytes(b)))
+}
+
+/// The expert `--expert` names, as its newest text holds it: the six fields the draft run gets
+/// (draft D18, D19). Refused with nothing sent when its instructions are hidden from this reader.
+fn edit_source(
+    d: &Daemon,
+    scope: &dyn Fn(&mut dyn Write) -> Result<Scope, u8>,
+    name: &str,
+    err: &mut dyn Write,
+) -> Result<Value, u8> {
+    let id = match expert_id(name) {
+        Some(id) => id,
+        None => {
+            let s = scope(err)?;
+            let v = lookup_value(d, &s.query(), err)?;
+            let rows = rows_of(&v, err)?;
+            expert_to_change(&rows, &s, name, None, err)?.id
+        }
+    };
+    let body = d.answer(Method::Get, ALL_PATH, &[], None, err)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| project::internal(err))?;
+    let all = ExpertsAll::deserialize(&v).map_err(|_| project::internal(err))?;
+    let Some(x) = all.experts.iter().find(|x| x.expert.id == id) else {
+        return Err(no_id(&id.to_string(), err));
+    };
+    let e = &x.expert;
+    if e.instructions_hidden {
+        let _ = writeln!(err, "{FOREMAN_ONLY}");
+        return Err(exit::code(ErrorKind::Rule));
+    }
+    Ok(json!({
+        "name": e.name,
+        "description": e.description,
+        "instructions": e.instructions.as_deref().unwrap_or_default(),
+        "agent": e.agent,
+        "model": e.model,
+        "effort": e.effort.as_ref().map(Effort::as_str),
+    }))
+}
+
+/// An edit draft's answer: the whole expert and the keys the run changed (draft D20). Saves nothing.
+fn edit_out(
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    f: &ExpertDraft,
+    changed: &[&str],
+    json: bool,
+) -> Result<(), u8> {
+    if json {
+        let mut v = serde_json::to_value(f).map_err(|_| project::internal(err))?;
+        v["changed"] = json!(changed);
+        return line(out, &to_json(&v));
+    }
+    let head = match changed.is_empty() {
+        true => "Nothing changed.\n".to_owned(),
+        false => {
+            let labels: Vec<&str> = changed.iter().map(|k| field_label(k)).collect();
+            format!("Changed: {}\n", labels.join(", "))
+        }
+    };
+    write_out(out, &format!("{head}{}", draft_text(f)))
+}
+
+/// The text label of a changed key of an edit draft.
+fn field_label(key: &str) -> &'static str {
+    match key {
+        "name" => "Name",
+        "description" => "Ask it about",
+        "instructions" => "Instructions",
+        "agent" => "Agent",
+        "model" => "Model",
+        _ => "Effort",
+    }
+}
+
+/// The text of a draft's fields. Instructions come last: their line breaks stay as Claude wrote them.
+fn draft_text(f: &ExpertDraft) -> String {
+    let mut s = String::new();
+    let _ = writeln!(s, "Name: {}", f.name);
+    let _ = writeln!(s, "Ask it about: {}", f.description);
+    let _ = writeln!(s, "Agent: {}", f.agent);
+    if let Some(m) = &f.model {
+        let _ = writeln!(s, "Model: {m}");
+    }
+    if let Some(e) = &f.effort {
+        let _ = writeln!(s, "Effort: {}", e.as_str());
+    }
+    let _ = writeln!(s, "Instructions: {}", f.instructions.trim());
+    s
 }
 
 /// A draft refused before any run: the approved text of its kind, else the daemon's own line.

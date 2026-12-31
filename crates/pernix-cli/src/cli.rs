@@ -425,11 +425,18 @@ pub struct ExpertEdit {
     pub rm_project: Vec<ProjectKey>,
 }
 
-/// `pernix expert draft "<prompt>" [--json]`: `-` reads the prompt from stdin.
+/// `pernix expert draft "<prompt>" [--json]`: `-` reads the prompt from stdin. With `--expert`,
+/// `draft --expert <name> [--project <key> | --global] "<request>"` changes that expert and saves nothing.
 #[derive(Debug, Args)]
 pub struct ExpertDraftArgs {
-    /// What the expert is for; `-` reads stdin.
+    /// What the expert is for, or with `--expert` what to change; `-` reads stdin.
     pub prompt: String,
+    /// The expert to change: its name or id.
+    #[arg(long, value_name = "name|id")]
+    pub expert: Option<String>,
+    /// The expert for all projects on this computer (with `--expert`)
+    #[arg(long)]
+    pub global: bool,
 }
 
 /// The fields of `add` (`--about`, one of the persona flags required) and `edit` (any of them).
