@@ -1,8 +1,8 @@
 ---
-status: approved
+status: pending-review
 createdAt: 2026-12-29T19:43:08Z
-updatedAt: 2026-12-31T00:36:00Z
-approvedAt: 2026-12-31T00:33:37Z
+updatedAt: 2026-12-31T06:15:20Z
+approvedAt: null
 ---
 
 <!--
@@ -150,11 +150,13 @@ Expected:
 
 Covers: R1.9, R1.13, R2.9, R3.7, R3.8
 
-Rig D. Ops in alpha (git on) and beta (git on). Then `close_repo a rb`.
+Rig D. Ops in alpha (git on) and beta (git on). `sync ra a`, `sync rb a`. Then `mark 2`: beta has data from a newer Pernix.
+
+`mark() { rig stop mac-a; echo "schema = $1" > "$(find $(root a)/rb -name pernix.toml)"; rig start mac-a; }`
 
 1. Edit Ops. Look at beta's row, open its "i". Tick gamma, change "Ask it about", Save.
 2. Look at list row. Remove Ops.
-3. `px a repo login rb --login alice --machine mac-a`.
+3. Page stays open: `mark 1`, pernixd back on the same port.
 4. Edit open, beta's git turned off in the form, then `close_repo a rb`, Save.
 5. Repair beta. `rig stop mac-a; git -C $(root a)/ra config --local pernix.machine "not valid"; rig start mac-a`. Edit: alpha's git off, Save.
 
@@ -349,3 +351,4 @@ Expected:
 - 2026-12-29: first draft, with foreman's texts for save results (msg_c3b832b52f2c).
 - 2026-12-29: foreman msg_9133290f78c7: Save again of a new expert (Save results, TC7 steps 6-10, one table test).
 - 2026-12-31: foreman msg_ae69e9a6bf15: TC14, only the effort changed while a copy is behind. msg_4677d3d7299f: `computer-name-missing` has its own text (Save results, TC5 step 5).
+- 2026-12-31: foreman msg_c95f769cd594: TC5 steps 1 to 3, beta has data from a newer Pernix instead of `close_repo`.
