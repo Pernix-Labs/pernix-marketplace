@@ -59,7 +59,7 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 - Design C1 names two scrollers, the window and the dialog body. A dialog on a phone has a third one, the body of the sheet.
 - The dialogs that the top opens are children of the item, not of the top. So they lie over the app bar.
 - Each limit and the start request have their own notice, also beside an urgent one.
-- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37684 B (+5449), `src/item/edit.tsx` 50386 B (+5442), entry 60581 B (+371). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
+- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37684 B (+5449), `src/item/edit.tsx` 50381 B (+5437), entry 60571 B (+361). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
 - Step 2 of TC3 in `test-cases.md` must run on a Task. A Spec with QA skipped hides its test cases.
 
 ## PR body
@@ -135,6 +135,7 @@ Each was seen red on the code before its part of the change, by the agent that w
 | `web/e2e/nav.spec.ts` | On a phone, Back returns to the same line when "Spec docs", "Attachments" or "Experts" loads late above it. |
 | `web/e2e/nav.spec.ts` | After Back to a page that is now shorter, a notice above or text at the end no longer moves the line. |
 | `web/e2e/nav.spec.ts` | Back holds the place when a part above grows and one below shrinks in the same frame. |
+| `web/e2e/nav.spec.ts` | Back holds the place on a page that is still short when the address bar of a phone is hidden from the start, and when it hides meanwhile. The bar is simulated. |
 | `web/e2e/assign.spec.ts` | Limits show below a more urgent notice, with a gap. A pending start request has an own notice beside them. |
 
 Two older tests read texts that are gone and were adapted. Each was then shown to fail on a deliberate fault:
@@ -151,8 +152,8 @@ Gzip, in bytes.
 | Part | Before | Now | Growth |
 |---|---|---|---|
 | `src/item/ItemPage.tsx` | 32235 | 37684 | +5449 |
-| `src/item/edit.tsx`, includes the item page | 44944 | 50386 | +5442 |
-| Entry | 60210 | 60581 | +371 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 50381 | +5437 |
+| Entry | 60210 | 60571 | +361 |
 
 `web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth of 0.4 KB is allowed by the foreman and inside the slack too.
 
@@ -160,9 +161,9 @@ Gzip, in bytes.
 
 - Typecheck: exit 0.
 - Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
-- Unit tests: 129 files, 4737 tests passed.
+- Unit tests: 129 files, 4738 tests passed.
 - Build with size check: exit 0.
-- Full Playwright run after the merge of `main`, desktop and phone: 2191 passed, 280 skipped, 0 failed.
+- Full Playwright run after the merge of `main`, desktop and phone: 2191 passed, 280 skipped, 0 failed. It was made before the last change, a few lines in `web/src/router.ts` for a hidden address bar and the tests for it. So were the runs with other fonts, the 10 repeats and the slow CPU below. After it: all unit tests, `nav.spec.ts` (56 passed, 20 skipped) and the 24 positions at normal speed, with and without scroll anchoring.
 - `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), `nav.spec.ts` with the narrower one, on a Mac: all passed. The fonts of the CI runners were not tested there.
 - Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop. The same with a CPU slowed down 6 times, and without scroll anchoring.
 - `nav.spec.ts` and `item-top.spec.ts` 10 times each, at normal speed and with a CPU slowed down 6 times: all passed.
@@ -171,6 +172,8 @@ Gzip, in bytes.
 
 - Real iPhone with Safari and VoiceOver: scroll, chips, "x More", the link in a tooltip, reply in a thread with the real keyboard.
 - Real Android phone with Chrome: reply in a thread with the real keyboard.
+- Real iPhone with Safari and real Android phone with Chrome: Back with the address bar hidden. Tested only with a simulated bar.
+- Back while the page is already zoomed in with two fingers.
 - Back while the reader drags a real scrollbar. Tested only as a scroll without an input event.
 - Computer: real zoom of 200 %, and the browser's own search for a word far down in the page.
 
