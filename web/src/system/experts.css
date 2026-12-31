@@ -64,12 +64,96 @@
   flex-shrink: 0;
   gap: var(--space-2);
 }
-.px-exp__add {
+.px-exp__places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: var(--space-1) 0;
+  padding: 0;
+  list-style: none;
+}
+.px-exp__place {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: var(--space-0-5) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  font: var(--type-caption-12);
+  overflow-wrap: anywhere;
+}
+.px-exp__place--here {
+  border-style: dashed;
+}
+.px-exp__place small {
+  margin-left: 1px;
+  color: var(--ink-2);
+  font: inherit;
+}
+.px-exp__place .px-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.px-exp__behind {
+  display: flex;
+  gap: 6px;
+  margin: var(--space-0-5) 0 0;
+  color: var(--caution-600);
+  font: var(--type-caption-12);
+}
+.px-exp__behind .px-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+.px-exp__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.px-exp__chip {
+  max-width: 100%;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control);
+  border-radius: var(--r-full);
+  background: none;
+  color: var(--ink);
+  font: var(--type-label-13);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.px-exp__chip > span {
+  color: var(--ink-2);
+}
+.px-exp__chip[aria-pressed="true"] {
+  border-color: var(--accent-ink);
+  background: var(--accent-50);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.px-exp__chip:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.px-exp__failed {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.px-exp__failed > h3 {
+  margin: 0;
+  color: var(--negative-600);
+  font: var(--type-label-13-strong);
 }
 .px-exp__why,
 .px-exp__empty {
@@ -87,6 +171,15 @@
   }
   .px-exp__act {
     flex-basis: 100%;
+  }
+  .px-exp__chips,
+  .px-exp__empty,
+  .px-exp__failed {
+    margin-top: var(--space-4);
+  }
+  .px-exp__chip {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 .px-exp-form__picks {

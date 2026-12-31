@@ -2,36 +2,42 @@ import "./experts.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type {
   ExpertAvailability,
-  ExpertLookup,
+  ExpertEverywhere,
+  ExpertSaved,
+  ExpertsAll,
   ExpertView,
   ProjectCommand,
   ProjectWriteResult,
 } from "../api";
-import { call, type Fail } from "../client/http";
+import { call, type Result } from "../client/http";
 import { newKey } from "../client/key";
 import { Confirm } from "../item/ConfirmDialog";
 import { onResync, useLive } from "../live";
 import { loader } from "../pages/lazy";
 import { send } from "../project/api";
-import { refusal } from "../project/text";
-import { useProject } from "../project/useProject";
-import { agentLabel, pernixProjects, type Seg, segsText } from "../text/labels";
+import { refusal } from "../project/useProject";
+import { LOAD_FAILED_HEADING, NO_EXPERTS } from "../text/experts";
+import { agentLabel, type Seg } from "../text/labels";
 import { AgentTag } from "../ui/Assignee";
 import { Button } from "../ui/Button";
-import { Overlay } from "../ui/Overlay";
-import { Select } from "../ui/Select";
 import { Skeleton } from "../ui/Skeleton";
 import { toast } from "../ui/toasts";
-import { refused } from "./expertFields";
+import {
+  Behind,
+  cantRemoveText,
+  EVERYWHERE,
+  Places,
+  removedText,
+  removeRefused,
+  removeText,
+} from "./Place";
 import { Group, Line } from "./Row";
 
 export type Availability = Partial<Record<string, ExpertAvailability>>;
 
-// Project keys never hold "*" (letters, digits and . _ : / -), so it names "All projects on this computer".
-const ALL = "*";
-const ALL_TEXT = "All projects on this computer";
+// Project keys never hold "*" (letters, digits and . _ : / -), so it names the global experts.
+const GLOBAL = "*";
 const ALL_LINE = "For all projects on this computer.";
-const HIDDEN = "Only the human or the foreman can change experts. Ask the foreman.";
 
 export function markText(state: ExpertAvailability | undefined, agent: string): string | null {
   if (state === "signed-out")
@@ -51,17 +57,15 @@ export function ExpertRow({
   state,
   writable,
   mobile,
-  onCopy,
   onEdit,
   onRemove,
 }: {
-  e: ExpertView;
+  e: ExpertEverywhere;
   state: ExpertAvailability | undefined;
   writable: boolean;
   mobile: boolean;
-  onCopy?(e: ExpertView): void;
-  onEdit(e: ExpertView): void;
-  onRemove(e: ExpertView): void;
+  onEdit(e: ExpertEverywhere): void;
+  onRemove(e: ExpertEverywhere): void;
 }) {
   const mark = markText(state, e.agent);
   const size = mobile ? "touch" : "sm";
@@ -74,16 +78,13 @@ export function ExpertRow({
             <AgentTag who={{ agent: e.agent, model: e.model }} size="sm" />
           </span>
         </p>
+        <Places e={e} />
         <p class="px-exp__added">{e.description}</p>
         <p class="px-exp__added">{addedText(e)}</p>
         {mark && <p class="px-exp__mark">{mark}</p>}
+        <Behind e={e} />
       </div>
       <div class="px-exp__act">
-        {onCopy && (
-          <Button size={size} disabled={!writable} onClick={() => onCopy(e)}>
-            Copy to project
-          </Button>
-        )}
         <Button size={size} disabled={!writable} onClick={() => onEdit(e)}>
           Edit
         </Button>
@@ -95,154 +96,86 @@ export function ExpertRow({
   );
 }
 
-// A save, a copy or a removal that is not complete is info, not a plain success (R12.6).
 export function resultToast(r: ProjectWriteResult): void {
   toast(r.partial ? "info" : "success", r.summary);
 }
 
-// The command line's words for a refused expert save (D6); null keeps the text of `refusal`.
-export function refusedText(f: Fail): Seg[] | null {
-  if (f.type !== "api") return null;
-  const d = f.error.detail;
-  if ("expert-save" in d) {
-    const lines = d["expert-save"].projects.flatMap((p) =>
-      p.reason ? [`${p.project} can't be changed now: ${p.reason.text}.`] : [],
-    );
-    return lines.length ? [`${lines.join(" ")} Nothing was saved.`] : null;
-  }
-  // Only a sentence about a repo; other reasons are bare identifiers (`stopping`, `experts`).
-  if (
-    "unavailable" in d &&
-    d.unavailable.reason.startsWith("repo ") &&
-    !d.unavailable.reason.includes("first fetch pending")
-  )
-    return [...refusal(f).text, " ", d.unavailable.reason];
-  return null;
-}
+const post = <T,>(path: string, json: unknown, key: string): Promise<Result<T>> =>
+  call<T>("POST", path, { json, key, mutate: true });
 
 const writeTo = (project: string | null, cmd: ProjectCommand, key: string) =>
   project === null
-    ? call<ProjectWriteResult>("POST", "/api/experts/commands", { json: cmd, key, mutate: true })
+    ? post<ProjectWriteResult>("/api/experts/commands", cmd, key)
     : send(project, cmd, key);
 
-function CopyWindow({
-  e,
-  projects,
-  initial,
-  mobile,
-  writable,
-  onClose,
-  onCopied,
-}: {
-  e: ExpertView;
-  projects: string[];
-  initial: string;
-  mobile: boolean;
-  writable: boolean;
-  onClose(): void;
-  onCopied(r: ProjectWriteResult): void;
-}) {
-  const [to, setTo] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const size = mobile ? "touch" : "md";
-  const copy = async () => {
-    if (e.instructionsHidden) return setErr(HIDDEN);
-    setBusy(true);
-    setErr(null);
-    const cmd: ProjectCommand = {
-      kind: "add-expert",
-      git: true,
-      name: e.name,
-      description: e.description,
-      instructions: e.instructions ?? "",
-      agent: { agent: e.agent, model: e.model, effort: e.effort },
-    };
-    const r = await send(to, cmd, newKey());
-    if (r.ok) return onCopied(r.value);
-    setBusy(false);
-    const why = refusedText(r.fail);
-    setErr(why ? segsText(why) : refused(r.fail).text);
+/** Null: removed. Else what the removal left open. An expert that is both goes by the save route. */
+async function removeExpert(e: ExpertEverywhere, key: string): Promise<Result<string | null>> {
+  if (e.copies.length === 0) {
+    const r = await writeTo(null, { kind: "rm-expert", expert: e.id }, key);
+    return r.ok ? { ...r, value: null } : r;
+  }
+  const cmd = { kind: "remove", expert: e.id, project: null, reason: null };
+  const r = await post<ExpertSaved>("/api/experts/save", cmd, key);
+  return r.ok ? { ...r, value: removedText(r.value) } : r;
+}
+
+function useExpertsAll(on: boolean) {
+  const [s, set] = useState<{ all: ExpertsAll | null; failed: boolean }>({
+    all: null,
+    failed: false,
+  });
+  const gen = useRef(0);
+  const read = () => {
+    const at = ++gen.current;
+    void call<ExpertsAll>("GET", "/api/experts/all").then((r) => {
+      if (at !== gen.current) return;
+      set((x) => (r.ok ? { all: r.value, failed: false } : { all: x.all, failed: true }));
+    });
   };
-  return (
-    <Overlay
-      title={`Copy ${e.name} to a project`}
-      size="sm"
-      onClose={onClose}
-      footer={[
-        <Button key="cancel" variant="secondary" size={size} onClick={onClose}>
-          Cancel
-        </Button>,
-        <Button
-          key="copy"
-          variant="primary"
-          size={size}
-          disabled={!writable || busy}
-          onClick={() => void copy()}
-        >
-          Copy to project
-        </Button>,
-      ]}
-    >
-      <Select
-        label="Project"
-        size={size}
-        value={to}
-        options={projects.map((p) => ({ value: p, label: p }))}
-        onChange={setTo}
-      />
-      <Line>
-        The copy belongs to the project, also on your other computers. The original stays.
-      </Line>
-      {err && (
-        <Line tone="error" alert>
-          {err}
-        </Line>
-      )}
-    </Overlay>
-  );
+  useEffect(() => {
+    if (!on) return;
+    read();
+    addEventListener("px-project", read);
+    const off = onResync(read);
+    return () => {
+      gen.current++;
+      removeEventListener("px-project", read);
+      off();
+    };
+  }, [on]);
+  return { ...s, read };
 }
 
 const formPart = loader(() => import("./ExpertForm"));
 
-type Gone = { e: ExpertView; key: string };
+type Gone = { e: ExpertEverywhere; key: string };
+type Editing = {
+  mod: typeof import("./ExpertForm");
+  expert: ExpertView | null;
+  project: string | null;
+};
 
 export function Experts({ mobile }: { mobile: boolean }) {
   const { system, writable } = useLive();
-  const projects = [...pernixProjects(system)].sort((a, b) => a.name.localeCompare(b.name));
-  const [pick, setPick] = useState<string | null>(null);
-  const chosen = projects.find((p) => p.name === pick)?.name ?? projects[0]?.name;
-  const isAll = pick === ALL || chosen === undefined;
-  const name = isAll ? "" : chosen;
-  const pd = useProject(name);
+  const { all, failed, read: reread } = useExpertsAll(!!system);
+  const experts = all?.experts ?? [];
+  const projects = all?.projects ?? [];
+  const unread = [...new Set(all?.unreadable.map((u) => u.project))];
+  const has = experts.length > 0;
 
-  const [glob, setGlob] = useState<{ list: ExpertView[] | null; failed: boolean }>({
-    list: null,
-    failed: false,
-  });
-  const globGen = useRef(0);
-  const readGlobal = () => {
-    const at = ++globGen.current;
-    void call<ExpertLookup[]>("GET", "/api/experts", { query: { scope: "global" } }).then((r) => {
-      if (at !== globGen.current) return;
-      if (!r.ok) return setGlob((g) => ({ list: g.list, failed: true }));
-      const list = r.value.filter(
-        (x): x is Extract<ExpertLookup, { scope: "global" }> => x.scope === "global",
-      );
-      setGlob({ list, failed: false });
-    });
-  };
-  // Before the first system read isAll is true without a choice, so wait for system.
-  const globalOn = isAll && !!system;
-  useEffect(() => {
-    if (!globalOn) return;
-    readGlobal();
-    return onResync(readGlobal);
-  }, [globalOn]);
-
-  const rows = isAll ? (glob.list ?? []) : (pd.view?.experts ?? []);
-  const failed = isAll ? glob.list === null && glob.failed : !!pd.error && !pd.view;
-  const has = rows.length > 0;
+  const [picked, setPicked] = useState<string | null>(null);
+  const filters: { key: string | null; label: string }[] = [
+    { key: null, label: "All" },
+    ...projects.map((p) => ({ key: p.project, label: p.project })),
+    ...(experts.some((e) => e.global) ? [{ key: GLOBAL, label: EVERYWHERE }] : []),
+  ];
+  const pick = filters.some((f) => f.key === picked) ? picked : null;
+  const of = (key: string | null) =>
+    experts.filter(
+      (e) => key === null || (key === GLOBAL ? e.global : e.copies.some((c) => c.project === key)),
+    );
+  const rows = of(pick);
+  const only = pick === GLOBAL ? null : pick;
 
   const [avail, setAvail] = useState<Availability | null>(null);
   const gen = useRef(0);
@@ -265,60 +198,83 @@ export function Experts({ mobile }: { mobile: boolean }) {
     if (has) read();
   }, [has]);
 
-  const [editing, setEditing] = useState<{
-    mod: typeof import("./ExpertForm");
-    expert: ExpertView | null;
-  } | null>(null);
-  const openForm = (expert: ExpertView | null) =>
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const openForm = (expert: ExpertView | null, project: string | null) =>
     formPart.load().then(
-      (mod) => setEditing({ mod, expert }),
+      (mod) => setEditing({ mod, expert, project }),
       () => toast("error", "Can't open the form. Try again."),
     );
+  // shortcut: the form saves to one project, until it has the field "Applies to".
+  const edit = (e: ExpertEverywhere) =>
+    openForm(e, only ?? (e.copies.find((c) => c.here) ?? e.copies[0])?.project ?? null);
 
-  const [copying, setCopying] = useState<ExpertView | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Seg[] | null>(null);
-  const write = (cmd: ProjectCommand, key: string) => writeTo(isAll ? null : name, cmd, key);
-  const reread = () => {
-    if (isAll) readGlobal();
-    else void pd.reread();
-  };
   const remove = async (g: Gone) => {
     setBusy(true);
     setErr(null);
-    const r = await write({ kind: "rm-expert", expert: g.e.id }, g.key);
+    const r = await removeExpert(g.e, g.key);
     setBusy(false);
     if (r.ok) {
       setGone(null);
-      resultToast(r.value);
+      toast(r.value ? "info" : "success", r.value ?? `Removed ${g.e.name}.`);
       reread();
       return;
     }
-    setErr(refusedText(r.fail) ?? refusal(r.fail).text);
+    const why = removeRefused(r.fail);
+    setErr(why ? [why] : refusal(r.fail).text);
   };
-  const retry = () => {
-    reread();
-    read();
-  };
+  const locked = projects.filter(
+    (p) => p.reason && gone?.e.copies.some((c) => c.project === p.project),
+  );
 
-  const loading =
-    !system || (isAll ? glob.list === null && !glob.failed : !!name && pd.loading && !pd.view);
-  const body = !system ? null : failed ? (
-    <Line
-      tone="error"
-      alert
-      actions={
-        <Button size={mobile ? "touch" : "sm"} aria-label="Retry experts" onClick={retry}>
-          Retry
-        </Button>
-      }
+  const small = mobile ? "touch" : "sm";
+  const retry = (label: string) => (
+    <Button
+      size={small}
+      aria-label={label}
+      onClick={() => {
+        reread();
+        read();
+      }}
     >
-      Can't load the experts.
-    </Line>
-  ) : (
+      Retry
+    </Button>
+  );
+
+  const list = all && (
     <>
-      {has ? (
+      {has || unread.length > 0 ? (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset brings its own frame and legend.
+        <div class="px-exp__chips" role="group" aria-label="Show experts of">
+          {filters.map((f) => {
+            const n = of(f.key).length;
+            // No "0" for a project whose experts can't be read: it may have some.
+            const known = n > 0 || f.key === null || !unread.includes(f.key);
+            return (
+              <button
+                key={f.key}
+                type="button"
+                class="px-exp__chip"
+                aria-pressed={pick === f.key}
+                onClick={() => setPicked(f.key)}
+              >
+                {f.label}
+                {known && <span> {n}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p class="px-exp__empty">{NO_EXPERTS} Add one so agents can ask it for advice.</p>
+      )}
+      {pick !== null && (
+        <p class="px-exp__why" role="status">
+          Showing {rows.length} of {experts.length} experts.
+        </p>
+      )}
+      {rows.length > 0 && (
         <ul class="px-exp__list">
           {rows.map((e) => (
             <ExpertRow
@@ -327,52 +283,80 @@ export function Experts({ mobile }: { mobile: boolean }) {
               state={avail?.[e.agent]}
               writable={writable}
               mobile={mobile}
-              onCopy={isAll && projects.length > 0 ? (x) => setCopying(x) : undefined}
-              onEdit={(x) => openForm(x)}
-              onRemove={(x) => setGone({ e: x, key: newKey() })}
+              onEdit={edit}
+              onRemove={(x) => {
+                setErr(null);
+                setGone({ e: x, key: newKey() });
+              }}
             />
           ))}
         </ul>
-      ) : (
-        <p class="px-exp__empty">No experts yet. Add one so agents can ask it for advice.</p>
       )}
-      <div class="px-exp__add">
-        <Button size={mobile ? "touch" : "sm"} disabled={!writable} onClick={() => openForm(null)}>
-          New expert
-        </Button>
-        {!writable && <p class="px-exp__why">Reconnect to save.</p>}
-      </div>
+      {unread.map((p) => (
+        <Line key={p} tone="error" alert actions={retry(`Retry experts of ${p}`)}>
+          Can't load the experts of {p}. Experts above may be there too.
+        </Line>
+      ))}
+    </>
+  );
+
+  return (
+    <Group
+      id="px-set-experts"
+      title="Experts"
+      help="Agents that other agents ask for advice. Their answers are advice, not orders."
+      side={
+        <>
+          <Button
+            variant="primary"
+            size={mobile ? "touch" : "md"}
+            disabled={!writable || projects.length === 0}
+            onClick={() => openForm(null, only ?? projects[0]?.project ?? null)}
+          >
+            New expert
+          </Button>
+          {all && projects.length === 0 && (
+            <p class="px-exp__why">A new expert needs a project on the board first.</p>
+          )}
+          {!writable && <p class="px-exp__why">Reconnect to save.</p>}
+        </>
+      }
+      busy={!all && !failed}
+    >
+      {list ??
+        (failed ? (
+          <div class="px-exp__failed" role="alert">
+            <h3>{LOAD_FAILED_HEADING}</h3>
+            {retry("Retry experts")}
+          </div>
+        ) : (
+          <ul class="px-exp__list" aria-hidden="true">
+            <li class="px-exp__row">
+              <Skeleton />
+            </li>
+            <li class="px-exp__row">
+              <Skeleton />
+            </li>
+          </ul>
+        ))}
       {gone && (
         <Confirm
-          title={`Remove ${gone.e.name}?`}
-          body="Past chats stay on their items."
+          title={locked.length > 0 ? `Can't remove ${gone.e.name} now` : `Remove ${gone.e.name}?`}
+          body={locked.length > 0 ? cantRemoveText(locked) : removeText(gone.e, unread)}
           confirm="Remove"
           busyLabel="Removing…"
           tone="danger"
+          blocked={locked.length > 0}
           busy={busy}
-          error={err}
+          error={locked.length > 0 ? null : err}
           onConfirm={() => void remove(gone)}
           onClose={() => setGone(null)}
         />
       )}
-      {copying && (
-        <CopyWindow
-          e={copying}
-          projects={projects.map((p) => p.name)}
-          initial={name || (projects[0]?.name ?? "")}
-          mobile={mobile}
-          writable={writable}
-          onClose={() => setCopying(null)}
-          onCopied={(r) => {
-            setCopying(null);
-            resultToast(r);
-          }}
-        />
-      )}
       {editing && (
         <editing.mod.ExpertForm
-          summary={isAll ? ALL_LINE : `For ${name}.`}
-          write={write}
+          summary={editing.project === null ? ALL_LINE : `For ${editing.project}.`}
+          write={(cmd, key) => writeTo(editing.project, cmd, key)}
           expert={editing.expert}
           writable={writable}
           mobile={mobile}
@@ -383,40 +367,6 @@ export function Experts({ mobile }: { mobile: boolean }) {
             reread();
           }}
         />
-      )}
-    </>
-  );
-
-  return (
-    <Group
-      id="px-set-experts"
-      title="Experts"
-      help="Agents that other agents ask for advice. Their answers are advice, not orders."
-      side={
-        <Select
-          label="Applies to"
-          size={mobile ? "touch" : "md"}
-          value={isAll ? ALL : name}
-          options={[
-            ...projects.map((p) => ({ value: p.name, label: p.name })),
-            { value: ALL, label: ALL_TEXT },
-          ]}
-          onChange={setPick}
-        />
-      }
-      busy={loading}
-    >
-      {loading ? (
-        <ul class="px-exp__list" aria-hidden="true">
-          <li class="px-exp__row">
-            <Skeleton />
-          </li>
-          <li class="px-exp__row">
-            <Skeleton />
-          </li>
-        </ul>
-      ) : (
-        body
       )}
     </Group>
   );

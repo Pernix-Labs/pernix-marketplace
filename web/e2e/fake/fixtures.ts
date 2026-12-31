@@ -2126,6 +2126,18 @@ export const settingsGlobalExperts = (): ExpertView[] => {
   return [dba, mongo];
 };
 
+export const copyView = (project: string, git: boolean, o: Partial<CopyView> = {}): CopyView => ({
+  project,
+  here: true,
+  git,
+  state: "in-step",
+  reason: null,
+  by: "human",
+  at: T0 + 1000,
+  textInRepo: true,
+  ...o,
+});
+
 export const expertsAll = (): ExpertsAll => {
   const foreman = { agent: { handle: "fm-1", agent: "claude", model: "opus", foreman: true } };
   const expert = (n: number, name: string, o: Partial<ExpertEverywhere>): ExpertEverywhere => ({
@@ -2146,17 +2158,6 @@ export const expertsAll = (): ExpertsAll => {
     left: [],
     ...o,
   });
-  const copy = (project: string, git: boolean, o: Partial<CopyView> = {}): CopyView => ({
-    project,
-    here: true,
-    git,
-    state: "in-step",
-    reason: null,
-    by: foreman,
-    at: T0 + 1000,
-    textInRepo: true,
-    ...o,
-  });
   return {
     experts: [
       expert(1, "PostgreSQL DBA", {
@@ -2164,14 +2165,14 @@ export const expertsAll = (): ExpertsAll => {
         instructions: "You are a PostgreSQL DBA. Answer with the query plan and the index to add.",
         reason: "design needs a DBA",
         added: { by: foreman, at: T0 + 1000, reason: "design needs a DBA" },
-        copies: [copy("alpha", true), copy("beta", false)],
+        copies: [copyView("alpha", true), copyView("beta", false)],
       }),
       expert(2, "Release Notes", {
         description: "Ask it about release notes",
         instructions: "You write release notes in plain words.",
         model: null,
         by: "human",
-        copies: [copy("alpha", false)],
+        copies: [copyView("alpha", false)],
       }),
       expert(3, "Mongo DBA", {
         description: "Ask it about document models",
@@ -2179,14 +2180,14 @@ export const expertsAll = (): ExpertsAll => {
         agent: "codex",
         model: "gpt-5",
         by: "human",
-        copies: [copy("beta", true, { state: "later", textInRepo: false })],
+        copies: [copyView("beta", true, { state: "later", textInRepo: false })],
         left: [{ project: "delta", place: "off", computer: "build-mac", textInRepo: true }],
       }),
       expert(4, "Cache expert", {
         description: "Ask it about cache keys",
         instructions: "You are a cache expert.",
         copies: [
-          copy("alpha", false, {
+          copyView("alpha", false, {
             state: "name-taken",
             textInRepo: false,
             reason: {
@@ -2243,6 +2244,23 @@ export const expertsAll = (): ExpertsAll => {
 };
 
 export const NEW_EXPERT = peId("n", 1);
+
+export const expertRemoved = (e: ExpertEverywhere): ExpertSaved => ({
+  expert: e.id,
+  complete: true,
+  editSaved: null,
+  projects: e.copies.map((c) => ({
+    project: c.project,
+    did: "removed",
+    code: "done",
+    reason: null,
+    git: null,
+    textInRepo: c.textInRepo,
+    held: 1,
+    repos: 1,
+    computer: null,
+  })),
+});
 
 export const expertSaved = (body: ExpertSave): ExpertSaved => {
   if (body.kind === "remove")
