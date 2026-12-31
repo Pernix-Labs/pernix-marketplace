@@ -59,7 +59,7 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 - Design C1 names two scrollers, the window and the dialog body. A dialog on a phone has a third one, the body of the sheet.
 - The dialogs that the top opens are children of the item, not of the top. So they lie over the app bar.
 - Each limit and the start request have their own notice, also beside an urgent one.
-- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37684 B (+5449), `src/item/edit.tsx` 50381 B (+5437), entry 60571 B (+361). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
+- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37736 B (+5501), `src/item/edit.tsx` 50437 B (+5493), entry 60598 B (+388). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
 - Step 2 of TC3 in `test-cases.md` must run on a Task. A Spec with QA skipped hides its test cases.
 
 ## PR body
@@ -104,6 +104,7 @@ Lines of `web/src/item/Header.tsx` on `24e59905b`:
 - The notice under the tabs no longer repeats most chips. It stays where it adds a fact or an action, for example for a tampered item, a gone terminal, a waiting agent, a review, QA or task limit and a pending start request. Each of these limits and the start request have their own notice.
 - The age in most chips of the top has more contrast. In "Waiting on you" it is unchanged.
 - Every tab is at least 44 px wide on touch. The Windows run found "Docs" at 41 px with the narrower font there. The touch areas and the room for "x More" no longer depend on the font.
+- On a phone, the item id in the head of the dialog and the copy button beside the id have a touch area of 44 px. They look the same as before.
 - Back returns to the line the reader left, also on a phone when panels above it load late. The page holds the place until its late parts are loaded or have failed, 5 seconds at most. A key, click, touch or scroll of the reader ends the hold at once. If the page is now shorter, the reader stands at the nearest place that still exists.
 - With Shift+Tab, a text taller than the content shows its start under the tabs.
 - Some button texts lost a capital letter, for example "Review design" and "Open system".
@@ -130,6 +131,7 @@ Each was seen red on the code before its part of the change, by the agent that w
 | Test file | What it shows |
 |---|---|
 | `web/e2e/item-top.spec.ts` | The top stays in place while the content scrolls. On a phone, the number in "x More" is the number of chips in the popup, and no chip is cut. |
+| `web/e2e/item-top.spec.ts` | On a phone, page and dialog, the touch areas of the id link and the copy button are 44 px and do not lie over each other, Back or Close. |
 | `web/src/item/flag-matrix.test.tsx` | The header has no sentence for any reason or state, and at most one primary button. |
 | `web/src/item/item.test.tsx` | A failed GitHub sign-in alone shows no notice, because its chip says it. A review limit together with a task limit shows two notices. |
 | `web/e2e/nav.spec.ts` | On a phone, Back returns to the same line when "Spec docs", "Attachments" or "Experts" loads late above it. |
@@ -151,9 +153,9 @@ Gzip, in bytes.
 
 | Part | Before | Now | Growth |
 |---|---|---|---|
-| `src/item/ItemPage.tsx` | 32235 | 37684 | +5449 |
-| `src/item/edit.tsx`, includes the item page | 44944 | 50381 | +5437 |
-| Entry | 60210 | 60571 | +361 |
+| `src/item/ItemPage.tsx` | 32235 | 37736 | +5501 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 50437 | +5493 |
+| Entry | 60210 | 60598 | +388 |
 
 `web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth of 0.4 KB is allowed by the foreman and inside the slack too.
 
@@ -163,13 +165,15 @@ Gzip, in bytes.
 - Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
 - Unit tests: 129 files, 4738 tests passed.
 - Build with size check: exit 0.
-- Full Playwright run after the merge of `main`, desktop and phone: 2191 passed, 280 skipped, 0 failed. It was made before the last change, a few lines in `web/src/router.ts` for a hidden address bar and the tests for it. So were the runs with other fonts, the 10 repeats and the slow CPU below. After it: all unit tests, `nav.spec.ts` (56 passed, 20 skipped) and the 24 positions at normal speed, with and without scroll anchoring.
+- Full Playwright run on the last code change, desktop and phone: 2203 passed, 280 skipped, 0 failed.
+- The runs below with other fonts, the 10 repeats and the slow CPU were made before the last two code changes: a few lines in `web/src/router.ts` for a hidden address bar, and the touch areas at the id. After the first: `nav.spec.ts` and the 24 positions at normal speed, with and without scroll anchoring. After the second: the tests of the 44 px touch areas with Arial Narrow and Verdana.
 - `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), `nav.spec.ts` with the narrower one, on a Mac: all passed. The fonts of the CI runners were not tested there.
 - Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop. The same with a CPU slowed down 6 times, and without scroll anchoring.
 - `nav.spec.ts` and `item-top.spec.ts` 10 times each, at normal speed and with a CPU slowed down 6 times: all passed.
 
 ### Not verified
 
+- The copy button is still 24 × 24 px on touch in all other places, for example on cards and in Details. This change does not touch them.
 - Real iPhone with Safari and VoiceOver: scroll, chips, "x More", the link in a tooltip, reply in a thread with the real keyboard.
 - Real Android phone with Chrome: reply in a thread with the real keyboard.
 - Real iPhone with Safari and real Android phone with Chrome: Back with the address bar hidden. Tested only with a simulated bar.
