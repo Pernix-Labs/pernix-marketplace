@@ -25,6 +25,7 @@ import type {
   DocState,
   Effort,
   EventView,
+  ExpertEverywhere,
   ExpertSave,
   ExpertsAll,
   ExpertView,
@@ -174,9 +175,9 @@ export type Fake = {
   onItemExperts(fn: (id: string, method: string, body: unknown) => CommandReply | undefined): void;
   /** `POST /api/experts/draft` before its run starts: a refusal, or undefined to run. */
   onExpertDraft(fn: () => CommandReply | undefined): void;
-  /** `GET /api/experts/all`: the view served, default `fx.expertsAll()`. */
+  /** `GET /api/experts/all`: the view served. Default: the experts of `setProject` and `setGlobalExperts`. */
   setExpertsAll(v: ExpertsAll): void;
-  /** `POST /api/experts/save` before its default: a refusal or a partial result, undefined to answer `fx.expertSaved`. */
+  /** `POST /api/experts/save` before its default: a refusal or a partial result, undefined to answer `fx.expertSaved` or to remove the expert. */
   onExpertSave(fn: (body: ExpertSave) => CommandReply | undefined): void;
   /** The reply line a draft run without a hold ends with: an error, or null for the draft (default). */
   setDraftLine(line: { error: string; agent: string } | null): void;
@@ -947,7 +948,36 @@ export async function startFake(opts: {
   }
   let onExpertDraft = (): CommandReply | undefined => undefined;
   let onExpertSave = (_body: ExpertSave): CommandReply | undefined => undefined;
-  let expertsAll: ExpertsAll = fx.expertsAll();
+  let expertsAll: ExpertsAll | null = null;
+  const allExperts = (): ExpertsAll => {
+    if (expertsAll) return expertsAll;
+    const names = (system.projects ?? []).map((p) => p.name);
+    const rows = new Map<string, ExpertEverywhere>(
+      globalExperts.map((x) => [x.id, { ...x, global: true, copies: [], left: [] }]),
+    );
+    for (const project of names)
+      for (const x of projects.get(project)?.view.experts ?? []) {
+        const e = rows.get(x.id) ?? { ...x, global: false, copies: [], left: [] };
+        rows.set(x.id, { ...e, copies: [...e.copies, fx.copyView(project, true)] });
+      }
+    return {
+      ...fx.expertsAll(),
+      experts: [...rows.values()],
+      projects: names.map((project) => ({ project, reason: null })),
+      unreadable: [],
+    };
+  };
+  const expertSave = (b: ExpertSave): CommandReply => {
+    if (b.kind !== "remove") return { status: 200, body: fx.expertSaved(b) };
+    const all = allExperts();
+    const gone = all.experts.find((x) => x.id === b.expert);
+    if (!gone) return missing("expert");
+    if (expertsAll) expertsAll = { ...all, experts: all.experts.filter((x) => x !== gone) };
+    for (const s of projects.values())
+      s.view = { ...s.view, experts: s.view.experts?.filter((x) => x.id !== b.expert) };
+    globalExperts = globalExperts.filter((x) => x.id !== b.expert);
+    return { status: 200, body: fx.expertRemoved(gone) };
+  };
   const draftHolds: ((res: ServerResponse) => void)[] = [];
   let draftLine: { error: string; agent: string } | null = null;
   const project = (
@@ -1776,12 +1806,12 @@ export async function startFake(opts: {
       return isReply(w) ? reply(w) : send(res, 200, w);
     }
     if (r === "GET /api/experts/availability") return reply(onExpertAvailability());
-    if (r === "GET /api/experts/all") return send(res, 200, expertsAll);
+    if (r === "GET /api/experts/all") return send(res, 200, allExperts());
     if (r === "POST /api/experts/save") {
       if (!parsed || typeof parsed !== "object" || !("kind" in parsed))
         return reply(badRequest("body"));
       const o = onExpertSave(parsed as ExpertSave);
-      return reply(o ?? { status: 200, body: fx.expertSaved(parsed as ExpertSave) });
+      return reply(o ?? expertSave(parsed as ExpertSave));
     }
     if (r === "POST /api/experts/draft") {
       const o = onExpertDraft();

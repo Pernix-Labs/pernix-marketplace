@@ -3,6 +3,9 @@ import type { Page } from "@playwright/test";
 import {
   expertDraft,
   expertMatrix,
+  expertRemoved,
+  expertSaveRefused,
+  expertsAll,
   projectRow,
   projectView,
   settingsExperts,
@@ -35,6 +38,22 @@ function seed(fake: Fake, experts = settingsExperts()) {
   fake.setProject(projectRow.name, projectView({ experts }));
 }
 
+function seedAll(fake: Fake) {
+  fake.setSystem({ ...systemHealthy, projects: [projectRow] });
+  fake.setExpertsAll(expertsAll());
+}
+
+const chip = (page: Page, name: string) => group(page).getByRole("button", { name, exact: true });
+const askRemove = async (page: Page, name: string) => {
+  await row(page, name).getByRole("button", { name: "Remove", exact: true }).click();
+  return page.getByRole("dialog");
+};
+const saves = (fake: Fake) =>
+  fake
+    .mutations()
+    .filter((m) => m.path === "/api/experts/save")
+    .map((m) => m.body);
+
 async function open(page: Page, fake: Fake) {
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
   await page.goto("/settings");
@@ -65,36 +84,131 @@ test("remove asks first, then drops the row", async ({ fake, page }) => {
   await expect(dialog).toContainText("Past chats stay on their items.");
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(row(page, "PostgreSQL DBA")).toHaveCount(0);
-  const removed = fake
-    .mutations()
-    .filter((m) => m.path === "/api/project/commands")
-    .map((m) => m.body);
-  expect(removed).toEqual([{ kind: "rm-expert", expert: settingsExperts()[0].id }]);
+  await expect(page.locator(".px-toast--success")).toContainText("Removed PostgreSQL DBA.");
+  expect(saves(fake)).toEqual([
+    { kind: "remove", expert: settingsExperts()[0].id, project: null, reason: null },
+  ]);
 });
 
-test("a removal that reached only some projects is an info toast, not a success", async ({
+test("a removal that could not read a repo is an info toast with the reason", async ({
   fake,
   page,
 }) => {
-  seed(fake);
-  fake.onProjectCommand(() => ({
+  seedAll(fake);
+  const notes = expertsAll().experts[1];
+  const done = expertRemoved(notes);
+  fake.onExpertSave(() => ({
     status: 200,
     body: {
-      id: "pe_0000000001",
-      held: 1,
-      repos: 2,
-      summary: "Saved in alpha. Not yet in beta: repo rb is still opening.",
-      partial: true,
+      ...done,
+      projects: done.projects.map((p) => ({
+        ...p,
+        reason: { code: "repo-closed", repo: "repo-a2", text: "server words" },
+      })),
     },
   }));
   await open(page, fake);
-  await row(page, "PostgreSQL DBA").getByRole("button", { name: "Remove", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "Remove PostgreSQL DBA?" })
-    .getByRole("button", { name: "Remove", exact: true })
-    .click();
-  await expect(page.locator(".px-toast--info")).toContainText("Not yet in beta");
+  const dialog = await askRemove(page, "Release Notes");
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.locator(".px-toast--info")).toContainText(
+    "Removed from alpha on this computer. Its repo isn't open on this computer. If the expert is in git there, it comes back.",
+  );
   await expect(page.locator(".px-toast--success")).toHaveCount(0);
+});
+
+test("the chips narrow the list and count each expert once", async ({ fake, page }) => {
+  seedAll(fake);
+  await open(page, fake);
+  const rows = group(page).locator(".px-exp__row");
+  await expect(rows).toHaveCount(5);
+  await expect(chip(page, "All 5")).toHaveAttribute("aria-pressed", "true");
+  await expect(group(page).getByText("Showing")).toHaveCount(0);
+  await chip(page, "beta 2").click();
+  await expect(chip(page, "beta 2")).toHaveAttribute("aria-pressed", "true");
+  await expect(group(page)).toContainText("Showing 2 of 5 experts.");
+  await expect(rows.locator("strong")).toHaveText(["PostgreSQL DBA", "Mongo DBA"]);
+  await expect(row(page, "PostgreSQL DBA").getByRole("listitem")).toHaveText([
+    "alpha in git",
+    "beta only on this computer, older text in the repo",
+  ]);
+  await chip(page, "All projects on this computer 1").click();
+  await expect(rows.locator("strong")).toHaveText(["Ops Runbook"]);
+  await expect(rows.getByRole("listitem")).toHaveText(["All projects on this computer not in git"]);
+  await chip(page, "beta 2").click();
+  const all = expertsAll();
+  fake.setExpertsAll({ ...all, projects: all.projects.filter((p) => p.project !== "beta") });
+  fake.resync();
+  await expect(rows).toHaveCount(5);
+  await expect(chip(page, "All 5")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a row says which project is behind, and why", async ({ fake, page }) => {
+  seedAll(fake);
+  const all = expertsAll();
+  all.experts[2].copies[0].reason = { code: "repo-closed", repo: "repo-b1", text: "server words" };
+  fake.setExpertsAll(all);
+  await open(page, fake);
+  await expect(row(page, "Mongo DBA")).toContainText(
+    "beta gets the last change later: its repo isn't open on this computer.",
+  );
+  await expect(row(page, "Cache expert")).toContainText(
+    "alpha still has the older version: another expert has this name there.",
+  );
+});
+
+test("experts of one project can't be read: list and remove question say so, once", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const line = group(page).getByText(
+    "Can't load the experts of gamma. Experts above may be there too.",
+  );
+  await expect(line).toHaveCount(1);
+  await expect(row(page, "PostgreSQL DBA")).toBeVisible();
+  const dialog = await askRemove(page, "PostgreSQL DBA");
+  await expect(dialog).toContainText(
+    "It goes away from alpha and beta. The text saved so far stays in the repo of alpha and beta. Can't read the experts of gamma now. If the expert is there, it stays there. Past chats stay on their items.",
+  );
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  fake.setExpertsAll({ ...expertsAll(), unreadable: [] });
+  await group(page).getByRole("button", { name: "Retry experts of gamma", exact: true }).click();
+  await expect(line).toHaveCount(0);
+});
+
+test("an expert in a project that can't be changed can't be removed", async ({ fake, page }) => {
+  seedAll(fake);
+  const all = expertsAll();
+  all.projects[0].reason = { code: "repo-opening", repo: "repo-a1", text: "server words" };
+  fake.setExpertsAll(all);
+  await open(page, fake);
+  await askRemove(page, "PostgreSQL DBA");
+  const dialog = page.getByRole("dialog", { name: "Can't remove PostgreSQL DBA now" });
+  await expect(dialog).toContainText(
+    "alpha can't be changed: its repo is still opening. You can untick single projects in Edit.",
+  );
+  await expect(dialog.getByRole("button", { name: "Remove", exact: true })).toBeDisabled();
+});
+
+test.describe("the server fails", () => {
+  test.use({ allowed: [/status of 50[03] /] });
+
+  test("a refused remove keeps the expert and names project and reason", async ({ fake, page }) => {
+    seedAll(fake);
+    fake.onExpertSave(() =>
+      expertSaveRefused("not-writable", [
+        { project: "beta", reason: { code: "repo-closed", repo: "rb", text: "server words" } },
+      ]),
+    );
+    await open(page, fake);
+    const dialog = await askRemove(page, "PostgreSQL DBA");
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "beta can't be changed: its repo isn't open on this computer. You can untick single projects in Edit.",
+    );
+    await expect(row(page, "PostgreSQL DBA")).toBeVisible();
+  });
 });
 
 test("mark goes once the tab is visible again and the agent is back", async ({ fake, page }) => {
@@ -112,9 +226,10 @@ test("mark goes once the tab is visible again and the agent is back", async ({ f
 });
 
 test("the Experts group has no accessibility violations", async ({ fake, page }) => {
-  seed(fake);
+  seedAll(fake);
   await open(page, fake);
-  await expect(row(page, "PostgreSQL DBA")).toBeVisible();
+  await chip(page, "alpha 3").click();
+  await expect(group(page)).toContainText("Showing 3 of 5 experts.");
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
@@ -545,142 +660,59 @@ test("the form has no accessibility violations while filling in", async ({ fake,
   run.end({ draft: expertDraft });
 });
 
-const chooseAll = async (page: Page) => {
-  await group(page).getByRole("button", { name: "Applies to" }).click();
-  await page
-    .getByRole("menuitemradio", { name: "All projects on this computer", exact: true })
-    .click();
-};
 const globalCommands = (fake: Fake) =>
   fake
     .mutations()
     .filter((m) => m.path === "/api/experts/commands")
     .map((m) => m.body);
 
-test("All projects on this computer lists global experts, and New expert saves one there", async ({
-  fake,
-  page,
-}) => {
+test("a global expert is edited and removed as a global one", async ({ fake, page }) => {
   seed(fake);
   fake.setGlobalExperts(settingsGlobalExperts());
   await open(page, fake);
-  await chooseAll(page);
-  await expect(row(page, "Mongo DBA")).toContainText("Added by the foreman");
-  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
-  const dialog = dialogNamed(page, "New expert");
-  await expect(dialog).toContainText("For all projects on this computer.");
-  await dialog.getByLabel("Name", { exact: true }).fill("Redis Notes");
-  await dialog.getByLabel("Ask it about").fill("Ask it about Redis");
-  await dialog.getByLabel("Instructions", { exact: true }).fill("You explain Redis.");
-  await dialog.getByRole("button", { name: "Create expert", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await row(page, "Mongo DBA").getByRole("button", { name: "Edit", exact: true }).click();
+  const form = dialogNamed(page, "Edit expert");
+  await expect(form).toContainText("For all projects on this computer.");
+  await form.getByLabel("Ask it about").fill("Ask it about shards");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const dialog = await askRemove(page, "Mongo DBA");
+  await expect(dialog).toContainText(
+    "It goes away for all projects on this computer. Past chats stay on their items.",
+  );
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(row(page, "Mongo DBA")).toHaveCount(0);
+  const expert = settingsGlobalExperts()[1].id;
   expect(globalCommands(fake)).toEqual([
-    {
-      kind: "add-expert",
-      git: true,
-      name: "Redis Notes",
-      description: "Ask it about Redis",
-      instructions: "You explain Redis.",
-      agent: { agent: "claude", model: "opus", effort: "medium" },
-    },
+    { kind: "edit-expert", expert, description: "Ask it about shards" },
+    { kind: "rm-expert", expert },
   ]);
-  expect(sent(fake)).toEqual([]);
-  await expect(row(page, "Redis Notes")).toBeVisible();
+  expect([...sent(fake), ...saves(fake)]).toEqual([]);
 });
 
-test("with no project, global experts are listed and New expert opens", async ({ fake, page }) => {
-  fake.setSystem({ ...systemHealthy, projects: [] });
-  fake.setGlobalExperts(settingsGlobalExperts());
-  await open(page, fake);
-  await expect(row(page, "Mongo DBA")).toBeVisible();
-  await expect(
-    row(page, "Mongo DBA").getByRole("button", { name: "Copy to project", exact: true }),
-  ).toHaveCount(0);
-  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
-  await expect(dialogNamed(page, "New expert")).toBeVisible();
-});
-
-test("Copy adds the expert to the chosen project and keeps the global one", async ({
+test("with no project, global experts are listed and New expert says what it needs", async ({
   fake,
   page,
 }) => {
-  seed(fake, []);
+  fake.setSystem({ ...systemHealthy, projects: [] });
   fake.setGlobalExperts(settingsGlobalExperts());
   await open(page, fake);
-  await chooseAll(page);
-  await row(page, "Mongo DBA")
-    .getByRole("button", { name: "Copy to project", exact: true })
-    .click();
-  const dialog = dialogNamed(page, "Copy Mongo DBA to a project");
-  await expect(dialog).toContainText(
-    "The copy belongs to the project, also on your other computers. The original stays.",
-  );
-  await dialog.getByRole("button", { name: "Copy to project", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(sent(fake)).toEqual([
-    {
-      kind: "add-expert",
-      git: true,
-      name: "Mongo DBA",
-      description: "Ask it about document models",
-      instructions: "You are a MongoDB DBA. Answer with the document shape to use.",
-      agent: { agent: "claude", model: "opus", effort: null },
-    },
-  ]);
-  await expect(row(page, "Mongo DBA")).toBeVisible();
-});
-
-test.describe("copy refused", () => {
-  test.use({ allowed: [/status of 400 /] });
-
-  test("a name the project already has is refused in the window", async ({ fake, page }) => {
-    seed(fake);
-    fake.setGlobalExperts(settingsGlobalExperts());
-    await open(page, fake);
-    await chooseAll(page);
-    await row(page, "PostgreSQL DBA")
-      .getByRole("button", { name: "Copy to project", exact: true })
-      .click();
-    const dialog = dialogNamed(page, "Copy PostgreSQL DBA to a project");
-    await dialog.getByRole("button", { name: "Copy to project", exact: true }).click();
-    await expect(dialog).toContainText("Another expert already has this name.");
-    await expect(dialog).toBeVisible();
-  });
+  await expect(
+    row(page, "Mongo DBA").getByRole("button", { name: "Edit", exact: true }),
+  ).toBeEnabled();
+  await expect(group(page).getByRole("button", { name: "New expert", exact: true })).toBeDisabled();
+  await expect(group(page)).toContainText("A new expert needs a project on the board first.");
 });
 
 test("the open list reads global experts again after a resync", async ({ fake, page }) => {
   seed(fake);
   fake.setGlobalExperts(settingsGlobalExperts());
   await open(page, fake);
-  await chooseAll(page);
   await expect(row(page, "Mongo DBA")).toBeVisible();
   fake.setGlobalExperts(settingsGlobalExperts().filter((e) => e.name !== "Mongo DBA"));
   fake.resync();
   await expect(row(page, "Mongo DBA")).toHaveCount(0);
-  await expect(row(page, "PostgreSQL DBA")).toBeVisible();
-});
-
-test("the All projects list has no accessibility violations", async ({ fake, page }) => {
-  seed(fake);
-  fake.setGlobalExperts(settingsGlobalExperts());
-  await open(page, fake);
-  await chooseAll(page);
-  await expect(row(page, "Mongo DBA")).toBeVisible();
-  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
-  expect(violations.map((v) => v.id)).toEqual([]);
-});
-
-test("the Copy window has no accessibility violations", async ({ fake, page }) => {
-  seed(fake, []);
-  fake.setGlobalExperts(settingsGlobalExperts());
-  await open(page, fake);
-  await chooseAll(page);
-  await row(page, "Mongo DBA")
-    .getByRole("button", { name: "Copy to project", exact: true })
-    .click();
-  await expect(dialogNamed(page, "Copy Mongo DBA to a project")).toBeVisible();
-  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
-  expect(violations.map((v) => v.id)).toEqual([]);
+  await expect(row(page, "Release Notes")).toBeVisible();
 });
 
 const NONE_OFFERED = "None offered";
