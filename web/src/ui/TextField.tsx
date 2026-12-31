@@ -57,7 +57,8 @@ export function FieldShell({
           {label}
         </label>
       )}
-      <div class="px-field__box">
+      {/* Keyed: the label line changes its tag with a mark, the input must stay the same element. */}
+      <div key="box" class="px-field__box">
         {children}
         {readOnly && <Icon name="lock" />}
       </div>

@@ -21,9 +21,11 @@ import { onResync } from "../live";
 import { agentLabel } from "../text/labels";
 import { Button } from "../ui/Button";
 import { Discard, useLeaveGuard } from "../ui/guard";
+import { Icon } from "../ui/Icon";
+import { grow } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { Textarea } from "../ui/Textarea";
-import { TextField } from "../ui/TextField";
+import { type Mark, TextField } from "../ui/TextField";
 import {
   apply,
   type Body,
@@ -38,7 +40,7 @@ import {
   payload,
   pick,
   refused,
-  typed,
+  written,
 } from "./expertFields";
 import {
   type Choice,
@@ -65,7 +67,6 @@ const UNSAVED = "Your changes to this expert are not saved.";
 const ABOUT_HELP = "Agents read the name and this line to pick whom to ask.";
 const INSTRUCTIONS_HELP =
   "Expert's system prompt or persona. Used to initialise the agent. No other agent sees this.";
-const PROMPT_HELP = "AI fills in the form. You can change anything before you save.";
 const NOTHING = "Nothing changed. What you entered stays.";
 const LOST = "Lost the connection to Pernix. Try again.";
 const NO_EXPERT_AGENT =
@@ -81,14 +82,54 @@ const REPLY_ERRORS: Record<string, (agent: string) => string> = {
 const unavailable = (d: ErrorDetail) =>
   "unavailable" in d ? agentLabel(d.unavailable.reason) : "";
 
-type Reply = { draft: ExpertDraft } | { error: string; agent: string } | undefined;
+const EDIT_ERRORS: typeof REPLY_ERRORS = {
+  ...REPLY_ERRORS,
+  "bad-reply": (a) => `${a}'s reply didn't fit the form. Try again or change it yourself.`,
+  failed: (a) => `${a} couldn't change the form. Try again or check AI help in Settings.`,
+  "timed-out": (a) =>
+    `${a} took longer than 5 minutes. Ask for a smaller change, or edit the fields yourself.`,
+};
+const LABELS: Record<Key, string> = {
+  name: "Name",
+  description: "Ask it about",
+  instructions: "Instructions",
+  agent: "Agent",
+  model: "Model",
+  effort: "Effort",
+};
+
+type Phase = "work" | "done" | "undone" | "stopped" | "same" | "failed";
+const SHAPES = {
+  sparkle:
+    "M8 1.5 C8.6 5.4 10.6 7.4 14.5 8 C10.6 8.6 8.6 10.6 8 14.5 C7.4 10.6 5.4 8.6 1.5 8 C5.4 7.4 7.4 5.4 8 1.5 Z",
+  stop: "M4 4 L12 4 L12 12 L4 12 Z",
+};
+const Shape = ({ name }: { name: keyof typeof SHAPES }) => (
+  <svg class="px-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+    <path d={SHAPES[name]} fill="currentColor" />
+  </svg>
+);
+const ICON: Record<Phase, ComponentChildren> = {
+  work: <Shape name="sparkle" />,
+  done: <Shape name="sparkle" />,
+  undone: <Icon name="history" />,
+  stopped: <Shape name="stop" />,
+  same: <Icon name="info" />,
+  failed: <Icon name="alert" />,
+};
+
+type Reply = { draft: ExpertDraft; changed?: Key[] } | { error: string; agent: string } | undefined;
 
 export function fillFailed(
   r: { ok: true; value: Reply } | { ok: false; fail: Fail },
+  isNew = true,
 ): ComponentChildren {
   if (r.ok) {
     const v = r.value;
-    return (v && "error" in v && REPLY_ERRORS[v.error]?.(agentLabel(v.agent))) || LOST;
+    return (
+      (v && "error" in v && (isNew ? REPLY_ERRORS : EDIT_ERRORS)[v.error]?.(agentLabel(v.agent))) ||
+      LOST
+    );
   }
   const f = r.fail;
   if (f.type === "api" && f.error.kind === "agent-missing")
@@ -108,7 +149,10 @@ export function fillFailed(
     return NO_EXPERT_AGENT;
   if (f.type === "api" && f.error.kind === "draft-busy")
     return "Another fill-in is running. Try again when it ends.";
-  return f.type === "api" ? FILL_FAILED : LOST;
+  if (f.type !== "api") return LOST;
+  if ("bad-request" in f.error.detail && f.error.detail["bad-request"].field === "instructions")
+    return f.error.detail["bad-request"].reason ?? FILL_FAILED;
+  return isNew ? FILL_FAILED : "Couldn't change the form. Try again or change it yourself.";
 }
 
 function sourceText(m: AgentMatrixView, agent: string): string | null {
@@ -125,6 +169,8 @@ const nothingSaved = (f: Fail) =>
 
 type Base = { id: string | null; global: boolean; text: Fields; saved: Saved; away: number };
 type State = { f: Fields; own: Own; base: Base };
+/** D6: `f` and `own` are what Undo puts back, `f` follows the newest text; `before` and `after` tell what the run wrote. */
+type Wrote = { f: Fields; own: Own; before: Fields; after: Fields };
 type Request = {
   path: "/api/experts/save" | "/api/experts/commands";
   json: ExpertSave | ProjectCommand;
@@ -166,7 +212,7 @@ const NEW: Base = {
 };
 
 const inputOf = ({ f, own }: State): string =>
-  JSON.stringify([KEYS.map((k) => f[k].value), [...own].sort(([a], [b]) => (a < b ? -1 : 1))]);
+  JSON.stringify([KEYS.map((k) => f[k]), [...own].sort(([a], [b]) => (a < b ? -1 : 1))]);
 
 /** `not-writable` and `nothing-saved` are 503 and still answers. */
 const answered = (f: Fail) =>
@@ -261,7 +307,15 @@ export function ExpertForm({
   const [prompt, setPrompt] = useState("");
   const [run, setRun] = useState<AbortController | null>(null);
   const runRef = useRef<AbortController | null>(null);
-  const [note, setNote] = useState<{ error: boolean; text: ComponentChildren } | null>(null);
+  const [phase, setPhase] = useState<Phase | null>(null);
+  const [failure, setFailure] = useState<ComponentChildren>(null);
+  const [ran, setRan] = useState<string | null>(null);
+  const wroteRef = useRef<Wrote | null>(null);
+  const [wrote, setWroteState] = useState<Wrote | null>(null);
+  const setWrote = (w: Wrote | null) => {
+    wroteRef.current = w;
+    setWroteState(w);
+  };
   const form = useRef(newKey());
   const runRow = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
@@ -276,17 +330,7 @@ export function ExpertForm({
       const p = { agent: b.agent, model: b.model ?? "", effort: b.effort ?? "" };
       if (live.current.base.id !== null) return;
       set({ base: { ...live.current.base, text: fresh(p) } });
-      // Presets stay untouched (not mine); a pick or fill-in made before the read wins.
-      update((x) =>
-        x.agent.value !== "claude" || x.model.value || x.effort.value || x.agent.mine
-          ? x
-          : {
-              ...x,
-              agent: { value: p.agent, mine: false },
-              model: { value: p.model, mine: false },
-              effort: { value: p.effort, mine: false },
-            },
-      );
+      update((x) => (x.agent !== "claude" || x.model || x.effort ? x : { ...x, ...p }));
     });
   }, [m]);
   const offers = (agent: string, model: string, effort?: string) => {
@@ -300,12 +344,14 @@ export function ExpertForm({
     if (!e) return;
     const next = baseOf(e);
     const lost = last.current?.lost ? last.current.req : null;
-    const text = follow(now.f, now.base.text, next.text, offers, lost ? keysOf(lost) : []);
+    const named = lost ? keysOf(lost) : [];
+    const text = follow(now.f, now.base.text, next.text, offers, named);
+    const w = wroteRef.current;
+    if (w) setWrote({ ...w, f: follow(w.f, now.base.text, next.text, offers, named) });
     rebase(next, text, lost ? projectsOf(lost) : []);
   }, [all]);
   const [helpAgent, setHelpAgent] = useState<string | null>(null);
   useEffect(() => {
-    if (!isNew) return;
     const run = () =>
       void aiHelp().then((r) =>
         setHelpAgent(r.ok ? (r.value.entry ?? r.value.builtIn).agent : null),
@@ -326,16 +372,15 @@ export function ExpertForm({
   const size = mobile ? "touch" : "md";
 
   useEffect(() => {
-    box.current
-      ?.querySelector<HTMLElement>(
-        isNew ? '[data-field="prompt"] textarea' : '[data-field="name"] input',
-      )
-      ?.focus();
+    box.current?.querySelector<HTMLElement>('[data-field="prompt"] textarea')?.focus();
   }, []);
 
   useEffect(() => () => runRef.current?.abort(), []);
+  // The start button is disabled while the connection is down: the bar takes the focus then.
+  const focusBar = () =>
+    (runRow.current?.querySelector<HTMLElement>("[data-run]:enabled") ?? runRow.current)?.focus();
   useEffect(() => {
-    if (run || refocus.current) runRow.current?.querySelector("button")?.focus();
+    if (run || refocus.current) focusBar();
     refocus.current = false;
   }, [run]);
 
@@ -348,33 +393,74 @@ export function ExpertForm({
   const stop = () => {
     runRef.current?.abort();
     end();
+    setPhase("stopped");
+  };
+
+  // D9: the form keeps its height; a field opens to its full text once the person enters it.
+  const hold = () => {
+    const areas = box.current?.querySelectorAll<HTMLTextAreaElement>(
+      mobile ? '[data-field="instructions"] textarea' : "[data-field] textarea",
+    );
+    for (const el of areas ?? []) {
+      const h = `${el.offsetHeight}px`;
+      el.style.minHeight = h;
+      el.style.maxHeight = h;
+      el.onfocus = () => {
+        el.style.minHeight = "";
+        el.style.maxHeight = "";
+        el.onfocus = null;
+        grow(el);
+      };
+    }
   };
 
   const fill = async () => {
     const ctl = new AbortController();
     runRef.current = ctl;
     setRun(ctl);
-    setNote(null);
+    setWrote(null);
+    setPhase("work");
+    setRan(helpAgent);
+    hold();
+    const before = live.current;
     const r = await call<Reply>("POST", "/api/experts/draft", {
-      json: { prompt, form: form.current },
+      json: {
+        prompt,
+        form: form.current,
+        ...(!isNew && {
+          expert: { ...payload(before.f), ...payload(before.f).agent },
+        }),
+      },
       signal: ctl.signal,
     });
     // Stopped, closed or replaced: a late reply is dropped.
     if (runRef.current !== ctl) return;
     end();
     if (r.ok && r.value && "draft" in r.value) {
-      const draft = r.value.draft;
+      const { draft, changed: keys = [] } = r.value;
       const offered = (agent: string, model: string) =>
         m
           ? (m.agents.find((a) => a.name === agent)?.models.find((x) => x.id === model)?.efforts ??
             [])
           : [draft.effort ?? ""];
-      const out = apply(live.current.f, draft, offered);
-      update(() => out.fields);
-      if (!out.changed) setNote({ error: false, text: NOTHING });
-      return;
+      const { f: was, own: places } = live.current;
+      const after = apply(was, draft, offered, isNew ? undefined : keys);
+      if (!dirty(after, was)) return setPhase("same");
+      set({ f: after });
+      setWrote({ f: was, own: places, before: was, after });
+      return setPhase("done");
     }
-    setNote({ error: true, text: fillFailed(r) });
+    setFailure(fillFailed(r, isNew));
+    setPhase("failed");
+  };
+
+  const undo = () => {
+    const w = wroteRef.current;
+    if (!w) return;
+    set({ f: w.f, own: prune(live.current.base.saved, w.own) });
+    setWrote(null);
+    setPhase("undone");
+    focusBar();
   };
 
   const close = () => (changed ? setAsking(true) : onClose());
@@ -408,7 +494,7 @@ export function ExpertForm({
   const refuse = (fail: Fail, t: Try) => {
     setBusy(false);
     const r = saveRefused(fail, live.current.base.id === null, changesOf(t.req));
-    if (!r) return setErr(refused(fail, live.current.f.agent.value));
+    if (!r) return setErr(refused(fail, live.current.f.agent));
     setErr({
       key: r.at === "name" ? "name" : undefined,
       projects: r.at === "projects",
@@ -484,6 +570,35 @@ export function ExpertForm({
 
   const fieldErr = (k: Key) => (err?.key === k ? err.text : undefined);
   const inputs = { readOnly: !writable };
+  const ai = ran ? agentLabel(ran) : "AI";
+  const helper = helpAgent ? agentLabel(helpAgent) : "AI";
+  const wroteKeys = wrote ? written(wrote.after, wrote.before, wrote.after) : [];
+  const marked = wrote ? written(f, wrote.before, wrote.after) : [];
+  const count = wroteKeys.length === 1 ? "1 field" : `${wroteKeys.length} fields`;
+  const hint = isNew
+    ? `${helper} fills in the form. You can change anything before you save.`
+    : `${helper} gets the texts of this form and changes only what you ask for.`;
+  const say: Record<Exclude<Phase, "failed">, string> = {
+    work: isNew ? `${ai} is filling in the form.` : `${ai} is working on your change.`,
+    done: `${ai} ${isNew ? "wrote" : "changed"} ${count}. Nothing is saved yet.`,
+    undone: `Undone. The form is as it was before ${ai} ${isNew ? "wrote in" : "changed"} it.`,
+    stopped: `Stopped. ${ai} changed nothing.`,
+    same: isNew
+      ? NOTHING
+      : `${ai} changed nothing. Say it in other words, or change the fields yourself.`,
+  };
+  const markOf = (k: Key): Mark | undefined => {
+    if (!marked.includes(k)) return undefined;
+    const full = isNew ? "AI wrote this" : "AI changed this";
+    const narrow = mobile && (k === "model" || k === "effort");
+    const pickKey = k === "agent" || k === "model" || k === "effort";
+    return { full, short: isNew ? (narrow ? "AI" : full) : pickKey ? "Changed" : full };
+  };
+  const wroteAttrs = (k: Key) => ({
+    "data-field": k,
+    "data-ai": markOf(k) && "wrote",
+    style: { "--i": Math.max(0, wroteKeys.indexOf(k)) },
+  });
 
   return (
     <Overlay
@@ -499,7 +614,7 @@ export function ExpertForm({
           key="save"
           variant="primary"
           size={size}
-          disabled={!writable || busy}
+          disabled={!writable || busy || !!run}
           onClick={() => void save()}
         >
           {expert ? "Save" : "Create expert"}
@@ -507,132 +622,149 @@ export function ExpertForm({
       ]}
     >
       <div class="px-exp-form" ref={box}>
-        {isNew && (
-          <div class="px-exp-form__ask">
-            <div data-field="prompt">
-              <Textarea
-                label="Describe the expert you need"
-                helper={
-                  helpAgent
-                    ? `${agentLabel(helpAgent)} fills in the form. You can change anything before you save.`
-                    : PROMPT_HELP
-                }
-                size={size}
-                value={prompt}
-                readOnly={!writable}
-                onInput={(e) => setPrompt(e.currentTarget.value)}
-              />
-            </div>
-            <div class="px-exp-form__run" ref={runRow}>
-              {run ? (
-                <>
-                  <span class="px-exp-form__filling" role="status">
-                    Filling in…
-                  </span>
-                  <Button size={mobile ? "touch" : "sm"} onClick={stop}>
-                    Stop
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  size={mobile ? "touch" : "sm"}
-                  disabled={!writable || prompt.trim() === ""}
-                  onClick={() => void fill()}
-                >
-                  Fill in
-                </Button>
-              )}
-            </div>
-            {note?.error && (
-              <Line tone="error" alert>
-                {note.text}
-              </Line>
-            )}
-            {note && !note.error && (
-              <div role="status">
-                <Line>{note.text}</Line>
-              </div>
-            )}
-          </div>
-        )}
-        {err && !err.key && !err.projects && (
-          <div class="px-exp-form__error">
-            <Line tone="error" alert>
-              {err.text}
-            </Line>
-          </div>
-        )}
-        <Projects
-          rows={rows}
-          global={base.global}
-          error={err?.projects ? err.text : null}
-          mobile={mobile}
-          writable={writable}
-          onSet={(p, c) => setPlaces([[p, c]])}
-          onAll={() =>
-            setPlaces(
-              rows
-                .filter((r) => !r.on && r.why === null)
-                .map((r) => [r.project, { on: true, git: r.git }]),
-            )
-          }
-        />
-        <div data-field="name">
-          <TextField
-            label="Name"
-            size={size}
-            value={f.name.value}
-            error={fieldErr("name")}
-            {...inputs}
-            onInput={(e) => update((x) => typed(x, "name", e.currentTarget.value))}
-          />
-        </div>
-        <div data-field="description">
+        <fieldset class="px-exp-form__lock" disabled={!!run} data-field="prompt">
           <Textarea
-            label="Ask it about"
-            helper={ABOUT_HELP}
+            label={isNew ? "Describe the expert you need" : "What should change?"}
+            placeholder={isNew ? undefined : "For example: answer shorter, and also cover MySQL"}
+            rows={isNew ? undefined : 2}
             size={size}
-            rows={1}
-            value={f.description.value}
-            error={fieldErr("description")}
-            {...inputs}
-            onInput={(e) =>
-              update((x) => typed(x, "description", e.currentTarget.value.replace(/\r?\n/g, " ")))
+            value={prompt}
+            readOnly={!writable}
+            onInput={(e) => setPrompt(e.currentTarget.value)}
+          />
+        </fieldset>
+        <div class={`px-ai-bar px-ai-bar--${phase ?? "idle"}`} ref={runRow} tabIndex={-1}>
+          {phase && ICON[phase]}
+          {phase === null && <p>{hint}</p>}
+          {/* Always there, so a screen reader hears each change of its text. */}
+          <p role="status">
+            {phase && phase !== "failed" && say[phase]}
+            {phase === "work" && <span class="px-sr-only"> The form is locked until it ends.</span>}
+            {phase === "done" && (
+              <span class="px-sr-only"> {wroteKeys.map((k) => LABELS[k]).join(", ")}</span>
+            )}
+          </p>
+          {phase === "failed" && <p role="alert">{failure}</p>}
+          <div class="px-ai-bar__act">
+            {phase === "done" && (
+              <Button size={mobile ? "touch" : "sm"} onClick={undo}>
+                Undo
+              </Button>
+            )}
+            {run ? (
+              <Button size={mobile ? "touch" : "sm"} data-run onClick={stop}>
+                Stop
+              </Button>
+            ) : (
+              <Button
+                size={mobile ? "touch" : "sm"}
+                data-run
+                disabled={!writable || prompt.trim() === ""}
+                onClick={() => void fill()}
+              >
+                <Shape name="sparkle" />
+                {isNew
+                  ? phase === "done"
+                    ? "Fill in again"
+                    : "Fill in"
+                  : phase === "done"
+                    ? "Change again"
+                    : "Change with AI"}
+              </Button>
+            )}
+          </div>
+        </div>
+        <fieldset class="px-exp-form__lock" disabled={!!run}>
+          {err && !err.key && !err.projects && (
+            <div class="px-exp-form__error">
+              <Line tone="error" alert>
+                {err.text}
+              </Line>
+            </div>
+          )}
+          <Projects
+            rows={rows}
+            global={base.global}
+            error={err?.projects ? err.text : null}
+            mobile={mobile}
+            writable={writable}
+            onSet={(p, c) => setPlaces([[p, c]])}
+            onAll={() =>
+              setPlaces(
+                rows
+                  .filter((r) => !r.on && r.why === null)
+                  .map((r) => [r.project, { on: true, git: r.git }]),
+              )
             }
           />
-        </div>
-        <Textarea
-          label="Instructions"
-          helper={INSTRUCTIONS_HELP}
-          size={size}
-          value={f.instructions.value}
-          error={fieldErr("instructions")}
-          {...inputs}
-          onInput={(e) => update((x) => typed(x, "instructions", e.currentTarget.value))}
-        />
-        <div class="px-exp-form__picks">
-          {m && sourceText(m, f.agent.value) && (
-            <p class="px-exp-form__source">{sourceText(m, f.agent.value)}</p>
-          )}
-          <MatrixPickers
-            noSourceNotice
-            values={{ agent: f.agent.value, model: f.model.value, effort: f.effort.value }}
-            saved={{
-              agent: isNew ? "" : base.text.agent.value,
-              model: isNew ? "" : base.text.model.value,
-              effort: isNew ? "" : base.text.effort.value,
-            }}
-            state={{
-              agent: { readOnly: !writable, error: fieldErr("agent") },
-              model: { readOnly: !writable, error: fieldErr("model") },
-              effort: { readOnly: !writable, error: fieldErr("effort") },
-            }}
-            size={size}
-            only={m?.agents.filter((a) => a.expert).map((a) => a.name)}
-            matrix={matrix}
-            onChange={(patch) => update((x) => pick(x, patch))}
-          />
-        </div>
+          <div {...wroteAttrs("name")}>
+            <TextField
+              label="Name"
+              size={size}
+              value={f.name}
+              error={fieldErr("name")}
+              mark={markOf("name")}
+              {...inputs}
+              onInput={(e) => update((x) => ({ ...x, name: e.currentTarget.value }))}
+            />
+          </div>
+          <div {...wroteAttrs("description")}>
+            <Textarea
+              label="Ask it about"
+              helper={ABOUT_HELP}
+              size={size}
+              rows={1}
+              value={f.description}
+              error={fieldErr("description")}
+              mark={markOf("description")}
+              {...inputs}
+              onInput={(e) =>
+                update((x) => ({ ...x, description: e.currentTarget.value.replace(/\r?\n/g, " ") }))
+              }
+            />
+          </div>
+          <div {...wroteAttrs("instructions")}>
+            <Textarea
+              label="Instructions"
+              helper={INSTRUCTIONS_HELP}
+              size={size}
+              value={f.instructions}
+              error={fieldErr("instructions")}
+              mark={markOf("instructions")}
+              {...inputs}
+              onInput={(e) => update((x) => ({ ...x, instructions: e.currentTarget.value }))}
+            />
+          </div>
+          <div
+            class="px-exp-form__picks"
+            data-agent={markOf("agent") && "wrote"}
+            data-model={markOf("model") && "wrote"}
+            data-effort={markOf("effort") && "wrote"}
+          >
+            {m && sourceText(m, f.agent) && (
+              <p class="px-exp-form__source">{sourceText(m, f.agent)}</p>
+            )}
+            <MatrixPickers
+              noSourceNotice
+              marks={{ agent: markOf("agent"), model: markOf("model"), effort: markOf("effort") }}
+              values={{ agent: f.agent, model: f.model, effort: f.effort }}
+              saved={{
+                agent: isNew ? "" : base.text.agent,
+                model: isNew ? "" : base.text.model,
+                effort: isNew ? "" : base.text.effort,
+              }}
+              state={{
+                agent: { readOnly: !writable, error: fieldErr("agent") },
+                model: { readOnly: !writable, error: fieldErr("model") },
+                effort: { readOnly: !writable, error: fieldErr("effort") },
+              }}
+              size={size}
+              only={m?.agents.filter((a) => a.expert).map((a) => a.name)}
+              matrix={matrix}
+              onChange={(patch) => update((x) => pick(x, patch))}
+            />
+          </div>
+        </fieldset>
       </div>
       {asking && <Discard body={UNSAVED} onKeep={() => setAsking(false)} onDiscard={onClose} />}
       {guard.dialog}

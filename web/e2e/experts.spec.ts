@@ -295,7 +295,7 @@ test("creates an expert by hand, without the prompt box", async ({ fake, page })
   await expect(row(page, "Release Notes")).toBeVisible();
 });
 
-test("edit opens in Name with no prompt box, and saves a rename and model", async ({
+test("edit opens in the prompt, and saves a rename and model without it", async ({
   fake,
   page,
 }) => {
@@ -304,9 +304,8 @@ test("edit opens in Name with no prompt box, and saves a rename and model", asyn
   await row(page, "PostgreSQL DBA").getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = dialogNamed(page, "Edit expert");
   const name = dialog.getByLabel("Name", { exact: true });
-  await expect(name).toBeFocused();
+  await expect(dialog.getByLabel("What should change?")).toBeFocused();
   await expect(name).toHaveValue("PostgreSQL DBA");
-  await expect(dialog.getByText("Describe the expert you need")).toHaveCount(0);
   await name.fill("PostgreSQL Expert");
   await dialog.getByLabel("Model", { exact: true }).click();
   await page.getByRole("menuitemradio", { name: "Sonnet", exact: true }).click();
@@ -372,7 +371,7 @@ test("Save with nothing changed sends nothing and closes the form", async ({ fak
 const openEdit = async (page: Page, name: string) => {
   await row(page, name).getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = dialogNamed(page, "Edit expert");
-  await expect(dialog.getByLabel("Name", { exact: true })).toBeFocused();
+  await expect(dialog.getByLabel("What should change?")).toBeFocused();
   return dialog;
 };
 type Dialog = ReturnType<typeof dialogNamed>;
@@ -889,7 +888,22 @@ const drafts = (fake: Fake) =>
   fake
     .mutations()
     .filter((m) => m.path === "/api/experts/draft")
-    .map((m) => m.body as { prompt: string; form: string });
+    .map((m) => m.body as { prompt: string; form: string; expert?: object });
+const field = (d: Dialog, name: string) => d.getByLabel(name, { exact: true });
+const changeIt = (d: Dialog) => press(d, "Change with AI");
+const status = (d: Dialog) => d.locator(".px-ai-bar").getByRole("status");
+const marks = (d: Dialog) => d.locator(".px-field__mark");
+const DONE = "Claude changed 1 field. Nothing is saved yet.";
+const editReply = (fields: Partial<typeof expertDraft>) => ({
+  draft: { ...expertDraft, ...fields },
+  changed: Object.keys(fields),
+});
+const usable = (d: Dialog) =>
+  d.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>("button, input, textarea")]
+      .filter((x) => !x.matches(":disabled"))
+      .map((x) => x.getAttribute("aria-label") ?? x.textContent),
+  );
 
 test("Fill in writes the draft into the form and saves nothing", async ({ fake, page }) => {
   const dialog = await newExpert(page, fake);
@@ -905,22 +919,200 @@ test("Fill in writes the draft into the form and saves nothing", async ({ fake, 
   expect(saves(fake)).toEqual([]);
 });
 
-test("a field typed while filling in stays, focus moves to Stop and back", async ({
+test("Fill in writes over a person's own text, focus moves to Stop and back", async ({
   fake,
   page,
 }) => {
   const dialog = await newExpert(page, fake);
+  await field(dialog, "Name").fill("My own name");
   const run = fake.holdDraft();
   await fillIn(dialog).click();
   await run.started;
-  await expect(dialog.getByRole("status").filter({ hasText: "Filling in…" })).toBeVisible();
+  await expect(status(dialog)).toHaveText(
+    "Claude is filling in the form. The form is locked until it ends.",
+  );
   await expect(stopBtn(dialog)).toBeFocused();
-  await dialog.getByLabel("Name", { exact: true }).fill("My own name");
-  await stopBtn(dialog).focus();
   run.end({ draft: expertDraft });
-  await expect(dialog.getByLabel("Ask it about")).toHaveValue(expertDraft.description);
-  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("My own name");
-  await expect(fillIn(dialog)).toBeFocused();
+  await expect(field(dialog, "Name")).toHaveValue(expertDraft.name);
+  await expect(field(dialog, "Name")).toHaveAccessibleDescription("AI wrote this");
+  await expect(dialog.getByRole("button", { name: "Fill in again", exact: true })).toBeFocused();
+});
+
+test("while the AI works only Stop, Cancel and close can be used, and no field is marked", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  await dialog.getByLabel("What should change?").fill("Cover MySQL");
+  const run = fake.holdDraft();
+  await changeIt(dialog);
+  await run.started;
+  await expect(stopBtn(dialog)).toBeFocused();
+  expect((await usable(dialog)).sort()).toEqual(["Cancel", "Close", "Stop"]);
+  await expect(marks(dialog)).toHaveCount(0);
+  await stopBtn(dialog).click();
+  await run.closed;
+  await expect(status(dialog)).toHaveText("Stopped. Claude changed nothing.");
+  await expect(field(dialog, "Name")).toBeEnabled();
+  await expect(field(dialog, "Name")).toHaveValue("PostgreSQL DBA");
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Change with AI", exact: true })).toBeFocused();
+});
+
+test("Edit sends the form's texts, marks and saves only what changed, and an edit takes the mark", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  await dialog.getByLabel("What should change?").fill("Cover MySQL");
+  const run = fake.holdDraft();
+  await changeIt(dialog);
+  await run.started;
+  const [e] = expertsAll().experts;
+  expect(drafts(fake)[0].expert).toEqual({
+    name: e.name,
+    description: e.description,
+    instructions: e.instructions,
+    agent: "claude",
+    model: "opus",
+    effort: null,
+  });
+  const input = await field(dialog, "Instructions").elementHandle();
+  const same = () => field(dialog, "Instructions").evaluate((el, was) => el === was, input);
+  run.end(editReply({ description: "Also MySQL", instructions: "Both." }));
+  await expect(status(dialog)).toHaveText(
+    "Claude changed 2 fields. Nothing is saved yet. Ask it about, Instructions",
+  );
+  await expect(marks(dialog)).toHaveCount(2);
+  expect(await same()).toBe(true);
+  await expect(field(dialog, "Name")).toHaveValue("PostgreSQL DBA");
+  await field(dialog, "Instructions").press("End");
+  await page.keyboard.type(" Yes.");
+  await expect(field(dialog, "Instructions")).toHaveValue("Both. Yes.");
+  await expect(field(dialog, "Instructions")).toBeFocused();
+  await expect(marks(dialog)).toHaveCount(1);
+  expect(await same()).toBe(true);
+  await expect(field(dialog, "Ask it about")).toHaveAccessibleDescription(/^AI changed this/);
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  expect(saves(fake)).toEqual([
+    edit(e.id, { description: "Also MySQL", instructions: "Both. Yes." }),
+  ]);
+});
+
+test("Undo brings back the form from before the run: own text, ticks, and over later typing", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  await open(page, fake);
+  const dialog = await openEdit(page, "PostgreSQL DBA");
+  await dialog.getByLabel("What should change?").fill("Cover MySQL");
+  await field(dialog, "Ask it about").fill("My own line");
+  await toggleGit(dialog, "beta");
+  const run = fake.holdDraft();
+  await changeIt(dialog);
+  await run.started;
+  run.end(editReply({ description: "Also MySQL" }));
+  await expect(status(dialog)).toContainText(DONE);
+  await expect(field(dialog, "Ask it about")).toHaveValue("Also MySQL");
+  await field(dialog, "Ask it about").fill("Typed after");
+  await field(dialog, "Name").fill("Typed after");
+  await toggle(dialog, "beta");
+  const all = expertsAll();
+  all.experts[0] = { ...all.experts[0], instructions: "Newest text" };
+  fake.setExpertsAll(all);
+  fake.resync();
+  await expect(field(dialog, "Instructions")).toHaveValue("Newest text");
+  await expect(status(dialog)).toContainText(DONE);
+  // The resync opens the stream again; the form can be written once it is back.
+  await expect(dialog.getByRole("button", { name: "Change again", exact: true })).toBeEnabled();
+  await press(dialog, "Undo");
+  await expect(status(dialog)).toHaveText(
+    "Undone. The form is as it was before Claude changed it.",
+  );
+  await expect(dialog.getByRole("button", { name: "Change with AI", exact: true })).toBeFocused();
+  await expect(field(dialog, "Ask it about")).toHaveValue("My own line");
+  await expect(field(dialog, "Name")).toHaveValue("PostgreSQL DBA");
+  await expect(field(dialog, "Instructions")).toHaveValue("Newest text");
+  await expect(git(dialog, "beta")).toBeChecked();
+  await expect(marks(dialog)).toHaveCount(0);
+  await expect(dialog.getByLabel("What should change?")).toHaveValue("Cover MySQL");
+  await press(dialog, "Save");
+  await expect(dialog).toHaveCount(0);
+  expect(saves(fake)).toEqual([
+    edit(all.experts[0].id, { description: "My own line" }, [
+      { op: "git", project: "beta", git: true },
+    ]),
+  ]);
+});
+
+for (const [size, was, text] of [
+  ["longer", "Short.", "A line of text.\n".repeat(40)],
+  ["shorter", "One line.\n".repeat(8), "Short."],
+])
+  test(`the form keeps its height before, during and after a run with a ${size} text`, async ({
+    fake,
+    page,
+  }) => {
+    seedAll(fake);
+    const all = expertsAll();
+    all.experts[0] = { ...all.experts[0], instructions: was };
+    fake.setExpertsAll(all);
+    await open(page, fake);
+    const dialog = await openEdit(page, "PostgreSQL DBA");
+    await dialog.getByLabel("What should change?").fill("Cover MySQL");
+    const height = () =>
+      dialog.evaluate(async (el) => {
+        const ends = el
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+        await Promise.allSettled(ends.map((a) => a.finished));
+        return el.getBoundingClientRect().height;
+      });
+    const before = await height();
+    const run = fake.holdDraft();
+    await changeIt(dialog);
+    await run.started;
+    await expect(stopBtn(dialog)).toBeFocused();
+    expect(await height()).toBe(before);
+    run.end(editReply({ instructions: text }));
+    await expect(status(dialog)).toContainText(DONE);
+    expect(await height()).toBe(before);
+    await press(dialog, "Undo");
+    await expect(status(dialog)).toContainText("Undone.");
+    expect(await height()).toBe(before);
+  });
+
+test.describe("reduce motion", () => {
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("no cover on written fields, the border of the bar is there and still", async ({
+    fake,
+    page,
+  }) => {
+    seedAll(fake);
+    await open(page, fake);
+    const dialog = await openEdit(page, "PostgreSQL DBA");
+    await dialog.getByLabel("What should change?").fill("Cover MySQL");
+    const run = fake.holdDraft();
+    await changeIt(dialog);
+    await run.started;
+    await expect(stopBtn(dialog)).toBeFocused();
+    const moving = () => dialog.evaluate((el) => el.getAnimations({ subtree: true }).length);
+    const pseudo = (sel: string, at: string) =>
+      dialog.locator(sel).evaluate((el, at) => getComputedStyle(el, at).content, at);
+    expect(await pseudo(".px-ai-bar", "::before")).toBe('""');
+    expect(await moving()).toBe(0);
+    run.end(editReply({ instructions: "Both." }));
+    await expect(marks(dialog)).toHaveCount(1);
+    expect(await pseudo('[data-ai="wrote"] .px-field__box', "::after")).toBe("none");
+    expect(await moving()).toBe(0);
+  });
 });
 
 test("Stop ends the request and Fill in works again", async ({ fake, page }) => {
@@ -957,8 +1149,9 @@ test("a second Fill in with nothing to change says so", async ({ fake, page }) =
   const dialog = await newExpert(page, fake);
   await fillIn(dialog).click();
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(expertDraft.name);
-  await fillIn(dialog).click();
-  await expect(dialog.getByRole("status")).toHaveText("Nothing changed. What you entered stays.");
+  await press(dialog, "Fill in again");
+  await expect(status(dialog)).toHaveText("Nothing changed. What you entered stays.");
+  await expect(dialog.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(expertDraft.name);
 });
 
@@ -1109,15 +1302,74 @@ test("an error names the agent of its line, even when the setting changed during
   );
 });
 
-test("the form has no accessibility violations while filling in", async ({ fake, page }) => {
+test.describe("Change with AI fails", () => {
+  test.use({ allowed: [/status of 400 /] });
+
+  const line = (error: string) => (fake: Fake) => fake.setDraftLine({ error, agent: "claude" });
+  const TOO_LONG =
+    "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in AI help.";
+  const cases: [string, string, (fake: Fake) => void][] = [
+    [
+      "over 5 minutes",
+      "Claude took longer than 5 minutes. Ask for a smaller change, or edit the fields yourself.",
+      line("timed-out"),
+    ],
+    [
+      "bad reply",
+      "Claude's reply didn't fit the form. Try again or change it yourself.",
+      line("bad-reply"),
+    ],
+    [
+      "failed",
+      "Claude couldn't change the form. Try again or check AI help in Settings.",
+      line("failed"),
+    ],
+    [
+      "too long",
+      TOO_LONG,
+      (fake) =>
+        fake.onExpertDraft(() => ({
+          status: 400,
+          body: {
+            kind: "bad-request",
+            detail: { "bad-request": { field: "instructions", reason: TOO_LONG } },
+            message: TOO_LONG,
+          },
+        })),
+    ],
+  ];
+  for (const [cause, text, fail] of cases)
+    test(`${cause}: its text, fields stay`, async ({ fake, page }) => {
+      seedAll(fake);
+      fail(fake);
+      await open(page, fake);
+      const dialog = await openEdit(page, "PostgreSQL DBA");
+      await dialog.getByLabel("What should change?").fill("Cover MySQL");
+      await changeIt(dialog);
+      await expect(dialog.getByRole("alert")).toHaveText(text);
+      await expect(field(dialog, "Name")).toHaveValue("PostgreSQL DBA");
+      await expect(marks(dialog)).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "Change with AI", exact: true }),
+      ).toBeFocused();
+    });
+});
+
+test("the form has no accessibility violations at work and done", async ({ fake, page }) => {
   const dialog = await newExpert(page, fake);
   const run = fake.holdDraft();
   await fillIn(dialog).click();
   await run.started;
   await expect(stopBtn(dialog)).toBeFocused();
-  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
-  expect(violations.map((v) => v.id)).toEqual([]);
+  const atWork = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(atWork.violations.map((v) => v.id)).toEqual([]);
   run.end({ draft: expertDraft });
+  await expect(marks(dialog).first()).toBeVisible();
+  await dialog.evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+  );
+  const done = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+  expect(done.violations.map((v) => v.id)).toEqual([]);
 });
 
 const globalCommands = (fake: Fake) =>
