@@ -59,7 +59,7 @@ The screenshot of the human also had "Design waits for approval.", "Review Desig
 - Design C1 names two scrollers, the window and the dialog body. A dialog on a phone has a third one, the body of the sheet.
 - The dialogs that the top opens are children of the item, not of the top. So they lie over the app bar.
 - Each limit and the start request have their own notice, also beside an urgent one.
-- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37660 B (+5425), `src/item/edit.tsx` 50355 B (+5411), entry 60441 B (+231). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry.
+- The item page grew more than the estimate of 3.5 to 4.5 KB gzip. Measured: `src/item/ItemPage.tsx` 37684 B (+5449), `src/item/edit.tsx` 50386 B (+5442), entry 60581 B (+371). The foreman allowed up to 6.5 KB for the first two and 0.3 KB for the entry, later 0.4 KB: at most 60620 B.
 - Step 2 of TC3 in `test-cases.md` must run on a Task. A Spec with QA skipped hides its test cases.
 
 ## PR body
@@ -104,7 +104,7 @@ Lines of `web/src/item/Header.tsx` on `24e59905b`:
 - The notice under the tabs no longer repeats most chips. It stays where it adds a fact or an action, for example for a tampered item, a gone terminal, a waiting agent, a review, QA or task limit and a pending start request. Each of these limits and the start request have their own notice.
 - The age in most chips of the top has more contrast. In "Waiting on you" it is unchanged.
 - Every tab is at least 44 px wide on touch. The Windows run found "Docs" at 41 px with the narrower font there. The touch areas and the room for "x More" no longer depend on the font.
-- Back returns to the line the reader left, also on a phone when panels above it load late.
+- Back returns to the line the reader left, also on a phone when panels above it load late. The page holds the place until its late parts are loaded or have failed, 5 seconds at most. A key, click, touch or scroll of the reader ends the hold at once. If the page is now shorter, the reader stands at the nearest place that still exists.
 - With Shift+Tab, a text taller than the content shows its start under the tabs.
 - Some button texts lost a capital letter, for example "Review design" and "Open system".
 
@@ -133,6 +133,8 @@ Each was seen red on the code before its part of the change, by the agent that w
 | `web/src/item/flag-matrix.test.tsx` | The header has no sentence for any reason or state, and at most one primary button. |
 | `web/src/item/item.test.tsx` | A failed GitHub sign-in alone shows no notice, because its chip says it. A review limit together with a task limit shows two notices. |
 | `web/e2e/nav.spec.ts` | On a phone, Back returns to the same line when "Spec docs", "Attachments" or "Experts" loads late above it. |
+| `web/e2e/nav.spec.ts` | After Back to a page that is now shorter, a notice above or text at the end no longer moves the line. |
+| `web/e2e/nav.spec.ts` | Back holds the place when a part above grows and one below shrinks in the same frame. |
 | `web/e2e/assign.spec.ts` | Limits show below a more urgent notice, with a gap. A pending start request has an own notice beside them. |
 
 Two older tests read texts that are gone and were adapted. Each was then shown to fail on a deliberate fault:
@@ -148,11 +150,11 @@ Gzip, in bytes.
 
 | Part | Before | Now | Growth |
 |---|---|---|---|
-| `src/item/ItemPage.tsx` | 32235 | 37660 | +5425 |
-| `src/item/edit.tsx`, includes the item page | 44944 | 50355 | +5411 |
-| Entry | 60210 | 60441 | +231 |
+| `src/item/ItemPage.tsx` | 32235 | 37684 | +5449 |
+| `src/item/edit.tsx`, includes the item page | 44944 | 50386 | +5442 |
+| Entry | 60210 | 60581 | +371 |
 
-`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth is inside the slack too.
+`web/scripts/size-limits.mjs` changes in three lines: the limit of `ItemPage.tsx`, the limit of `edit.tsx`, and `src/shell/HeaderSlot.tsx`, which leaves `ENTRY_MODULES` because the file is gone. The lines say 37286 and 49977, the sizes before the review. The growth since then is inside the slack of the size check. The limit of the entry stays 60210, its growth of 0.4 KB is allowed by the foreman and inside the slack too.
 
 ### Gates
 
@@ -160,14 +162,16 @@ Gzip, in bytes.
 - Lint: exit 0, 5 warnings and 2 infos. Not compared with `main`.
 - Unit tests: 129 files, 4737 tests passed.
 - Build with size check: exit 0.
-- Full Playwright run after the merge of `main`, desktop and phone: 2183 passed, 278 skipped, 0 failed.
-- `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), on a Mac: all passed. The fonts of the CI runners were not tested there.
-- Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop.
+- Full Playwright run after the merge of `main`, desktop and phone: 2191 passed, 280 skipped, 0 failed.
+- `item-top.spec.ts` also with a narrower font (Arial Narrow) and a wider one (Verdana), `nav.spec.ts` with the narrower one, on a Mac: all passed. The fonts of the CI runners were not tested there.
+- Back at 24 even positions on each of two items: 48 of 48 exact on a phone, 48 of 48 on a desktop. The same with a CPU slowed down 6 times, and without scroll anchoring.
+- `nav.spec.ts` and `item-top.spec.ts` 10 times each, at normal speed and with a CPU slowed down 6 times: all passed.
 
 ### Not verified
 
 - Real iPhone with Safari and VoiceOver: scroll, chips, "x More", the link in a tooltip, reply in a thread with the real keyboard.
 - Real Android phone with Chrome: reply in a thread with the real keyboard.
+- Back while the reader drags a real scrollbar. Tested only as a scroll without an input event.
 - Computer: real zoom of 200 %, and the browser's own search for a word far down in the page.
 
 A human checks these after the merge, on the released version.
