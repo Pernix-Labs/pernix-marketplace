@@ -171,7 +171,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Acceptance: form matches pictures in dark, light, phone. Coordinator gets screenshots.
   - Gate: Web gate, vitest `src/system`, e2e `experts.spec.ts`.
 
-- [ ] 7 Form: AI help in New and Edit
+- [x] 7 Form: AI help in New and Edit
   - Deps: 1, 6
   - Files: web/src/system/ExpertForm.tsx, web/src/system/expertFields.ts, web/src/system/expertFields.test.ts, web/src/system/experts.css, web/src/ui/tokens.css, web/e2e/experts.spec.ts, web/e2e/ai-help.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Agent: claude:opus:medium
