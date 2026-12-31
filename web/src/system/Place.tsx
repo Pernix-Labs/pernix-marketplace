@@ -190,7 +190,7 @@ type Refused = { at: "name" | "projects" | "form"; text: string };
 export const conflict = (f: Fail): boolean =>
   f.type === "api" && "rule" in f.error.detail && f.error.detail.rule === "idempotency-conflict";
 
-export function saveRefused(f: Fail, isNew: boolean): Refused | null {
+export function saveRefused(f: Fail, isNew: boolean, sent: ProjectChange[]): Refused | null {
   if (f.type !== "api") return null;
   if (conflict(f))
     return {
@@ -199,7 +199,7 @@ export function saveRefused(f: Fail, isNew: boolean): Refused | null {
     };
   if (!("expert-save" in f.error.detail)) return null;
   const { code, projects } = f.error.detail["expert-save"];
-  const names = joinNames(projects.map((p) => p.project));
+  const names = namesOf(projects);
   switch (code) {
     case "name-taken":
       return {
@@ -224,36 +224,47 @@ export function saveRefused(f: Fail, isNew: boolean): Refused | null {
         text: `Not saved: the expert is no longer in ${names}. Close the form and open it again.`,
       };
     case "nothing-saved":
-      return { at: "form", text: ["Not saved.", ...byReason(projects)].join(" ") };
+      return { at: "form", text: ["Not saved.", ...byReason(projects, sent)].join(" ") };
     default:
       return null;
   }
 }
 
-function byReason(projects: Blocked[]): string[] {
+function byReason(projects: Blocked[], sent: ProjectChange[]): string[] {
+  const removed = (p: Blocked) => sent.some((c) => c.op === "remove" && c.project === p.project);
+  // The engine gives `place-first` to every row but the ones that leave git or the project.
+  const first = projects.filter((p) => p.reason?.code !== "place-first");
+  const waiting = projects.filter((p) => p.reason?.code === "place-first");
+  const until = waits(
+    first.filter((p) => !removed(p)),
+    first.filter(removed),
+  );
   const by = new Map<string, string[]>();
-  for (const p of projects) {
+  for (const p of until ? first : projects) {
     const why = p.reason ? reasonText(p.reason) : reasonText({ code: "write-failed" });
     by.set(why, [...(by.get(why) ?? []), p.project]);
   }
-  return [...by].map(([why, ps]) => `${joinNames(ps)}: ${why}.`);
+  const lines = [...by].map(([why, ps]) => `${joinNames(ps)}: ${why}.`);
+  if (until && waiting.length > 0)
+    lines.push(`${namesOf(waiting)} ${waiting.length > 1 ? "wait" : "waits"} ${until}.`);
+  return lines;
 }
 
-function waits(r: ExpertSaved): string {
-  const open = (did: Did) =>
-    joinNames(r.projects.filter((p) => p.did === did && p.code !== "done").map((p) => p.project));
-  const off = open("git-off");
-  const removed = open("removed");
+const namesOf = (ps: { project: string }[]) => joinNames(ps.map((p) => p.project));
+
+function waits(off: { project: string }[], removed: { project: string }[]): string {
   return [
-    off && `until git is off in ${off}`,
-    removed && `until the expert is removed from ${removed}`,
+    off.length > 0 && `until git is off in ${namesOf(off)}`,
+    removed.length > 0 && `until the expert is removed from ${namesOf(removed)}`,
   ]
     .filter(Boolean)
     .join(" and ");
 }
 
 const notDone = (r: ExpertSaved, p: ProjectSaved, plain: string): string => {
-  if (p.reason?.code === "place-first" && waits(r)) return `${p.project} waits ${waits(r)}.`;
+  const open = (did: Did) => r.projects.filter((x) => x.did === did && x.code !== "done");
+  const until = waits(open("git-off"), open("removed"));
+  if (p.reason?.code === "place-first" && until) return `${p.project} waits ${until}.`;
   return `${p.project} ${plain}${p.reason ? `: ${reasonText(p.reason)}` : ""}.`;
 };
 
