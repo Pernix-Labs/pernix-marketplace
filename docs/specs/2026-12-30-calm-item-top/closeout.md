@@ -173,7 +173,8 @@ Gzip, in bytes.
 - Real iPhone with Safari and VoiceOver: scroll, chips, "x More", the link in a tooltip, reply in a thread with the real keyboard.
 - Real Android phone with Chrome: reply in a thread with the real keyboard.
 - Real iPhone with Safari and real Android phone with Chrome: Back with the address bar hidden. Tested only with a simulated bar.
-- Back while the page is already zoomed in with two fingers.
+- Back on a page that was already zoomed with two fingers before Back. Only thought through, not tested.
+- Back while the keyboard of a phone is open. Only thought through, not tested.
 - Back while the reader drags a real scrollbar. Tested only as a scroll without an input event.
 - Computer: real zoom of 200 %, and the browser's own search for a word far down in the page.
 
