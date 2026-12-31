@@ -1,8 +1,9 @@
 ---
 status: approved
 createdAt: 2026-12-30T15:23:33Z
-updatedAt: 2026-12-30T23:22:45Z
+updatedAt: 2026-12-31T00:00:33Z
 approvedAt: 2026-12-30T15:24:49Z
+completedAt: 2026-12-31T00:00:33Z
 ---
 
 <!--
@@ -191,7 +192,7 @@ That item builds in Settings at the same time. Read from its approved tasks.md.
   - Not part: a fix. A difference goes to the coordinator, who decides.
   - Acceptance: every height is inside R5.1. Every difference has a name.
 
-- [ ] 9 Size lines, full run, text of the PR
+- [x] 9 Size lines, full run, text of the PR
   - Deps: 8
   - Files: web/scripts/size-limits.mjs, docs/specs/2026-12-30-calm-item-top/closeout.md
   - Agent: claude:claude-haiku-5-5:high
