@@ -12,8 +12,8 @@ use common::support::Daemon;
 use common::support::serve_catalog;
 use common::support::world::{REPO, fixture};
 use common::{
-    WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, start_world_with,
-    until, web_add_global,
+    WORKER, WORKTREE, agents_until, claim_env, env_ref, expect, fm_env, pernix, run_pernix,
+    start_world_with, until, web_add_global,
 };
 #[cfg(unix)]
 use pernix_api::assist::Hook;
@@ -1967,7 +1967,8 @@ fn add_global_is_refused_on_the_cli() {
 }
 
 /// `copy` is removed (R10.7): its old arguments are refused with the way to tick the project,
-/// and nothing is written to a project.
+/// and nothing is written to a project. The refusal needs no daemon: with none running it is the
+/// same text, not "pernixd not reachable".
 #[test]
 fn copy_is_removed_and_writes_nothing() {
     let (d, fakes) = world("expert-copy-gone");
@@ -2007,6 +2008,20 @@ fn copy_is_removed_and_writes_nothing() {
             .all(|r| r["scope"] != "project"),
         "{rows}"
     );
+    let s = common::support::Scratch::new("expert-copy-no-daemon");
+    let data = s.root.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let no_daemon = run_pernix(
+        &data,
+        &s.root.join("home"),
+        &s.root.join("fakes"),
+        &["expert", "copy", "PostgreSQL DBA", "--project", KEY],
+        &[],
+        b"",
+    );
+    assert_eq!(no_daemon.status.code(), Some(10));
+    assert!(no_daemon.stdout.is_empty());
+    assert_eq!(String::from_utf8_lossy(&no_daemon.stderr), text);
 }
 
 /// An item whose record holds one answered chat with "Mongo DBA" for all projects from another
