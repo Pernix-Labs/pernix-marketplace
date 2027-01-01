@@ -139,7 +139,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Gate: Rust gates. Nothing under `web/` changes.
   - Acceptance: V2, V3 green. V6 and V7 green without any change to `crates/pernix-engine/tests/quiet.rs`.
 
-- [ ] 4 Upgrade line for running sessions
+- [x] 4 Upgrade line for running sessions
   - Deps: 2
   - Files: crates/pernix-engine/src/watch.rs, crates/pernix-engine/src/settings.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/bell.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/ts.rs, crates/pernix-api/src/lib.rs, crates/pernix-cli/src/conn.rs, crates/pernix-cli/src/watch.rs, crates/pernix-cli/src/line.rs, web/src/api/index.ts
   - Agent: claude:opus:medium
