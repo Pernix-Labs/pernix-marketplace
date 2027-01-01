@@ -156,7 +156,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Gate: Rust gates. Web gates only if a file under `web/` changed.
   - Acceptance: V8 and V4 green. An old settings file without `upgradeNews` still loads.
 
-- [ ] 5 Manuals: record every hold, hold behind another item, human first
+- [x] 5 Manuals: record every hold, hold behind another item, human first
   - Files: src/pernix/skills/pernix-coordinator/SKILL.src.md, src/pernix/agents/pernix-foreman.src.md, src/pernix/skills/pernix/SKILL.src.md, pernix/skills/pernix-coordinator/SKILL.md, pernix/opencode/skills/pernix-coordinator/SKILL.md, pernix/agy/skills/pernix-coordinator/SKILL.md, pernix/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/agents/pernix-foreman.md, pernix/opencode/agents/pernix-foreman.md, pernix/agy/agents/pernix-foreman.md, tests/unit/pernix-manuals.test.mjs, tests/unit/pernix-skill.test.mjs, docs/specs/2026-12-29-quiet-items/closeout.md
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
