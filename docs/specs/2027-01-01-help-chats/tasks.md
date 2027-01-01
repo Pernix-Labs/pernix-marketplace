@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T13:20:39Z
+updatedAt: 2027-01-01T13:52:31Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -166,7 +166,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: no row types a question twice after `sent`. "Choose Yes" stands only in the text of `trust`.
   - Gate: Rust gate, `pernix-engine` (`--lib --test help --test chats`).
 
-- [ ] 8 Start commands
+- [x] 8 Start commands
   - Files: crates/pernix-rules/src/help.rs, crates/pernix-rules/src/start_values.rs, crates/pernix-rules/src/lib.rs, crates/pernix-cli/src/role.rs
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
