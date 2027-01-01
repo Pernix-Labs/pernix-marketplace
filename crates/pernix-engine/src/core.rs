@@ -4606,6 +4606,9 @@ impl Core {
     /// becomes a durable `attention` note per watcher key (doorbell DB6); a gone terminal also
     /// ends its record as `system` (R6.6 as amended).
     pub fn observe_orca(&mut self, p: &Published) {
+        if p.terms.ids().help().fold(p) {
+            p.terms.ids().help().save();
+        }
         let now = self.cfg.clock.now();
         let changed = self.live.update(p, &self.open, now);
         // Waits per item (wait-permission D8).
@@ -6659,29 +6662,12 @@ impl Core {
             ReplySource::File { path, line } => ChatSource::File {
                 path: path.clone(),
                 line: *line,
-                label: self.file_label(path),
+                label: crate::help::label(
+                    path,
+                    self.repos.iter().map(|s| (&*s.name, s.path.as_path())),
+                ),
             },
         }
-    }
-
-    /// Label of a file source (R9.2): the repo's name, `/`, the path in the repo. The deepest repo
-    /// wins. Else the whole path, also for a path with `..`.
-    fn file_label(&self, path: &str) -> Box<str> {
-        let p = std::path::Path::new(path);
-        if p.components().any(|c| c == std::path::Component::ParentDir) {
-            return path.into();
-        }
-        self.repos
-            .iter()
-            .filter(|s| !s.name.is_empty() && p.starts_with(&s.path))
-            .max_by_key(|s| s.path.as_os_str().len())
-            .map_or_else(
-                || path.into(),
-                |s| {
-                    let rest = p.strip_prefix(&s.path).unwrap_or(p).to_string_lossy();
-                    format!("{}/{rest}", s.name).into()
-                },
-            )
     }
 }
 

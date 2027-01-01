@@ -15,6 +15,7 @@ mod expert_all;
 pub mod expert_run;
 mod expert_save;
 mod expert_sync;
+pub mod help;
 pub mod identity;
 pub mod item_experts;
 pub mod journal;

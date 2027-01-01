@@ -298,6 +298,7 @@ mod tests {
             let who = Who {
                 actor,
                 channel: Channel::CliTerminal,
+                help: None,
             };
             let v = pernix_engine::project::expert_view(&ev, &ev, reveal_instructions(&who));
             let v = serde_json::to_value(v.unwrap()).unwrap();

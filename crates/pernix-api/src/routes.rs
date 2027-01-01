@@ -18,11 +18,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use bytes::Bytes;
 use pernix_engine::events::Since;
+use pernix_engine::help::{Found, Origin};
 use pernix_engine::identity::{Caller, Identities, Look, Proc};
 use pernix_engine::orca::{Published, Shared};
 use pernix_engine::pernix_orca::Sections;
 use pernix_engine::verify::{Claim, NotVerified, Pane, pane_state, rows_fresh};
 use pernix_engine::{Clock, Core, CoreError, Entropy};
+use pernix_model::chat::ChatId;
 use pernix_model::text::{parse_agent_name, parse_handle, parse_idem_key, parse_model_name};
 use pernix_model::wire::{
     self, AuthReason, BoardQuery, EventsQuery, ListenRefusal, LoginRequest, LoginsRequest,
@@ -256,6 +258,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/help", On::Both),
     r("POST", "/api/help/setup", On::Both),
     r("GET", "/api/help/agents", On::Both),
+    r("GET", "/api/help/me", On::Cli),
     r("GET", "/api/chats", On::Both),
     r("POST", "/api/chats", On::Both),
     r("GET", "/api/chats/search", On::Both),
@@ -268,6 +271,7 @@ pub const ROUTES: &[RouteSpec] = &[
     r("POST", "/api/chats/{id}/activate", On::Both),
     r("PUT", "/api/chats/{id}/agent", On::Both),
     r("POST", "/api/chats/{id}/seen", On::Both),
+    r("POST", "/api/chats/{id}/reply", On::Cli),
     r("GET", "/api/settings/cards-per-column", On::Both),
     r("PUT", "/api/settings/cards-per-column", On::Both),
     r("POST", "/api/terminal/focus", On::Ui),
@@ -404,6 +408,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/help", get(chats::help_get))
         .route("/api/help/setup", post(chats::help_setup))
         .route("/api/help/agents", get(chats::help_agents))
+        .route("/api/help/me", get(help_me))
         .route("/api/chats", get(chats::list).post(chats::new))
         .route("/api/chats/search", get(chats::search))
         .route("/api/chats/{id}", get(chats::get).delete(chats::delete))
@@ -414,6 +419,7 @@ pub fn router() -> Router<Conn> {
         .route("/api/chats/{id}/activate", post(chats::activate))
         .route("/api/chats/{id}/agent", put(chats::set_agent))
         .route("/api/chats/{id}/seen", post(chats::seen))
+        .route("/api/chats/{id}/reply", post(chats::reply))
         .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))
         .route("/api/project/history", get(crate::project::history))
@@ -584,6 +590,15 @@ impl FromRequestParts<Conn> for Gate {
 pub struct Who {
     pub actor: Actor,
     pub channel: Channel,
+    /// Set for Help and its workers, whatever they claim (Help chats 1, design section 2).
+    pub help: Option<HelpSeat>,
+}
+
+/// A caller from a help terminal (`chat` is `None` for the one of setup), or a worker of Help.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HelpSeat {
+    pub chat: Option<ChatId>,
+    pub worker: bool,
 }
 
 impl Who {
@@ -624,11 +639,15 @@ impl FromRequestParts<Conn> for Who {
                 Ok(Who {
                     actor: Actor::Human,
                     channel: Channel::Ui,
+                    help: None,
                 })
             }
             Listener::Cli => {
-                cli_token(parts, app)?;
+                cli_token(&parts.headers, app)?;
                 let c = claim(&parts.headers);
+                if let Some(found) = help_found(app, state.info.peer, c.as_ref()).await {
+                    return help_who(found, &parts.method, parts.uri.path());
+                }
                 let handle = match seat(app, state.info.peer, c.is_some(), t_req).await {
                     Seat::Human => return Ok(HUMAN_CLI),
                     Seat::Refuse(n) => return Err(ApiError::NotVerified(n)),
@@ -647,7 +666,17 @@ impl FromRequestParts<Conn> for Who {
                             return Ok(Who {
                                 actor: Actor::Agent(a),
                                 channel: Channel::CliTerminal,
+                                help: None,
                             });
+                        }
+                        if a.foreman {
+                            match foreman_gap(app, state.info.peer, &c, a.handle).await {
+                                Gap::Foreman => {}
+                                Gap::Agent => a.foreman = false,
+                                Gap::Help(found) => {
+                                    return help_who(found, &parts.method, parts.uri.path());
+                                }
+                            }
                         }
                         // The open assignment record is authoritative for its assignee (C7, Q10).
                         let h = a.handle;
@@ -660,6 +689,7 @@ impl FromRequestParts<Conn> for Who {
                         Ok(Who {
                             actor: Actor::Agent(a),
                             channel: Channel::CliTerminal,
+                            help: None,
                         })
                     }
                     None => Err(ApiError::NotVerified(NotVerified {
@@ -698,9 +728,8 @@ fn listen_refused(code: ListenRefusal) -> ApiError {
     ApiError::Core(CoreError::Rule(RuleError::Listen { code }))
 }
 
-fn cli_token(parts: &Parts, app: &App) -> Result<(), ApiError> {
-    let token = parts
-        .headers
+fn cli_token(headers: &HeaderMap, app: &App) -> Result<(), ApiError> {
+    let token = headers
         .get("x-pernix-token")
         .ok_or(ApiError::Auth(AuthReason::MissingToken))?;
     if !app.cli_token.check(token.as_bytes()) {
@@ -725,7 +754,10 @@ impl FromRequestParts<Conn> for AckWho {
             return Who::from_request_parts(parts, state).await.map(AckWho);
         };
         gate_check(parts, state)?;
-        cli_token(parts, app)?;
+        cli_token(&parts.headers, app)?;
+        if let Some(found) = help_found(app, state.info.peer, Some(&c)).await {
+            return help_who(found, &parts.method, parts.uri.path()).map(AckWho);
+        }
         match seat(app, state.info.peer, true, t_req).await {
             Seat::Human => return Ok(AckWho(HUMAN_CLI)),
             Seat::Refuse(n) => return Err(ApiError::NotVerified(n)),
@@ -744,9 +776,14 @@ impl FromRequestParts<Conn> for AckWho {
                 Look::Ack,
             )
             .map(|a| {
+                let mut actor = a.actor;
+                // No read here (C4): a coordinator not seen as foreman before is an agent.
+                let help = p.terms.ids().help();
+                actor.foreman &= help.is_empty() || help.foreman_known(actor.handle);
                 AckWho(Who {
-                    actor: Actor::Agent(a.actor),
+                    actor: Actor::Agent(actor),
                     channel: Channel::CliTerminal,
+                    help: None,
                 })
             })
             .map_err(ApiError::NotVerified)
@@ -929,23 +966,247 @@ pub(crate) async fn late_foreman(app: &App, who: Who, refused: bool) -> Option<W
     if !refused || !maybe_foreman(who) {
         return None;
     }
+    if who.help.is_some() {
+        return None;
+    }
+    let fm = Who {
+        actor: Actor::Agent(pernix_model::AgentActor { foreman: true, ..a }),
+        ..who
+    };
+    let ids = Arc::clone(app.published().terms.ids());
+    if !ids.help().is_empty() {
+        let p = runs_and_workers(app).await?;
+        let o = Origin {
+            handles: &[a.handle],
+            ..Origin::default()
+        };
+        let ours = ids.help().find(&o, &p, &ids).is_some();
+        if ours || !p.terms.is_foreman(a.handle.as_str()) {
+            return None;
+        }
+        ids.help().note_foreman(a.handle);
+        return Some(fm);
+    }
     let t_force = force_read(app);
     let t0 = tokio::time::Instant::now();
     loop {
         let p = app.published();
         if section_since(&p, Sections::RUNS, t_force) || t0.elapsed() >= CLAIM_WAIT {
-            return p.terms.is_foreman(a.handle.as_str()).then_some(Who {
-                actor: Actor::Agent(pernix_model::AgentActor { foreman: true, ..a }),
-                ..who
-            });
+            let is = p.terms.is_foreman(a.handle.as_str());
+            if is {
+                ids.help().note_foreman(a.handle);
+            }
+            return is.then_some(fm);
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
 
+/// One forced read, at most `CLAIM_WAIT`, until runs and workers were both read after it and
+/// neither was cut. `None`: no such view, so nobody new counts as foreman from it.
+async fn runs_and_workers(app: &App) -> Option<Arc<Published>> {
+    let t_force = force_read(app);
+    let t0 = tokio::time::Instant::now();
+    loop {
+        let p = app.published();
+        let read = [Sections::RUNS, Sections::WORKERS]
+            .into_iter()
+            .all(|s| section_since(&p, s, t_force));
+        if read {
+            // The stamps are shared by all views: the current one holds the read's rows.
+            let p = app.published();
+            let cut = [p.snap.runs.partial, p.snap.workers.partial]
+                .into_iter()
+                .flatten()
+                .any(|c| c.cut());
+            if cut {
+                return None;
+            }
+            fold_help(p.terms.ids(), &p).await;
+            return Some(p);
+        }
+        if t0.elapsed() >= CLAIM_WAIT {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+/// Takes `p` into the list of help terminals, and saves a change.
+async fn fold_help(ids: &Arc<Identities>, p: &Published) {
+    if ids.help().fold(p) {
+        save_help(ids).await;
+    }
+}
+
+async fn save_help(ids: &Arc<Identities>) {
+    let ids = Arc::clone(ids);
+    let _ = tokio::task::spawn_blocking(move || ids.help().save()).await;
+}
+
+/// The Help check of a CLI caller, before any other identity (design section 2, steps 1 to 4).
+/// It reads the local list and the process chain, and waits for nothing.
+async fn help_found(app: &App, peer: Option<u32>, c: Option<&Claim>) -> Option<Found> {
+    let p = app.published();
+    let ids = Arc::clone(p.terms.ids());
+    if ids.help().is_empty() {
+        return None;
+    }
+    fold_help(&ids, &p).await;
+    let (seen, procs) = chain_of(app, &p, peer);
+    let o = Origin {
+        handles: &seen,
+        procs: &procs,
+        claim: c,
+    };
+    let found = ids.help().find(&o, &p, &ids);
+    if matches!(found, Some(Found::Help { .. }))
+        && let Some(me) = caller(app, peer)
+        && ids.help().saw(me.handle, me.proc, &p.terms)
+    {
+        save_help(&ids).await;
+    }
+    found
+}
+
+/// The handles and the processes of the caller's chain.
+fn chain_of(app: &App, p: &Published, peer: Option<u32>) -> (Vec<Handle>, Vec<Proc>) {
+    let Some(pid) = peer else {
+        return (Vec::new(), Vec::new());
+    };
+    with_peer(app, p, |procs, hint| {
+        let seen = peer::handles(pid, app.me, procs, hint);
+        let procs = seen
+            .pids
+            .iter()
+            .filter_map(|&pid| {
+                let start = procs.start(pid).ok()?;
+                Some(Proc { pid, start })
+            })
+            .collect();
+        (seen.handles, procs)
+    })
+}
+
+/// What a coordinator is while a help terminal is open (design "The gap").
+enum Gap {
+    Foreman,
+    Agent,
+    Help(Found),
+}
+
+/// A coordinator not seen as foreman before may be a worker of Help whose row the last read
+/// missed: it counts only from one view with runs and workers read after this request.
+async fn foreman_gap(app: &App, peer: Option<u32>, c: &Claim, h: Handle) -> Gap {
+    let ids = Arc::clone(app.published().terms.ids());
+    let help = ids.help();
+    if help.is_empty() || help.foreman_known(h) {
+        help.note_foreman(h);
+        return Gap::Foreman;
+    }
+    let Some(p) = runs_and_workers(app).await else {
+        return Gap::Agent;
+    };
+    let (seen, procs) = chain_of(app, &p, peer);
+    let o = Origin {
+        handles: &seen,
+        procs: &procs,
+        claim: Some(c),
+    };
+    if let Some(found) = help.find(&o, &p, &ids) {
+        return Gap::Help(found);
+    }
+    if !p.terms.is_foreman(h.as_str()) {
+        return Gap::Agent;
+    }
+    help.note_foreman(h);
+    Gap::Foreman
+}
+
+/// The gate for Help and its workers, closed for everything not named here (R6.2 to R6.4, R6.15).
+fn help_who(found: Found, method: &Method, path: &str) -> Result<Who, ApiError> {
+    let (handle, seat) = match found {
+        Found::Help { handle, chat } => (
+            handle,
+            HelpSeat {
+                chat,
+                worker: false,
+            },
+        ),
+        Found::Worker { handle } | Found::Unclear { handle } => (
+            handle,
+            HelpSeat {
+                chat: None,
+                worker: true,
+            },
+        ),
+    };
+    let reply = path
+        .strip_prefix("/api/chats/")
+        .and_then(|p| p.strip_suffix("/reply"))
+        .is_some_and(|id| !id.contains('/'));
+    let chats = ["/api/chats", "/api/help"].into_iter().any(|p| {
+        path.strip_prefix(p)
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    });
+    let pass = if method == Method::GET {
+        path != "/api/events" && !(seat.worker && chats)
+    } else {
+        method == Method::POST && !seat.worker && (reply || path == "/api/render")
+    };
+    if !pass {
+        return Err(match found {
+            Found::Unclear { .. } => ApiError::NotVerified(NotVerified {
+                reason: VerifyReason::PeerUnknown,
+                data_age_ms: None,
+                moved: false,
+            }),
+            _ => chats::read_only(),
+        });
+    }
+    Ok(Who {
+        actor: Actor::Agent(pernix_model::AgentActor {
+            handle,
+            agent: parse_agent_name("help").expect("`help` fits AgentName"),
+            model: None,
+            foreman: false,
+        }),
+        channel: Channel::CliTerminal,
+        help: Some(seat),
+    })
+}
+
+/// `GET /api/help/me` (CLI only): whether the caller is Help or a worker of Help. Token only: no
+/// claim, no `seat`, no Orca read.
+async fn help_me(
+    _g: Gate,
+    State(c): State<Conn>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    cli_token(&headers, &c.app)?;
+    let found = help_found(&c.app, c.info.peer, claim(&headers).as_ref()).await;
+    let (help, worker) = match found {
+        None => (false, false),
+        Some(Found::Help { .. }) => (true, false),
+        Some(Found::Worker { .. }) => (false, true),
+        Some(Found::Unclear { .. }) => {
+            return Err(ApiError::NotVerified(NotVerified {
+                reason: VerifyReason::PeerUnknown,
+                data_age_ms: None,
+                moved: false,
+            }));
+        }
+    };
+    Ok(to_json(
+        &serde_json::json!({"help": help, "worker": worker}),
+    ))
+}
+
 const HUMAN_CLI: Who = Who {
     actor: Actor::Human,
     channel: Channel::CliHuman,
+    help: None,
 };
 
 /// A CLI peer's verdict (agent-terminal-identity design `routes::seat`).
@@ -2227,7 +2488,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 99);
+        assert_eq!(ROUTES.len(), 101);
     }
 
     #[test]
@@ -2237,6 +2498,7 @@ mod tests {
         let human = super::Who {
             actor: Actor::Human,
             channel: Channel::CliHuman,
+            help: None,
         };
         assert_eq!(super::stop_line(human), "human (cli-human)");
         let agent = super::Who {
@@ -2247,6 +2509,7 @@ mod tests {
                 foreman: false,
             }),
             channel: Channel::CliTerminal,
+            help: None,
         };
         assert_eq!(super::stop_line(agent), "agent term_a1 (cli-terminal)");
     }
