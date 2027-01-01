@@ -1088,7 +1088,10 @@ fn a_woken_coordinator_records_its_wait_and_is_told_when_it_ends() {
     rig.run(&mut c, stop4 + 31 * MIN);
     assert!(!standing(&mut c, id)["wait"].is_null(), "wait");
     assert!(standing(&mut c, id)["red"].is_null(), "red");
-    assert_eq!((owed(&c, a), owed(&c, f)), (0, 0), "coordinator, foreman");
+    // Only the coordinator: the foreman may be owed lines of two older rules here. The second wait
+    // is recorded with `again: true`, which `events.rs` sends on, and the open foreman step gets
+    // its late line after 15 minutes.
+    assert_eq!(owed(&c, a), 0, "coordinator");
 }
 
 /// R8.3 (case 5): an item In Progress with an open dependency until merge and work left is blocked
