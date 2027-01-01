@@ -48,6 +48,8 @@ pub struct TermIndex {
     by_incarnation: HashMap<Box<str>, Hit>,
     /// Sorted `fnv64` of run coordinators.
     coords: Box<[u64]>,
+    /// `fnv64` of each run's coordinator with the run's id, to leave out runs of Help.
+    coord_runs: Box<[(u64, Box<str>)]>,
     /// Sorted `fnv64` of handles of workers not `over`.
     busy: Box<[u64]>,
     /// Identity records of changed agents; empty until set.
@@ -79,6 +81,10 @@ impl TermIndex {
         let mut t = TermIndex {
             rows: Some(Arc::clone(rows)),
             coords,
+            coord_runs: runs
+                .iter()
+                .filter_map(|r| Some((fnv64(r.coordinator_handle.as_deref()?), r.id.clone())))
+                .collect(),
             busy,
             ..TermIndex::default()
         };
@@ -171,7 +177,13 @@ impl TermIndex {
 
     /// R4.6: claim bits ignored. A coordinator on any handle of the agent, on no unsettled
     /// dispatch, and holding no open assignment on the board.
+    /// Never a help terminal, and nobody through a run of Help: Orca may have given the handle of
+    /// its coordinator to another terminal (Help chats 1, R6.5).
     pub fn is_foreman(&self, handle: &str) -> bool {
+        let help = self.ids.help();
+        if help.has(handle, self) {
+            return false;
+        }
         let hs = self.ids.handles(handle, self);
         let any = |set: &[u64]| {
             hs.iter()
@@ -181,7 +193,12 @@ impl TermIndex {
             .assignees
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        any(&self.coords) && !any(&self.busy) && !any(&open[..])
+        let coordinates = any(&self.coords)
+            && (help.is_empty()
+                || self.coord_runs.iter().any(|(c, run)| {
+                    hs.iter().any(|h| fnv64(h.as_str()) == *c) && !help.owns_run(run)
+                }));
+        coordinates && !any(&self.busy) && !any(&open[..])
     }
 }
 

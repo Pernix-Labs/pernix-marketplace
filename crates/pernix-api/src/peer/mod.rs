@@ -205,6 +205,63 @@ pub fn agent_process(
     .agent(pid, me)
 }
 
+/// The Orca terminals and processes a caller at `pid` comes from (Help chats 1, design section 2).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    /// `ORCA_TERMINAL_HANDLE` of the caller, its ancestors and its session leader, nearest first.
+    pub handles: Vec<Handle>,
+    /// The same processes, nearest first.
+    pub pids: Vec<u32>,
+}
+
+/// Every handle in the exec environments above `pid`. Unlike `classify` it keeps all of them: a
+/// child can't change what its ancestor was started with. A process that can't be read or hides
+/// its environment adds no handle, and the walk goes on while parents can be read.
+pub fn handles(pid: u32, me: u32, procs: &dyn ProcInfo, hint: &OrcaHint<'_>) -> Seen {
+    let rules = Rules {
+        procs,
+        hint,
+        os: plat(),
+    };
+    let mut seen = Seen::default();
+    if rules.windows() || !rules.same_uid(pid, me).unwrap_or(false) {
+        return seen;
+    }
+    seen.add(pid, procs);
+    let mut p = pid;
+    for _ in 0..MAX_HOPS {
+        match rules.up(p, me) {
+            Ok(Up::Visit(q)) => {
+                p = q;
+                seen.add(p, procs);
+            }
+            Ok(Up::Skip(q)) => p = q,
+            Ok(Up::End(_)) | Err(()) => break,
+        }
+    }
+    if let Ok(Some(s)) = procs.session_leader(pid)
+        && rules.same_uid(s, me).unwrap_or(false)
+    {
+        seen.add(s, procs);
+    }
+    seen
+}
+
+impl Seen {
+    fn add(&mut self, pid: u32, procs: &dyn ProcInfo) {
+        if self.pids.contains(&pid) {
+            return;
+        }
+        self.pids.push(pid);
+        if let Ok(Some(env)) = procs.exec_env(pid)
+            && let Some(h) = env.handle.and_then(|v| parse_handle(&v).ok())
+            && !self.handles.contains(&h)
+        {
+            self.handles.push(h);
+        }
+    }
+}
+
 /// The agent process of a caller, with the facts that identify it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentProc {
@@ -1489,5 +1546,44 @@ mod tests {
     fn known_dirs_per_os() {
         let dirs = known_dirs(|_| Some("/h".into()));
         assert_eq!(dirs.len(), 2);
+    }
+
+    /// A hidden environment or an unreadable ancestor hides only itself: the holders above count.
+    #[cfg(unix)]
+    #[test]
+    fn handles_pass_hidden_and_unreadable_processes() {
+        let held = |ppid, base, env| P {
+            env: Ok(env),
+            ..p(ME, ppid, base)
+        };
+        let t = Table::new([
+            (
+                100,
+                P {
+                    sid: Some(200),
+                    ..p(ME, 101, "pernix")
+                },
+            ),
+            (
+                101,
+                P {
+                    env: eperm(),
+                    ..p(ME, 102, "zsh")
+                },
+            ),
+            (102, held(103, "sh", Some("term_b2"))),
+            (103, held(1, "claude", Some("term_a1"))),
+            (200, held(1, "zsh", Some("term_c3"))),
+        ]);
+        let hint = OrcaHint {
+            install_dir: None,
+            running: true,
+            agent_ids: &[],
+        };
+        let seen = handles(100, ME, &t, &hint);
+        let got: Vec<&str> = seen.handles.iter().map(Handle::as_str).collect();
+        assert_eq!(got, ["term_b2", "term_a1", "term_c3"]);
+        assert_eq!(seen.pids, [100, 101, 102, 103, 200]);
+        assert_eq!(handles(100, ME + 1, &t, &hint), Seen::default());
     }
 }

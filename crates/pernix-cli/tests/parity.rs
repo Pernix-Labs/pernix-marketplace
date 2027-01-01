@@ -47,7 +47,9 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
 const WAITING: [(&str, &str, &str); 0] = [];
 
 /// Help chat routes whose `pernix chat` command comes later (Help chats 1, task 11 empties it).
-const CHAT_ROUTES_WITHOUT_COMMAND: [(&str, &str); 15] = [
+const CHAT_ROUTES_WITHOUT_COMMAND: [(&str, &str); 17] = [
+    ("GET", "/api/help/me"),
+    ("POST", "/api/chats/{id}/reply"),
     ("GET", "/api/help"),
     ("POST", "/api/help/setup"),
     ("GET", "/api/help/agents"),
@@ -152,7 +154,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 99);
+    assert_eq!(ROUTES.len(), 101);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))

@@ -7,21 +7,24 @@ use std::sync::Arc;
 
 use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use pernix_engine::chats::{Hits, Unreadable};
 use pernix_engine::{Core, CoreError};
 use pernix_model::chat::ChatId;
 use pernix_model::{
-    Action, Actor, AgentName, ChatEntry, ChatHead, ChatRefusal, ChatView, HELP_CHAT_AGENTS,
-    HelpAgent, HelpState, HelpView, Hit, ItemId, Role, RoleAgent, RuleError, Turn,
+    Action, Actor, AgentName, ChatEntry, ChatHead, ChatRefusal, ChatReply, ChatView,
+    HELP_CHAT_AGENTS, HelpAgent, HelpState, HelpView, Hit, ItemId, ReplySource, Role, RoleAgent,
+    RuleError, Turn,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ApiError;
+use crate::listen::Listener;
 use crate::markdown::{Cache, Mode};
 use crate::routes::{
-    App, Conn, Gate, Idem, JSON_MAX, Who, late_foreman, parse, to_json, with_core,
+    App, Conn, Gate, Idem, JSON_MAX, Who, idem_key, late_foreman, only, parse, to_json, with_core,
 };
 
 /// Options of Help the service was started with (`Opts`, task 4 of Help chats 1).
@@ -118,8 +121,16 @@ fn not_allowed(who: Who) -> ApiError {
     }))
 }
 
-/// Reads of chats and Help: the human and the foreman (R7.4). Another agent is refused.
+/// The refusal of everything Help and its workers may not do (R6.4).
+pub(crate) fn read_only() -> ApiError {
+    refused(ChatRefusal::ReadOnly)
+}
+
+/// Reads of chats and Help: the human, the foreman (R7.4) and Help (R6.2). Another agent is refused.
 async fn reader(app: &Arc<App>, who: Who) -> Result<(), ApiError> {
+    if who.help.is_some_and(|h| !h.worker) {
+        return Ok(());
+    }
     match who.actor {
         Actor::Agent(a) if !a.foreman => match late_foreman(app, who, true).await {
             Some(_) => Ok(()),
@@ -589,6 +600,77 @@ pub(crate) async fn seen(
     })
     .await?;
     Ok(axum::http::StatusCode::NO_CONTENT.into_response())
+}
+
+/// A reply body. A source or item that can't be read is `bad-source` with its reason (R9.2), any
+/// other fault is a bad body.
+fn reply_body(body: Result<Bytes, BytesRejection>) -> Result<ChatReply, ApiError> {
+    let bad = |reason: String| {
+        refused(ChatRefusal::BadSource {
+            reason: reason.into(),
+        })
+    };
+    let v: serde_json::Value = parse(body, JSON_MAX)?;
+    let rows = |key: &str| v.get(key).and_then(|x| x.as_array()).into_iter().flatten();
+    for s in rows("sources") {
+        match ReplySource::deserialize(s) {
+            Err(e) => return Err(bad(format!("Source {s} is malformed: {e}."))),
+            Ok(ReplySource::Page { path }) if !path.starts_with('/') => {
+                return Err(bad(format!("Page {path:?} must start with /.")));
+            }
+            Ok(ReplySource::File { path, .. }) if !std::path::Path::new(&*path).is_absolute() => {
+                return Err(bad(format!("File {path:?} must be a full path.")));
+            }
+            Ok(ReplySource::File { line: Some(0), .. }) => {
+                return Err(bad("Lines of a file start at 1.".into()));
+            }
+            Ok(_) => {}
+        }
+    }
+    for i in rows("items") {
+        if let Err(e) = ItemId::deserialize(i) {
+            return Err(bad(format!("Item {i} is malformed: {e}.")));
+        }
+    }
+    ChatReply::deserialize(&v).map_err(|e| ApiError::Body(e.to_string().into()))
+}
+
+/// `POST /api/chats/{id}/reply` (CLI only): a note or the answer, from the help agent of this chat
+/// only (R6.3, R6.11).
+pub(crate) async fn reply(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Result<Who, ApiError>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    only(&c, Listener::Cli)?;
+    let who = who?;
+    let id = chat_id(&id)?;
+    match who.help {
+        Some(h) if h.chat == Some(id) => {}
+        Some(_) => return Err(read_only()),
+        None if who.actor == Actor::Human => {
+            return Err(ApiError::Core(CoreError::Rule(
+                RuleError::ActorNotAllowed {
+                    role: Role::H,
+                    action: Action::Chat,
+                },
+            )));
+        }
+        None => return Err(not_allowed(who)),
+    }
+    let key = idem_key(&headers)?;
+    let req = reply_body(body)?;
+    let t = with_core(&c.app, move |core, cache| {
+        let mut t = core.chat_reply(id, &req, key)?;
+        fill_turn(cache, &mut t);
+        Ok(t)
+    })
+    .await?;
+    c.app.wake.notify_one();
+    Ok((axum::http::StatusCode::CREATED, to_json(&t)).into_response())
 }
 
 #[cfg(test)]
