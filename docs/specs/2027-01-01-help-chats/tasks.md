@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T13:52:31Z
+updatedAt: 2027-01-01T14:53:19Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -49,7 +49,7 @@ approvedAt: 2027-01-01T13:20:39Z
 
 ## Tasks
 
-- [ ] 1 Types of chats and help, refusal `chat`, PROTOCOL 18
+- [x] 1 Types of chats and help, refusal `chat`, PROTOCOL 18
   - Files: crates/pernix-model/src/chat.rs, crates/pernix-model/src/lib.rs, crates/pernix-model/src/role_agent.rs, crates/pernix-model/src/error.rs, crates/pernix-model/src/wire.rs, crates/pernix-model/tests/ts.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/errors.rs, crates/pernix-cli/src/conn.rs, crates/pernix-cli/src/out.rs, web/src/api, web/src/text/rules.ts, web/src/text/rules.test.ts
   - Agent: claude:claude-haiku-5-5:high
   - Verify: standard
