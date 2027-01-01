@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T17:13:43Z
+updatedAt: 2027-01-01T19:44:15Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -81,7 +81,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: Settings page and expert form work as before; the words "AI help" stand in no text for persons.
   - Gate: Rust gate, `pernix-engine` (`--test settings`), `pernix-daemon` (`--test assist`), `pernix-cli` (`--test settings --test expert --test parity --test alloc`). `node scripts/build.mjs --check`. Web gate, `AiHelp.test.tsx`, `RoleDefaults.test.tsx`, `http.test.ts`. Then `pnpm run e2e:install`, `pnpm run build`, `pnpm run e2e --workers=2 ai-help.spec.ts experts.spec.ts foreman.spec.ts`, headless.
 
-- [ ] 3 Chat files, search and seen
+- [x] 3 Chat files, search and seen
   - Deps: 2
   - Files: crates/pernix-engine/src/chats.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/events.rs, crates/pernix-engine/tests/chats.rs
   - Agent: claude:claude-haiku-5-5:high
