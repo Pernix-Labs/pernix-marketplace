@@ -947,3 +947,22 @@ fn an_unreadable_archived_chat_can_be_deleted() {
     assert!(!env.chat_dir(id).exists());
     assert!(c.chat_list(true).unreadable.is_empty());
 }
+
+/// K5: a stop for question 1 that arrives again while question 2 runs answers `no-turn`, and
+/// question 2 goes on unchanged.
+#[test]
+fn stop_of_an_older_question_while_the_newer_runs() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    c.chat_stop(&human(), id, 1).unwrap();
+    let again = c.chat_again(&human(), id, 1, key("k-again")).unwrap();
+    assert_eq!(again.n, 2);
+    let before = c.chat_view(id, None, 50).unwrap();
+    assert_eq!(refusal(c.chat_stop(&human(), id, 1)), ChatRefusal::NoTurn);
+    let after = c.chat_view(id, None, 50).unwrap();
+    assert_eq!(after.chat.last_entry, 2);
+    assert_ne!(after.chat.state, Some(TurnState::Stopped));
+    assert_eq!(after.chat.state, before.chat.state);
+    assert_eq!(after.entries, before.entries);
+}

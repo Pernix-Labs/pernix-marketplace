@@ -26,8 +26,12 @@ use pernix_engine::identity::StartOf;
 use pernix_engine::rules::matrix::{Matrix, MatrixSource, ModelEntry};
 use pernix_engine::{Clock, CoreError};
 use pernix_model::expert::{check_description, check_persona};
+use pernix_model::text::parse_agent_name;
 use pernix_model::wire::{self, AiHelpAvailability, ExpertAvailability, ExpertDraft};
-use pernix_model::{AI_HELP_AGENTS, EXPERT_AGENTS, Effort, ExpertName, PERSONA_MAX, RuleError};
+use pernix_model::{
+    AI_HELP_AGENTS, EXPERT_AGENTS, Effort, ExpertName, HELP_CHAT_AGENTS, HelpAgent, PERSONA_MAX,
+    RuleError,
+};
 use pernix_store::assist::{self as run, Agent, Reply, Run};
 use pernix_store::child::Out;
 use serde::{Deserialize, Serialize};
@@ -195,6 +199,44 @@ impl Assist {
             }
         });
         let _ = rx.wait_for(|s| s.open.is_none()).await;
+    }
+
+    /// The row of one agent of Help (R3.3, R5.2, design section 6). Codex is answered by
+    /// `codex_gate()` alone, with no sign-in check (K1). Others: `Avail::state`. `None` for a name
+    /// that is no valid agent name.
+    pub(crate) async fn help_agent(&self, m: &Matrix, name: &str) -> Option<HelpAgent> {
+        let agent = parse_agent_name(name).ok()?;
+        let known = |usable, reason: Option<&str>| HelpAgent {
+            agent,
+            usable,
+            reason: reason.map(Into::into),
+            note: None,
+        };
+        if name == "codex"
+            && let Err(text) = pernix_engine::rules::help::codex_gate()
+        {
+            return Some(known(false, Some(text)));
+        }
+        let found = |n: &str| self.agent(n).map(|p| p.agent);
+        Some(match self.avail.state(m, name, found).await {
+            ExpertAvailability::Ok => known(true, None),
+            ExpertAvailability::NotInstalled => known(false, Some("Not installed")),
+            ExpertAvailability::SignedOut => known(false, Some("Not signed in")),
+            // Unknown: usable, start is tried (design section 6).
+            ExpertAvailability::Unknown => HelpAgent {
+                note: Some("Pernix can't check the sign-in".into()),
+                ..known(true, None)
+            },
+        })
+    }
+
+    /// One row per agent of `HELP_CHAT_AGENTS`.
+    pub(crate) async fn help_agents(&self, m: &Matrix) -> Vec<HelpAgent> {
+        let mut rows = Vec::new();
+        for name in HELP_CHAT_AGENTS {
+            rows.extend(self.help_agent(m, name).await);
+        }
+        rows
     }
 
     /// The AI help agent's state (assist-agent D8): offered, found, then the sign-in.

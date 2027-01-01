@@ -187,6 +187,8 @@ export function actionText(a: Action): string {
       return "wake an agent";
     case "record-wait-end":
       return "end a wait";
+    case "chat":
+      return "use Help chats";
     default:
       return assertNever(a, "do that");
   }
@@ -608,9 +610,9 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("model-not-known" in e)
     return `Model name not known on this computer yet: ${e["model-not-known"].token}`;
+  if ("chat" in e) return chatRefusalText(e.chat, fallback);
   // A listen, consult or AI help refusal's daemon message is its text (listen-addresses DD7,
   // experts, assist-agent D6).
-  if ("chat" in e) return chatRefusalText(e.chat, fallback);
   if ("dag" in e || "listen" in e || "consult" in e || "ai-help" in e || "own-model" in e)
     return fallback;
   if ("project-paused" in e || "project-already-paused" in e || "project-not-paused" in e)

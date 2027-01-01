@@ -5,6 +5,7 @@ pub mod alloc_count;
 pub mod assist;
 pub mod auth;
 mod bell;
+pub mod chats;
 mod consult;
 pub mod dag;
 pub mod errors;
@@ -102,6 +103,12 @@ pub struct Opts {
     /// Test seam: added-listener limits; `None` = `listen::ADDED_LIMITS`.
     #[doc(hidden)]
     pub listen_limits: Option<listen::Limits>,
+    /// Help's instructions; `None` refuses setup and questions (Help chats 1, task 10).
+    pub help_text: Option<&'static str>,
+    /// Help's folder; `None` refuses setup like a folder that can't be made (task 10).
+    pub help_folder: Option<PathBuf>,
+    /// Help doesn't work here (R4.6). `pernixd` passes `cfg!(windows)`; no route reads `cfg!`.
+    pub help_windows: bool,
 }
 
 /// Sample source: `(mono_ms, wall) -> Sample`.
@@ -156,6 +163,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         net,
         listen_every,
         listen_limits,
+        help_text,
+        help_folder,
+        help_windows,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -246,6 +256,11 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         listen: Arc::clone(&listen),
         assist: Arc::clone(&assist),
         loaded: loaded_tx,
+        help: chats::HelpOpts {
+            text: help_text,
+            folder: help_folder,
+            windows: help_windows,
+        },
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -392,6 +407,7 @@ struct Parts {
     listen: Arc<added::Listen>,
     assist: Arc<assist::Assist>,
     loaded: tokio::sync::watch::Sender<bool>,
+    help: chats::HelpOpts,
 }
 
 /// Start time of a pid: the test process table when given, else the OS (identity records).
@@ -738,6 +754,7 @@ async fn serve(
         listen: p.listen,
         assist: p.assist,
         paused_lines: lock(&p.core).paused_lines(),
+        help: p.help,
     });
     let router = routes::router();
     // Loopback first, then the stored addresses, before `ready` (R2.1).

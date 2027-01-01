@@ -746,7 +746,7 @@ fn generated_types_additive() {
         ),
         (
             "Action.ts",
-            r#" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end";"#,
+            r#" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end" | "chat";"#,
         ),
         ("Pre.ts", r#" | "pr-not-linked";"#),
         (
@@ -816,7 +816,7 @@ fn refusal_unions_unchanged() {
         ),
         (
             "Action.ts",
-            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end""#,
+            r#" | "spec-dag" | "spec-dag-override" | "edit-charter" | "add-ruling" | "retire-ruling" | "edit-context" | "record-dispatch" | "record-pr" | "request-merge" | "record-merge-refused" | "declare-qa" | "record-spike-report" | "accept-spike" | "set-listen-addrs" | "set-cards-per-column" | "set-role-agent" | "edit-priority" | "edit-size" | "edit-category" | "handle-message" | "pause-agents" | "record-closed" | "decide-doc" | "wait" | "record-nudge" | "record-wait-end" | "chat""#,
             &[],
         ),
     ] {
