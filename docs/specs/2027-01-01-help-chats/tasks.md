@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T15:09:18Z
+updatedAt: 2027-01-01T17:13:43Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -65,7 +65,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: samples of section 3 parse and print back the same.
   - Gate: Rust gate, `pernix-model` (`--test wire_roundtrip --test ts`), `pernix-api` (`--lib`). Web gate, `rules.test.ts`.
 
-- [ ] 2 "AI help" becomes "Form help", new setting "Help chats"
+- [x] 2 "AI help" becomes "Form help", new setting "Help chats"
   - Deps: 1, 8
   - Files: crates/pernix-engine/src/settings.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/settings.rs, crates/pernix-api/src/assist.rs, crates/pernix-api/src/routes.rs, crates/pernix-api/src/errors.rs, crates/pernix-daemon/tests/assist.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/src/exit.rs, crates/pernix-cli/src/expert.rs, crates/pernix-cli/tests/settings.rs, crates/pernix-cli/tests/expert.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/alloc.rs, docs/architecture/experts.md, docs/architecture/store.md, src/pernix/skills/pernix/SKILL.src.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md, web/src/client/settings.ts, web/src/client/http.test.ts, web/src/system/AiHelp.tsx, web/src/system/AiHelp.test.tsx, web/src/system/ExpertForm.tsx, web/src/system/RoleDefaults.test.tsx, web/e2e/ai-help.spec.ts, web/e2e/experts.spec.ts, web/e2e/foreman.spec.ts, web/e2e/fake/server.ts, web/e2e/fake/fixtures.ts
   - Agent: claude:claude-haiku-5-5:high
