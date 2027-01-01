@@ -4,18 +4,23 @@
 
 mod support;
 
+#[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+#[cfg(unix)]
 use pernix_api::peer::ExecEnv;
 use serde_json::{Value, json};
-use support::world::{
-    Sse, agent, err, fixture, handle, human, idem, ok, one_repo, parse_frame, seed_session, text,
-};
-use support::{Chain, Client, Daemon, Hop, Reply, chain};
+use support::world::{Sse, err, human, idem, ok, parse_frame, seed_session, text};
+#[cfg(unix)]
+use support::world::{agent, fixture, handle, one_repo};
+#[cfg(unix)]
+use support::{Chain, Hop, chain};
+use support::{Client, Daemon, Reply};
 
 const WAIT: Duration = Duration::from_millis(200);
+#[cfg(unix)]
 const A: &str = "a1";
 
 /// A started daemon with a UI session; `windows` plays Windows (R4.6).
@@ -419,6 +424,7 @@ async fn writes_need_the_idempotency_key() {
 }
 
 /// A refusal `actor-not-allowed` for `role` (`FM`, `AG`), and never `read-only`.
+#[cfg(unix)]
 fn assert_actor_not_allowed(r: &Reply, role: &str) {
     let e = err(r, 403);
     assert!(
@@ -440,6 +446,7 @@ async fn put_agent(h: &Client, id: &str, agent: &str, key: &str) -> Reply {
 }
 
 /// Hop of a process of this test: its image, and the handle it holds.
+#[cfg(unix)]
 fn hop(image: &'static str, handle: Option<&str>) -> Hop {
     Hop {
         image,
@@ -454,6 +461,7 @@ fn hop(image: &'static str, handle: Option<&str>) -> Hop {
 }
 
 /// A login shell with no Orca variables.
+#[cfg(unix)]
 fn hidden(image: &'static str) -> Hop {
     Hop {
         image,
@@ -464,6 +472,7 @@ fn hidden(image: &'static str) -> Hop {
 }
 
 /// `pernix` and `claude` holding the handle of `n`, each under a hidden login shell.
+#[cfg(unix)]
 fn agent_hops(n: &str) -> Vec<Hop> {
     vec![
         hop("pernix", Some(&handle(n))),
