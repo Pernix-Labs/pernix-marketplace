@@ -1,6 +1,6 @@
-import type { Flag, FlagReason, InProgressView, ItemView, Pre, Until } from "../api";
+import type { Flag, FlagReason, InProgressView, ItemView, Pre } from "../api";
 import { itemAssigned, openAssignment } from "../assign/model";
-import { KINDS, stoppedInfo, waitText } from "../board/Card";
+import { type DepFacts, depInfo, KINDS, stoppedInfo, waitText } from "../board/Card";
 import { canRestart, capHolds, closing, docNeeded } from "../text/flags";
 import { docName } from "../text/labels";
 import { assertNever } from "../text/never";
@@ -15,7 +15,6 @@ export type ChipCtx = {
   expert?: string;
 };
 
-const GATE: Record<Until, string> = { start: "Start", implement: "In Progress", merge: "Merge" };
 const DONE = "The foreman has to move the item to Done.";
 
 export function topLabel(r: FlagReason, v: ItemView): string | null {
@@ -37,19 +36,12 @@ export function topLabel(r: FlagReason, v: ItemView): string | null {
   }
 }
 
-function depInfo(
-  d: { target: string; until: Until; abandoned: boolean },
-  v: ItemView,
-  ctx: ChipCtx,
-): string {
-  const own = v.writable !== false;
-  const title = ctx.entries?.find((e) => e.id === d.target)?.title;
-  const subject = title ?? "It";
-  if (d.abandoned)
-    return `${subject} was abandoned.${own && !(d.until === "merge" && !!v.pr?.merged) ? " Remove or replace this dependency." : ""}`;
-  if (d.until === "merge" && (closing(v) || v.skips.includes("pr")))
-    return `${subject} is not Done.`;
-  return `${title ? `${title}. ` : ""}${GATE[d.until]} waits until it is Done.`;
+function depFacts(v: ItemView): DepFacts {
+  return {
+    own: v.writable !== false,
+    merged: !!v.pr?.merged,
+    notDone: closing(v) || v.skips.includes("pr"),
+  };
 }
 
 function askedText(v: ItemView): string {
@@ -166,7 +158,12 @@ export function chipInfo(f: Flag, v: ItemView, ctx: ChipCtx = {}): string | unde
   const r = f.reason;
   const restart = canRestart(v.status) && ctx.main !== "restart";
   if (typeof r === "object") {
-    if ("dependency" in r) return depInfo(r.dependency, v, ctx);
+    if ("dependency" in r)
+      return depInfo(
+        r.dependency,
+        depFacts(v),
+        ctx.entries?.find((e) => e.id === r.dependency.target)?.title,
+      );
     if ("doc-approval" in r)
       return (f.kind === "waiting-foreman" && foremanSteps(v, r).join(" ")) || undefined;
     if ("thread-turn" in r) return undefined;
