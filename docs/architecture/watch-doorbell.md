@@ -81,7 +81,14 @@ Pausing a project's agents rides the same cycle ([pause-agents design](../specs/
 
 ## Orca-write placement
 
-`pernixd` writes three things to Orca. This doorbell is its only CLI write, from the `pernix-bell` thread, never from a request handler. `terminal.focus` and `terminal.close` (`crates/pernix-orca/src/focus.rs`) are its only socket writes: focus from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)), close for an expert's recorded terminal ([experts](experts.md)). Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus and close send their names through `Client::write`, outside that table. `pernix-orca` links no `pernix-*` crate, so no argv element can come from item content.
+`pernixd` writes four things to Orca:
+
+1. The doorbell, from the `pernix-bell` thread, never from a request handler. It is the daemon's only Orca CLI write besides Help.
+2. `terminal.focus` (`crates/pernix-orca/src/focus.rs`), from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)).
+3. `terminal.close` for an expert's recorded terminal ([experts](experts.md)).
+4. Help: terminals, and the help folder's entry, only from `crates/pernix-orca/src/help.rs` and only by the help lane ([ADR 0001](../adr/0001-service-starts-help-terminals.md)).
+
+Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus and close send their names through `Client::write`, outside that table. `pernix-orca` links `pernix-rules` for `HelpCommand` only, which has no free text, so no Help argv element can come from item content.
 
 ## Protocol
 

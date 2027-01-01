@@ -482,6 +482,7 @@ name = "pernix-orca"
 version = "0.0.32"
 dependencies = [
  "pernix-orca",
+ "pernix-rules",
  "proptest",
  "serde_json",
  "sha2",

@@ -22,6 +22,7 @@ mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod focus;
+pub mod help;
 mod json;
 pub mod method;
 mod permission;
