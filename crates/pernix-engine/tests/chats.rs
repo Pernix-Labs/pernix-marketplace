@@ -836,3 +836,114 @@ fn long_question_stores_a_short_fingerprint() {
     ));
     assert_eq!(c.chat_head(id).unwrap().last_entry, 2);
 }
+
+/// A replayed `again` stores no second turn, also after a restart (R14.3, C1).
+#[test]
+fn again_replay_after_a_restart_stores_nothing_twice() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    c.chat_stop(&human(), id, 1).unwrap();
+    assert_eq!(c.chat_again(&human(), id, 1, key("g-1")).unwrap().n, 2);
+    let before = snapshot(&env.chat_dir(id));
+    assert_eq!(c.chat_again(&human(), id, 1, key("g-1")).unwrap().n, 2);
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 2);
+    assert_eq!(snapshot(&env.chat_dir(id)), before);
+    drop(c);
+
+    let mut c = env.core();
+    assert_eq!(c.chat_again(&human(), id, 1, key("g-1")).unwrap().n, 2);
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 2);
+    assert_eq!(snapshot(&env.chat_dir(id)), before);
+}
+
+/// A replayed note is stored once, also after a restart (R14.3, C1).
+#[test]
+fn note_replay_after_a_restart_stores_nothing_twice() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    let req = note("one", 1);
+    c.chat_reply(id, &req, key("r-1")).unwrap();
+    let before = snapshot(&env.chat_dir(id));
+    assert_eq!(c.chat_reply(id, &req, key("r-1")).unwrap().notes.len(), 1);
+    assert_eq!(snapshot(&env.chat_dir(id)), before);
+    drop(c);
+
+    let mut c = env.core();
+    assert_eq!(c.chat_reply(id, &req, key("r-1")).unwrap().notes.len(), 1);
+    assert_eq!(snapshot(&env.chat_dir(id)), before);
+}
+
+/// The time of a stop survives a restart when no later change moved the chat (C5).
+#[test]
+fn stop_time_survives_a_restart_alone() {
+    let env = Env::new();
+    let mut c = env.core();
+    env.at(1_000_100);
+    let id = running_chat(&mut c, "first");
+    env.at(1_000_300);
+    c.chat_stop(&human(), id, 1).unwrap();
+    assert_eq!(c.chat_head(id).unwrap().changed_at, Millis(1_000_300));
+    drop(c);
+    let c = env.core();
+    assert_eq!(c.chat_head(id).unwrap().changed_at, Millis(1_000_300));
+}
+
+/// Removes the given keys from a JSON file, as files written before they were kept look.
+fn strip(path: &std::path::Path, keys: &[&str]) {
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for k in keys {
+        v.as_object_mut().unwrap().remove(*k);
+    }
+    std::fs::write(path, serde_json::to_vec(&v).unwrap()).unwrap();
+}
+
+/// A chat file without `changedAt`, `fp` and `replies` still loads and serves (C5).
+#[test]
+fn a_chat_file_without_the_later_fields_still_loads() {
+    let env = Env::new();
+    let mut c = env.core();
+    env.at(1_000_100);
+    let id = running_chat(&mut c, "first");
+    env.at(1_000_300);
+    c.chat_stop(&human(), id, 1).unwrap();
+    drop(c);
+    strip(&env.chat_dir(id).join("chat.json"), &["changedAt", "fp"]);
+    strip(
+        &env.chat_dir(id).join("000001.json"),
+        &["changedAt", "fp", "replies"],
+    );
+
+    let c = env.core();
+    assert!(c.chat_list(false).unreadable.is_empty());
+    let view = c.chat_view(id, None, 50).unwrap();
+    assert_eq!(view.chat.changed_at, Millis(1_000_100));
+    match &view.entries[0] {
+        ChatEntry::Turn(t) => assert_eq!(t.state, TurnState::Stopped),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// An archived chat that cannot be read is deleted, and the list of unreadable chats empties (F1).
+#[test]
+fn an_unreadable_archived_chat_can_be_deleted() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = c
+        .chat_new(&human(), None, Some("gone"), key("d-1"))
+        .unwrap()
+        .id;
+    c.chat_archive(&human(), id).unwrap();
+    drop(c);
+    std::fs::write(env.chat_dir(id).join("000001.json"), b"{ not json").unwrap();
+
+    let mut c = env.core();
+    assert_eq!(
+        c.chat_list(true).unreadable,
+        vec![Unreadable { id, archived: true }]
+    );
+    c.chat_delete(&human(), id).unwrap();
+    assert!(!env.chat_dir(id).exists());
+    assert!(c.chat_list(true).unreadable.is_empty());
+}
