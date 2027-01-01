@@ -2,7 +2,7 @@
 //! with `chat.json` and one `<n>.json` per entry. Every change is written first, then taken into
 //! memory. Memory keeps each chat's head and what its `ChatHead` needs; entries are read on demand.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -14,6 +14,7 @@ use pernix_model::chat::{
 };
 use pernix_model::wire::WaitKind;
 use pernix_model::{Millis, RuleError};
+use pernix_rules::Fnv;
 
 use crate::clock::Entropy;
 use crate::core::{CoreError, DataDir};
@@ -59,11 +60,22 @@ pub struct Unreadable {
     pub archived: bool,
 }
 
+/// What an `Idempotency-Key` made: the chat (`n` None) or its entry `n`, and the fingerprint of
+/// the request that made it (R14.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KeyRec {
+    pub id: ChatId,
+    pub n: Option<u32>,
+    pub fp: Box<str>,
+}
+
 /// Every chat in memory: readable ones by id, unreadable ones named and left alone.
 #[derive(Debug, Default)]
 pub struct Chats {
     chats: BTreeMap<ChatId, Chat>,
     unreadable: Vec<Unreadable>,
+    /// Every key stored in a readable chat, as the store of `messages.rs` keeps its keys.
+    keys: HashMap<Box<str>, KeyRec>,
 }
 
 /// What `GET /api/chats` answers.
@@ -163,12 +175,32 @@ impl Chat {
 }
 
 /// Memory of a chat read from its folder: the head, the entries, and what they give the summary.
-fn summarize(file: ChatFile, entries: &[EntryFile]) -> Chat {
+/// Entries win over the head (section 4): the agent is the `to` of the last change of agent, and a
+/// turn that began after the archiving makes the chat active again. Nothing is written for this.
+fn summarize(mut file: ChatFile, entries: &[EntryFile]) -> Chat {
+    let last_agent = entries.iter().rev().find_map(|e| match e {
+        EntryFile::Agent(a) => Some(a),
+        EntryFile::Turn(_) => None,
+    });
+    if let Some(a) = last_agent {
+        file.agent = a.to;
+    }
+    let newest_turn = entries.iter().rev().find_map(|e| match e {
+        EntryFile::Turn(t) => Some(t),
+        EntryFile::Agent(_) => None,
+    });
+    if let Some(t) = newest_turn
+        && file.archived_at.is_some_and(|at| t.question.at > at)
+    {
+        file.archived_at = None;
+    }
+    let changed = file
+        .created_at
+        .max(file.archived_at.unwrap_or(file.created_at))
+        .max(file.changed_at.unwrap_or(file.created_at));
     let mut chat = Chat {
         last: 0,
-        changed: file
-            .created_at
-            .max(file.archived_at.unwrap_or(file.created_at)),
+        changed,
         newest: None,
         answered: 0,
         file,
@@ -180,7 +212,8 @@ fn summarize(file: ChatFile, entries: &[EntryFile]) -> Chat {
     chat
 }
 
-/// The latest time an entry holds: its question, notes and answer, or its change of agent.
+/// The latest time an entry holds: its question, notes, answer or last change, or its change of
+/// agent.
 fn entry_at(e: &EntryFile) -> Millis {
     match e {
         EntryFile::Agent(a) => a.at,
@@ -190,9 +223,42 @@ fn entry_at(e: &EntryFile) -> Millis {
             .map(|n| n.at)
             .chain(std::iter::once(t.question.at))
             .chain(t.answer.iter().map(|a| a.at))
+            .chain(t.changed_at)
             .max()
             .unwrap_or(t.question.at),
     }
+}
+
+/// Keys of a chat with what each made, as `Chats::keys` holds them.
+type Keys = Vec<(Box<str>, KeyRec)>;
+
+/// Keys of a chat, the head first: a key of the first entry of a new chat is the key of the chat.
+fn keys_of(file: &ChatFile, entries: &[EntryFile]) -> Keys {
+    let rec = |n: Option<u32>, fp: &str| KeyRec {
+        id: file.id,
+        n,
+        fp: fp.into(),
+    };
+    let mut out = vec![(file.key.clone(), rec(None, &file.fp))];
+    for (i, e) in entries.iter().enumerate() {
+        let n = Some(u32::try_from(i + 1).unwrap_or(u32::MAX));
+        match e {
+            EntryFile::Turn(t) => {
+                out.push((t.key.clone(), rec(n, &t.fp)));
+                out.extend(t.replies.iter().map(|r| (r.key.clone(), rec(n, &r.fp))));
+            }
+            EntryFile::Agent(a) => out.push((a.key.clone(), rec(n, &a.fp))),
+        }
+    }
+    out
+}
+
+/// The request's fingerprint: its kind and an FNV-1a hash of its JSON, so a stored file holds no
+/// text of the request. A retry with the same key must match it (R14.3).
+pub(crate) fn fingerprint(kind: &str, json: &str) -> Box<str> {
+    let mut h = Fnv::new();
+    h.bytes(kind.as_bytes()).tag(0xff).bytes(json.as_bytes());
+    format!("{kind} {:016x}", h.finish()).into()
 }
 
 fn invalid(msg: impl Into<String>) -> io::Error {
@@ -233,33 +299,39 @@ fn make_dir(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Entry `n` of a chat folder. A damaged file, another number or another version fails it.
+fn read_entry(dir: &Path, n: u32) -> io::Result<EntryFile> {
+    let entry: EntryFile = serde_json::from_slice(&fs::read(dir.join(entry_name(n)))?)
+        .map_err(|e| invalid(e.to_string()))?;
+    let (num, v) = match &entry {
+        EntryFile::Turn(t) => (t.n, t.v),
+        EntryFile::Agent(a) => (a.n, a.v),
+    };
+    if num != n || v != V {
+        return Err(invalid(format!("entry {n} has another number or version")));
+    }
+    Ok(entry)
+}
+
 /// Every entry of a chat folder, oldest first. A gap in the numbers or a damaged file fails it.
 fn read_entries(dir: &Path) -> io::Result<Vec<EntryFile>> {
     let mut found = Vec::new();
     for e in fs::read_dir(dir)? {
-        let e = e?;
-        if let Some(n) = entry_number(&e.file_name()) {
-            found.push((n, e.path()));
+        if let Some(n) = entry_number(&e?.file_name()) {
+            found.push(n);
         }
     }
-    found.sort();
-    let mut out = Vec::with_capacity(found.len());
-    for (i, (n, path)) in found.into_iter().enumerate() {
-        if usize::try_from(n).ok() != Some(i + 1) {
-            return Err(invalid(format!("entry {} is missing", i + 1)));
-        }
-        let entry: EntryFile =
-            serde_json::from_slice(&fs::read(&path)?).map_err(|e| invalid(e.to_string()))?;
-        let (num, v) = match &entry {
-            EntryFile::Turn(t) => (t.n, t.v),
-            EntryFile::Agent(a) => (a.n, a.v),
-        };
-        if num != n || v != V {
-            return Err(invalid(format!("entry {n} has another number or version")));
-        }
-        out.push(entry);
-    }
-    Ok(out)
+    found.sort_unstable();
+    found
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| {
+            if usize::try_from(n).ok() != Some(i + 1) {
+                return Err(invalid(format!("entry {} is missing", i + 1)));
+            }
+            read_entry(dir, n)
+        })
+        .collect()
 }
 
 fn read_head(dir: &Path, id: ChatId) -> io::Result<ChatFile> {
@@ -271,8 +343,10 @@ fn read_head(dir: &Path, id: ChatId) -> io::Result<ChatFile> {
     Ok(file)
 }
 
-fn read_chat(dir: &Path, id: ChatId) -> io::Result<Chat> {
-    Ok(summarize(read_head(dir, id)?, &read_entries(dir)?))
+fn read_chat(dir: &Path, id: ChatId) -> io::Result<(Chat, Keys)> {
+    let file = read_head(dir, id)?;
+    let entries = read_entries(dir)?;
+    Ok((summarize(file.clone(), &entries), keys_of(&file, &entries)))
 }
 
 fn store_head(data: &DataDir, folder: &str, file: &ChatFile) -> io::Result<()> {
@@ -309,7 +383,10 @@ pub(crate) fn load(data: &DataDir) -> Chats {
             continue;
         };
         match read_chat(&path, id) {
-            Ok(chat) => {
+            Ok((chat, keys)) => {
+                for (key, rec) in keys {
+                    all.keys.entry(key).or_insert(rec);
+                }
                 all.chats.insert(id, chat);
             }
             Err(e) => {
@@ -340,29 +417,21 @@ pub(crate) fn first_words(text: &str) -> Box<str> {
     }
 }
 
-/// The answer text as the page shows it until markdown rendering is wired: escaped, in a
-/// paragraph.
-pub(crate) fn answer_html(text: &str) -> Box<str> {
-    let mut out = String::from("<p>");
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
-        }
-    }
-    out.push_str("</p>");
-    out.into()
-}
-
-/// A question entry `n`: state `waiting-to-start`, no answer (section 5).
-pub(crate) fn question(n: u32, key: &str, now: Millis, text: &str, again: Option<u32>) -> TurnFile {
+/// A question entry `n`: state `waiting-to-start`, no answer (section 5). `fp` is the fingerprint
+/// of the request that made it; empty when a new chat's first question has the chat's fingerprint.
+pub(crate) fn question(
+    n: u32,
+    key: &str,
+    fp: &str,
+    now: Millis,
+    text: &str,
+    again: Option<u32>,
+) -> TurnFile {
     TurnFile {
         v: V,
         n,
         key: key.into(),
+        fp: fp.into(),
         question: ChatQuestion {
             by: Author::Human,
             at: now,
@@ -377,6 +446,8 @@ pub(crate) fn question(n: u32, key: &str, now: Millis, text: &str, again: Option
         reason: None,
         detail: None,
         wait: None,
+        changed_at: Some(now),
+        replies: Vec::new(),
     }
 }
 
@@ -396,15 +467,11 @@ pub(crate) fn turn_of(t: &TurnFile) -> Turn {
     }
 }
 
-/// A stored turn of chat `id`, entry `n`.
+/// A stored turn of chat `id`, entry `n`. Reads that one file only.
 pub(crate) fn read_turn(data: &DataDir, id: ChatId, n: u32) -> io::Result<TurnFile> {
-    let all = read_entries(&chat_dir(data, id))?;
-    match n
-        .checked_sub(1)
-        .and_then(|i| all.into_iter().nth(i as usize))
-    {
-        Some(EntryFile::Turn(t)) => Ok(t),
-        _ => Err(invalid("no such turn")),
+    match read_entry(&chat_dir(data, id), n)? {
+        EntryFile::Turn(t) => Ok(*t),
+        EntryFile::Agent(_) => Err(invalid("no such turn")),
     }
 }
 
@@ -424,25 +491,30 @@ fn entry_view(e: &EntryFile) -> ChatEntry {
 }
 
 /// `GET /api/chats/{id}`: up to `limit` entries with numbers below `before` (all when `None`),
-/// oldest first. `earlier` says older entries exist.
+/// oldest first. `earlier` says older entries exist. Reads only the files of the page: entry
+/// numbers run from 1 to `chat.last`.
 pub(crate) fn view(
     data: &DataDir,
     chat: &Chat,
     before: Option<u32>,
     limit: usize,
 ) -> io::Result<ChatView> {
-    let all = read_entries(&chat_dir(data, chat.file.id))?;
-    let end = before.map_or(all.len(), |b| {
-        usize::try_from(b.saturating_sub(1))
-            .unwrap_or(usize::MAX)
-            .min(all.len())
-    });
-    let start = end.saturating_sub(limit);
+    let dir = chat_dir(data, chat.file.id);
+    let end = before.map_or(chat.last, |b| b.saturating_sub(1).min(chat.last));
+    let start = end.saturating_sub(u32::try_from(limit).unwrap_or(u32::MAX));
+    let entries = (start + 1..=end)
+        .map(|n| read_entry(&dir, n).map(|e| entry_view(&e)))
+        .collect::<io::Result<Vec<_>>>()?;
     Ok(ChatView {
         chat: chat.head(),
         earlier: start > 0,
-        entries: all[start..end].iter().map(entry_view).collect(),
+        entries,
     })
+}
+
+/// Lower case of `s`, per character, so that `snippet` finds the same positions in the text.
+fn lower(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).collect()
 }
 
 /// Searches `plan` for `text`, case-blind, part of a word (R8.1). Reads the chat files, so it runs
@@ -452,13 +524,14 @@ pub fn search(plan: &SearchPlan, text: &str) -> Hits {
         hits: Vec::new(),
         unreadable: plan.unreadable.clone(),
     };
-    let needle = text.trim().to_lowercase();
+    let needle = lower(text.trim());
     if needle.is_empty() {
         return out;
     }
     for head in &plan.heads {
-        if head.title.to_lowercase().contains(&needle) {
-            out.hits.push(hit(head, HitWhere::Title, None, &head.title));
+        if lower(&head.title).contains(needle.as_str()) {
+            out.hits
+                .push(hit(head, HitWhere::Title, None, &head.title, &needle));
         }
         let Ok(entries) = read_entries(&plan.root.join(head.id.to_string())) else {
             out.unreadable.push(Unreadable {
@@ -479,8 +552,8 @@ pub fn search(plan: &SearchPlan, text: &str) -> Hits {
                 EntryFile::Agent(_) => Vec::new(),
             };
             for (place, part) in parts {
-                if part.to_lowercase().contains(&needle) {
-                    out.hits.push(hit(head, place, Some(n), part));
+                if lower(part).contains(needle.as_str()) {
+                    out.hits.push(hit(head, place, Some(n), part, &needle));
                 }
             }
         }
@@ -488,7 +561,32 @@ pub fn search(plan: &SearchPlan, text: &str) -> Hits {
     out
 }
 
-fn hit(head: &ChatHead, place: HitWhere, entry: Option<u32>, text: &str) -> Hit {
+/// At most `SNIPPET_MAX` characters of `text` around its first match of `needle` (lower case, as
+/// `lower` makes it). The match stays inside unless it is longer than the snippet.
+fn snippet(text: &str, needle: &str) -> Box<str> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut low = String::new();
+    // Per byte of `low`: the character of `text` it came from.
+    let mut owner = Vec::new();
+    for (i, c) in chars.iter().enumerate() {
+        for l in c.to_lowercase() {
+            low.push(l);
+            owner.extend(std::iter::repeat_n(i, l.len_utf8()));
+        }
+    }
+    let Some(pos) = low.find(needle) else {
+        return chars.iter().take(SNIPPET_MAX).collect::<String>().into();
+    };
+    let (first, last) = (owner[pos], owner[pos + needle.len() - 1]);
+    let width = last - first + 1;
+    let start = first
+        .saturating_sub(SNIPPET_MAX.saturating_sub(width) / 2)
+        .min(chars.len().saturating_sub(SNIPPET_MAX));
+    let end = (start + SNIPPET_MAX).min(chars.len());
+    chars[start..end].iter().collect::<String>().into()
+}
+
+fn hit(head: &ChatHead, place: HitWhere, entry: Option<u32>, text: &str, needle: &str) -> Hit {
     Hit {
         chat: head.id,
         title: head.title.clone(),
@@ -497,13 +595,28 @@ fn hit(head: &ChatHead, place: HitWhere, entry: Option<u32>, text: &str) -> Hit 
         archived_at: head.archived_at,
         place,
         entry,
-        snippet: text.chars().take(SNIPPET_MAX).collect::<String>().into(),
+        snippet: snippet(text, needle),
     }
 }
 
 impl Chats {
     pub(crate) fn get(&self, id: ChatId) -> Option<&Chat> {
         self.chats.get(&id)
+    }
+
+    /// Whether the chat `id` is in the folders but can't be read.
+    pub(crate) fn is_unreadable(&self, id: ChatId) -> bool {
+        self.unreadable.iter().any(|u| u.id == id)
+    }
+
+    /// The record of a stored key, if any.
+    pub(crate) fn keyed(&self, key: &str) -> Option<&KeyRec> {
+        self.keys.get(key)
+    }
+
+    /// Takes a stored key into memory, after its write succeeded.
+    pub(crate) fn keep(&mut self, key: &str, rec: KeyRec) {
+        self.keys.insert(key.into(), rec);
     }
 
     /// Whether a chat, a damaged one or a folder already has `id`.
@@ -608,6 +721,7 @@ impl Chats {
         if let Some(h) = head
             && let Err(err) = store_head(data, &folder, h)
         {
+            // shortcut: a failed remove leaves the refused entry, which loads as a turn after a restart.
             let _ = fs::remove_file(data.0.join(rel(&folder, &entry_name(n))));
             return Err(err);
         }
@@ -644,6 +758,7 @@ impl Chats {
         }
         self.chats.remove(&id);
         self.unreadable.retain(|u| u.id != id);
+        self.keys.retain(|_, r| r.id != id);
         Ok(())
     }
 }
@@ -686,5 +801,17 @@ mod tests {
         assert_eq!(entry_number(OsStr::new("12.json")), None);
         assert_eq!(entry_number(OsStr::new("000012.json.tmp")), None);
         assert_eq!(entry_number(OsStr::new("00001x.json")), None);
+    }
+
+    #[test]
+    fn snippet_keeps_the_match_inside() {
+        let text = format!("{}Limit{}", "a".repeat(200), "b".repeat(200));
+        let s = snippet(&text, &lower("limit"));
+        assert_eq!(s.chars().count(), SNIPPET_MAX);
+        assert!(s.contains("Limit"));
+        assert_eq!(&*snippet("Short LIMIT", &lower("limit")), "Short LIMIT");
+        // Lower case that grows a character does not move the match.
+        let grow = format!("{}Ab", "İ".repeat(150));
+        assert!(snippet(&grow, "ab").contains("Ab"));
     }
 }

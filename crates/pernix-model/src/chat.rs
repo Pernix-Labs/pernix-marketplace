@@ -179,7 +179,7 @@ pub struct ChatNote {
     pub text: Box<str>,
 }
 
-/// The answer of a turn. `html` is `text` rendered for the page.
+/// The answer of a turn. `html` is empty in the file; the API fills it from `text` when it answers.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -383,6 +383,12 @@ pub struct ChatFile {
     /// Entry number the human has seen last.
     pub seen: u32,
     pub key: Box<str>,
+    /// Fingerprint of the request that made the chat; a retry with the same key must match it.
+    #[serde(default, skip_serializing_if = "unset")]
+    pub fp: Box<str>,
+    /// Time of the newest change of the head; missing in files written before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<Millis>,
 }
 
 /// `<data>/chats/<ch_id>/000001.json`: one entry as stored, a turn or a change of agent
@@ -390,7 +396,7 @@ pub struct ChatFile {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum EntryFile {
-    Turn(TurnFile),
+    Turn(Box<TurnFile>),
     Agent(AgentFile),
 }
 
@@ -411,6 +417,22 @@ pub struct TurnFile {
     pub reason: Option<NoAnswerReason>,
     pub detail: Option<Box<str>>,
     pub wait: Option<WaitKind>,
+    /// Fingerprint of the question's request; a retry with the same key must match it.
+    #[serde(default, skip_serializing_if = "unset")]
+    pub fp: Box<str>,
+    /// Time of the newest change of the turn; missing in files written before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<Millis>,
+    /// Keys of the notes and the answer, with the fingerprint of each request (R14.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<ReplyKeyFile>,
+}
+
+/// The key of one note or answer of a turn, and the fingerprint of its request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyKeyFile {
+    pub key: Box<str>,
+    pub fp: Box<str>,
 }
 
 /// Where and when a question was sent. `boot` is the computer's boot id.
@@ -432,4 +454,12 @@ pub struct AgentFile {
     pub at: Millis,
     pub from: RoleAgent,
     pub to: RoleAgent,
+    /// Fingerprint of the request that made the change; a retry with the same key must match it.
+    #[serde(default, skip_serializing_if = "unset")]
+    pub fp: Box<str>,
+}
+
+/// Unset text in a stored file is left out of it, so files written without it read back the same.
+fn unset(s: &str) -> bool {
+    s.is_empty()
 }

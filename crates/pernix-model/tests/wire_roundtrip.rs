@@ -3800,3 +3800,33 @@ fn help_chat_stored_samples_round_trip() {
         r#"{"kind":"agent","v":1,"n":2,"key":"k5","at":1798800020000,"from":{"agent":"claude","model":"opus","effort":"medium"},"to":{"agent":"opencode","model":null,"effort":null}}"#,
     );
 }
+
+/// Help chats 1 (R8.3, R14.3): `changedAt`, the request fingerprints and the keys of notes and
+/// answers of a stored chat read back and print the same JSON.
+#[test]
+fn help_chat_stored_keys_and_times_round_trip() {
+    fn same<T: serde::de::DeserializeOwned + serde::Serialize>(text: &str) -> T {
+        let v: Value = serde_json::from_str(text).unwrap();
+        let t: T = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&t).unwrap(), v, "{text}");
+        t
+    }
+
+    let head: ChatFile = same(
+        r#"{"v":1,"id":"ch_0a1b2c3d4e","title":"Where is the limit","titleBy":"first-words","openedBy":{"kind":"human"},"createdAt":1798800000000,"archivedAt":null,"agent":{"agent":"claude","model":"opus","effort":"medium"},"seen":0,"key":"k1","fp":"new [\"x\",null]","changedAt":1798800060000}"#,
+    );
+    assert_eq!(head.changed_at, Some(Millis(1798800060000)));
+
+    let turn: EntryFile = same(
+        r#"{"kind":"turn","v":1,"n":1,"key":"k3","fp":"send \"x\"","question":{"by":{"kind":"human"},"at":1798800000000,"text":"x","again":null},"state":"answered","sent":null,"tries":1,"notes":[],"answer":null,"reason":null,"detail":null,"wait":null,"changedAt":1798800009000,"replies":[{"key":"r1","fp":"reply {}"}]}"#,
+    );
+    let EntryFile::Turn(turn) = turn else {
+        panic!("turn entry")
+    };
+    assert_eq!(turn.changed_at, Some(Millis(1798800009000)));
+    assert_eq!(turn.replies.len(), 1);
+
+    same::<EntryFile>(
+        r#"{"kind":"agent","v":1,"n":2,"key":"k5","fp":"agent {}","at":1798800020000,"from":{"agent":"claude","model":"opus","effort":"medium"},"to":{"agent":"opencode","model":null,"effort":null}}"#,
+    );
+}
