@@ -1060,7 +1060,7 @@ async fn help_found(app: &App, peer: Option<u32>, c: Option<&Claim>) -> Option<F
         claim: c,
     };
     let found = ids.help().find(&o, &p, &ids);
-    if matches!(found, Some(Found::Help { .. }))
+    if matches!(found, Some(Found::Help { .. } | Found::Worker { .. }))
         && let Some(me) = caller(app, peer)
         && ids.help().saw(me.handle, me.proc, &p.terms)
     {
