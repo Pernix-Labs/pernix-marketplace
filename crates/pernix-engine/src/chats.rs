@@ -14,6 +14,7 @@ use pernix_model::chat::{
 };
 use pernix_model::wire::WaitKind;
 use pernix_model::{Millis, RuleError};
+use pernix_rules::Fnv;
 
 use crate::clock::Entropy;
 use crate::core::{CoreError, DataDir};
@@ -252,9 +253,12 @@ fn keys_of(file: &ChatFile, entries: &[EntryFile]) -> Keys {
     out
 }
 
-/// The request's fingerprint: its kind and its JSON. A retry with the same key must match it.
+/// The request's fingerprint: its kind and an FNV-1a hash of its JSON, so a stored file holds no
+/// text of the request. A retry with the same key must match it (R14.3).
 pub(crate) fn fingerprint(kind: &str, json: &str) -> Box<str> {
-    format!("{kind} {json}").into()
+    let mut h = Fnv::new();
+    h.bytes(kind.as_bytes()).tag(0xff).bytes(json.as_bytes());
+    format!("{kind} {:016x}", h.finish()).into()
 }
 
 fn invalid(msg: impl Into<String>) -> io::Error {

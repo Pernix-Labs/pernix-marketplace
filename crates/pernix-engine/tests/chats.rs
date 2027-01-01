@@ -807,3 +807,32 @@ fn turn_after_the_archiving_loads_as_active() {
     assert_eq!(head.archived_at, None);
     assert_eq!(head.last_entry, 2);
 }
+
+/// A stored fingerprint is a short hash: it holds no text of a long question, and replay and
+/// conflict still work after a restart (G1).
+#[test]
+fn long_question_stores_a_short_fingerprint() {
+    let env = Env::new();
+    let mut c = env.core();
+    let long = "Question text, long and repeated. ".repeat(150);
+    assert!(long.len() > 4000);
+    let id = c.chat_new(&human(), None, None, key("f-1")).unwrap().id;
+    c.chat_set_agent(&human(), id, agent("opencode"), key("f-2"))
+        .unwrap();
+    let sent = c.chat_send(&human(), id, &long, key("f-3")).unwrap();
+    assert_eq!(sent.n, 2);
+    let file = std::fs::read_to_string(env.chat_dir(id).join("000002.json")).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&file).unwrap();
+    let fp = value["fp"].as_str().unwrap();
+    assert!(fp.len() < 64, "{fp}");
+    assert!(!fp.contains("Question text"), "fingerprint holds text");
+    drop(c);
+
+    let mut c = env.core();
+    assert_eq!(c.chat_send(&human(), id, &long, key("f-3")).unwrap().n, 2);
+    assert!(matches!(
+        c.chat_send(&human(), id, "other", key("f-3")),
+        Err(CoreError::Rule(RuleError::IdempotencyConflict))
+    ));
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 2);
+}
