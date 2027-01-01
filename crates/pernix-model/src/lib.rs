@@ -38,6 +38,7 @@ pub(crate) use ts_as;
 pub mod actor;
 pub mod assignment;
 pub mod attachment;
+pub mod chat;
 pub mod command;
 pub mod consult;
 pub mod dag;
@@ -72,6 +73,12 @@ pub mod wire;
 pub use actor::{Actor, ActorRef, AgentActor, Role, RoleSet};
 pub use assignment::{AssignmentEnd, AssignmentRecord, EndReason, Pause, WorktreeFate};
 pub use attachment::{Attachment, AttachmentKind, FILE_MAX, IMAGE_MAX, MediaType, Origin};
+pub use chat::{
+    AgentFile, Author, ChatAnswer, ChatChange, ChatEntry, ChatEvent, ChatFile, ChatHead, ChatNote,
+    ChatQuestion, ChatRefusal, ChatReply, ChatSource, ChatView, EntryFile, HelpAgent, HelpEvent,
+    HelpState, HelpView, Hit, HitWhere, NoAnswerReason, ReplySource, SentFile, Taken, Turn,
+    TurnFile, TurnState,
+};
 pub use command::{
     AssignmentStart, Command, CommandKind, CreateItem, EffortEdit, MoveArgs, NewAttachment,
     NewDependency, NewPost, RestartArgs, StartArgs, StartAssignee,
@@ -119,8 +126,8 @@ pub use project::{ContextTarget, NOTES_MAX, ProjectEvent, ProjectOp, RulingSourc
 pub use qa::{CaseOutcome, CaseResult, CaseReview, FailClass, QaPhase, QaState, RunReport, Waiver};
 pub use review::{ReviewRound, ReviewState, Verdict};
 pub use role_agent::{
-    AI_HELP_AGENTS, AgentRole, AiHelpSet, OnceAgent, RoleAgent, RoleAgentChange, RoleAgentLevel,
-    RoleAgentSet, RoleAgentView,
+    AI_HELP_AGENTS, AgentRole, AiHelpSet, HELP_CHAT_AGENTS, OnceAgent, RoleAgent, RoleAgentChange,
+    RoleAgentLevel, RoleAgentSet, RoleAgentView,
 };
 pub use status::{Category, ItemType, Priority, Size, Skips, Stage, Status, StatusSet};
 pub use text::{

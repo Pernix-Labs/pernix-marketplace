@@ -18,6 +18,10 @@ pub const ROLE_AGENT_WRITES: bool = true;
 /// Agents Pernix's own AI help may run on (assist-agent R2.1). Apart from `EXPERT_AGENTS`.
 pub const AI_HELP_AGENTS: [&str; 2] = ["claude", "codex"];
 
+/// Agents Help chats know (Help chats 1, R3.3). Which may run is `codex_gate()` and the sign-in
+/// check, not this list.
+pub const HELP_CHAT_AGENTS: [&str; 4] = ["claude", "opencode", "antigravity", "codex"];
+
 /// The five built-in roles. Fixed: their definitions ship in the `pernix` plugin.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
