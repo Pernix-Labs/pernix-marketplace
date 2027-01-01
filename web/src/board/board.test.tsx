@@ -445,7 +445,7 @@ describe("who has to act (quiet-items R10)", () => {
 describe("Column", () => {
   const hex = (i: number) => i.toString(16).padStart(10, "0");
   const es = Array.from({ length: 30 }, (_, i) => entry(`it_${hex(i)}`, { status: "qa" }));
-  const byId = new Map(es.map((e) => [e.id, { entry: e, sig: JSON.stringify(e) }]));
+  const byId = new Map(es.map((e) => [e.id, { entry: e, sig: JSON.stringify(e), depTitles: {} }]));
   const col = (ids: string[], filtered = false, perColumn = 7) =>
     renderToString(
       <Column
@@ -726,5 +726,37 @@ describe("move dialog item (DS8)", () => {
     reads[0]({ ok: false, fail: { type: "network" } });
     expect(await p).toBeNull();
     expect(g.failed).toBe(true);
+  });
+});
+
+describe("Blocked by chip", () => {
+  const dep: Flag = {
+    kind: "blocked",
+    reason: { dependency: { target: "it_0000000002", until: "start", abandoned: false } },
+    raisedAt: NOW - 180 * 60_000,
+  };
+
+  test("names the item it waits for, with its title in the tooltip", () => {
+    const e = entry("it_0000000001", { flags: [dep] });
+    const titles = { it_0000000002: "Write the docs" };
+    const html = renderToString(
+      <Card entry={e} sig={JSON.stringify(e)} now={NOW} depTitles={titles} />,
+    );
+    expect(html).toContain("Blocked by");
+    expect(html).toContain(
+      'aria-label="Reason: it_0000000002: Write the docs. Start waits until it is Done."',
+    );
+    expect(cardName(e, NOW, titles)).toContain("Blocked by 3h, it_0000000002, Write the docs");
+  });
+
+  test("without a title the tooltip keeps the link and the id", () => {
+    const e = entry("it_0000000001", { flags: [dep] });
+    expect(card(e)).toContain('aria-label="Reason: it_0000000002: Start waits until it is Done."');
+  });
+
+  test("the item limit still says Blocked", () => {
+    const e = entry("it_0000000001", { flags: [flag("blocked", 180)] });
+    expect(card(e)).toContain("Blocked<");
+    expect(card(e)).not.toContain("Blocked by");
   });
 });

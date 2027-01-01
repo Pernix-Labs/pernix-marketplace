@@ -1839,3 +1839,84 @@ fn message_finished_before_its_drain_ends_cycle() {
     assert_eq!(c.bell_due(), None);
     assert!(job(&mut c, T0 + 60 * MIN).is_none());
 }
+
+/// A whole drain of `h`, acked: the numbers of its upgrade lines.
+fn news(core: &mut Core, p: &Published, h: &str, board: bool) -> Vec<u64> {
+    let (sid, _rx) = begin(core, p, h, board);
+    while core.watch_arm_slice(sid, SLICE) {}
+    let frames: Vec<_> = core.watch_arm_finish(sid).iter().map(parse).collect();
+    let got: Vec<u64> = frames
+        .iter()
+        .filter(|f| f.0 == "news")
+        .map(|f| f.1["n"].as_u64().unwrap())
+        .collect();
+    let ids = got.iter().map(|n| EventIdent {
+        item: NO_ITEM,
+        key: parse_idem_key(&format!("up{n}")).unwrap(),
+        group: 0,
+    });
+    let a = WatchAck {
+        watch: sid,
+        events: idents(&frames).into_iter().chain(ids).collect(),
+        caught_up: true,
+    };
+    let now = core.cfg().clock.now();
+    let (actor, row) = (agent(h), row_of(h));
+    core.watch_ack(kref(&actor, &row), &a, now).unwrap();
+    got
+}
+
+/// V8 (it_739c2ce8d2 R7): a key from before the first start with a row gets its role's line once,
+/// a later key none, a restart repeats none.
+#[test]
+fn upgrade_line_once_for_older_keys() {
+    const LATE: &str = "term_00000000-0000-4000-8000-00000000000c";
+    // Keys the doorbell rings for an upgrade line.
+    let told = |c: &Core| {
+        let keys = c.watch().state().keys.values();
+        keys.filter(|k| k.bell.owed.iter().any(|id| id.item == NO_ITEM))
+            .count()
+    };
+    let env = Env::new();
+    let p = published(
+        true,
+        vec![row_of(A), row_of(W), row_of(LATE)],
+        vec![run_of(A)],
+        vec![],
+    );
+    let mut c = env.core();
+    orca_at(&mut c, &p);
+    let it = create_as(&mut c, "it", Status::Planned);
+    start(&mut c, it, 1, W);
+    // A new install: every key is newer than the first start, nobody is told.
+    assert!(news(&mut c, &p, A, true).is_empty());
+    assert!(news(&mut c, &p, W, false).is_empty());
+    drop(c);
+
+    // The version before had no row: the next start is the first one with it.
+    let file = env.s.root.join("data/settings.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut old: Value = serde_json::from_str(&text).unwrap();
+    assert!(old.as_object_mut().unwrap().remove("upgradeNews").is_some());
+    std::fs::write(&file, old.to_string()).unwrap();
+    env.set(T0 + MIN);
+    let mut c = env.core();
+    orca_at(&mut c, &p);
+    assert_eq!(told(&c), 2);
+    assert_eq!(news(&mut c, &p, A, true), [2]);
+    assert_eq!(news(&mut c, &p, W, false), [1]);
+    assert_eq!(told(&c), 0);
+    env.set(T0 + 2 * MIN);
+    let it = create_as(&mut c, "late", Status::Planned);
+    start(&mut c, it, 2, LATE);
+    assert!(news(&mut c, &p, LATE, false).is_empty());
+    drop(c);
+
+    env.set(T0 + 3 * MIN);
+    let mut c = env.core();
+    orca_at(&mut c, &p);
+    assert_eq!(told(&c), 0);
+    for (h, board) in [(A, true), (W, false), (LATE, false)] {
+        assert!(news(&mut c, &p, h, board).is_empty(), "{h}");
+    }
+}

@@ -206,7 +206,10 @@ tags! {
         AgentRole::Teamlead = 3, AgentRole::Qa = 4,
     }
     NudgeTo { NudgeTo::Coordinator = 0, NudgeTo::Foreman = 1 }
-    NudgeWhy { NudgeWhy::Quiet = 0, NudgeWhy::AgentStopped = 1, NudgeWhy::CannotWake = 2, NudgeWhy::Late = 3 }
+    NudgeWhy {
+        NudgeWhy::Quiet = 0, NudgeWhy::AgentStopped = 1, NudgeWhy::CannotWake = 2, NudgeWhy::Late = 3,
+        NudgeWhy::WaitEnded = 4,
+    }
     WaitEnd { WaitEnd::LaterTurn = 0, WaitEnd::NewCoordinator = 1 }
     Priority { Priority::Low = 0, Priority::Medium = 1, Priority::High = 2, Priority::Urgent = 3 }
     Size { Size::Tiny = 0, Size::Small = 1, Size::Medium = 2, Size::Large = 3 }
@@ -240,6 +243,7 @@ impl Fingerprint for OpenStep {
             S::StartAgent => h.tag(20),
             S::Answer => h.tag(21),
             S::Close => h.tag(22),
+            S::AbandonedDependency => h.tag(23),
         };
     }
 }

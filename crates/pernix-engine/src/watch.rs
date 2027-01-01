@@ -2,7 +2,7 @@
 //! subscriptions, self-exclusion, delivered sets, replay in bounded slices, drains, and the
 //! doorbell cycle per key (doorbell design "Doorbell state machine", "Mailbox").
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use bytes::Bytes;
 use pernix_model::text::{parse_dispatch_id, parse_idem_key, parse_project_key};
 use pernix_model::wire::{
     ActorView, AgentWait, BoardQuery, EventDetail, EventId, EventIdent, EventKind, EventView,
-    ForemanState, MessageEvent, PauseBy, PauseEvent, ProjectPauseChange, WatchAck, WatchHello,
-    WatchState,
+    ForemanState, MessageEvent, NewsEvent, NewsRole, PauseBy, PauseEvent, ProjectPauseChange,
+    UPGRADE_NEWS, WatchAck, WatchHello, WatchState,
 };
 use pernix_model::{
     Actor, ActorRef, Assignee, Channel, FlagReason, Handle, IdemKey, Item, ItemId, MessageId,
@@ -33,9 +33,10 @@ use crate::liveness;
 use crate::pause::LineBell;
 use crate::verify::TermIndex;
 
-/// Item of a foreman-message or pause-line event, never issued: a message event's key is the
-/// message id and its group 0 for the message, `n` for its n-th answer (foreman-messages C3); a
-/// pause line's key is `pz<i>`, group 0 (pause-agents C5).
+/// Item of a foreman-message, pause-line or upgrade-line event, never issued: a message event's
+/// key is the message id and its group 0 for the message, `n` for its n-th answer
+/// (foreman-messages C3); a pause line's key is `pz<i>`, group 0 (pause-agents C5); an
+/// upgrade line's is `up<n>`, group 0.
 pub const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 
 /// Stream channel capacity: 64 frames before the stream counts as stalled and is dropped
@@ -198,6 +199,10 @@ pub struct Watch {
     pauses: Vec<PauseLine>,
     /// Open assignment handles of each paused project, set by Core (pause-agents C5).
     pause_audience: HashMap<ProjectKey, Vec<Handle>>,
+    /// Upgrade lines with a stored first start, `got.0`.
+    news: Vec<(NewsRole, Got3)>,
+    /// Handles of every open assignment, set by Core.
+    owners: Vec<Handle>,
     /// Line frame of each current agent wait by item and `wt-` key, set by Core from its
     /// `Waits` (wait-permission D17, D18); `None` until Orca was first read up.
     waits: Option<HashMap<(ItemId, IdemKey), Bytes>>,
@@ -806,6 +811,17 @@ fn hears(k: &Key, fm: bool, audience: &HashMap<ProjectKey, Vec<Handle>>, p: &Pau
                     .and_then(|pk| audience.get(&pk))
                     .is_some_and(|hs| hs.iter().any(|h| k.handles.contains(h)))
             }
+        }
+}
+
+/// Whether key `k` (`fm`: a foreman) is owed upgrade line `n`: it was there before the first
+/// start with the line, and runs as the line's role.
+fn gets_news(k: &Key, fm: bool, owners: &[Handle], (role, got): &(NewsRole, Got3)) -> bool {
+    !k.human
+        && k.created < got.0
+        && match role {
+            NewsRole::Foreman => fm,
+            NewsRole::Coordinator => owners.iter().any(|h| k.handles.contains(h)),
         }
 }
 
@@ -1667,6 +1683,11 @@ impl Watch {
             .iter()
             .filter(|p| hears(key, to_foreman, aud, p))
             .map(|p| p.got.clone());
+        let news = self
+            .news
+            .iter()
+            .filter(|n| gets_news(key, to_foreman, &self.owners, n))
+            .map(|n| n.1.clone());
         let mut all: Vec<Got3> = got
             .into_iter()
             .map(|g| (g.0, g.3, g.4))
@@ -1674,6 +1695,7 @@ impl Watch {
             .chain(notes)
             .chain(messages)
             .chain(pauses)
+            .chain(news)
             .collect();
         all.retain(|g| fresh(&g.1));
         all.sort_by_key(|g| g.0);
@@ -2068,6 +2090,26 @@ impl Watch {
         self.pause_audience = audience;
     }
 
+    /// The upgrade lines by their first start (`upgradeNews`), after `load`.
+    pub(crate) fn set_news(&mut self, first: &BTreeMap<u32, Millis>) {
+        let line = |(n, role, text): (u32, NewsRole, &str)| {
+            let at = *first.get(&n)?;
+            let id = EventIdent {
+                item: NO_ITEM,
+                key: parse_idem_key(&format!("up{n}")).ok()?,
+                group: 0,
+            };
+            let text = text.into();
+            Some((role, (at, id, frame!("news", NewsEvent { n, text, at }))))
+        };
+        self.news = UPGRADE_NEWS.into_iter().filter_map(line).collect();
+    }
+
+    /// Handles of every open assignment: coordinators, for the upgrade lines.
+    pub(crate) fn set_owners(&mut self, owners: Vec<Handle>) {
+        self.owners = owners;
+    }
+
     /// Stored changes `list[from..]` of `projectPauses`: live streams that hear one get its
     /// frame, keys without a stream owe it.
     pub(crate) fn pause(&mut self, list: &[ProjectPauseChange], from: usize, now: Millis) {
@@ -2085,10 +2127,11 @@ impl Watch {
         self.owe_pauses(true, now);
     }
 
-    /// Every undelivered live pause line, for keys without a stream that hear it; a `blind`
-    /// cycle is skipped unless `blind` (its drain brings them all). Nothing while Orca is down.
+    /// Every undelivered live pause line and upgrade line, for keys without a stream that hear
+    /// it; a `blind` cycle is skipped unless `blind` (its drain brings them all).
+    /// Nothing while Orca is down.
     fn owe_pauses(&mut self, blind: bool, now: Millis) {
-        if self.pauses.is_empty() || !self.up {
+        if self.pauses.is_empty() && self.news.is_empty() || !self.up {
             return;
         }
         let (live, terms, aud) = (&self.live, &self.terms, &self.pause_audience);
@@ -2099,14 +2142,20 @@ impl Watch {
                 continue;
             }
             let fm = foreman(k, terms);
-            for p in &self.pauses {
-                let id = p.got.1;
-                if hears(k, fm, aud, p)
-                    && !k.is_delivered(id.item, &id.key, id.group)
-                    && !k.bell.owed.contains(&id)
-                {
-                    opened |= owe(k, w, id, now, &mut ops);
-                }
+            let pauses = self.pauses.iter().filter(|p| hears(k, fm, aud, p));
+            let news = self
+                .news
+                .iter()
+                .filter(|n| gets_news(k, fm, &self.owners, n));
+            let ids: Vec<EventIdent> = pauses
+                .map(|p| p.got.1)
+                .chain(news.map(|n| n.1.1))
+                .filter(|id| {
+                    !k.is_delivered(id.item, &id.key, id.group) && !k.bell.owed.contains(id)
+                })
+                .collect();
+            for id in ids {
+                opened |= owe(k, w, id, now, &mut ops);
             }
         }
         self.flush(&ops);

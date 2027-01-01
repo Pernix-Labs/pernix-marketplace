@@ -244,7 +244,7 @@ The human or the foreman assigns experts to an item, for the whole item or one p
 
 ## Compatibility
 
-No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` events of projects, and `origin` holds the place marks. `PROTOCOL` 17: a CLI and a pernixd of different protocols refuse at `/healthz`.
+No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` events of projects, and `origin` holds the place marks. `PROTOCOL` is now 18 ([watch doorbell](watch-doorbell.md#protocol)): a CLI and a pernixd of different protocols refuse at `/healthz`.
 
 - pernixd v0.0.31 reads `experts.jsonl` and the `origin` key of its lines, and carries them on. It never reads `localExperts`, and it keeps that key and other unknown settings keys on save. Its effects on mixed computers are L1 to L4.
 - `consultations.jsonl` is read by item load only. The seal hashes every file, old and new pernixd alike.

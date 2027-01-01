@@ -852,11 +852,11 @@ fn states(
             f.reason,
             FlagReason::AgentStopped { .. } | FlagReason::NoAgent
         ) {
-            out.push(format!(
-                "{} {}",
-                flag_label(&f, by.assigned),
-                since(f.raised_at)
-            ));
+            let label = match &f.reason {
+                FlagReason::Dependency { target, .. } => format!("Blocked by {target}"),
+                _ => flag_label(&f, by.assigned).to_owned(),
+            };
+            out.push(format!("{label} {}", since(f.raised_at)));
         }
     }
     out
@@ -1937,6 +1937,7 @@ pub fn error(err: &mut dyn Write, body: &[u8]) -> Result<u8, Local> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pernix_model::Until;
     use pernix_model::wire::StandingWait;
 
     fn flag(kind: FlagKind, reason: FlagReason, at: i64) -> Flag {
@@ -1974,6 +1975,20 @@ mod tests {
                 ),
                 "Blocked 3h".to_owned(),
             ]
+        );
+        let mut waiting = FlagSet::EMPTY;
+        waiting.insert(flag(
+            FlagKind::Blocked,
+            FlagReason::Dependency {
+                target: ItemId::parse("it_4c1a90be27").unwrap(),
+                until: Until::Start,
+                abandoned: false,
+            },
+            at(120),
+        ));
+        assert_eq!(
+            states(None, &waiting, now, Holder::default(), None),
+            ["Blocked by it_4c1a90be27 2h".to_owned()]
         );
         // A running wait holds the quiet timer, so the two never come together.
         let waits = Standing {

@@ -267,38 +267,9 @@ html:has(.px-item__top) {
     transform: translateY(-50%);
   }
 }
-.px-linktip {
-  display: inline-flex;
-}
-.px-linktip .px-info {
+/* Item header only: the board's card "i" stays under the scrim of an open dialog. */
+.px-ihead .px-linktip .px-info {
   z-index: 61;
-}
-.px-linktip__box {
-  white-space: normal;
-  pointer-events: auto;
-}
-/* Widens from the "i" to the box: the mouse stays inside on a straight way to the link, and the chips beside stay free. */
-.px-linktip__box::before {
-  content: "";
-  position: absolute;
-  inset: -20px 0 100%;
-  clip-path: polygon(calc(var(--i) - 8px) 0, calc(var(--i) + 8px) 0, 100% 100%, 0 100%);
-}
-.px-linktip__box a {
-  position: relative;
-  color: inherit;
-  text-decoration: underline;
-}
-@media (pointer: coarse) {
-  .px-linktip__box a::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    right: 0;
-    left: 0;
-    height: 44px;
-    transform: translateY(-50%);
-  }
 }
 .px-ihead__actions {
   display: flex;

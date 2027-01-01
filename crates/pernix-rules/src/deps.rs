@@ -40,6 +40,23 @@ pub fn first_unresolved<B: Board>(item: &Item, board: &B, until: Until) -> Optio
         .map(|d| d.target)
 }
 
+/// Some edge of `item` gating `until` has a target in a state that `is` accepts.
+pub(crate) fn any_edge<B: Board>(
+    item: &Item,
+    board: &B,
+    until: Until,
+    is: impl Fn(EdgeState) -> bool,
+) -> bool {
+    item.deps
+        .iter()
+        .any(|d| d.until == until && is(edge_state(board, d.target)))
+}
+
+/// The target can still get Done. A missing one may only not be synced yet.
+pub(crate) const fn still_open(state: EdgeState) -> bool {
+    matches!(state, EdgeState::Open | EdgeState::Missing)
+}
+
 /// The item has passed the gate point `until` (R7.6).
 pub fn gate_passed(item: &Item, until: Until) -> bool {
     use Status::{CodeReview, Done, InProgress, Pr, Qa};
@@ -316,16 +333,18 @@ pub fn first_open_doc(item: &Item) -> Option<(DocKind, DocGate)> {
 }
 
 /// An open dependency stops the next step itself (quiet-items R3.8): nothing is left to do until
-/// it is Done. The Blocked flag alone does not mean this.
+/// it is Done. The Blocked flag alone does not mean this. An abandoned one never gets Done, so it
+/// does not count (2027-01-01-waiting-coordinators Q1).
 pub fn stopped_by_dependency<B: Board>(item: &Item, board: &B) -> bool {
     match item.status {
         Status::Specifying => {
-            first_unresolved(item, board, Until::Implement).is_some()
+            any_edge(item, board, Until::Implement, still_open)
                 && first_open_doc(item).is_none()
                 && crate::docs::check_decisions(item, None).is_ok()
         }
         Status::Pr => {
-            merge_ready(item, board).is_err_and(|r| r.failed == PreSet::of(Pre::MergeEdges))
+            any_edge(item, board, Until::Merge, still_open)
+                && merge_ready(item, board).is_err_and(|r| r.failed == PreSet::of(Pre::MergeEdges))
         }
         _ => false,
     }

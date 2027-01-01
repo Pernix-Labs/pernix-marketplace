@@ -25,7 +25,7 @@ use pernix_model::wire::{BoardQuery, EventIdent, ProjectCommand, WatchAck};
 use pernix_model::{
     Actor, AgentActor, AssignmentStart, Channel, Command, CommandKind, ConsultId, ConsultLine,
     ConsultPost, CreateItem, ExpertRef, ItemId, ItemType, Millis, MoveArgs, StartArgs,
-    StartAssignee, Status,
+    StartAssignee, Status, Until,
 };
 use pernix_orca::bell::Outcome;
 use pernix_orca::{Agent, OrcaState, Path as ReadPath, Run, Sections, Snapshot, Terminal, Worker};
@@ -174,40 +174,12 @@ fn command(c: &mut Core, id: ItemId, k: &str, kind: CommandKind, by: &Actor) {
 
 /// An In Progress task whose coordinator `name` runs on terminal A.
 fn started(c: &mut Core, name: &str) -> ItemId {
-    let item = CreateItem {
-        priority: None,
-        size: None,
-        category: None,
-        ty: ItemType::Task,
-        needs_qa: Some(true),
-        status: Status::Planned,
-        title: "it".into(),
-        description: "Body".into(),
-        project: parse_project_key("proj").unwrap(),
-        repo: parse_repo_key(REPO).unwrap(),
-        agent: parse_agent_name(name).ok(),
-        model: None,
-        effort: None,
-        auto_approve: None,
-        auto_merge: None,
-        relates_to: Box::new([]),
-        quote: None,
-        deps: None,
-        skips: None,
-        skips_reason: None,
-    };
-    let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
-    let key = parse_idem_key("new").unwrap();
-    let id = c
-        .create(
-            item,
-            key,
-            &Actor::Human,
-            Channel::Ui,
-            &mut render,
-            &mut Vec::new(),
-        )
-        .unwrap();
+    started_as(c, name, "it")
+}
+
+/// As `started`, with the title `title`.
+fn started_as(c: &mut Core, name: &str, title: &str) -> ItemId {
+    let id = created(c, "new", title, Some(name));
     let start = CommandKind::Start(StartArgs {
         assignee: StartAssignee::Agent(AssignmentStart {
             dispatch: parse_dispatch_id("ctx_000000000001").unwrap(),
@@ -221,6 +193,43 @@ fn started(c: &mut Core, name: &str) -> ItemId {
     });
     command(c, id, "st", start, &Actor::Human);
     id
+}
+
+/// A Planned task titled `title` under create key `key`, with coordinator `name` if any.
+fn created(c: &mut Core, key: &str, title: &str, name: Option<&str>) -> ItemId {
+    let item = CreateItem {
+        priority: None,
+        size: None,
+        category: None,
+        ty: ItemType::Task,
+        needs_qa: Some(true),
+        status: Status::Planned,
+        title: title.into(),
+        description: "Body".into(),
+        project: parse_project_key("proj").unwrap(),
+        repo: parse_repo_key(REPO).unwrap(),
+        agent: name.and_then(|n| parse_agent_name(n).ok()),
+        model: None,
+        effort: None,
+        auto_approve: None,
+        auto_merge: None,
+        relates_to: Box::new([]),
+        quote: None,
+        deps: None,
+        skips: None,
+        skips_reason: None,
+    };
+    let mut render = |s: &str, _: ItemId| Arc::<str>::from(s);
+    let key = parse_idem_key(key).unwrap();
+    c.create(
+        item,
+        key,
+        &Actor::Human,
+        Channel::Ui,
+        &mut render,
+        &mut Vec::new(),
+    )
+    .unwrap()
 }
 
 /// Terminal row of `h`, last output at `out`.
@@ -345,9 +354,20 @@ fn parse(b: &Bytes) -> (String, Value) {
     (ev.to_owned(), serde_json::from_str(data).unwrap())
 }
 
-/// `pernix watch --drain` of `h`: the coordinator on the item, the foreman on the board. Returns
-/// its key and the `nudge` summaries it read; everything read is acked.
+/// The summaries of `drain_events`.
 fn drain(c: &mut Core, p: &Published, h: &str, id: ItemId) -> (u32, Vec<String>) {
+    let (w, evs) = drain_events(c, p, h, id);
+    (
+        w,
+        evs.iter()
+            .map(|v| v["summary"].as_str().unwrap().into())
+            .collect(),
+    )
+}
+
+/// `pernix watch --drain` of `h`: the coordinator on the item, the foreman on the board. Returns
+/// its key and the `nudge` events it read; everything read is acked.
+fn drain_events(c: &mut Core, p: &Published, h: &str, id: ItemId) -> (u32, Vec<Value>) {
     let (who, r) = (Actor::Agent(actor(h, "claude")), row(h, None));
     let kref = KeyRef {
         actor: &who,
@@ -386,13 +406,8 @@ fn drain(c: &mut Core, p: &Published, h: &str, id: ItemId) -> (u32, Vec<String>)
     };
     let now = c.cfg().clock.now();
     c.watch_ack(kref, &ack, now).unwrap();
-    let nudges = evs().filter(|v| v["kind"] == "nudge");
-    (
-        w,
-        nudges
-            .map(|v| v["summary"].as_str().unwrap().into())
-            .collect(),
-    )
+    let nudges = evs().filter(|v| v["kind"] == "nudge").cloned();
+    (w, nudges.collect())
 }
 
 /// Events the doorbell owes key `w`.
@@ -444,7 +459,12 @@ fn nudges(c: &mut Core, id: ItemId) -> Vec<String> {
 
 /// What stops: the coordinator worked since T0 and is `done` at `stop`.
 fn works() -> Published {
-    shows(row(A, Some(T0)), vec![agent(A, "working", T0)], vec![])
+    works_from(T0)
+}
+
+/// The coordinator works from `at` on.
+fn works_from(at: i64) -> Published {
+    shows(row(A, Some(at)), vec![agent(A, "working", at)], vec![])
 }
 
 fn done(stop: i64) -> Published {
@@ -457,8 +477,13 @@ const TICK: i64 = 32 * SEC;
 
 /// A core whose coordinator stopped at `STOP`, with the keys of coordinator and foreman.
 fn stopped(rig: &Rig, name: &str) -> (Core, ItemId, u32, u32) {
+    stopped_as(rig, name, "it")
+}
+
+/// As `stopped`, with the item titled `title`.
+fn stopped_as(rig: &Rig, name: &str, title: &str) -> (Core, ItemId, u32, u32) {
     let mut c = rig.core();
-    let id = started(&mut c, name);
+    let id = started_as(&mut c, name, title);
     let works = works();
     orca(&mut c, &works);
     let (a, _) = drain(&mut c, &works, A, id);
@@ -486,7 +511,7 @@ fn a_stopped_coordinator_is_woken_after_15_minutes() {
     assert_eq!((owed(&c, a), owed(&c, f)), (1, 0), "coordinator, foreman");
     let read = drain(&mut c, &done, A, id).1;
     assert_eq!(read.len(), 1, "{read:?}");
-    assert!(read[0].contains("Inactive for 15m"), "{read:?}");
+    assert!(read[0].contains("inactive 15m"), "{read:?}");
 
     rig.run(&mut c, STOP + 30 * MIN + 2 * TICK);
     assert_eq!((owed(&c, a), owed(&c, f)), (0, 1), "coordinator, foreman");
@@ -991,4 +1016,110 @@ fn an_unnamed_worker_label_goes_with_the_assignment() {
     assert_eq!(shown(&mut c, id), "nothing");
     rig.run(&mut c, T0 + 10 * MIN);
     assert_eq!(shown(&mut c, id), "red");
+}
+
+/// R8.1, R8.2 (cases 1 and 4): the wake-up line cut at 200 holds the wait command whole, and the
+/// coordinator runs it. A later turn that changes nothing ends that wait: the coordinator is told
+/// once and the foreman not at all. Recording the wait again keeps the item quiet and not red.
+#[test]
+fn a_woken_coordinator_records_its_wait_and_is_told_when_it_ends() {
+    const TITLE: &str = "Import projects from the old planning tool and keep every id, label and attachment as it was before the move";
+    let rig = Rig::new();
+    let (mut c, id, a, f) = stopped_as(&rig, "claude", TITLE);
+
+    // Woken after 15 minutes: one line, the command inside the first 200 characters of it.
+    rig.run(&mut c, STOP + 15 * MIN + TICK);
+    assert_eq!((owed(&c, a), owed(&c, f)), (1, 0), "coordinator, foreman");
+    let (_, woken) = drain_events(&mut c, &done(STOP), A, id);
+    assert_eq!(woken.len(), 1, "{woken:?}");
+    let ev = &woken[0];
+    let line = format!(
+        "{id} nudge {}/{} by=system {}",
+        ev["id"]["key"].as_str().unwrap(),
+        ev["id"]["group"],
+        ev["summary"].as_str().unwrap(),
+    );
+    let cut: String = line.chars().take(200).collect();
+    let cmd =
+        format!("pernix item wait {id} --for \"<foreman|what>\" --until <YYYY-MM-DDTHH:MM:SSZ>");
+    assert!(cut.contains(&cmd), "{cut}");
+
+    // The coordinator runs the command with its values filled in, and stops.
+    let t2 = STOP + 16 * MIN;
+    rig.run(&mut c, t2);
+    orca(&mut c, &works_from(t2));
+    let until = t2 + 180 * MIN;
+    let wait = CommandKind::Wait {
+        what: "foreman".into(),
+        until: Millis(until),
+    };
+    command(&mut c, id, "w1", wait, &Actor::Agent(actor(A, "claude")));
+    let stop2 = t2 + 10 * SEC;
+    rig.run(&mut c, stop2);
+    orca(&mut c, &done(stop2));
+    assert_eq!(standing(&mut c, id)["wait"]["until"], until);
+
+    // A later turn changes nothing and stops. The wait ends; the coordinator is told once.
+    let t3 = stop2 + 10 * MIN;
+    rig.run(&mut c, t3);
+    orca(&mut c, &works_from(t3));
+    let stop3 = t3 + 10 * SEC;
+    rig.run(&mut c, stop3);
+    let end3 = done(stop3);
+    orca(&mut c, &end3);
+    rig.run(&mut c, stop3 + TICK);
+    assert_eq!((owed(&c, a), owed(&c, f)), (1, 0), "coordinator, foreman");
+    let told = drain(&mut c, &end3, A, id).1;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("Your wait ended."), "{told:?}");
+
+    // It records the wait again and stops. 31 minutes on, the wait stands and nothing is red.
+    let t4 = stop3 + 2 * TICK;
+    rig.run(&mut c, t4);
+    orca(&mut c, &works_from(t4));
+    let wait = CommandKind::Wait {
+        what: "foreman".into(),
+        until: Millis(t4 + 180 * MIN),
+    };
+    command(&mut c, id, "w2", wait, &Actor::Agent(actor(A, "claude")));
+    let stop4 = t4 + 10 * SEC;
+    rig.run(&mut c, stop4);
+    orca(&mut c, &done(stop4));
+    rig.run(&mut c, stop4 + 31 * MIN);
+    assert!(!standing(&mut c, id)["wait"].is_null(), "wait");
+    assert!(standing(&mut c, id)["red"].is_null(), "red");
+    // Only the coordinator: the foreman may be owed lines of two older rules here. The second wait
+    // is recorded with `again: true`, which `events.rs` sends on, and the open foreman step gets
+    // its late line after 15 minutes.
+    assert_eq!(owed(&c, a), 0, "coordinator");
+}
+
+/// R8.3 (case 5): an item In Progress with an open dependency until merge and work left is blocked
+/// by it. Its coordinator stopped, and 31 minutes on nobody is woken and nothing is red. The
+/// quiet timer runs, and the blocked flag names the dependency.
+#[test]
+fn a_blocked_item_is_neither_nudged_nor_red() {
+    let rig = Rig::new();
+    let mut c = rig.core();
+    let id = started(&mut c, "claude");
+    let target = created(&mut c, "target", "Blocking item", None);
+    let add = CommandKind::AddDependency {
+        target,
+        until: Until::Merge,
+    };
+    command(&mut c, id, "dep", add, &Actor::Human);
+    orca(&mut c, &works());
+    let (a, _) = drain(&mut c, &works(), A, id);
+    let (f, _) = drain(&mut c, &works(), F, id);
+    rig.run(&mut c, STOP);
+    orca(&mut c, &done(STOP));
+    rig.run(&mut c, STOP + 31 * MIN);
+
+    assert_eq!((owed(&c, a), owed(&c, f)), (0, 0), "coordinator, foreman");
+    assert!(standing(&mut c, id)["red"].is_null(), "red");
+    assert_eq!(standing(&mut c, id)["quietSince"], STOP);
+    assert_eq!(
+        flag(&c, id, "blocked")["reason"]["dependency"]["target"],
+        target.to_string()
+    );
 }

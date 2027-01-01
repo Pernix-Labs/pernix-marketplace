@@ -4,4 +4,4 @@ import type { OpenStep } from "./OpenStep";
 /**
  * One line by Pernix about an item where nobody works or the foreman is late.
  */
-export type Nudge = { to: "coordinator" | "foreman", why: "quiet" | "agent-stopped" | "cannot-wake" | "late", step: OpenStep, };
+export type Nudge = { to: "coordinator" | "foreman", why: "quiet" | "agent-stopped" | "cannot-wake" | "late" | "wait-ended", step: OpenStep, };

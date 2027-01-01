@@ -58,7 +58,7 @@ Orca wakes you once per mail message. The doorbell is Orca mail too: a `check` m
 
 Between wakes, end the turn with nothing running: no sleep, no loop, no polling.
 
-Before a turn ends on a job or CI outside the PR: `pernix item wait <id> --for <text> --until <utc>` (`YYYY-MM-DDTHH:MM:SSZ`, max 4 h ahead). No progress by then: a wake 15 minutes later.
+Before a turn ends while you wait for anything, whatever the reason: `pernix item wait <id> --for <foreman|text> --until <utc>` (`YYYY-MM-DDTHH:MM:SSZ`, max 4 h ahead). For example a job or CI outside the PR, an open question to the foreman, a hold the foreman ordered until another item merges, an item the human paused. Any later turn ends the wait, also one started by mail: record it again before that turn ends if it still holds. Holds longer: record it again when it ends. The human must act first: no wait, an open `--needs-reply` question in a thread of your item, open one if none stands.
 
 Claude wakes on the mail. OpenCode and agy take the wake at turn end. Codex gets no doorbell: its sandbox blocks orca. There is no workaround. agy may ask before it runs orca: approve it.
 
@@ -97,7 +97,8 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 
 ## Watch lines
 
-- `nudge`: do the step it names, ask (`## Foreman`; the human only by `## Reaching the human`) or record a wait (`## Wakes`). Nothing else.
+- `nudge`: do the step it names, ask (`## Foreman`; the human only by `## Reaching the human`) or record a wait (`## Wakes`). `Your wait ended`: record it again if it still holds, else go on. Nothing else.
+- A line that starts `pernix upgrade:`: new rules, follow them from now on.
 - `doc`: approved -> dispose its author, commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`); `tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); Task `test-cases` approved -> `## Task` step 5; reset -> wait; `back to draft` -> revise or resubmit the doc.
 - `doc` `| decide:`: read both docs, `pernix doc decide <id> <doc> --fits|--matters --reason "<why>"`. Unsure: `--matters`.
 - `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to the doc's author (description: worker) as a new task.

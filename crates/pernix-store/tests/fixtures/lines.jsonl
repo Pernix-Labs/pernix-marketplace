@@ -101,3 +101,5 @@
 {"k":"k13","fp":"000000000000000d","at":"2026-12-18T09:08:00.000Z","a":"system","op":"nudge","to":"coordinator","why":"quiet","step":"write-design"}
 {"k":"k14","fp":"000000000000000e","at":"2026-12-18T09:09:00.000Z","a":"human","op":"waits","what":"load test","until":"2026-12-18T11:09:00.000Z","again":false}
 {"k":"k15","fp":"000000000000000f","at":"2026-12-18T09:10:00.000Z","a":"system","op":"wait-ended","why":"later-turn"}
+{"k":"k16","fp":"0000000000000010","at":"2026-12-18T09:11:00.000Z","a":"system","op":"nudge","to":"coordinator","why":"wait-ended","step":"write-design"}
+{"k":"k17","fp":"0000000000000011","at":"2026-12-18T09:12:00.000Z","a":"system","op":"nudge","to":"foreman","why":"quiet","step":"abandoned-dependency"}
