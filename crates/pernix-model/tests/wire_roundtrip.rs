@@ -3747,6 +3747,10 @@ fn help_chat_unknown_author_kind() {
             line: None
         }
     );
+    assert!(
+        serde_json::from_str::<ReplySource>(r#"{"kind":"file","path":"/p/a.md","label":"a"}"#)
+            .is_err()
+    );
 }
 
 /// Help chats 1 (design section 4): the stored `chat.json` and entry files parse and print back

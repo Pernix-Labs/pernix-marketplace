@@ -226,7 +226,7 @@ pub enum ChatSource {
 
 /// A source in the body of `reply`: no `label`, the service makes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ReplySource {
     Page { path: Box<str> },
     Item { id: ItemId },
@@ -361,7 +361,7 @@ impl fmt::Display for ChatRefusal {
             Self::OrcaUnreachable => f.write_str("Pernix can't reach Orca. Open Orca and try again."),
             Self::Windows => f.write_str("Help doesn't work on Windows yet."),
             Self::BadSource { reason } => f.write_str(reason),
-            Self::ReadOnly => f.write_str("Help can't change this. Only the human can."),
+            Self::ReadOnly => f.write_str("Help can't do this. Only the person can."),
         }
     }
 }

@@ -374,7 +374,7 @@ function chatRefusalText(c: ChatRefusal, fallback: string): string {
     case "bad-source":
       return c.reason;
     case "read-only":
-      return "Help can't change this. Only the human can.";
+      return "Help can't do this. Only the person can.";
     default:
       return assertNever(c, fallback);
   }
