@@ -45,7 +45,7 @@ use crate::errors::ApiError;
 use crate::listen::{ConnInfo, Listener};
 use crate::markdown::{Cache, Mode};
 use crate::peer::{self, OrcaHint, PaneRef, PeerClass};
-use crate::{dag, headers, limit, messages, sse, start, upload, watch, web};
+use crate::{chats, dag, headers, limit, messages, sse, start, upload, watch, web};
 
 /// JSON body cap (design "Routes").
 pub const JSON_MAX: u64 = 1 << 20;
@@ -109,6 +109,8 @@ pub struct App {
     pub paused_lines: pernix_engine::core::PausedLines,
     /// Run slot of the draft route (expert-settings D4).
     pub assist: Arc<crate::assist::Assist>,
+    /// Options of Help (`Opts`, Help chats 1).
+    pub help: crate::chats::HelpOpts,
 }
 
 /// Open-token issuer shared by the mint route and `Running::issue_open_token`.
@@ -251,6 +253,21 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/settings/form-help/state", On::Both),
     r("GET", "/api/settings/help-chats", On::Both),
     r("PUT", "/api/settings/help-chats", On::Both),
+    r("GET", "/api/help", On::Both),
+    r("POST", "/api/help/setup", On::Both),
+    r("GET", "/api/help/agents", On::Both),
+    r("GET", "/api/chats", On::Both),
+    r("POST", "/api/chats", On::Both),
+    r("GET", "/api/chats/search", On::Both),
+    r("GET", "/api/chats/{id}", On::Both),
+    r("DELETE", "/api/chats/{id}", On::Both),
+    r("POST", "/api/chats/{id}/messages", On::Both),
+    r("POST", "/api/chats/{id}/stop", On::Both),
+    r("POST", "/api/chats/{id}/again", On::Both),
+    r("POST", "/api/chats/{id}/archive", On::Both),
+    r("POST", "/api/chats/{id}/activate", On::Both),
+    r("PUT", "/api/chats/{id}/agent", On::Both),
+    r("POST", "/api/chats/{id}/seen", On::Both),
     r("GET", "/api/settings/cards-per-column", On::Both),
     r("PUT", "/api/settings/cards-per-column", On::Both),
     r("POST", "/api/terminal/focus", On::Ui),
@@ -384,6 +401,19 @@ pub fn router() -> Router<Conn> {
             "/api/settings/help-chats",
             get(crate::assist::help_chats_get).put(crate::assist::help_chats_put),
         )
+        .route("/api/help", get(chats::help_get))
+        .route("/api/help/setup", post(chats::help_setup))
+        .route("/api/help/agents", get(chats::help_agents))
+        .route("/api/chats", get(chats::list).post(chats::new))
+        .route("/api/chats/search", get(chats::search))
+        .route("/api/chats/{id}", get(chats::get).delete(chats::delete))
+        .route("/api/chats/{id}/messages", post(chats::send))
+        .route("/api/chats/{id}/stop", post(chats::stop))
+        .route("/api/chats/{id}/again", post(chats::again))
+        .route("/api/chats/{id}/archive", post(chats::archive))
+        .route("/api/chats/{id}/activate", post(chats::activate))
+        .route("/api/chats/{id}/agent", put(chats::set_agent))
+        .route("/api/chats/{id}/seen", post(chats::seen))
         .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))
         .route("/api/project/history", get(crate::project::history))
@@ -2197,7 +2227,7 @@ mod tests {
         src.sort();
         table.sort();
         assert_eq!(src, table);
-        assert_eq!(ROUTES.len(), 82);
+        assert_eq!(ROUTES.len(), 99);
     }
 
     #[test]

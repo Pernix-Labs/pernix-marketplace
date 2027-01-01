@@ -46,6 +46,25 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
 /// not be in this list: `routes_waiting_for_a_command_have_no_form` checks it.
 const WAITING: [(&str, &str, &str); 0] = [];
 
+/// Help chat routes whose `pernix chat` command comes later (Help chats 1, task 11 empties it).
+const CHAT_ROUTES_WITHOUT_COMMAND: [(&str, &str); 15] = [
+    ("GET", "/api/help"),
+    ("POST", "/api/help/setup"),
+    ("GET", "/api/help/agents"),
+    ("GET", "/api/chats"),
+    ("POST", "/api/chats"),
+    ("GET", "/api/chats/search"),
+    ("GET", "/api/chats/{id}"),
+    ("DELETE", "/api/chats/{id}"),
+    ("POST", "/api/chats/{id}/messages"),
+    ("POST", "/api/chats/{id}/stop"),
+    ("POST", "/api/chats/{id}/again"),
+    ("POST", "/api/chats/{id}/archive"),
+    ("POST", "/api/chats/{id}/activate"),
+    ("PUT", "/api/chats/{id}/agent"),
+    ("POST", "/api/chats/{id}/seen"),
+];
+
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "validate"], None),
@@ -64,6 +83,11 @@ fn every_cli_route_has_a_form() {
             !WAITING
                 .iter()
                 .any(|(m, p, _)| (*m, *p) == (r.method, r.path))
+        })
+        .filter(|r| {
+            !CHAT_ROUTES_WITHOUT_COMMAND
+                .iter()
+                .any(|(m, p)| (*m, *p) == (r.method, r.path))
         })
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
@@ -128,7 +152,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 84);
+    assert_eq!(ROUTES.len(), 99);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))

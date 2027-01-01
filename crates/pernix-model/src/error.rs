@@ -741,6 +741,8 @@ pub enum Action {
     Wait,
     RecordNudge,
     RecordWaitEnd,
+    /// Help chats: a chat route of an agent that is not Help or the foreman (Help chats 1, R7.5).
+    Chat,
 }
 
 /// Field named by the lock table (R2.3).

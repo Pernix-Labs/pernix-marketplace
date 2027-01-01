@@ -26,8 +26,12 @@ use pernix_engine::identity::StartOf;
 use pernix_engine::rules::matrix::{Matrix, MatrixSource, ModelEntry};
 use pernix_engine::{Clock, CoreError};
 use pernix_model::expert::{check_description, check_persona};
+use pernix_model::text::parse_agent_name;
 use pernix_model::wire::{self, AiHelpAvailability, ExpertAvailability, ExpertDraft};
-use pernix_model::{AI_HELP_AGENTS, EXPERT_AGENTS, Effort, ExpertName, PERSONA_MAX, RuleError};
+use pernix_model::{
+    AI_HELP_AGENTS, EXPERT_AGENTS, Effort, ExpertName, HELP_CHAT_AGENTS, HelpAgent, PERSONA_MAX,
+    RuleError,
+};
 use pernix_store::assist::{self as run, Agent, Reply, Run};
 use pernix_store::child::Out;
 use serde::{Deserialize, Serialize};
@@ -195,6 +199,56 @@ impl Assist {
             }
         });
         let _ = rx.wait_for(|s| s.open.is_none()).await;
+    }
+
+    /// One row per agent of Help (R3.3, R5.2): `codex_gate()` first, then the availability check
+    /// of the experts (`Avail::state`), mapped to the reasons of design section 6.
+    pub(crate) async fn help_agents(&self, m: &Matrix) -> Vec<HelpAgent> {
+        let found = |n: &str| self.agent(n).map(|p| p.agent);
+        let mut rows = Vec::new();
+        for name in HELP_CHAT_AGENTS {
+            let Ok(agent) = parse_agent_name(name) else {
+                continue;
+            };
+            let gated = (name == "codex")
+                .then(pernix_engine::rules::help::codex_gate)
+                .and_then(Result::err);
+            let row = match (gated, self.avail.state(m, name, found).await) {
+                (Some(text), _) => HelpAgent {
+                    agent,
+                    usable: false,
+                    reason: Some(text.into()),
+                    note: None,
+                },
+                (None, ExpertAvailability::Ok) => HelpAgent {
+                    agent,
+                    usable: true,
+                    reason: None,
+                    note: None,
+                },
+                (None, ExpertAvailability::NotInstalled) => HelpAgent {
+                    agent,
+                    usable: false,
+                    reason: Some("Not installed".into()),
+                    note: None,
+                },
+                (None, ExpertAvailability::SignedOut) => HelpAgent {
+                    agent,
+                    usable: false,
+                    reason: Some("Not signed in".into()),
+                    note: None,
+                },
+                // Unknown: usable, start is tried (design section 6).
+                (None, ExpertAvailability::Unknown) => HelpAgent {
+                    agent,
+                    usable: true,
+                    reason: None,
+                    note: Some("Pernix can't check the sign-in".into()),
+                },
+            };
+            rows.push(row);
+        }
+        rows
     }
 
     /// The AI help agent's state (assist-agent D8): offered, found, then the sign-in.

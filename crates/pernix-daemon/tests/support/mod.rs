@@ -469,6 +469,12 @@ pub struct Daemon {
     pub net: Option<Arc<dyn pernix_api::netif::Net>>,
     /// `Opts::listen_limits`: `None` is the production cap and timeout.
     pub listen_limits: Option<pernix_api::listen::Limits>,
+    /// `Opts::help_text`: the test instructions unless a test sets `None`.
+    pub help_text: Option<&'static str>,
+    /// `Opts::help_folder`: a folder in the scratch dir.
+    pub help_folder: Option<PathBuf>,
+    /// `Opts::help_windows`: `false` unless a test plays Windows (R4.6).
+    pub help_windows: bool,
     /// `Opts.engine.orca_install_dir`: an empty scratch dir, so Windows classifies the root-reached test peer `Outside`.
     pub orca_install_dir: Option<PathBuf>,
     /// Last field: removed after the fake runtime and daemon are gone.
@@ -513,6 +519,9 @@ impl Daemon {
             host: None,
             net: None,
             listen_limits: None,
+            help_text: Some("TEST INSTRUCTIONS"),
+            help_folder: Some(scratch.root.join("help")),
+            help_windows: false,
             orca_install_dir: Some(orca_install_dir),
             scratch,
         }
@@ -600,6 +609,9 @@ impl Daemon {
             net: self.net.clone(),
             listen_every: None,
             listen_limits: self.listen_limits,
+            help_text: self.help_text,
+            help_folder: self.help_folder.clone(),
+            help_windows: self.help_windows,
         };
         assert_scratch_orca(&opts, &self.scratch.root);
         opts

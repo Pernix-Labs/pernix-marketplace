@@ -500,7 +500,8 @@ impl EventLog {
     }
 
     /// `event: chat` with one change of a help chat (Help chats 1, R13.3): the data is the
-    /// `ChatEvent`. UI streams reread what it names. A ring position like `message`.
+    /// `ChatEvent`. UI streams reread what it names. A ring position like `message`. UI only
+    /// (R13.6): `Author(Human)` reaches no CLI watch.
     pub fn chat(&mut self, ev: &ChatEvent) -> u64 {
         let pos = self.next;
         let mut buf = Vec::new();
@@ -513,7 +514,19 @@ impl EventLog {
         self.push(Ev {
             pos,
             frame: Bytes::from(text),
-            audience: Audience::All,
+            audience: Audience::Author(ActorKey::Human),
+        })
+    }
+
+    /// `event: help` with `{}`: the state of Help changed; UI streams reread `GET /api/help`
+    /// (R13.3). UI only, like `chat`.
+    pub fn help(&mut self) -> u64 {
+        let pos = self.next;
+        let text = format!("id: {:016x}-{pos}\nevent: help\ndata: {{}}\n\n", self.boot);
+        self.push(Ev {
+            pos,
+            frame: Bytes::from(text),
+            audience: Audience::Author(ActorKey::Human),
         })
     }
 
@@ -602,6 +615,31 @@ mod tests {
 
     fn frame_pos(ev: &Ev) -> u64 {
         ev.pos
+    }
+
+    /// R13.6: `chat` and `help` reach UI streams only: `Author(Human)`, never `All`, so no CLI
+    /// watch (which keeps `Author` events from every key) and no bell sees them.
+    #[test]
+    fn chat_and_help_events_are_ui_only() {
+        use pernix_model::chat::{ChatChange, ChatEvent, ChatId};
+        let mut log = EventLog::new(7);
+        let ev = ChatEvent {
+            chat: ChatId::parse("ch_0a1b2c3d4e").expect("chat id"),
+            change: ChatChange::Turn,
+            entry: Some(3),
+        };
+        log.chat(&ev);
+        log.help();
+        let Since::Replay(it) = log.since(7, 0) else {
+            panic!("replay");
+        };
+        let all: Vec<&Ev> = it.collect();
+        assert_eq!(all.len(), 2);
+        for e in &all {
+            assert_eq!(e.audience, Audience::Author(ActorKey::Human));
+        }
+        assert!(String::from_utf8_lossy(&all[0].frame).contains("event: chat\ndata: {"));
+        assert!(String::from_utf8_lossy(&all[1].frame).contains("event: help\ndata: {}"));
     }
 
     fn count(s: Since<'_>) -> Option<usize> {

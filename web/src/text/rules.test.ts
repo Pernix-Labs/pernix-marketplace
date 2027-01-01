@@ -447,6 +447,7 @@ const actions = variants<Action>()(
   "edit-category",
   "handle-message",
   "pause-agents",
+  "chat",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(
