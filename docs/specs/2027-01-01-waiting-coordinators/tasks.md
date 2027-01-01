@@ -83,7 +83,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
 
 ## Tasks
 
-- [ ] 1 Red tests for cases 1, 4 and 5
+- [x] 1 Red tests for cases 1, 4 and 5
   - Files: crates/pernix-engine/tests/quiet.rs
   - Agent: claude:claude-haiku-5-5:high
   - Verify: run V6 and V7 on this commit. Both must compile and fail by a wrong result, the one the design's reproduction shows. The older tests of the file stay green, and no file outside crates/pernix-engine/tests/quiet.rs changes.
