@@ -292,8 +292,8 @@ impl Runner<'_> {
             Err(Local::Protocol) => return End::Mismatch,
             Err(e) => return transport(e),
         }
-        if plan.shape == Shape::AiHelp && matches!(plan.steps.first(), Some(Step::Read(_))) {
-            return self.ai_help();
+        if plan.shape == Shape::FormHelp && matches!(plan.steps.first(), Some(Step::Read(_))) {
+            return self.form_help();
         }
         let last = self.plan.steps.len().saturating_sub(1);
         for (i, step) in self.plan.steps.iter().enumerate() {
@@ -548,9 +548,9 @@ impl Runner<'_> {
         Ok((h, b, route.path))
     }
 
-    /// `settings ai-help` read: the setting's body with `state` added. A state read that fails
+    /// `settings form-help` read: the setting's body with `state` added. A state read that fails
     /// or is unreadable is `unknown`: no line, exit 0.
-    fn ai_help(&mut self) -> End {
+    fn form_help(&mut self) -> End {
         let (head, body, path) = match self.read(&Route::new(forms::AI_HELP, None)) {
             Ok(x) => x,
             Err(e) => return e,

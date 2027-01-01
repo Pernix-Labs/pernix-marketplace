@@ -67,7 +67,7 @@ test("the item button on a waiting start request does the same", async ({ fake, 
   await expect(card(page)).toBeInViewport();
 });
 
-/** Holds the lazy parts of Settings (default agents with AI help, experts) until the returned function runs. */
+/** Holds the lazy parts of Settings (default agents with Form help, experts) until the returned function runs. */
 async function holdLateParts(page: Page, fake: Fake) {
   let open = () => {};
   const gate = new Promise<void>((ok) => (open = ok));
@@ -75,7 +75,7 @@ async function holdLateParts(page: Page, fake: Fake) {
     await gate;
     await r.continue();
   });
-  const releaseAi = fake.hold("/api/settings/ai-help");
+  const releaseAi = fake.hold("/api/settings/form-help");
   return () => {
     open();
     releaseAi();
@@ -85,7 +85,7 @@ async function holdLateParts(page: Page, fake: Fake) {
 /** Waits until every part of Settings has landed: the page no longer grows. */
 async function settled(page: Page) {
   await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Change AI help agent" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Change Form help agent" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Experts", exact: true })).toBeVisible();
 }
 
@@ -133,7 +133,7 @@ test("the card stays in view and focused while Settings is still loading", async
   releaseListen();
   await expect(page.getByRole("button", { name: `Remove ${ADDRS[3]}` })).toBeVisible();
   releaseLate();
-  await expect(page.getByRole("button", { name: "Change AI help agent" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Change Form help agent" })).toBeVisible();
   // The card's agent list and the Models section (custom-models D15) both wait on the agent list.
   await expect(page.locator(".px-set [aria-busy=true]")).toHaveCount(2);
   releaseAgents();

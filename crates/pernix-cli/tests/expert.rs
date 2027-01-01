@@ -1625,7 +1625,7 @@ fn draft_with_codex_setting_runs_codex() {
         &d,
         &fakes,
         &[],
-        &["settings", "ai-help", "--agent", "codex"],
+        &["settings", "form-help", "--agent", "codex"],
         0,
     );
     let text = expect(&d, &fakes, &[], &["expert", "draft", "A DBA"], 0);
@@ -1642,7 +1642,7 @@ fn draft_errors_name_codex() {
         &d,
         &fakes,
         &[],
-        &["settings", "ai-help", "--agent", "codex"],
+        &["settings", "form-help", "--agent", "codex"],
         0,
     );
     let cases = [
@@ -1658,14 +1658,14 @@ fn draft_errors_name_codex() {
             2,
             String::new(),
             18,
-            "Codex is too old for AI help. Update Codex and try again.\n",
+            "Codex is too old for Form help. Update Codex and try again.\n",
         ),
         (
             true,
             1,
             String::new(),
             18,
-            "Codex couldn't fill in the form. Try again or check `pernix settings ai-help`.\n",
+            "Codex couldn't fill in the form. Try again or check `pernix settings form-help`.\n",
         ),
         (
             true,

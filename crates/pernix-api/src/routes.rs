@@ -246,9 +246,11 @@ pub const ROUTES: &[RouteSpec] = &[
     r("GET", "/api/settings/models", On::Both),
     r("POST", "/api/settings/models", On::Both),
     r("DELETE", "/api/settings/models", On::Both),
-    r("GET", "/api/settings/ai-help", On::Both),
-    r("PUT", "/api/settings/ai-help", On::Both),
-    r("GET", "/api/settings/ai-help/state", On::Both),
+    r("GET", "/api/settings/form-help", On::Both),
+    r("PUT", "/api/settings/form-help", On::Both),
+    r("GET", "/api/settings/form-help/state", On::Both),
+    r("GET", "/api/settings/help-chats", On::Both),
+    r("PUT", "/api/settings/help-chats", On::Both),
     r("GET", "/api/settings/cards-per-column", On::Both),
     r("PUT", "/api/settings/cards-per-column", On::Both),
     r("POST", "/api/terminal/focus", On::Ui),
@@ -371,12 +373,16 @@ pub fn router() -> Router<Conn> {
                 .delete(crate::own_models::delete),
         )
         .route(
-            "/api/settings/ai-help",
+            "/api/settings/form-help",
             get(crate::assist::ai_help_get).put(crate::assist::ai_help_put),
         )
         .route(
-            "/api/settings/ai-help/state",
+            "/api/settings/form-help/state",
             get(crate::assist::ai_help_state),
+        )
+        .route(
+            "/api/settings/help-chats",
+            get(crate::assist::help_chats_get).put(crate::assist::help_chats_put),
         )
         .route("/api/terminal/focus", post(focus_terminal))
         .route("/api/project", get(crate::project::view))

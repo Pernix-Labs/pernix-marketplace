@@ -24,7 +24,7 @@ export function markText(s: AiHelpState | null): string | null {
     case "not-installed":
       return `Can't run: Pernix can't find ${name}`;
     case "not-offered":
-      return `Can't run: AI help no longer works with ${name}`;
+      return `Can't run: Form help no longer works with ${name}`;
     default:
       return null;
   }
@@ -92,14 +92,14 @@ export function AiHelp({
           actions={
             <Button
               size={mobile ? "touch" : "sm"}
-              aria-label="Retry AI help"
+              aria-label="Retry Form help"
               onClick={() => read.current()}
             >
               Retry
             </Button>
           }
         >
-          Can't load AI help.
+          Can't load Form help.
         </Line>
       )}
       {view && shown && (
@@ -109,7 +109,7 @@ export function AiHelp({
             class={own ? "px-set__role px-set__role--own" : "px-set__role"}
             data-ai-help=""
           >
-            <span class="px-set__rname">AI help</span>
+            <span class="px-set__rname">Form help</span>
             <span class="px-set__model">
               <AgentTag
                 who={{ agent: shown.agent, model: shown.model }}
@@ -132,7 +132,7 @@ export function AiHelp({
             <span class="px-set__act">
               <Button
                 size={mobile ? "touch" : "sm"}
-                aria-label="Change AI help agent"
+                aria-label="Change Form help agent"
                 aria-haspopup="dialog"
                 disabled={!!off}
                 title={off}
@@ -146,7 +146,7 @@ export function AiHelp({
       )}
       {ask && view && (
         <AgentDialog
-          title="Agent for AI help"
+          title="Agent for Form help"
           row={{ entry: shown ?? toSaved(view.builtIn), own }}
           where="all of Pernix"
           body={LINE}

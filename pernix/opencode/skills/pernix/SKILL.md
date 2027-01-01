@@ -72,7 +72,7 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
 
 ## Project
 
-- Every agent may read the project's charter, standing rulings, context and notes. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the repo's project at the current directory.
+- Every agent may read the charter, standing rulings, context and notes. `<key>` is the item's `project` in `pernix item show <id> --json`; without `--project` the CLI takes the repo's project at the current directory.
 - Read: `pernix project show --project <key>` (charter head, counts, charter conflicts), `pernix project charter --project <key>`, `pernix project rulings --project <key> --json` (active; `--all` adds retired), `pernix project context --project <key>` (paths, links and note titles, one line each; `--full` adds note texts; `pernix project context show --project <key> <id>` one entry), `pernix project history --project <key>` (who changed what; not an event feed).
 - Read on demand, never from memory: project changes ring no doorbell and print no watch line.
 - No charter, ruling or context yet: an empty view, exit 0 (`repos` at least 1, no `unreadable`). Go on with the item's description and rulings; read no other file for them, never ask the human to migrate.
@@ -87,12 +87,12 @@ A Spike is research ending in a report: Planned -> In Progress -> Done, with no 
 - The five built-in roles are `coordinator`, `product`, `architect`, `teamlead` and `qa`. Each start takes agent, model and effort as one unit from the first level with an entry: one start, item, project, global, built-in (`claude`, `opus`, `medium`).
 - Read: `pernix item show <id> --json` (`roleAgents`, each entry and its `level`), `pernix project show --project <key> --json`, and the `settings role-agents` form of `pernix` for global.
 - Set with `--agent <agent>`, and `--model <model>` and `--effort <effort>` when wanted; `--unset` removes the level's entry:
-  - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only. Where `pernix agents` lists models for the agent, a missing or unlisted model exits 10 `ModelMissing`; so does an effort the model does not list, only while the list is fresh (no `source:` line). `--unset` falls to the project, then global, then built-in entry: it runs the alias `opus` only when that entry names it.
+  - Item: `pernix item role-agent <id> <role> --agent <agent>`. The human, the foreman for every role, the item's Coordinator for the four roles below it. The Coordinator's entry is the item's agent, model and effort, set in Draft and Planned only. Where `pernix agents` lists models, a missing or unlisted model exits 10 `ModelMissing`; so does an effort the model does not list, only while the list is fresh (no `source:` line). `--unset` falls to the project, then global, then built-in entry: it runs the alias `opus` only when that entry names it.
   - Project: `pernix project role-agent <role> --project <key> --agent <agent> --quote "<verbatim>" --key <k>`. Global: the `settings role-agent <role> --agent <agent> --quote "<verbatim>"` form of `pernix`. The human, or the foreman on the human's word.
   - One start: `pernix item start <id> --use-agent <agent>`, or the Coordinator's `pernix role start <id> <role> --spec-file <file> --use-agent <agent>` for the four roles below it, with `--use-model` (required where Orca lists models, such as `claude`) and `--use-effort` when wanted. The item keeps its own entry.
 - An entry the human set: change it, or replace it for one start, only on the human's word, passed verbatim with `--quote`. Without it: exit 10 `HumanWordRequired`. Never write a quote the human did not give.
 - A change applies to the next start: a running worker keeps its agent. History keeps actor, time and quote.
-- Pernix's own AI help (filling in a new expert) runs on one agent, `claude` or `codex`. Read and set: the `settings ai-help` form of `pernix`, with `--agent <agent>` or `--unset`; the foreman adds `--quote "<verbatim>"` with the human's word.
+- One agent each. Form help (expert form): `claude` or `codex`. Help chats (questions): `claude`, `opencode` or `antigravity`. Read, set: `settings form-help` or `settings help-chats`, with `--agent <agent>` or `--unset`; the foreman adds the human's word as `--quote "<verbatim>"`.
 
 ## Gates
 
@@ -156,7 +156,7 @@ Before you ask an expert or quote an expert answer, read `experts.md` beside thi
 | 15 | bad-request | the daemon rejected the request |
 | 16 | not-found | no such item, thread, file, project, ruling or context entry |
 | 17 | too-large | body or file too large |
-| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or still opening after `repo login`. Retry only when the message says the repo is still opening or that Pernix tries again by itself |
+| 18 | unavailable | the daemon cannot serve it now, for example the repo is not open, or still opening after `repo login`. Retry only when the message says it is still opening or retries by itself |
 | 75 | locked | install lock held by another process |
 
 ## Never

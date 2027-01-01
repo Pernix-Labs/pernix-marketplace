@@ -1960,6 +1960,43 @@ fn ai_help_no_array_refuses_write() {
     assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
 }
 
+/// Help chats 1, R12.1, R12.3, R12.10: `helpChats` is its own key and its default is
+/// `claude`, `opus`, `medium`. Codex is refused by the gate, and an unknown agent is refused with
+/// the Help chats agents. Form help's key stays unchanged.
+#[test]
+fn help_chats_own_key_default_and_agents() {
+    let env = Env::new();
+    let mut core = env.core();
+    assert_eq!(core.help_chats_entry(), RoleAgent::builtin());
+    let set = |agent: &str| SetAiHelp {
+        entry: Some(ai(agent, None, None)),
+        quote: Some("Use it.".into()),
+    };
+    core.set_help_chats(set("opencode"), &agent()).unwrap();
+    assert_eq!(
+        core.help_chats_view().entry,
+        Some(ai("opencode", None, None))
+    );
+    assert!(
+        !core
+            .help_chats_view()
+            .agents
+            .iter()
+            .any(|a| &**a == "codex")
+    );
+    assert!(core.set_help_chats(set("codex"), &agent()).is_err());
+    let Err(CoreError::Rule(rule)) = core.set_help_chats(set("ghost"), &agent()) else {
+        panic!("an unknown agent is a rule refusal")
+    };
+    assert_eq!(
+        rule.to_string(),
+        "Help can't run on this agent: ghost is not a Help chats agent; use claude or opencode or antigravity."
+    );
+    assert_eq!(file(&env)["helpChats"].as_array().map(Vec::len), Some(1));
+    assert!(file(&env).get("aiHelp").is_none());
+    assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
+}
+
 /// assist-agent R1.6: the setting survives a restart, its quote kept in history.
 #[test]
 fn ai_help_restart_keeps_setting() {

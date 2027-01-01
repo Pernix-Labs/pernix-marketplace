@@ -3,7 +3,8 @@ import type { AiHelpSet } from "./AiHelpSet";
 import type { RoleAgent } from "./RoleAgent";
 
 /**
- * `GET /api/settings/ai-help`: the AI help setting (assist-agent D5). `entry` None = default.
+ * `GET /api/settings/form-help` and `GET /api/settings/help-chats`: the setting (assist-agent D5,
+ * Help chats 1 R12.2). `entry` None = default.
  */
 export type AiHelpView = { entry: RoleAgent | null, builtIn: RoleAgent, 
 /**

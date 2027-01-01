@@ -19,10 +19,11 @@ use pernix_model::wire::{
     ThreadView,
 };
 use pernix_model::{
-    AI_HELP_AGENTS, Actor, AgentName, AiHelpRefusal, Assignee, AttachmentId, Channel, Command,
-    CreateItem, FlagSet, Handle, IdemKey, Item, ItemId, ItemType, MachineName, MediaType,
-    MessageId, Millis, ModelName, Observations, Op, PostId, ProjectKey, QaPhase, RepoKey, Role,
-    RoleAgent, RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState,
+    AI_HELP_AGENTS, Actor, AgentName, AiHelpRefusal, Assignee, AttachmentId, Channel, ChatRefusal,
+    Command, CreateItem, FlagSet, HELP_CHAT_AGENTS, Handle, IdemKey, Item, ItemId, ItemType,
+    MachineName, MediaType, MessageId, Millis, ModelName, Observations, Op, PostId, ProjectKey,
+    QaPhase, RepoKey, Role, RoleAgent, RuleError, SealCheck, TextError, TextField, ThreadId,
+    ThreadState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -3287,7 +3288,7 @@ impl Core {
         Ok(self.own_models_view())
     }
 
-    /// `GET /api/settings/ai-help` (assist-agent D5).
+    /// `GET /api/settings/form-help` (assist-agent D5).
     pub fn ai_help_view(&self) -> wire::AiHelpView {
         wire::AiHelpView {
             entry: self.settings.ai_help_set().cloned(),
@@ -3297,7 +3298,18 @@ impl Core {
         }
     }
 
-    /// The entry AI help runs now: the setting, else the built-in default (assist-agent R1.2, R5.1).
+    /// `GET /api/settings/help-chats` (Help chats 1, R12.2). `agents` leaves out an agent the gate
+    /// refuses.
+    pub fn help_chats_view(&self) -> wire::AiHelpView {
+        wire::AiHelpView {
+            entry: self.settings.help_chats_set().cloned(),
+            built_in: RoleAgent::builtin(),
+            agents: help_chat_agents().into_iter().map(Into::into).collect(),
+            history: self.settings.help_chats.clone(),
+        }
+    }
+
+    /// The entry Form help runs now: the setting, else the built-in default (assist-agent R1.2, R5.1).
     pub fn ai_help_entry(&self) -> RoleAgent {
         self.settings
             .ai_help_set()
@@ -3305,7 +3317,15 @@ impl Core {
             .unwrap_or_else(RoleAgent::ai_help_builtin)
     }
 
-    /// Sets the AI help entry (assist-agent D5, D6): the human, or the foreman with the human's
+    /// The entry Help chats run now: the setting, else `RoleAgent::builtin()` (R12.10).
+    pub fn help_chats_entry(&self) -> RoleAgent {
+        self.settings
+            .help_chats_set()
+            .cloned()
+            .unwrap_or_else(RoleAgent::builtin)
+    }
+
+    /// Sets the Form help entry (assist-agent D5, D6): the human, or the foreman with the human's
     /// quote. `entry` None clears it. The built-in entry is always allowed. Installed and signed in
     /// are not looked at (R2.5).
     pub fn set_ai_help(
@@ -3313,20 +3333,40 @@ impl Core {
         req: wire::SetAiHelp,
         actor: &Actor,
     ) -> Result<wire::AiHelpView, CoreError> {
+        self.set_entry(HelpSetting::FormHelp, req, actor)?;
+        Ok(self.ai_help_view())
+    }
+
+    /// Sets the Help chats entry (R12.2, R12.3): same rules as `set_ai_help`, other agents.
+    pub fn set_help_chats(
+        &mut self,
+        req: wire::SetAiHelp,
+        actor: &Actor,
+    ) -> Result<wire::AiHelpView, CoreError> {
+        self.set_entry(HelpSetting::HelpChats, req, actor)?;
+        Ok(self.help_chats_view())
+    }
+
+    fn set_entry(
+        &mut self,
+        which: HelpSetting,
+        req: wire::SetAiHelp,
+        actor: &Actor,
+    ) -> Result<(), CoreError> {
         Self::check_global_set(
             actor,
             req.quote.as_deref(),
             pernix_model::Action::SetRoleAgent,
         )?;
-        if self.settings.ai_help_bad {
-            return Err(CoreError::Unavailable("aiHelp"));
+        let bad = match which {
+            HelpSetting::FormHelp => self.settings.ai_help_bad,
+            HelpSetting::HelpChats => self.settings.help_chats_bad,
+        };
+        if bad {
+            return Err(CoreError::Unavailable(which.key()));
         }
-        if let Some(e) = req
-            .entry
-            .as_ref()
-            .filter(|e| **e != RoleAgent::ai_help_builtin())
-        {
-            self.check_ai_help_entry(e)?;
+        if let Some(e) = req.entry.as_ref().filter(|e| **e != which.builtin()) {
+            self.check_entry(which, e)?;
         }
         let set = pernix_model::AiHelpSet {
             entry: req.entry,
@@ -3336,31 +3376,58 @@ impl Core {
         };
         let mut next = self.settings.clone();
         // shortcut: no cap, each change needs the human's word; cap it when settings.json grows.
-        settings::push_ai_help(&mut next, set).ok_or(CoreError::BadValue {
-            field: "aiHelp",
-            reason: "settings.json aiHelp is unreadable",
+        match which {
+            HelpSetting::FormHelp => settings::push_ai_help(&mut next, set),
+            HelpSetting::HelpChats => settings::push_help_chats(&mut next, set),
+        }
+        .ok_or_else(|| CoreError::BadValue {
+            field: which.key(),
+            reason: "settings.json is unreadable",
         })?;
         self.save_settings(next)?;
         self.log.resync();
-        Ok(self.ai_help_view())
+        Ok(())
     }
 
-    /// The agent, model and effort checks of an AI help entry (assist-agent D6, R2.2, R2.3). Models
-    /// and efforts come from the agent matrix; when none is known, nothing is refused. An own-model
-    /// agent takes its own names: checked by its pattern, never refused for missing from Orca's
-    /// list (custom-models D14).
-    fn check_ai_help_entry(&self, e: &RoleAgent) -> Result<(), CoreError> {
+    /// The agent check of an entry: Form help takes `AI_HELP_AGENTS`; Help chats takes
+    /// `HELP_CHAT_AGENTS`, and Codex only while `codex_gate()` lets it (R12.3). Then model and effort.
+    fn check_entry(&self, which: HelpSetting, e: &RoleAgent) -> Result<(), CoreError> {
+        let agent = e.agent.as_str();
+        match which {
+            HelpSetting::FormHelp if !AI_HELP_AGENTS.contains(&agent) => {
+                return Err(CoreError::Rule(RuleError::AiHelp {
+                    code: Box::new(AiHelpRefusal::Agent {
+                        agent: agent.into(),
+                    }),
+                }));
+            }
+            HelpSetting::FormHelp => {}
+            HelpSetting::HelpChats => {
+                if !HELP_CHAT_AGENTS.contains(&agent) {
+                    return Err(help_chat_agent_refusal(&format!(
+                        "{agent} is not a Help chats agent; use {}",
+                        help_chat_agents().join(" or ")
+                    )));
+                }
+                if agent == "codex" {
+                    pernix_rules::help::codex_gate().map_err(help_chat_agent_refusal)?;
+                }
+            }
+        }
+        self.check_model_effort(e)
+    }
+
+    /// The model and effort checks of an entry (assist-agent D6, R2.2, R2.3). Models and efforts
+    /// come from the agent matrix; when none is known, nothing is refused. An own-model agent takes
+    /// its own names: checked by its pattern, never refused for missing from Orca's list
+    /// (custom-models D14).
+    fn check_model_effort(&self, e: &RoleAgent) -> Result<(), CoreError> {
         let refuse = |code: AiHelpRefusal| {
             CoreError::Rule(RuleError::AiHelp {
                 code: Box::new(code),
             })
         };
         let agent = e.agent.as_str();
-        if !AI_HELP_AGENTS.contains(&agent) {
-            return Err(refuse(AiHelpRefusal::Agent {
-                agent: agent.into(),
-            }));
-        }
         if pernix_model::own_model::of(agent).is_some() {
             return pernix_model::own_model::check(agent, e.model.as_ref(), e.effort)
                 .map_err(|r| CoreError::Rule(RuleError::OwnModel(r)));
@@ -6061,5 +6128,44 @@ mod tests {
             super::owner_login(&own(&["alice"]), "gitlab.com/alice/r"),
             None
         );
+    }
+}
+
+/// The Help chats agents the gate lets through (R12.3): `HELP_CHAT_AGENTS` without Codex while
+/// `codex_gate()` refuses it.
+fn help_chat_agents() -> Vec<&'static str> {
+    HELP_CHAT_AGENTS
+        .into_iter()
+        .filter(|a| *a != "codex" || pernix_rules::help::codex_gate().is_ok())
+        .collect()
+}
+
+/// A Help chats entry refused for its agent, with the gate's or the list's reason.
+fn help_chat_agent_refusal(reason: &str) -> CoreError {
+    CoreError::Rule(RuleError::Chat(Box::new(ChatRefusal::AgentUnusable {
+        reason: reason.into(),
+    })))
+}
+
+/// The two agent settings that share one code path: `aiHelp` (Form help) and `helpChats`.
+#[derive(Clone, Copy)]
+enum HelpSetting {
+    FormHelp,
+    HelpChats,
+}
+
+impl HelpSetting {
+    fn key(self) -> &'static str {
+        match self {
+            Self::FormHelp => "aiHelp",
+            Self::HelpChats => "helpChats",
+        }
+    }
+
+    fn builtin(self) -> RoleAgent {
+        match self {
+            Self::FormHelp => RoleAgent::ai_help_builtin(),
+            Self::HelpChats => RoleAgent::builtin(),
+        }
     }
 }

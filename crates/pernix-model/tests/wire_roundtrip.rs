@@ -3209,7 +3209,7 @@ fn ai_help_wire() {
     });
     assert_eq!(
         agent.to_string(),
-        "AI help can't run on opencode. Choose claude or codex."
+        "Form help can't run on opencode. Choose claude or codex."
     );
     let model = refusal(AiHelpRefusal::Model {
         agent: "claude".into(),
