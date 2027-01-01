@@ -1942,6 +1942,29 @@ fn ai_help_bad_last_change_is_default_and_survives_save() {
     assert_eq!(env.core().ai_help_entry(), RoleAgent::ai_help_builtin());
 }
 
+/// Help chats 1: an unreadable last `helpChats` change is the default, and a save keeps the raw
+/// entries.
+#[test]
+fn help_chats_bad_last_change_is_default_and_survives_save() {
+    let env = Env::new();
+    let good = AiHelpSet {
+        entry: Some(ai("opencode", None, None)),
+        at: Millis(1),
+        by: Actor::Human,
+        quote: None,
+    };
+    let raw = serde_json::json!({ "helpChats": [good, { "at": 2 }] });
+    env.write_settings(&raw.to_string());
+    let mut core = env.core();
+    assert_eq!(core.help_chats_entry(), RoleAgent::builtin());
+    assert_eq!(core.help_chats_view().entry, None);
+    core.set_cards_per_column(9, &agent(), Some("Nine cards.".into()))
+        .unwrap();
+    assert_eq!(file(&env)["helpChats"], raw["helpChats"]);
+    drop(core);
+    assert_eq!(env.core().help_chats_entry(), RoleAgent::builtin());
+}
+
 /// assist-agent D5: `aiHelp` present but no array: default, writes refused, the value stays.
 #[test]
 fn ai_help_no_array_refuses_write() {
@@ -2014,6 +2037,32 @@ fn ai_help_restart_keeps_setting() {
         panic!("{:?}", view.history)
     };
     assert_eq!((h.by, h.quote.as_deref()), (agent(), Some("Use codex.")));
+}
+
+/// Help chats 1: an `aiHelp` value written before the split reads as Form help after two starts,
+/// with its history, and `helpChats` stays at its default.
+#[test]
+fn ai_help_old_value_reads_as_form_help_after_two_starts() {
+    let env = Env::new();
+    let old = AiHelpSet {
+        entry: Some(ai("codex", None, None)),
+        at: Millis(1),
+        by: Actor::Human,
+        quote: Some("Use codex.".into()),
+    };
+    env.write_settings(&serde_json::json!({ "aiHelp": [old] }).to_string());
+    for _ in 0..2 {
+        let view = env.core().ai_help_view();
+        assert_eq!(view.entry, Some(ai("codex", None, None)));
+        let [h] = &view.history[..] else {
+            panic!("{:?}", view.history)
+        };
+        assert_eq!(
+            (h.by, h.quote.as_deref()),
+            (Actor::Human, Some("Use codex."))
+        );
+    }
+    assert_eq!(env.core().help_chats_entry(), RoleAgent::builtin());
 }
 
 /// assist-agent R1.3, R1.4: the human, or the foreman with the human's quote. Others are refused
