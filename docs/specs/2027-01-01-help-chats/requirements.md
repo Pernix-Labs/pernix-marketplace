@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2027-01-01T12:51:14Z
-updatedAt: 2027-01-01T12:54:54Z
-approvedAt: 2027-01-01T12:54:54Z
+updatedAt: 2027-01-01T13:16:46Z
+approvedAt: 2027-01-01T13:16:46Z
 ---
 
 <!--
@@ -49,7 +49,7 @@ Words: **help terminal** = Orca terminal the service opened for a chat or for se
 - **NG3.** Agents that Help starts in projects: part 4.
 - **NG4.** Filling in forms: part 5.
 - **NG5.** Questions from other agents: part 6.
-- **NG6.** Help on Windows. Only the refusal (R4.6).
+- **NG6.** Help on Windows. Only the refusal (R4.6) and its state (R3.3).
 
 ## Requirements
 
@@ -80,14 +80,14 @@ Words: **help terminal** = Orca terminal the service opened for a chat or for se
 
 ### Requirement 3: Setup
 
-1. One command SHALL set up Help: create the folder without a git repository, write the instructions, add one Orca entry, start the chosen agent for its question about the folder.
+1. One command SHALL set up Help: create the folder without a git repository, write the instructions, add one Orca entry, start the chosen agent for its question about the folder. Setup SHALL optionally take an agent with model and effort, from the page and by command. System SHALL check them like the "Help chats" setting and store them as that setting in the same step. IF the check fails THEN system SHALL store nothing and start nothing.
 2. WHEN setup runs again THEN system SHALL reuse folder and entry and add no second entry.
-3. System SHALL report one state: not set up; waiting for an answer at the computer, with the agent's name; ready; no usable agent, with a reason per agent ("Not installed", "Not signed in", "Can't use Pernix yet").
-4. WHEN the agent asks nothing about the folder THEN setup SHALL go straight to ready.
+3. System SHALL report one state: not supported, on Windows, with the sentence of R4.6; not set up; starting, from the start of setup until the agent asks about the folder or is ready; waiting for an answer at the computer, with the agent's name; ready; no usable agent, with a reason per agent ("Not installed", "Not signed in", "Can't use Pernix yet"). Every open page SHALL get the same state, starting included, also after a restart of the service.
+4. WHEN the agent asks nothing about the folder THEN setup SHALL go from starting straight to ready.
 5. IF the person declines, closes the terminal, or the agent ends THEN state SHALL return to not set up with the reason, and setup SHALL be repeatable.
-6. IF Orca isn't reachable THEN setup SHALL say so and not report ready.
+6. IF Orca isn't reachable THEN setup SHALL be refused with a reason of its own, which page and command can tell from other refusals, and not report ready.
 7. Entry SHALL be visible during setup. After it, entry SHALL be hidden only if "Show in Orca" still brings a help terminal to the front; else it SHALL stay visible.
-8. IF Help isn't ready WHEN a question is sent THEN system SHALL refuse it with the state of R3.3 and the setup command.
+8. IF Help isn't ready WHEN a question is sent THEN system SHALL refuse it with the state of R3.3 and the setup command. On Windows R4.6 holds.
 9. WHEN a later chosen agent asks about the folder THEN the chat SHALL show the waiting state of R9.8.
 10. WHEN Pernix is updated THEN Help SHALL use the new instructions without a new setup.
 11. WHILE the agent waits for its question about the folder THE state text SHALL tell the person to choose Yes. No text SHALL mention which answer is preselected.
@@ -146,7 +146,7 @@ If he says yes, R5.1 and R5.2 are replaced by: Codex starts only after a check, 
 
 1. Search SHALL find part of a word, any case, in titles and messages.
 2. Archived chats SHALL be searched only when asked for, each time anew.
-3. Each hit SHALL name chat, title, active or archived, and where it matched.
+3. Each hit SHALL name chat, title, active or archived, when it last changed, when it was archived, and where it matched.
 4. WHEN nothing matches THEN search SHALL return an empty result, not an error.
 5. WHEN first question is stored THEN title SHALL be its first words at once.
 6. THEN system SHALL ask a one-off agent for a short title, with JSON schema output and the "Form help" setting. It SHALL NOT delay the answer.
@@ -155,13 +155,13 @@ If he says yes, R5.1 and R5.2 are replaced by: Codex starts only after a check, 
 ### Requirement 9: Answers
 
 1. Help SHALL be able to send short lines during a turn, then one answer as a whole.
-2. Answer SHALL carry its sources as data: item, page or file each. Items to show as cards SHALL be data too, by id. IF one is malformed THEN reply SHALL be refused and agent told why.
+2. Answer SHALL carry its sources as data: item, page or file each. A file source SHALL keep its full path and carry a name for display, made by the service: repo name plus path in the repo, else the full path. Items to show as cards SHALL be data too, by id. IF one is malformed THEN reply SHALL be refused and agent told why.
 3. IF the agent ends its turn without a reply THEN system SHALL take its last message as the answer and mark it. IF Orca cut it THEN the mark SHALL say so (F6).
 4. IF there is no text at all THEN turn SHALL end as "No answer" with the reason.
 5. Reasons SHALL cover at least: agent missing, not signed in, could not start, ended, terminal closed, Orca not reachable, computer restarted, ended without text.
 6. A question SHALL never be sent twice after its turn has begun, except by "ask again".
 7. Ask again SHALL work after "No answer" and after a stop, start a new turn with the same question, and keep the earlier result visible.
-8. WHILE the agent waits for a person's permission or answer THE turn SHALL show as waiting at the computer, not as "No answer", and stop SHALL work.
+8. WHILE the agent waits for a person's permission or answer THE turn SHALL show as waiting at the computer, not as "No answer", and stop SHALL work. Turn and its chat in the list SHALL say as data what the agent waits for: trust in the folder, a permission, a sign-in, or something else. The sentence for the person SHALL stay.
 9. A turn SHALL always be in exactly one state: waiting to start, working, waiting at the computer, answered, stopped, no answer.
 10. IF a message or ask again is sent while a turn runs THEN system SHALL refuse it, say that an answer is running and can be stopped, and store nothing.
 11. No clock SHALL end a turn. WHILE Orca says the agent works or waits for a person THE turn SHALL go on. WHEN the terminal is gone or the agent is idle without an answer THEN the turn SHALL end as in R9.3 or R9.4. WHILE Orca isn't reachable THE begun turn SHALL stay as it is.
@@ -199,7 +199,7 @@ If he says yes, R5.1 and R5.2 are replaced by: Codex starts only after a check, 
 
 ### Requirement 13: Web API and live events
 
-1. Web API SHALL give part 2: setup state and start of setup; list of active and, on demand, archived chats; one chat with messages, turn state, sources, marks and agent changes; search; new, send, stop, ask again, archive, make active, delete, change agent; agents that can be chosen with reasons; both settings.
+1. Web API SHALL give part 2: setup state (R3.3) and start of setup, with agent, model and effort if given (R3.1); list of active and, on demand, archived chats; one chat with messages, turn state, what a waiting turn waits for (R9.8), sources, marks and agent changes; search; new, send, stop, ask again, archive, make active, delete, change agent; agents that can be chosen with reasons; both settings.
 2. API SHALL give for a help terminal what "Show in Orca" needs, in setup and in a waiting turn (F10).
 3. WHEN a chat, a message, a turn state, a title or the setup state changes THEN every open page SHALL get a live event, without reload, on computer and phone.
 4. A long chat SHALL load newest messages first, earlier ones on demand. WHEN a page reconnects THEN it SHALL get missed changes or be told to load again.
@@ -237,3 +237,4 @@ If he says yes, R5.1 and R5.2 are replaced by: Codex starts only after a check, 
 
 - 2027-01-01: first draft.
 - 2027-01-01: foreman's answers folded: Q1 R2.7, R2.11; Q2 R9.10; Q3 R1.8, R3.12, R7.4; Q4 R7.10; Q5 R12.10; Q6 R13.5, R13.8; Q7 R9.11; Q8 R6.15, R15.5. Coordinator objections: R3.11, R4.2, R6.7, R6.12 to R6.14, G1. Codex stays refused (Requirement 5).
+- 2027-01-01: foreman's seven additions from part 2: G1 R8.3; G2 R9.8, R13.1; G3 R3.1, R13.1; G4 R3.3, R3.4; G5 R3.3, R3.8, NG6; G6 R9.2; G7 R3.6.

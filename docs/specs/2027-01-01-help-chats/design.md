@@ -1,8 +1,8 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:02:28Z
-updatedAt: 2027-01-01T13:08:57Z
-approvedAt: 2027-01-01T13:08:57Z
+updatedAt: 2027-01-01T13:16:46Z
+approvedAt: 2027-01-01T13:16:46Z
 ---
 
 <!--
@@ -79,7 +79,7 @@ Check: section 2, "Commands that act without the service".
 
 | Command | Who |
 | --- | --- |
-| `chat setup [--status]` | human; foreman with `--quote`. `--status`: human, foreman, Help |
+| `chat setup [--agent <a> [--model --effort]]`, `chat setup --status` | human; foreman with `--quote`, also for the agent. `--status`: human, foreman, Help |
 | `chat new [--agent --model --effort] [<text>\|-]` | human |
 | `chat send <chat> <text>\|-` | human |
 | `chat list [--archived]`, `chat read <chat> [--before <n>]`, `chat search <words> [--archived]` | human, foreman, Help |
@@ -235,7 +235,7 @@ Part 2 builds on this section. Same routes serve the CLI. Listener: UI and CLI, 
 | Method and path | Body or query | Answer |
 | --- | --- | --- |
 | `GET /api/help` | | `HelpView` |
-| `POST /api/help/setup` | `{quote?}` | `202 HelpView` |
+| `POST /api/help/setup` | `{agent?: RoleAgent, quote?}` | `202 HelpView`, state `starting` |
 | `GET /api/help/agents` | | `HelpAgent[]` |
 | `GET /api/help/me` (CLI only) | | `{help, worker}`, section 2 |
 | `GET /api/chats` | `archived=true` for archived ones instead of active ones | `{chats: ChatHead[], unreadable: [{id, archived}]}` newest change first |
@@ -259,7 +259,9 @@ Part 2 builds on this section. Same routes serve the CLI. Listener: UI and CLI, 
 ### Data
 
 ```json
-// HelpView. state: "not-set-up" | "waiting" | "ready" | "no-agent"
+// HelpView. state: "unsupported" | "not-set-up" | "starting" | "waiting" | "ready" | "no-agent". terminal: only in "waiting"
+{"state":"unsupported","agent":null,"terminal":null,"reason":null,"text":"Help doesn't work on Windows yet.","agents":[]}
+{"state":"starting","agent":"claude","terminal":null,"reason":null,"text":"Claude is starting.","agents":[]}
 {"state":"waiting","agent":"claude","terminal":"term_A","reason":null,
  "text":"Claude asks once whether it may work in this folder. Choose Yes at the computer.","agents":[]}
 {"state":"not-set-up","agent":"claude","terminal":null,"reason":"Claude was closed before it was ready.","text":"Set up Help.","agents":[]}
@@ -269,10 +271,10 @@ Part 2 builds on this section. Same routes serve the CLI. Listener: UI and CLI, 
 // HelpAgent. Models and efforts: GET /api/agents, as today. note: sign-in can't be read, agent may be chosen
 {"agent":"opencode","usable":true,"reason":null,"note":"Pernix can't check the sign-in"}
 
-// ChatHead. terminal: only while the turn waits at the computer
+// ChatHead. terminal and wait: of the newest turn, only while it waits at the computer, else null
 {"id":"ch_0a1b2c3d4e","title":"Where is the limit of open items","archivedAt":null,"openedBy":{"kind":"human"},
- "agent":{"agent":"claude","model":"opus","effort":"medium"},"createdAt":1798800000000,"changedAt":1798800060000,
- "lastEntry":3,"state":"waiting-at-computer","terminal":"term_A","newAnswer":false}
+ "agent":{"agent":"opencode","model":null,"effort":null},"createdAt":1798800000000,"changedAt":1798800060000,
+ "lastEntry":3,"state":"waiting-at-computer","wait":"permission","terminal":"term_A","newAnswer":false}
 
 // ChatView = head + entries, oldest first. earlier: older ones exist, load with before=<first n>
 {"chat":{"id":"ch_0a1b2c3d4e","...":"ChatHead"},"earlier":false,"entries":[
@@ -280,22 +282,37 @@ Part 2 builds on this section. Same routes serve the CLI. Listener: UI and CLI, 
   "state":"answered","queued":false,"notes":[{"at":1798800004000,"text":"I am looking in Settings."}],
   "answer":{"by":{"kind":"help"},"agent":{"agent":"claude","model":"opus","effort":"medium"},"at":1798800009000,
    "text":"In **Settings**.","html":"<p>In <strong>Settings</strong>.</p>","taken":null,
-   "sources":[{"kind":"page","path":"/settings"},{"kind":"item","id":"it_d91e4d3f3a"},{"kind":"file","path":"/p/README.md","line":12}],
+   "sources":[{"kind":"page","path":"/settings"},{"kind":"item","id":"it_d91e4d3f3a"},{"kind":"file","path":"/p/weather/docs/limits.md","line":12,"label":"weather/docs/limits.md"}],
    "items":["it_d91e4d3f3a"]},
-  "reason":null,"detail":null,"terminal":null},
+  "reason":null,"detail":null,"wait":null,"terminal":null},
  {"n":2,"kind":"agent","at":1798800020000,"from":{"agent":"claude","model":"opus","effort":"medium"},"to":{"agent":"opencode","model":null,"effort":null}},
  {"n":3,"kind":"turn","question":{"by":{"kind":"human"},"at":1798800030000,"text":"And the default?","again":null},
-  "state":"waiting-at-computer","queued":false,"notes":[],"answer":null,"reason":null,"detail":"OpenCode waits for a permission.","terminal":"term_A"}]}
+  "state":"waiting-at-computer","queued":false,"notes":[],"answer":null,"reason":null,"detail":"OpenCode waits for a permission.","wait":"permission","terminal":"term_A"}]}
 
 // Hit. where: "title" | "question" | "note" | "answer"
-{"chat":"ch_0a1b2c3d4e","title":"Where is the limit of open items","archived":false,"where":"answer","entry":1,"snippet":"In Settings."}
+{"chat":"ch_0a1b2c3d4e","title":"Where is the limit of open items","archived":false,"changedAt":1798800060000,"archivedAt":null,
+ "where":"answer","entry":1,"snippet":"In Settings."}
 ```
 
 - Turn `state`: `waiting-to-start`, `working`, `waiting-at-computer`, `answered`, `stopped`, `no-answer`. `queued: true`: waits for a free terminal.
+- `wait`, in `Turn` and `ChatHead`: `WaitKind` (`crates/pernix-model/src/wire.rs:998`): `trust`, `permission`, `sign-in`, `other`. Set exactly while `state` is `waiting-at-computer`, `null` in every other state. Question about the folder: `trust`. Made by `wait_kind` (`crates/pernix-engine/src/waits.rs:39`) from what Orca reports. A reason Orca doesn't name gives `permission` or `other`, never a guess. `detail` stays the sentence for the person.
+- `changedAt`, `archivedAt` of a `Hit`: same values as in the `ChatHead`. `archivedAt` is `null` exactly when `archived` is `false`.
+- `label` of a source of kind `file`: text to show. Made by the service when it accepts the reply, and stored. `path` in a repo on the board: name of the repo, `/`, path in the repo. Deepest repo wins. Else, also for a path with `..`: the full path. `path` always stays whole. Repo removed or renamed later: answer keeps its label. `label` is no input of `reply`.
 - `question` in a path body and in `reply` is the entry number `n`.
 - `answer.taken`: `null`, `"last-message"` or `"last-message-cut"` (R9.3).
 - `reason` of `no-answer`: `agent-missing`, `not-signed-in`, `could-not-start`, `ended`, `terminal-closed`, `orca-unreachable`, `computer-restarted`, `no-text`, `help-not-ready`. `detail` is the sentence for the person.
 - `newAnswer`: an `answered` or `no-answer` entry above the stored `seen`.
+- **`POST /api/help/setup`**, in this order. Step 4 runs off the core lock, since the sign-in check starts a process. Steps 5 and 6 run under one lock, after 3 is looked at again:
+  1. Who: human, or foreman with `quote`. The quote covers setup and `agent`, which the foreman may pass whole: agent, model, effort. Without it: refused as in `set_ai_help`.
+  2. Windows: `windows`. Orca not reachable: `orca-unreachable`.
+  3. A setup runs (`starting`, `waiting`): `202` with its `HelpView`. Nothing checked, stored or started, a sent `agent` is ignored. `HelpView.agent` names the one that runs.
+  4. Check `agent`, else the setting "Help chats": entry check of the setting, then a known reason of section 6. Fails: `agent-unusable`, nothing stored, nothing starts.
+  5. `agent` given: store it as "Help chats" with who and quote, as `PUT /api/settings/help-chats` does.
+  6. Store state `starting`, send event `help`, answer. Then the lane starts.
+
+  Setting can't be written: `503 unavailable`, nothing starts. `setup.json` can't be written after it: same, and the setting stays. A start that fails later also leaves the setting.
+- **`starting`** begins at step 6 and ends with `waiting`, `ready` or `not-set-up` with reason. Every page and the CLI read the same state. It survives a restart of the service (section 5, "Setup"). Questions are refused with `help-not-ready`.
+- **`unsupported`**: always and only on Windows, whatever `setup.json` holds. Never stored.
 - **Show in Orca**: page sends `terminal` to `POST /api/terminal/focus`. The service always gives the current handle. Remote sessions get the handle too; part 2 shows the button only on the computer.
 - Items as cards: ids only. Page reads and updates them as on the board.
 
@@ -311,7 +328,7 @@ event: help
 data: {}
 ```
 
-`change`: `created`, `turn`, `title`, `agent`, `archived`, `active`, `seen`, `deleted`. Page rereads `GET /api/chats/{id}?before=<entry+1>&limit=1`, the list, or `GET /api/help`. CLI streams don't get them, no watch line, no bell (R13.6).
+`change`: `created`, `turn`, `title`, `agent`, `archived`, `active`, `seen`, `deleted`. A new `wait` is a `turn` change. `help` comes at each change of `HelpView`, `starting` included. Page rereads `GET /api/chats/{id}?before=<entry+1>&limit=1`, the list, or `GET /api/help`. CLI streams don't get them, no watch line, no bell (R13.6).
 
 ### Errors and refusals
 
@@ -325,7 +342,8 @@ Form as today: `{kind, message, detail}`. Refusals of this part are one new `Rul
 | 409 | `late` | reply to a turn that is over |
 | 409 | `not-archived` | delete of an active chat |
 | 409 | `help-not-ready` | send, new with text, again. Carries `help: HelpView`. Message names `pernix chat setup` |
-| 409 | `agent-unusable` | choosing an agent, model or effort that can't be used, with its reason |
+| 409 | `agent-unusable` | choosing an agent, model or effort that can't be used, also setup with it, with its reason |
+| 409 | `orca-unreachable` | setup while Orca isn't reachable. "Pernix can't reach Orca. Open Orca and try again." State stays as it was |
 | 409 | `windows` | setup, send, new, again. "Help doesn't work on Windows yet." |
 | 422 | `bad-source` | source or item malformed, or item not on the board. Message says which and why |
 | 403 | `read-only` | any other change by Help or its workers |
@@ -346,9 +364,10 @@ Existing errors, unchanged: `404 not-found` (no such chat, or deleted; exit 16),
  "archivedAt":null,"agent":{"agent":"claude","model":"opus","effort":"medium"},"seen":1,"key":"k1"}
 // 000001.json
 {"v":1,"n":1,"kind":"turn","key":"k2","question":{"by":{"kind":"human"},"at":1798800000000,"text":"…","again":null},
- "state":"working","sent":{"at":1798800001000,"handle":"term_A","boot":"5F2C…"},"tries":1,"notes":[],"answer":null,"reason":null}
+ "state":"working","sent":{"at":1798800001000,"handle":"term_A","boot":"5F2C…"},"tries":1,"notes":[],"answer":null,"reason":null,"wait":null}
 ```
 
+- **Waiting turn**: `wait` is stored with the state, so it is there after a restart before the first Orca read. Stored source of kind `file` holds its `label`.
 - **Place**: data dir of Pernix, outside every repo. Folder mode 0700 on Unix.
 - **Atomic**: one file per change, temp file, fsync, rename (`write_atomic`). New chat: built as `tmp-<id>`, renamed when complete. Delete: renamed to `tmp-<id>`, then removed. Load removes `tmp-*`.
 - **Order**: file first. Failure: refused, nothing in memory, nothing sent (R1.6).
@@ -368,14 +387,15 @@ Existing errors, unchanged: `404 not-found` (no such chat, or deleted; exit 16),
 | waiting to start | limit reached, one idle | same | close the one idle longest, start |
 | waiting to start | limit reached, none idle | same, `queued` | wait |
 | waiting to start | agent known to be missing or signed out | no answer | nothing started |
-| waiting to start | agent asks about the folder or a permission | waiting at the computer | `terminal` given. Question not yet sent |
+| waiting to start | agent asks about the folder or a permission | waiting at the computer | `wait` `trust` for the folder, else by Orca. `terminal` given. Question not yet sent |
 | waiting to start | start or send failed, `tries` 1 | same | once more |
 | waiting to start | failed, `tries` 2 | no answer, `could-not-start` | close terminal |
 | waiting to start | stop | stopped | question is never sent |
 | waiting to start | agent idle | working | write `sent`, then type the question |
 | working | typing definitely failed | waiting to start | clear `sent`, count the try |
-| working | Orca shows a permission or a question | waiting at the computer | |
-| waiting at the computer | agent works again | working, or waiting to start when not yet sent | |
+| working | Orca shows a permission or a question | waiting at the computer | `wait` by Orca |
+| waiting at the computer | Orca shows another kind | same | new `wait`, event |
+| waiting at the computer | agent works again | working, or waiting to start when not yet sent | `wait` `null`, as on every way out |
 | working, waiting at the computer | answer | answered | |
 | same | stop | stopped | see Stop |
 | same | agent idle since `sent`, no answer, has text | answered, `taken` | last message |
@@ -416,13 +436,23 @@ Existing errors, unchanged: `404 not-found` (no such chat, or deleted; exit 16),
 
 ### Setup
 
-`setup.json`: `{v, state, agent, reason, repo}`. One run at a time.
+`setup.json`: `{"v":1,"state":"starting","agent":{"agent":"claude","model":"opus","effort":"medium"},"reason":null,"repo":null,"tries":0}`. Stored states: `not-set-up`, `starting`, `waiting`, `ready`. One run at a time.
 
-1. Refuse on Windows, without Orca, or without a usable chosen agent (setting "Help chats", reasons in section 6).
+1. Request: order of section 3. State `starting` is stored before anything is done.
 2. Make `~/.pernix-help`, refuse if it lies in a git repository. Write files.
 3. `orca repo list`: entry with that path is reused, shown again if hidden. Else `orca repo add --path <folder> --kind folder --json`.
-4. Start the agent, state `waiting` if it asks. Idle: close, hide the entry if allowed (section 9), state `ready`.
-5. Terminal gone before idle: `not-set-up` with reason.
+4. Start the agent, `tries` counted before it. No free place: state stays `starting` until one is free. Agent asks: state `waiting`, kept until the agent is idle. Idle: close, hide the entry if allowed (section 9), state `ready`.
+5. Step 2, 3 or the second try of 4 fails, or terminal gone before idle: `not-set-up` with reason.
+
+Service starts and finds `starting` or `waiting`. State shows unchanged until the next complete Orca list:
+
+| `terminals.json` | Then |
+| --- | --- |
+| entry for `setup`, terminal lives | run goes on at step 4, no second start |
+| entry for `setup`, terminal gone, or other boot | `not-set-up` with reason |
+| no entry, with or without `starting` mark | orphan closed as in the table above. `tries` below 2: again from step 2, state `starting`. Else `not-set-up` with reason |
+
+Orca not reachable meanwhile: state stays, as for a turn. `waiting` never goes back to `starting` in the first row.
 
 Files in the folder, written at each start of a help terminal (foreman's decision, R3.10): `AGENTS.md` and `CLAUDE.md` with part A of the approved text, and `manual/`: `pernix.md` from `README.md`, `commands.md` from `pernix/skills/pernix/SKILL.md`, `foreman.md` from `pernix/agents/pernix-foreman.md`, `coordinator.md` from `pernix/skills/pernix-coordinator/SKILL.md`. All compiled in with `include_str!`, as `crates/pernix-cli/src/role.rs:29` does. Shipped text lives in `src/pernix/help/AGENTS.md`. A test compares it with part A of `help-instructions.md` while both exist (R15.4).
 
@@ -577,6 +607,7 @@ HELP_END
 | State of a turn can't be written while it runs | memory keeps it, one log line, tried again at the next change. Restart reads the last stored state |
 | `terminals.json` can't be written | terminal is closed at once, turn `could-not-start`. No question without a record |
 | `terminals.json` damaged at start | file moved aside as `identities.json` does. Every terminal with an agent in the help folder counts as Help until the service has closed it |
+| `setup.json` can't be written during a run | memory keeps the state, one log line, tried again at the next change |
 | Lane panics | restarted as the doorbell lane |
 | Orca refuses the folder as unknown | `not-set-up` with reason, turn ends as no answer, `help-not-ready` |
 
@@ -599,6 +630,8 @@ Few, by ruling. Clock, entropy and process table are injected, no sleeps.
 - `chats.rs`: round trip and restart, damaged chat beside a good one, failed write, search table, unknown author kind.
 - Turn table: one test drives the rows of section 5 through `help_job` and `fold_help`. Includes limit, queue order, retry once, stop against answer.
 - `help_command`: exact text per agent, quoting of a folder name with an apostrophe, Codex refused, `HELP_COMMANDS` only reads.
+- Setup states: one table in `help.rs`: each row of "Setup", restarts included. Platform is an input, as the boot id, so `unsupported` and `windows` are tested on every system.
+- `label`: one table: in a repo, in a nested repo, outside, with `..`, repo removed after the answer.
 - Availability: one table, agent by `Avail::state` result, to usable, reason and note.
 - `peer::handles`: hidden environment, unreadable ancestor.
 - `settings.rs`: old `aiHelp` value reads as "Form help", unreadable one stays.
@@ -608,7 +641,7 @@ Few, by ruling. Clock, entropy and process table are injected, no sleeps.
 Fake Orca, scratch data dir, scratch help folder.
 
 - `help_rights.rs`: section 2, and `help_is_read_only`. `crates/pernix-cli/tests/help.rs`: `help_local_acts`.
-- `help_chats.rs`: setup with and without question, declined, repeated; question to answer; fallback, cut, no text; Orca restart with new handle; service restart; other boot; delete; live events on the UI stream and none on a CLI stream; question with quotes, `$()` and line ends arrives as one argument and is in no start command.
+- `help_chats.rs`: setup with and without question, declined, repeated, with an agent (stored and started; refused: setting and log unchanged), by the foreman with a quote, without Orca; `wait` in turn and head; question to answer; fallback, cut, no text; Orca restart with new handle; service restart; other boot; delete; live events on the UI stream and none on a CLI stream; question with quotes, `$()` and line ends arrives as one argument and is in no start command.
 - `nospawn.rs`: section 1.
 - `settings.rs` and CLI `parity.rs`, `commands.rs`: new routes and commands.
 - Title: the test seam `Hook` of `assist.rs`, success and failure.
@@ -621,3 +654,4 @@ None. Codex: the human's answer is open in it_e7e6faa9c1. Until then it is refus
 
 - 2027-01-01: first draft. Foreman's decisions folded: `manual` written at each start, C2 is his.
 - 2027-01-01: coordinator's objections: check before local acts, single commands in the allow rules, availability per agent, limits as table. Foreman's decisions: L1 with at most agent rights, L2 accepted, C1 and C2 his with exact commands.
+- 2027-01-01: foreman's additions for part 2: G1 `changedAt`, `archivedAt` in `Hit`; G2 `wait` in `Turn` and `ChatHead`; G3 setup with `agent`; G4 state `starting`; G5 state `unsupported`; G6 `label` of files; G7 `orca-unreachable` for setup.
