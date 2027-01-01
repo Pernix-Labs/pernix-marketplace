@@ -87,6 +87,7 @@ names!(NudgeWhy, nudge_why_name, parse_nudge_why, NUDGE_WHY {
     [NudgeWhy::AgentStopped] "agent-stopped",
     [NudgeWhy::CannotWake] "cannot-wake",
     [NudgeWhy::Late] "late",
+    [NudgeWhy::WaitEnded] "wait-ended",
 });
 names!(WaitEnd, wait_end_name, parse_wait_end, WAIT_END {
     [WaitEnd::LaterTurn] "later-turn",
@@ -133,6 +134,7 @@ names!(OpenStep, open_step_name, parse_open_step, OPEN_STEP {
     [OpenStep::RoundCap(Stage::CodeReview)] "round-cap-code-review",
     [OpenStep::RoundCap(Stage::Qa)] "round-cap-qa",
     [OpenStep::RoundCap(Stage::Pr)] "round-cap-pr",
+    [OpenStep::AbandonedDependency] "abandoned-dependency",
 });
 names!(Priority, priority_name, parse_priority, PRIORITY {
     [Priority::Low] "low",

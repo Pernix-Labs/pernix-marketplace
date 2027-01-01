@@ -173,6 +173,13 @@ true satisfies Covers<ActorView, typeof actors>;
 const channels = variants<Channel>()("ui", "cli-human", "cli-terminal", "system", "unknown");
 true satisfies Covers<Channel, typeof channels>;
 
+test("a wait-ended nudge says the wait ended, with no step (R3.1)", () => {
+  const op: Op = {
+    nudge: { to: "coordinator", why: "wait-ended", step: { "write-doc": "design" } },
+  };
+  expect(opText(op, view)).toBe("Pernix told the coordinator that its wait ended.");
+});
+
 test("every op and actor maps to non-empty text", () => {
   for (const op of ops) expect(opText(op, view)).not.toBe("");
   for (const a of actors) expect(actorText(a)).not.toBe("");

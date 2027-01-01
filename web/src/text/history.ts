@@ -139,7 +139,7 @@ export function opSegs(op: Op, item: ItemView): Seg[] {
   return idLine(op) ?? [opText(op, item)];
 }
 
-const NUDGE: Record<Nudge["why"], string> = {
+const NUDGE: Record<Exclude<Nudge["why"], "wait-ended">, string> = {
   quiet: "inactive for 15m",
   "agent-stopped": "agent stopped",
   "cannot-wake": "inactive for 15m, and this agent can't be woken",
@@ -246,6 +246,7 @@ export function opText(op: Op, item: ItemView): string {
   }
   if ("nudge" in op) {
     const { to, why } = op.nudge;
+    if (why === "wait-ended") return "Pernix told the coordinator that its wait ended.";
     return `Pernix ${why === "quiet" || why === "late" ? "woke" : "told"} the ${to}: ${NUDGE[why]}`;
   }
   if ("waits" in op) return `Waits until ${hhmm(op.waits.until)}: ${op.waits.what}`;

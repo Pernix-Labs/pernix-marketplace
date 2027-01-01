@@ -511,7 +511,7 @@ fn a_stopped_coordinator_is_woken_after_15_minutes() {
     assert_eq!((owed(&c, a), owed(&c, f)), (1, 0), "coordinator, foreman");
     let read = drain(&mut c, &done, A, id).1;
     assert_eq!(read.len(), 1, "{read:?}");
-    assert!(read[0].contains("Inactive for 15m"), "{read:?}");
+    assert!(read[0].contains("inactive 15m"), "{read:?}");
 
     rig.run(&mut c, STOP + 30 * MIN + 2 * TICK);
     assert_eq!((owed(&c, a), owed(&c, f)), (0, 1), "coordinator, foreman");

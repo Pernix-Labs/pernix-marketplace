@@ -34,8 +34,6 @@ pub struct Event<'a> {
     pub restart: bool,
     /// A `doc-outdated` op that asks: the doc whose decision the line names (C5).
     pub decide: Option<String>,
-    /// A `nudge` op to the coordinator: the line says what to do with it (quiet-items C3).
-    pub woken: bool,
     /// A `wait` event's agent: its watch line (wait-permission D17).
     pub wait: Option<WaitFields>,
     /// A `start-blocked` op: its watch line (wait-permission D15).
@@ -156,7 +154,6 @@ struct Detail<'a> {
     start: bool,
     restart: bool,
     decide: Option<String>,
-    woken: bool,
     wait: Option<WaitFields>,
     blocked: Option<BlockedFields>,
 }
@@ -188,8 +185,8 @@ fn detail<'de, D: Deserializer<'de>>(d: D) -> Result<Detail<'de>, D::Error> {
                     d.file = Some(cr.file);
                 } else if tag == "op" {
                     let op = a.next_value::<StartOp>()?;
-                    (d.start, d.restart, d.blocked, d.decide, d.woken) =
-                        (op.start, op.restart, op.blocked, op.decide, op.woken);
+                    (d.start, d.restart, d.blocked, d.decide) =
+                        (op.start, op.restart, op.blocked, op.decide);
                 } else if tag == "wait" {
                     d.wait = Some(a.next_value::<WaitDetail>()?.wait);
                 } else {
@@ -210,12 +207,6 @@ struct StartOp {
     restart: bool,
     blocked: Option<BlockedFields>,
     decide: Option<String>,
-    woken: bool,
-}
-
-#[derive(Deserialize)]
-struct NudgeFields {
-    to: pernix_model::NudgeTo,
 }
 
 #[derive(Deserialize)]
@@ -253,9 +244,6 @@ impl<'de> Deserialize<'de> for StartOp {
                     } else if tag == "doc-outdated" {
                         let o = a.next_value::<OutdatedFields>()?;
                         op.decide = o.asked.then_some(o.doc);
-                    } else if tag == "nudge" {
-                        let to = a.next_value::<NudgeFields>()?.to;
-                        op.woken = to == pernix_model::NudgeTo::Coordinator;
                     } else {
                         a.next_value::<Skip>()?;
                     }
@@ -370,7 +358,6 @@ pub fn decode_event(data: &[u8]) -> Option<Event<'_>> {
         start: w.detail.start,
         restart: w.detail.restart,
         decide: w.detail.decide,
-        woken: w.detail.woken,
         wait: w.detail.wait,
         blocked: w.detail.blocked,
     })
@@ -429,13 +416,6 @@ pub fn event(out: &mut Vec<u8>, e: &Event<'_>) {
         let _ = write!(
             out,
             " | decide: pernix doc decide {} {doc} --fits|--matters --reason \"<why>\"",
-            id.item
-        );
-    }
-    if e.woken {
-        let _ = write!(
-            out,
-            " | do it, ask the human in a thread, or: pernix item wait {}",
             id.item
         );
     }
@@ -827,9 +807,11 @@ mod tests {
         assert!(!human(&f).contains(" | decide:"));
     }
 
-    /// quiet-items C3: a wake-up of the coordinator says what to do, a message to the foreman not.
+    /// 2027-01-01-waiting-coordinators R1: the wake-up text carries the instruction, so the line
+    /// gets no suffix.
     #[test]
-    fn nudge_suffix() {
+    fn nudge_has_no_suffix() {
+        let summary = "Waiting for anything? pernix item wait it_3f9a01c2d4 --for \"<foreman|what>\" --until <YYYY-MM-DDTHH:MM:SSZ>. Else: write design (Specifying, inactive 15m). t";
         let line = |to| {
             let op = Op::Nudge(pernix_model::Nudge {
                 to,
@@ -839,16 +821,15 @@ mod tests {
             human(&frame(
                 EventKind::Nudge,
                 ActorView::System,
-                "t: Inactive for 15m (Specifying). Open step: write design",
+                summary,
                 EventDetail::Op(Cow::Borrowed(&op)),
                 None,
             ))
         };
-        let start = "it_3f9a01c2d4 nudge k_7a2f/0 by=system t: Inactive for 15m (Specifying). Open step: write design";
-        let todo = "do it, ask the human in a thread, or: pernix item wait it_3f9a01c2d4";
+        let start = format!("it_3f9a01c2d4 nudge k_7a2f/0 by=system {summary}");
         assert_eq!(
             line(pernix_model::NudgeTo::Coordinator),
-            format!("{start} | {todo}\n")
+            format!("{start}\n")
         );
         assert_eq!(line(pernix_model::NudgeTo::Foreman), format!("{start}\n"));
     }

@@ -5,4 +5,4 @@ import type { Stage } from "./Stage";
 /**
  * What has to be done next on an item. `Display` is its text in watch lines: no free text.
  */
-export type OpenStep = { "decide-doc": DocKind } | { "write-doc": DocKind } | { "submit-doc": DocKind } | { "rework-doc": DocKind } | "start-work" | "implement" | "start-review" | "fix-review" | "start-qa" | "fix-cases" | "fix-conflict" | "fix-ci" | "request-merge" | "write-report" | { "approve-doc": DocKind } | "verdict" | { "round-cap": Stage } | "dag-cap" | "qa-env" | "accept-report" | "start-agent" | "answer" | "close";
+export type OpenStep = { "decide-doc": DocKind } | { "write-doc": DocKind } | { "submit-doc": DocKind } | { "rework-doc": DocKind } | "start-work" | "implement" | "start-review" | "fix-review" | "start-qa" | "fix-cases" | "fix-conflict" | "fix-ci" | "request-merge" | "write-report" | { "approve-doc": DocKind } | "verdict" | { "round-cap": Stage } | "dag-cap" | "qa-env" | "accept-report" | "start-agent" | "answer" | "close" | "abandoned-dependency";

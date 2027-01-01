@@ -360,6 +360,8 @@ pub enum NudgeWhy {
     CannotWake,
     /// A foreman step is open for too long (R6.1).
     Late,
+    /// The coordinator's wait ended (R3.1).
+    WaitEnded,
 }
 
 /// Why a wait ended early (R5.8).
@@ -401,6 +403,8 @@ pub enum OpenStep {
     StartAgent,
     Answer,
     Close,
+    /// An item this one waits for was abandoned (ruling Q1).
+    AbandonedDependency,
 }
 
 impl core::fmt::Display for OpenStep {
@@ -430,6 +434,7 @@ impl core::fmt::Display for OpenStep {
             Self::StartAgent => "start the agent",
             Self::Answer => "answer the coordinator",
             Self::Close => "close the item",
+            Self::AbandonedDependency => "remove or replace the abandoned dependency",
         })
     }
 }
