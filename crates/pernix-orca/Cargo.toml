@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 fake = []                                  # FakeRuntime and the fake-orca bin, for tests
-record = ["dep:sha2"]                                # live fixture recorder and sanitizer
+record = ["dep:sha2"]                      # live fixture recorder and sanitizer
 
 [dependencies]
 pernix-rules = { path = "../pernix-rules" } # HelpCommand only, for help.rs (ADR 0001)
