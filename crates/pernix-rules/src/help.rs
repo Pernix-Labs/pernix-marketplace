@@ -33,6 +33,145 @@ pub const HELP_COMMANDS: &[&str] = &[
     "* --help",
 ];
 
+/// An entry only saves a question; a longer call with `--help` does not matter, the service refuses every change by Help.
+pub const ANTIGRAVITY_HELP: &[&str] = &[
+    "daemon --help",
+    "daemon install --help",
+    "daemon restart --help",
+    "daemon start --help",
+    "daemon stop --help",
+    "daemon uninstall --help",
+    "doc --help",
+    "doc approve --help",
+    "doc decide --help",
+    "doc submit --help",
+    "doc upload --help",
+    "expert --help",
+    "expert add --help",
+    "expert ask --help",
+    "expert assign --help",
+    "expert change --help",
+    "expert draft --help",
+    "expert edit --help",
+    "expert rm --help",
+    "expert stop --help",
+    "expert unassign --help",
+    "expert verify --help",
+    "expert wait --help",
+    "item --help",
+    "item attach --help",
+    "item auto-approve --help",
+    "item auto-merge --help",
+    "item branch --help",
+    "item cancel-start --help",
+    "item cleanup --help",
+    "item create --help",
+    "item dep --help",
+    "item dep add --help",
+    "item dep rm --help",
+    "item dispatched --help",
+    "item download --help",
+    "item edit --help",
+    "item end --help",
+    "item move --help",
+    "item note --help",
+    "item override --help",
+    "item path --help",
+    "item pause --help",
+    "item pushed --help",
+    "item qa --help",
+    "item render --help",
+    "item request-changes --help",
+    "item request-start --help",
+    "item restore --help",
+    "item resume --help",
+    "item role-agent --help",
+    "item ruling --help",
+    "item seal --help",
+    "item skips --help",
+    "item start --help",
+    "item upload --help",
+    "item wait --help",
+    "limit --help",
+    "limit set --help",
+    "logins --help",
+    "logins set --help",
+    "message --help",
+    "message ask --help",
+    "message finish --help",
+    "migrate --help",
+    "open --help",
+    "pr --help",
+    "pr ci --help",
+    "pr conflict --help",
+    "pr grant-merge --help",
+    "pr merge --help",
+    "pr merge-refused --help",
+    "pr merged --help",
+    "pr revoke-merge --help",
+    "pr verdict --help",
+    "project --help",
+    "project charter --help",
+    "project charter edit --help",
+    "project context --help",
+    "project context add --help",
+    "project context note --help",
+    "project context rm --help",
+    "project context show --help",
+    "project pause --help",
+    "project resume --help",
+    "project role-agent --help",
+    "project ruling --help",
+    "project ruling add --help",
+    "project ruling retire --help",
+    "qa --help",
+    "qa run --help",
+    "qa waive --help",
+    "render --help",
+    "repo --help",
+    "repo login --help",
+    "repo push --help",
+    "repo sync --help",
+    "review --help",
+    "review record --help",
+    "role --help",
+    "role start --help",
+    "session --help",
+    "session revoke --help",
+    "settings --help",
+    "settings ai-help --help",
+    "settings auto-approve --help",
+    "settings auto-merge --help",
+    "settings cards-per-column --help",
+    "settings listen --help",
+    "settings models --help",
+    "settings role-agent --help",
+    "settings role-agents --help",
+    "spec --help",
+    "spec event --help",
+    "spec event impl-done --help",
+    "spec event override --help",
+    "spec event verify-done --help",
+    "spec materialize --help",
+    "spec render --help",
+    "spec status --help",
+    "spec validate --help",
+    "spike --help",
+    "spike accept --help",
+    "spike report --help",
+    "thread --help",
+    "thread open --help",
+    "thread read --help",
+    "thread reopen --help",
+    "thread reply --help",
+    "thread resolve --help",
+    "watch --help",
+    "worker --help",
+    "worker dispose --help",
+    "worker rm-worktree --help",
+    "worker sweep --help",
+];
+
 /// The start command of a help terminal, as one line for the terminal to type. No public
 /// constructor: only [`help_command`] builds one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +305,7 @@ fn antigravity(
 ) -> Result<String, HelpStartError> {
     let mut allow: Vec<String> = HELP_COMMANDS
         .iter()
+        .filter(|&&r| r != "* --help")
         .map(|&r| {
             json_str(&format!(
                 "command(pernix {})",
@@ -173,6 +313,11 @@ fn antigravity(
             ))
         })
         .collect();
+    allow.extend(
+        ANTIGRAVITY_HELP
+            .iter()
+            .map(|r| json_str(&format!("command(pernix {r})"))),
+    );
     // A folder with a control character would end the typed line: it is left out.
     allow.extend(
         folders
@@ -197,7 +342,9 @@ mod tests {
     #[ignore = "prints the start commands for check C2"]
     fn print_help_commands() {
         for agent in ["claude", "opencode", "antigravity"] {
-            if let Ok(cmd) = help_command(agent, Some("opus"), Some("high"), &["/p/repo"]) {
+            if let Ok(cmd) =
+                help_command(agent, Some("opus"), Some("high"), &["/p/repo", "/p/other"])
+            {
                 println!("{}", cmd.as_str().trim_end_matches("; exit"));
             }
         }
@@ -267,23 +414,26 @@ mod tests {
             assert_eq!(cmd, Err(HelpStartError::Shell));
             return;
         }
-        assert_eq!(
-            cmd.expect("antigravity").as_str(),
-            concat!(
-                r#"agy --mode accept-edits --settings '{"permissions":{"allow":["#,
-                r#""command(pernix chat reply)","command(pernix chat list)","#,
-                r#""command(pernix chat read)","command(pernix chat search)","#,
-                r#""command(pernix item list)","command(pernix item show)","#,
-                r#""command(pernix item notes)","command(pernix project show)","#,
-                r#""command(pernix project charter --project)","#,
-                r#""command(pernix project rulings)","command(pernix project history)","#,
-                r#""command(pernix expert list)","command(pernix expert show)","#,
-                r#""command(pernix expert log)","command(pernix message list)","#,
-                r#""command(pernix message show)","command(pernix agents)","#,
-                r#""command(pernix system)","command(pernix daemon status)","#,
-                r#""command(pernix --help)","command(pernix * --help)"]}}'; exit"#,
-            )
+        let head = concat!(
+            r#"agy --mode accept-edits --settings '{"permissions":{"allow":["#,
+            r#""command(pernix chat reply)","command(pernix chat list)","#,
+            r#""command(pernix chat read)","command(pernix chat search)","#,
+            r#""command(pernix item list)","command(pernix item show)","#,
+            r#""command(pernix item notes)","command(pernix project show)","#,
+            r#""command(pernix project charter --project)","#,
+            r#""command(pernix project rulings)","command(pernix project history)","#,
+            r#""command(pernix expert list)","command(pernix expert show)","#,
+            r#""command(pernix expert log)","command(pernix message list)","#,
+            r#""command(pernix message show)","command(pernix agents)","#,
+            r#""command(pernix system)","command(pernix daemon status)","#,
+            r#""command(pernix --help)","#,
         );
+        let helps: Vec<String> = ANTIGRAVITY_HELP
+            .iter()
+            .map(|r| format!(r#""command(pernix {r})""#))
+            .collect();
+        let expected = [head, &helps.join(","), r#"]}}'; exit"#].concat();
+        assert_eq!(cmd.expect("antigravity").as_str(), expected);
     }
 
     #[test]
