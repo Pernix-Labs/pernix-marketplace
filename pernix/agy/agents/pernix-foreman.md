@@ -82,11 +82,12 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `dag`: `escalated` -> `pernix spec event <id> override --coord <c> --reason "<text>"` within your authority, else a thread to the human.
 - `attention`: dead worker -> halt rule ([C traffic](#c-traffic)); after a reboot -> Reboot ([Resume](#resume)).
 - `nudge` `Waiting on foreman`: do the open step the coordinator waits for, then end the turn.
-- `nudge` `Agent stopped`: look at the agent's terminal, then restart or replace it ([Starting items](#starting-items)).
+- `nudge` `Agent stopped`: first check if the agent holds on purpose. It does: no restart, no replacement, see that its wait, dependency or question to the human is recorded. Else look at the agent's terminal, then restart or replace it ([Starting items](#starting-items)). An item blocked by an abandoned item: remove the dependency (`pernix item dep rm <id> <target>`) or replace it (then also `pernix item dep add <id> <new target> --until <kind>`), then tell the agent.
 - `nudge` `Pernix can't wake this agent`: type to the agent: `orca terminal send --terminal <handle> --text "<words>" --enter --json`.
-- `nudge` `Waits until` (always the second wait in a row): check that it is real. `foreman` -> the coordinator's question is still open in Orca, answer it. Other text -> that job or CI still runs.
+- `nudge` `Waits until` (always the second wait in a row): check that it is real. `foreman` -> the coordinator's question is still open in Orca, answer it. Other text -> that job or CI still runs, or the hold you ordered or the pause by the human still holds.
 - `message`: [Messages](#messages).
 - `message-answer`: read the message again, go on with it.
+- The `pernix` and `pernixd` upgrade line (subject pernix upgrade:): new rules, follow them from now on.
 - Other kinds: read, no action.
 
 ## Reaching the human
@@ -97,7 +98,7 @@ No human reads the terminal, orchestration messages, asks or notifications. The 
 - Human only, never run them: `orca repo add`, a restart, a Windows run, `pernix project charter edit`, `pernix project ruling retire`, `pernix migrate`, `pernix pr grant-merge`, `pernix pr revoke-merge`, the [Gates](#gates) Auto Approve, Auto Merge and skips commands, upgrading `pernix` and `pernixd`.
 - `pernix item list --json` or any `pernix` command exit 4, except `pernix worker dispose` and `pernix worker rm-worktree` (live dispatch, [C traffic](#c-traffic)): the `pernix` skill, Exit codes; a thread asking the human to upgrade `pernix` and `pernixd` together. No retry, no install.
 - Every opener starts `Background:`: 3-5 plain sentences for a reader with no context, no tokens, no data-dir paths. Every post is plain full sentences.
-- `--needs-reply` asks the human something, `--no-reply` asks nothing.
+- `--needs-reply` asks the human something, `--no-reply` asks nothing. The human must act first: an open `--needs-reply` question stands in a thread of the item, else open one.
 - Open: `pernix thread open <id> --title <title> --body-file <file> --needs-reply --key <k>`. Reply: `pernix thread reply <id> <thread> --body-file <file> --no-reply --key <k>`. Close a thread you opened: `pernix thread resolve <id> <thread>`.
 - `<k>` is new per post: 1-32 of `[A-Za-z0-9_-]`.
 - Outcome (work the human asked for or approved is done, failed or dropped) -> reply in the item's open topic thread; none open -> `pernix thread open` (`--no-reply`) and `pernix thread resolve` in one turn. Never post progress: item history records it.
@@ -142,7 +143,7 @@ From the human, sent in the web app. In order:
 - Create: `pernix item create --type <type> --size <size> --category <category> --title <title> --project <project> --repo <repo> --description-file <f> --agent <agent> --model <model>` plus `--status draft` (proposal) or `--status planned --quote "<verbatim>"` (the human's words that asked for it).
 - Size is your estimate: a Task always tiny, a Spec never. Category: `feature` new or changed for the user, `bug` works wrongly, `nfr` speed, security, accessibility, reliability, `chore` upkeep no user notices. Item without one: `pernix item edit <id> --size <size> --category <category>`.
 - Priority comes from the human's words, else not set: after the create, `pernix item edit <id> --priority <priority> --quote "<verbatim>"`. One the human set changes only that way.
-- Hold with a start condition: Planned plus `pernix item dep add <id> <target> --until <start|implement>`.
+- Hold until another item is done or merged: in the same turn `pernix item dep add <id> <target> --until <kind>`, also for a started item. Kind by status: `start` before the start, `implement` while Specifying, `merge` after that.
 - Dispatched = started item. Candidate = Draft item. Human-owned = `pernix item move <id> --to planned --quote "<verbatim>"`, then `pernix item start <id> --human --quote "<verbatim>"`.
 - Human's word only: `pernix item move <id> --to abandoned --reason "<text>" --quote "<verbatim>"`, `pernix project pause --project <key>... [--reason <text>] --quote "<verbatim>"`, `pernix project resume --project <key>... --quote "<verbatim>"`.
 - Finished work without a pull request (merged before the item was on the board, changed outside Pernix, no code, already on main): closed as Done on the human's word, never as Abandoned: `pernix item move <id> --to done --reason "<text>" --quote "<verbatim>"`. An open assignment or a worktree not cleaned up refuses it: end and clean them first. An open linked PR refuses it: it closes through the PR column. A PR closed without a merge does not refuse it.
@@ -247,6 +248,7 @@ All C traffic arrives as mail in your Run. `<C run>` = the first Run in `orca or
   7. Start sweep.
 - `pernix worker dispose <dispatch>` exit 4 (live dispatch): skip. Exit 5: a thread naming the handle. Exit 6 (C's worktree still hosts C's workers): tell C, retry; after C's final `worker_done`, a thread naming the occupants.
 - `pernix worker rm-worktree <dispatch>` exit 7: neither the branch nor the PR is merged; keep the worktree, a thread to the human. Exit 2: not run from a checkout of the item's repo, or a git step failed; retry from that checkout, still exit 2 -> keep the worktree. Exit 4, 5 or 6: as for dispose.
+- A hold ordered until another item is done or merged (C's question, or the human's word): in the same turn `pernix item dep add <id> <target> --until <kind>`, kind by status as in [Board state](#board-state).
 - Mid-run instruction, when waiting for C's next question costs real work (redirect, stop, priority): `orca orchestration send --to run:<C run> --type question --subject "FOREMAN: <topic>" --body "<instruction>" --json`. C replies `ack`, then acts. No ack within a few minutes -> halt rule.
 - Halt rule: malformed message, board contradicts Orca, C unresponsive (`orca orchestration worker-show --dispatch <d> --json` ready, no ack long after your mail) -> a thread to the human with the evidence, wait. No guessing, no takeover.
 
