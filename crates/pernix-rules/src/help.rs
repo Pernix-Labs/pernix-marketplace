@@ -6,8 +6,9 @@ use pernix_model::shell::{ShellRefused, shell_word};
 
 use crate::start_values::{ValueError, check_values, opencode_model};
 
-/// What a Help agent may run in its terminal. Each entry is the rule `pernix <entry>`, never
-/// `pernix *`. Entries without ` *` take no arguments.
+/// What a Help agent may run in its terminal. Each entry is the rule `pernix <entry>`. No entry
+/// allows every pernix command; `* --help` allows only help texts. Entries without ` *` take no
+/// arguments.
 pub const HELP_COMMANDS: &[&str] = &[
     "chat reply *",
     "chat list *",
@@ -221,6 +222,71 @@ mod tests {
     }
 
     #[test]
+    fn opencode_text_is_exact() {
+        let cmd = help_command("opencode", None, None, &[]);
+        if cfg!(windows) {
+            assert_eq!(cmd, Err(HelpStartError::Shell));
+            return;
+        }
+        assert_eq!(
+            cmd.expect("opencode").as_str(),
+            concat!(
+                r#"OPENCODE_CONFIG_CONTENT='{"agents":{"build":{"permissions":["#,
+                r#"{"action":"edit","resource":"*","effect":"deny"},"#,
+                r#"{"action":"shell","resource":"*","effect":"deny"},"#,
+                r#"{"action":"shell","resource":"pernix chat reply *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix chat list *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix chat read *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix chat search *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix item list *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix item show *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix item notes *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix project show *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix project charter --project *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix project rulings *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix project history *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix expert list *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix expert show *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix expert log *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix message list *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix message show *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix agents","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix system","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix daemon status","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix --help","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix * --help","effect":"allow"}"#,
+                r#"]}}}' opencode --standalone; exit"#,
+            )
+        );
+    }
+
+    #[test]
+    fn antigravity_text_is_exact() {
+        let cmd = help_command("antigravity", None, None, &[]);
+        if cfg!(windows) {
+            assert_eq!(cmd, Err(HelpStartError::Shell));
+            return;
+        }
+        assert_eq!(
+            cmd.expect("antigravity").as_str(),
+            concat!(
+                r#"agy --mode accept-edits --settings '{"permissions":{"allow":["#,
+                r#""command(pernix chat reply)","command(pernix chat list)","#,
+                r#""command(pernix chat read)","command(pernix chat search)","#,
+                r#""command(pernix item list)","command(pernix item show)","#,
+                r#""command(pernix item notes)","command(pernix project show)","#,
+                r#""command(pernix project charter --project)","#,
+                r#""command(pernix project rulings)","command(pernix project history)","#,
+                r#""command(pernix expert list)","command(pernix expert show)","#,
+                r#""command(pernix expert log)","command(pernix message list)","#,
+                r#""command(pernix message show)","command(pernix agents)","#,
+                r#""command(pernix system)","command(pernix daemon status)","#,
+                r#""command(pernix --help)","command(pernix * --help)"]}}'; exit"#,
+            )
+        );
+    }
+
+    #[test]
     fn claude_takes_model_and_effort_as_flags() {
         let cmd = help_command("claude", Some("opus"), Some("high"), &[]).expect("claude");
         assert!(cmd.as_str().ends_with(" --model opus --effort high; exit"));
@@ -302,8 +368,10 @@ mod tests {
             };
             let text = cmd.as_str();
             assert!(!text.contains("orca"), "{text}");
-            assert!(!text.contains("pernix *)"), "{text}");
-            assert!(!text.contains("pernix *\""), "{text}");
+            // `pernix *` is allowed only as `pernix * --help`.
+            for (at, _) in text.match_indices("pernix *") {
+                assert!(text[at..].starts_with("pernix * --help"), "{text}");
+            }
         }
         assert!(HELP_COMMANDS.iter().all(|r| *r != "*"));
     }
