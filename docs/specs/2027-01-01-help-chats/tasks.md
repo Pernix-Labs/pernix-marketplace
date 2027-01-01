@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T22:02:04Z
+updatedAt: 2027-01-01T23:28:01Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -133,7 +133,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: with an empty list every caller is treated as before; all rows pass.
   - Gate: Rust gate, `pernix-engine` (`--lib`), `pernix-api` (`--lib`), `pernix-daemon` (`--test help_rights --test actors --test auth`), `pernix-cli` (`--test parity`).
 
-- [ ] 6 Rights for commands that act without the service
+- [x] 6 Rights for commands that act without the service
   - Deps: 5
   - Files: crates/pernix-cli/src/lib.rs, crates/pernix-cli/src/help_guard.rs, crates/pernix-cli/tests/help.rs
   - Agent: claude:opus:medium
