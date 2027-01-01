@@ -6210,7 +6210,7 @@ impl Core {
     ) -> Result<Turn, CoreError> {
         chat_human(actor)?;
         let text = check_message_text(text).map_err(chat_text_error)?;
-        let fp = chat_fp("send", serde_json::to_string(text));
+        let fp = chat_fp("question", serde_json::to_string(text));
         if let Some(rec) = self.replay(Some(id), &key, &fp)? {
             return self.replayed_turn(&rec);
         }
@@ -6294,7 +6294,7 @@ impl Core {
         req: &ChatReply,
         key: IdemKey,
     ) -> Result<Turn, CoreError> {
-        let fp = chat_fp("reply", serde_json::to_string(req));
+        let fp = chat_fp("answer", serde_json::to_string(req));
         if let Some(rec) = self.replay(Some(id), &key, &fp)? {
             return self.replayed_turn(&rec);
         }

@@ -378,12 +378,17 @@ impl Help {
         if let Some(e) = list.terminals.iter().find(in_help) {
             return Some(e.found());
         }
+        // Certain matches over all entries first. The outermost process, then the claim: a help
+        // agent sets what it claims and starts, not what it was started with (R6.3).
+        let claimed = o.claim.map(|c| c.handle);
+        let mut certain = o.handles.iter().rev().chain(&claimed);
+        if let Some(e) = certain.find_map(|h| list.terminals.iter().find(|e| e.is(*h, t))) {
+            return Some(e.found());
+        }
         let pane = o.claim.map(|c| &*c.pane);
+        let mut unclear = None;
         for e in &list.terminals {
             let own = e.incarnation.as_deref();
-            if o.named().any(|h| e.is(h, t)) {
-                return Some(e.found());
-            }
             // The terminal that now has the handle or the pane of this one.
             let by_handle = o.named().find(|h| e.names(h.as_str()));
             let by_pane = pane.filter(|x| e.pane.as_deref() == Some(x));
@@ -401,8 +406,11 @@ impl Help {
                 .and_then(|r| r.incarnation.as_deref())
                 .is_some_and(|i| o.procs.iter().any(|x| ids.ran(*x, i)));
             if !known {
-                return Some(Found::Unclear { handle: e.handle });
+                unclear.get_or_insert(Found::Unclear { handle: e.handle });
             }
+        }
+        if unclear.is_some() {
+            return unclear;
         }
         let workers = &p.snap.workers.rows;
         o.named()
@@ -497,6 +505,59 @@ mod tests {
         ];
         for (path, repos, want) in cases {
             assert_eq!(&*label(path, repos.iter().copied()), want, "{path}");
+        }
+    }
+
+    /// Terminal 2 now has the first handle and the pane of terminal 1, which lives on under
+    /// another handle: its agent is found whatever the order of the entries, and whatever it claims.
+    #[test]
+    fn a_certain_match_wins_over_an_unclear_one() {
+        use crate::verify::tests::{claim, published, term};
+
+        let entry = |owner: &str, h: &str, i: &str, pane: &str| Entry {
+            owner: owner.into(),
+            handle: Handle::new(h).unwrap(),
+            later: Vec::new(),
+            incarnation: Some(i.into()),
+            pane: Some(pane.into()),
+            procs: Vec::new(),
+            folders: Vec::new(),
+            boot: "B".into(),
+            at: Millis(0),
+        };
+        let one = entry("ch_0000000001", "term_a1", "inc-1", "t1:l1");
+        let two = entry("ch_0000000002", "term_b2", "inc-2", "t2:l2");
+        let row = |h: &str, pane: &str, i: &str| {
+            let mut r = term(h, pane, None, "w");
+            r.incarnation = Some(i.into());
+            r
+        };
+        let rows = vec![
+            row("term_c3", "t3:l3", "inc-1"),
+            row("term_a1", "t1:l1", "inc-2"),
+        ];
+        let p = published(rows, &[], &[], ReadPath::Socket);
+        let (a1, b2, c3) = (one.handle, two.handle, Handle::new("term_c3").unwrap());
+        // (handles of the chain, nearest first; claimed handle and pane)
+        let cases = [
+            (vec![a1], "term_a1", "t1:l1"),
+            (vec![b2], "term_b2", "t1:l1"),
+            (vec![b2], "term_c3", "t3:l3"),
+            (vec![c3, b2], "term_c3", "t3:l3"),
+        ];
+        for terminals in [vec![one.clone(), two.clone()], vec![two.clone(), one]] {
+            let help = Help::default();
+            lock(&help.state).list.terminals = terminals;
+            for (handles, h, pane) in &cases {
+                let c = claim(h, pane, "w");
+                let o = Origin {
+                    handles,
+                    procs: &[],
+                    claim: Some(&c),
+                };
+                let found = help.find(&o, &p, &Identities::default());
+                assert_eq!(found, Some(two.found()), "{handles:?} {h} {pane}");
+            }
         }
     }
 
