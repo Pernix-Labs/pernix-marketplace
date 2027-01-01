@@ -841,6 +841,35 @@ fn waits_for_the_foreman() {
     );
 }
 
+/// R10.1, R10.10: an item that waits for the human still says until when its coordinator waits for
+/// the foreman. Any other wait, and any other excuse, shows nothing.
+#[test]
+fn the_wait_for_the_foreman_shows_while_the_human_has_to_act() {
+    let until = at(11, 0);
+    let shown = |what: &str, switch: fn(&mut Rig)| {
+        let mut rig = stopped();
+        rig.run(wait(what, until), &as_());
+        rig.obs.agent_waiting = Some(rig.now);
+        switch(&mut rig);
+        rig.check();
+        let s = &rig.last.standing;
+        assert_eq!((s.quiet_since, s.red, s.foreman_late), (None, None, false));
+        s.wait.clone()
+    };
+    assert_eq!(shown("foreman", |_| {}), Some((until, "foreman".into())));
+    assert_eq!(shown("load test", |_| {}), None);
+    let human: fn(&mut Rig) = |r| r.item.assignee = Assignee::Human;
+    assert_eq!(shown("foreman", human), None, "done by a human");
+    let paused: fn(&mut Rig) = |r| {
+        r.item.assignments[0].pause = Some(Pause {
+            at: r.now,
+            sha: None,
+            note: None,
+        });
+    };
+    assert_eq!(shown("foreman", paused), None, "paused");
+}
+
 /// R5.3, R5.4, R5.8, R5.13, R1.9.
 #[test]
 fn a_wait_ends() {

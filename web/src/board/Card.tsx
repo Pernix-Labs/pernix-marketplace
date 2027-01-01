@@ -160,6 +160,7 @@ type Who = {
   cls: "planned" | "started" | "missing" | "human";
   tag: AgentWho;
   state: AgentState | undefined;
+  faded?: boolean;
   short: string;
   agentSpoken: string | null;
   tip: string | null;
@@ -217,12 +218,15 @@ function whoOf(e: BoardEntry): Who | null {
   }
   const agent = sa.agent ?? "";
   const model = sa.model && sa.model !== "default" ? sa.model : null;
-  const planned = sa.state === "planned";
-  const live = !planned && open(e) && e.liveness && e.liveness !== "unknown" ? e.liveness : null;
+  const gone = e.standing?.red?.reason === "no-agent";
+  const planned = sa.state === "planned" && !gone;
+  const live =
+    !planned && !gone && open(e) && e.liveness && e.liveness !== "unknown" ? e.liveness : null;
   return {
     cls: planned ? "planned" : "started",
     tag: { agent, model },
     state: planned ? "planned" : (live ?? undefined),
+    faded: gone,
     short: model ? modelLabel(agent, model) : agentLabel(agent),
     agentSpoken: model ? agentLabel(agent) : null,
     tip: null,
@@ -480,7 +484,13 @@ function CardView({ entry: e, now, depTitles: titles = {} }: CardProps) {
                     ))}
                 </>
               ) : (
-                <AgentTag who={who.tag} size="sm" effort={v.effort} state={who.state} />
+                <AgentTag
+                  who={who.tag}
+                  size="sm"
+                  effort={v.effort}
+                  state={who.state}
+                  faded={who.faded}
+                />
               )}
             </span>
           )}

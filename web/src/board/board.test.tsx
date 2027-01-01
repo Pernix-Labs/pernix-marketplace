@@ -180,6 +180,22 @@ describe("Card", () => {
     );
   });
 
+  test.each(["started", "planned"] as const)(
+    "the agent of a card with No agent is faded, in no word planned (%s)",
+    (state) => {
+      const red: Flag = { kind: "attention", reason: "no-agent", raisedAt: NOW - 8 * 3_600_000 };
+      const startAgent = { state, agent: "claude", model: "opus", effort: "medium" } as const;
+      const o: Partial<BoardEntry> = { status: "in-progress", startAgent };
+      const gone = entry("g", { ...o, flags: [red], standing: { red } });
+      expect(card(gone)).toContain("px-agent--planned");
+      expect(card(gone)).toContain('data-tip="Claude, Opus, effort medium"');
+      expect(card(gone)).not.toContain("px-agent__dot");
+      expect(cardName(gone, NOW)).toContain("No agent 8h, Opus, Claude, Effort medium");
+      const back = entry("g", { ...o, startAgent: { ...startAgent, state: "started" } });
+      expect(card(back)).not.toContain("px-agent--planned");
+    },
+  );
+
   test("agent part: planned, started, finished, missing, human, and no field", () => {
     const planned = entry("p", {
       status: "planned",
