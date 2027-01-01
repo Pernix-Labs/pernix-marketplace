@@ -18,6 +18,7 @@ use crate::cli::Global;
 use crate::conn::{self, Conn, Watchdog};
 use crate::exit::Local;
 use crate::forms;
+use crate::help_guard;
 use crate::http::{self, Body, Head, Headers, Method};
 use crate::login;
 use crate::media::{self, Refused};
@@ -169,6 +170,8 @@ fn execute_once(
     if let End::Mismatch = end {
         // Nothing was sent past `/healthz`: rerunning the whole plan is safe.
         drop(r);
+        // Help may not restart the service: it gets exit 4, as after a restart.
+        let restarted = restarted || help_guard::is_help(&data, env);
         return match svc::mismatch(&data, env, err, restarted) {
             Ok(()) => execute_once(plan, global, env, out, err, true),
             Err(code) => code,

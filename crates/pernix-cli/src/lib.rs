@@ -9,6 +9,7 @@ pub mod expert;
 pub mod expert_ask;
 pub mod expert_assign;
 pub mod forms;
+mod help_guard;
 pub mod http;
 pub mod line;
 pub mod login;
@@ -144,6 +145,9 @@ where
             return exit::Local::Usage.code();
         }
     };
+    if let Some(code) = help_guard::refuse(&cli.cmd, &cli.global, env, err) {
+        return code;
+    }
     if let cli::Cmd::Watch(w) = &cli.cmd {
         return run::watch(w, &cli.global, env, out, err);
     }
