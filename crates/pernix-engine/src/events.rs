@@ -10,8 +10,8 @@ use pernix_model::wire::{
     ActorView, EventDetail, EventId, EventIdent, EventKind, EventView, StoreErrorView,
 };
 use pernix_model::{
-    ActorRef, Channel, Handle, Item, ItemId, Millis, MissingExpert, NudgeTo, Op, ProjectKey,
-    ThreadId, note,
+    ActorRef, Channel, ChatEvent, Handle, Item, ItemId, Millis, MissingExpert, NudgeTo, Op,
+    ProjectKey, ThreadId, note,
 };
 use pernix_store::StoreError;
 use tokio::sync::broadcast;
@@ -495,6 +495,24 @@ impl EventLog {
         self.push(Ev {
             pos,
             frame,
+            audience: Audience::All,
+        })
+    }
+
+    /// `event: chat` with one change of a help chat (Help chats 1, R13.3): the data is the
+    /// `ChatEvent`. UI streams reread what it names. A ring position like `message`.
+    pub fn chat(&mut self, ev: &ChatEvent) -> u64 {
+        let pos = self.next;
+        let mut buf = Vec::new();
+        let _ = serde_json::to_writer(&mut buf, ev);
+        let text = format!(
+            "id: {:016x}-{pos}\nevent: chat\ndata: {}\n\n",
+            self.boot,
+            String::from_utf8_lossy(&buf)
+        );
+        self.push(Ev {
+            pos,
+            frame: Bytes::from(text),
             audience: Audience::All,
         })
     }

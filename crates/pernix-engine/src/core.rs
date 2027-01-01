@@ -10,8 +10,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pernix_model::chat::ChatId;
 use pernix_model::note;
-use pernix_model::text::{parse_machine_name, parse_project_key, parse_repo_key};
+use pernix_model::text::{
+    check_message_note, check_message_text, parse_machine_name, parse_project_key, parse_repo_key,
+};
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
     HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
@@ -19,11 +22,12 @@ use pernix_model::wire::{
     ThreadView,
 };
 use pernix_model::{
-    AI_HELP_AGENTS, Actor, AgentName, AiHelpRefusal, Assignee, AttachmentId, Channel, ChatRefusal,
-    Command, CreateItem, FlagSet, HELP_CHAT_AGENTS, Handle, IdemKey, Item, ItemId, ItemType,
-    MachineName, MediaType, MessageId, Millis, ModelName, Observations, Op, PostId, ProjectKey,
-    QaPhase, RepoKey, Role, RoleAgent, RuleError, SealCheck, TextError, TextField, ThreadId,
-    ThreadState,
+    AI_HELP_AGENTS, Actor, AgentFile, AgentName, AiHelpRefusal, Assignee, AttachmentId, Author,
+    Channel, ChatAnswer, ChatChange, ChatEvent, ChatFile, ChatHead, ChatNote, ChatRefusal,
+    ChatReply, ChatSource, ChatView, Command, CreateItem, EntryFile, FlagSet, HELP_CHAT_AGENTS,
+    Handle, IdemKey, Item, ItemId, ItemType, MachineName, MediaType, MessageId, Millis, ModelName,
+    Observations, Op, PostId, ProjectKey, QaPhase, ReplySource, RepoKey, Role, RoleAgent,
+    RuleError, SealCheck, TextError, TextField, ThreadId, ThreadState, Turn, TurnFile, TurnState,
 };
 use pernix_rules::matrix::{Matrix, MatrixSource};
 use pernix_rules::{Inputs, MoveVerdict, ROUND_CAP, counts_toward_cap, fingerprint, moves};
@@ -437,6 +441,8 @@ pub struct Core {
     reads: Reads,
     /// Foreman messages (foreman-messages C2).
     messages: Messages,
+    /// Help chats in memory: heads and summaries; entries are read from their files (Help chats 1).
+    chats: crate::chats::Chats,
     /// `Watch::foreman_state` UI streams were last told of.
     foreman: wire::ForemanState,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
@@ -819,6 +825,7 @@ impl Core {
         let matrix = catalog::load(&cfg.data, cfg.clock.now());
         let settings = settings::load(&cfg.data, cfg.clock.now());
         let messages = Messages::load(&cfg.data, cfg.clock.now());
+        let chats = crate::chats::load(&cfg.data);
         Core {
             repos: Vec::new(),
             index: Index::default(),
@@ -832,6 +839,7 @@ impl Core {
             watch: Watch::default(),
             reads,
             messages,
+            chats,
             foreman: wire::ForemanState::Unknown,
             ci: Recorder::default(),
             merges: Vec::new(),
@@ -6089,6 +6097,518 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
         head,
         branch,
         pr_stage: item.status == S::Pr,
+    })
+}
+
+/// Help chats (Help chats 1, R1, R7 to R11). Each change is checked under this lock, written to
+/// the chat files first, taken into memory next, then one `chat` event goes out.
+impl Core {
+    /// `GET /api/chats`: active chats, or archived ones with `archived`, newest change first.
+    pub fn chat_list(&self, archived: bool) -> crate::chats::ChatList {
+        crate::chats::ChatList {
+            chats: self.chats.listed(archived),
+            unreadable: self.chats.unreadable(archived),
+        }
+    }
+
+    /// One chat's head.
+    pub fn chat_head(&self, id: ChatId) -> Result<ChatHead, CoreError> {
+        Ok(self.chat(id)?.head())
+    }
+
+    /// `GET /api/chats/{id}`: up to `limit` entries numbered below `before`, oldest first.
+    pub fn chat_view(
+        &self,
+        id: ChatId,
+        before: Option<u32>,
+        limit: usize,
+    ) -> Result<ChatView, CoreError> {
+        crate::chats::view(&self.cfg.data, self.chat(id)?, before, limit)
+            .map_err(|e| chat_io_error(&e))
+    }
+
+    /// What a search reads under the lock. `crate::chats::search` reads the files off it (R8.2).
+    pub fn chat_search_plan(&self, archived: bool) -> crate::chats::SearchPlan {
+        self.chats.plan(&self.cfg.data, archived)
+    }
+
+    /// `POST /api/chats`: a new chat with `agent` (checked) or the Help chats entry, and an
+    /// optional first question that makes the title (R8.5).
+    pub fn chat_new(
+        &mut self,
+        actor: &Actor,
+        agent: Option<RoleAgent>,
+        text: Option<&str>,
+        key: IdemKey,
+    ) -> Result<ChatHead, CoreError> {
+        chat_human(actor)?;
+        let text = text
+            .map(check_message_text)
+            .transpose()
+            .map_err(chat_text_error)?;
+        let agent = match agent {
+            Some(a) => {
+                self.check_entry(HelpSetting::HelpChats, &a)?;
+                a
+            }
+            None => self.help_chats_entry(),
+        };
+        let now = self.cfg.clock.now();
+        let id = self.chats.draw(&self.cfg.data, &*self.cfg.entropy)?;
+        let file = ChatFile {
+            v: 1,
+            id,
+            title: text.map(crate::chats::first_words).unwrap_or_default(),
+            title_by: if text.is_some() { "first-words" } else { "" }.into(),
+            opened_by: Author::Human,
+            created_at: now,
+            archived_at: None,
+            agent,
+            seen: 0,
+            key: key.as_str().into(),
+        };
+        let first =
+            text.map(|t| EntryFile::Turn(crate::chats::question(1, key.as_str(), now, t, None)));
+        self.chats
+            .create(&self.cfg.data, file, first.as_ref())
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Created,
+            entry: None,
+        });
+        Ok(self.chat(id)?.head())
+    }
+
+    /// `POST /api/chats/{id}/messages`: a question as a new turn. Refused while a turn runs.
+    pub fn chat_send(
+        &mut self,
+        actor: &Actor,
+        id: ChatId,
+        text: &str,
+        key: IdemKey,
+    ) -> Result<Turn, CoreError> {
+        chat_human(actor)?;
+        let text = check_message_text(text).map_err(chat_text_error)?;
+        let chat = self.chat(id)?;
+        if chat.running() {
+            return Err(refuse_chat(ChatRefusal::TurnRuns));
+        }
+        let (n, head) = (chat.last() + 1, reopened(chat.file()));
+        let now = self.cfg.clock.now();
+        let turn = crate::chats::question(n, key.as_str(), now, text, None);
+        self.add_turn(id, &turn, head.as_ref(), now)
+    }
+
+    /// `POST /api/chats/{id}/again`: the question of entry `question` again, as a new turn. Only
+    /// the newest entry, and only after a stop or no answer (R9.7).
+    pub fn chat_again(
+        &mut self,
+        actor: &Actor,
+        id: ChatId,
+        question: u32,
+        key: IdemKey,
+    ) -> Result<Turn, CoreError> {
+        chat_human(actor)?;
+        let chat = self.chat(id)?;
+        if chat.running() {
+            return Err(refuse_chat(ChatRefusal::TurnRuns));
+        }
+        let repeatable = chat.newest().is_some_and(|(n, s)| {
+            n == question
+                && n == chat.last()
+                && matches!(s, TurnState::Stopped | TurnState::NoAnswer)
+        });
+        if !repeatable {
+            return Err(refuse_chat(ChatRefusal::NotRepeatable));
+        }
+        let old =
+            crate::chats::read_turn(&self.cfg.data, id, question).map_err(|e| chat_io_error(&e))?;
+        let (n, head) = (chat.last() + 1, reopened(chat.file()));
+        let now = self.cfg.clock.now();
+        let turn = crate::chats::question(n, key.as_str(), now, &old.question.text, Some(question));
+        self.add_turn(id, &turn, head.as_ref(), now)
+    }
+
+    /// `POST /api/chats/{id}/stop`: the running turn `question` stops; its question is never sent
+    /// if it still waits to start (R10.1, R10.7).
+    pub fn chat_stop(
+        &mut self,
+        actor: &Actor,
+        id: ChatId,
+        question: u32,
+    ) -> Result<Turn, CoreError> {
+        chat_human(actor)?;
+        let chat = self.chat(id)?;
+        if !chat
+            .newest()
+            .is_some_and(|(n, s)| n == question && crate::chats::running(s))
+        {
+            return Err(refuse_chat(ChatRefusal::NoTurn));
+        }
+        self.update_turn(id, question, |t| {
+            t.state = TurnState::Stopped;
+            t.wait = None;
+        })
+    }
+
+    /// `POST /api/chats/{id}/reply` (CLI only): a note or the answer of a running turn. Refused as
+    /// `late` once the turn is over or another question is newer (R9.10, R10.3).
+    pub fn chat_reply(&mut self, id: ChatId, req: &ChatReply) -> Result<Turn, CoreError> {
+        let chat = self.chat(id)?;
+        let open = chat.newest().is_some_and(|(n, s)| {
+            n == req.question && matches!(s, TurnState::Working | TurnState::WaitingAtComputer)
+        });
+        if !open {
+            return Err(refuse_chat(ChatRefusal::Late));
+        }
+        let text = if req.note {
+            check_message_note(&req.text)
+        } else {
+            check_message_text(&req.text)
+        }
+        .map_err(chat_text_error)?;
+        let from_sources = req.sources.iter().filter_map(|s| match s {
+            ReplySource::Item { id } => Some(*id),
+            _ => None,
+        });
+        if let Some(it) = req
+            .items
+            .iter()
+            .copied()
+            .chain(from_sources.clone())
+            .find(|it| self.index.index(*it).is_none())
+        {
+            let reason = format!("Item {it} is not on the board.").into();
+            return Err(refuse_chat(ChatRefusal::BadSource { reason }));
+        }
+        let sources: Vec<ChatSource> = req.sources.iter().map(|s| self.chat_source(s)).collect();
+        let (agent, now) = (chat.file().agent, self.cfg.clock.now());
+        let text: Box<str> = text.into();
+        let html = crate::chats::answer_html(&text);
+        let (note, items) = (req.note, req.items.clone());
+        self.update_turn(id, req.question, move |t| {
+            t.wait = None;
+            if note {
+                if t.state == TurnState::WaitingAtComputer {
+                    t.state = TurnState::Working;
+                }
+                t.notes.push(ChatNote { at: now, text });
+            } else {
+                t.state = TurnState::Answered;
+                t.answer = Some(ChatAnswer {
+                    by: Author::Help,
+                    agent,
+                    at: now,
+                    text,
+                    html,
+                    taken: None,
+                    sources,
+                    items,
+                });
+            }
+        })
+    }
+
+    /// `POST /api/chats/{id}/archive`: a running turn stops first (R7.10).
+    pub fn chat_archive(&mut self, actor: &Actor, id: ChatId) -> Result<ChatHead, CoreError> {
+        chat_human(actor)?;
+        let chat = self.chat(id)?;
+        if chat.file().archived_at.is_some() {
+            return Ok(chat.head());
+        }
+        if let Some((n, _)) = chat.newest().filter(|(_, s)| crate::chats::running(*s)) {
+            self.chat_stop(actor, id, n)?;
+        }
+        let now = self.cfg.clock.now();
+        let file = ChatFile {
+            archived_at: Some(now),
+            ..self.chat(id)?.file().clone()
+        };
+        self.chats
+            .write_head(&self.cfg.data, file, Some(now))
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Archived,
+            entry: None,
+        });
+        Ok(self.chat(id)?.head())
+    }
+
+    /// `POST /api/chats/{id}/activate`.
+    pub fn chat_activate(&mut self, actor: &Actor, id: ChatId) -> Result<ChatHead, CoreError> {
+        chat_human(actor)?;
+        let chat = self.chat(id)?;
+        if chat.file().archived_at.is_none() {
+            return Ok(chat.head());
+        }
+        let now = self.cfg.clock.now();
+        let file = ChatFile {
+            archived_at: None,
+            ..chat.file().clone()
+        };
+        self.chats
+            .write_head(&self.cfg.data, file, Some(now))
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Active,
+            entry: None,
+        });
+        Ok(self.chat(id)?.head())
+    }
+
+    /// `PUT /api/chats/{id}/agent`: a change of agent as an entry (R11). Refused while a turn runs.
+    pub fn chat_set_agent(
+        &mut self,
+        actor: &Actor,
+        id: ChatId,
+        agent: RoleAgent,
+        key: IdemKey,
+    ) -> Result<ChatHead, CoreError> {
+        chat_human(actor)?;
+        let chat = self.chat(id)?;
+        if chat.running() {
+            return Err(refuse_chat(ChatRefusal::TurnRuns));
+        }
+        self.check_entry(HelpSetting::HelpChats, &agent)?;
+        let chat = self.chat(id)?;
+        if chat.file().agent == agent {
+            return Ok(chat.head());
+        }
+        let (n, now) = (chat.last() + 1, self.cfg.clock.now());
+        let head = ChatFile {
+            agent,
+            ..chat.file().clone()
+        };
+        let entry = AgentFile {
+            v: 1,
+            n,
+            key: key.as_str().into(),
+            at: now,
+            from: chat.file().agent,
+            to: agent,
+        };
+        self.chats
+            .write_entry(
+                &self.cfg.data,
+                id,
+                n,
+                &EntryFile::Agent(entry),
+                Some(&head),
+                now,
+            )
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Agent,
+            entry: Some(n),
+        });
+        Ok(self.chat(id)?.head())
+    }
+
+    /// `POST /api/chats/{id}/seen`: the human has seen entries up to `entry` (R13.5). Never lower.
+    pub fn chat_seen(&mut self, actor: &Actor, id: ChatId, entry: u32) -> Result<(), CoreError> {
+        chat_human(actor)?;
+        let chat = self.chat(id)?;
+        if entry == 0 || entry > chat.last() {
+            return Err(CoreError::BadValue {
+                field: "entry",
+                reason: "no such entry",
+            });
+        }
+        if entry <= chat.file().seen {
+            return Ok(());
+        }
+        let file = ChatFile {
+            seen: entry,
+            ..chat.file().clone()
+        };
+        self.chats
+            .write_head(&self.cfg.data, file, None)
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Seen,
+            entry: None,
+        });
+        Ok(())
+    }
+
+    /// `DELETE /api/chats/{id}`: archived chats only (R7.7). An unreadable one that is archived
+    /// can be deleted too.
+    pub fn chat_delete(&mut self, actor: &Actor, id: ChatId) -> Result<(), CoreError> {
+        chat_human(actor)?;
+        let archived = match self.chats.get(id) {
+            Some(chat) => chat.file().archived_at.is_some(),
+            None => self
+                .chats
+                .unreadable_archived(id)
+                .ok_or(CoreError::NoEntry("chat"))?,
+        };
+        if !archived {
+            return Err(refuse_chat(ChatRefusal::NotArchived));
+        }
+        self.chats
+            .remove(&self.cfg.data, id)
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Deleted,
+            entry: None,
+        });
+        Ok(())
+    }
+
+    /// The lane's step of a running turn: its state and what it waits for (R9.8). `wait` is set
+    /// exactly while the agent waits at the computer. Turns that ended never move.
+    pub fn chat_turn_state(
+        &mut self,
+        id: ChatId,
+        n: u32,
+        state: TurnState,
+        wait: Option<wire::WaitKind>,
+    ) -> Result<Turn, CoreError> {
+        if wait.is_some() != (state == TurnState::WaitingAtComputer) {
+            return Err(CoreError::BadValue {
+                field: "wait",
+                reason: "only a turn at the computer waits",
+            });
+        }
+        let chat = self.chat(id)?;
+        if !chat
+            .newest()
+            .is_some_and(|(x, s)| x == n && crate::chats::running(s))
+        {
+            return Err(refuse_chat(ChatRefusal::NoTurn));
+        }
+        self.update_turn(id, n, |t| {
+            t.state = state;
+            t.wait = wait;
+        })
+    }
+
+    fn chat(&self, id: ChatId) -> Result<&crate::chats::Chat, CoreError> {
+        self.chats.get(id).ok_or(CoreError::NoEntry("chat"))
+    }
+
+    /// Stores a new turn entry (and the head when the chat reopens), logs it, returns it.
+    fn add_turn(
+        &mut self,
+        id: ChatId,
+        turn: &TurnFile,
+        head: Option<&ChatFile>,
+        now: Millis,
+    ) -> Result<Turn, CoreError> {
+        let n = turn.n;
+        self.chats
+            .write_entry(
+                &self.cfg.data,
+                id,
+                n,
+                &EntryFile::Turn(turn.clone()),
+                head,
+                now,
+            )
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Turn,
+            entry: Some(n),
+        });
+        Ok(crate::chats::turn_of(turn))
+    }
+
+    /// Changes the stored turn `n` by `change`, writes it, logs it, returns it.
+    fn update_turn(
+        &mut self,
+        id: ChatId,
+        n: u32,
+        change: impl FnOnce(&mut TurnFile),
+    ) -> Result<Turn, CoreError> {
+        let mut turn =
+            crate::chats::read_turn(&self.cfg.data, id, n).map_err(|e| chat_io_error(&e))?;
+        change(&mut turn);
+        let now = self.cfg.clock.now();
+        self.chats
+            .write_entry(
+                &self.cfg.data,
+                id,
+                n,
+                &EntryFile::Turn(turn.clone()),
+                None,
+                now,
+            )
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Turn,
+            entry: Some(n),
+        });
+        Ok(crate::chats::turn_of(&turn))
+    }
+
+    fn chat_source(&self, s: &ReplySource) -> ChatSource {
+        match s {
+            ReplySource::Page { path } => ChatSource::Page { path: path.clone() },
+            ReplySource::Item { id } => ChatSource::Item { id: *id },
+            ReplySource::File { path, line } => ChatSource::File {
+                path: path.clone(),
+                line: *line,
+                label: self.file_label(path),
+            },
+        }
+    }
+
+    /// Label of a file source (R9.2): the repo's name, `/`, the path in the repo. The deepest repo
+    /// wins. Else the whole path, also for a path with `..`.
+    fn file_label(&self, path: &str) -> Box<str> {
+        let p = std::path::Path::new(path);
+        if p.components().any(|c| c == std::path::Component::ParentDir) {
+            return path.into();
+        }
+        self.repos
+            .iter()
+            .filter(|s| !s.name.is_empty() && p.starts_with(&s.path))
+            .max_by_key(|s| s.path.as_os_str().len())
+            .map_or_else(
+                || path.into(),
+                |s| {
+                    let rest = p.strip_prefix(&s.path).unwrap_or(p).to_string_lossy();
+                    format!("{}/{rest}", s.name).into()
+                },
+            )
+    }
+}
+
+/// Only the person writes chats; Help and its workers get `read-only` (R6, R7.5).
+fn chat_human(actor: &Actor) -> Result<(), CoreError> {
+    match actor {
+        Actor::Human => Ok(()),
+        _ => Err(refuse_chat(ChatRefusal::ReadOnly)),
+    }
+}
+
+fn refuse_chat(code: ChatRefusal) -> CoreError {
+    CoreError::Rule(RuleError::Chat(Box::new(code)))
+}
+
+fn chat_text_error(e: TextError) -> CoreError {
+    CoreError::Rule(RuleError::Text(e))
+}
+
+/// A failed chat file write or read: logged, and `unavailable` to the caller (R1.6).
+fn chat_io_error(e: &std::io::Error) -> CoreError {
+    eprintln!("pernixd: chats: {e}");
+    CoreError::Unavailable("chats")
+}
+
+/// The head with the archiving taken back, for a turn that reopens an archived chat (R7.6).
+fn reopened(file: &ChatFile) -> Option<ChatFile> {
+    file.archived_at.map(|_| ChatFile {
+        archived_at: None,
+        ..file.clone()
     })
 }
 

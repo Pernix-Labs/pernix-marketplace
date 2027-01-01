@@ -3,6 +3,7 @@
 pub mod board;
 pub mod catalog;
 pub mod channels;
+pub mod chats;
 pub mod ci;
 pub mod clock;
 pub mod consult;
