@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T23:28:01Z
+updatedAt: 2027-01-01T23:37:08Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -116,7 +116,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: answers equal the samples of section 3.
   - Gate: Rust gate, `pernix-api` (`--lib`), `pernix-daemon` (`--test help_chats --test routes --test web`), `pernix-cli` (`--test parity`).
 
-- [ ] 5 Rights in the service
+- [x] 5 Rights in the service
   - Deps: 4
   - Files: crates/pernix-engine/src/help.rs, crates/pernix-engine/src/lib.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/src/verify.rs, crates/pernix-engine/src/identity.rs, crates/pernix-api/src/peer, crates/pernix-api/src/routes.rs, crates/pernix-api/src/chats.rs, crates/pernix-daemon/tests/help_rights.rs, crates/pernix-cli/tests/parity.rs, docs/architecture/help-chats.md
   - Agent: claude:opus:medium
