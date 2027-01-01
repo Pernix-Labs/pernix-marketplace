@@ -275,8 +275,15 @@ fn start_agents(core: &mut Core) -> serde_json::Map<String, serde_json::Value> {
     h
 }
 
+/// The file without `upgradeNews`, which every first start writes; `None` = nothing else.
 fn settings(env: &Env) -> Option<String> {
-    std::fs::read_to_string(env.data().join("settings.json")).ok()
+    let mut s = std::fs::read_to_string(env.data().join("settings.json")).ok()?;
+    if let Some(i) = s.find(r#""upgradeNews":{"#) {
+        let end = i + s[i..].find('}').unwrap() + 1;
+        s.replace_range(i..end, "");
+        s = s.replace(",,", ",").replace("{,", "{").replace(",}", "}");
+    }
+    (s != "{}").then_some(s)
 }
 
 /// R13.1: absent file -> `--cap`; a set value is stored and survives restart; a file that is

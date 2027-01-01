@@ -139,8 +139,15 @@ impl Env {
         pernix_store::Repo::open(&o, self.clock.now()).unwrap().0
     }
 
+    /// The file without `upgradeNews`, which every first start writes; `None` = nothing else.
     fn settings(&self) -> Option<String> {
-        std::fs::read_to_string(self.data().join("settings.json")).ok()
+        let mut s = std::fs::read_to_string(self.data().join("settings.json")).ok()?;
+        if let Some(i) = s.find(r#""upgradeNews":{"#) {
+            let end = i + s[i..].find('}').unwrap() + 1;
+            s.replace_range(i..end, "");
+            s = s.replace(",,", ",").replace("{,", "{").replace(",}", "}");
+        }
+        (s != "{}").then_some(s)
     }
 
     fn write_settings(&self, s: &str) {
@@ -310,9 +317,9 @@ fn auto_merge_default_off_set_and_restart() {
 
     // G10: an unreadable limit reads as absent; the file and its default stay.
     for bad in [
-        r#"{"inProgressLimit":0,"autoMergeDefault":{"on":true}}"#,
-        r#"{"inProgressLimit":100,"autoMergeDefault":{"on":true}}"#,
-        r#"{"inProgressLimit":"4","autoMergeDefault":{"on":true}}"#,
+        r#"{"autoMergeDefault":{"on":true},"inProgressLimit":0}"#,
+        r#"{"autoMergeDefault":{"on":true},"inProgressLimit":100}"#,
+        r#"{"autoMergeDefault":{"on":true},"inProgressLimit":"4"}"#,
     ] {
         env.write_settings(bad);
         let core = env.core();
@@ -333,9 +340,9 @@ fn auto_merge_default_off_set_and_restart() {
 fn auto_merge_default_unreadable_is_off_file_kept() {
     let env = Env::new();
     for bad in [
-        r#"{"inProgressLimit":5,"autoMergeDefault":{"on":"yes"}}"#,
-        r#"{"inProgressLimit":5,"autoMergeDefault":7}"#,
-        r#"{"inProgressLimit":5,"autoMergeDefault":{}}"#,
+        r#"{"autoMergeDefault":{"on":"yes"},"inProgressLimit":5}"#,
+        r#"{"autoMergeDefault":7,"inProgressLimit":5}"#,
+        r#"{"autoMergeDefault":{},"inProgressLimit":5}"#,
     ] {
         env.write_settings(bad);
         let core = env.core();
@@ -1570,7 +1577,8 @@ fn bad_listen_entry_dropped_others_kept() {
         core.listen_addrs()[3].allow_unencrypted,
         "stored permission kept: CGNAT off Tailscale needs it (RL14)"
     );
-    assert_eq!(env.settings().as_deref(), Some(text.as_str()), "file kept");
+    let raw = std::fs::read_to_string(env.data().join("settings.json")).unwrap();
+    assert_eq!(raw, text, "file kept");
     assert_eq!(env.bad_files(), 0);
 
     core.remove_listen_addr("100.64.1.12", &Actor::Human, Channel::Ui)
@@ -1773,7 +1781,7 @@ fn cards_per_column_who_may_set() {
 fn project_pauses_round_trip_drops_bad_entry_keeps_other_keys() {
     let env = Env::new();
     env.write_settings(
-        r#"{"inProgressLimit":5,"later":[1],"projectPauses":[
+        r#"{"inProgressLimit":5,"later":[1],"upgradeNews":{"1":7,"2":9},"projectPauses":[
             {"project":"pernix","paused":true,"reason":"Orca Restart","at":10,"by":"human","quote":"stop it"},
             {"bogus":true},
             {"project":"api","paused":true,"at":11,"by":"human"},
@@ -1785,12 +1793,16 @@ fn project_pauses_round_trip_drops_bad_entry_keeps_other_keys() {
     assert_eq!(s.pauses.len(), 3);
     let paused: Vec<_> = s.paused().map(|(k, c)| (k.to_owned(), c.at)).collect();
     assert_eq!(paused, [("pernix".to_owned(), Millis(10))]);
+    let news: Vec<_> = s.upgrade_news.iter().map(|(n, at)| (*n, at.0)).collect();
+    assert_eq!(news, [(1, 7), (2, 9)]);
     settings::save(&data, &s).unwrap();
+    let text = std::fs::read_to_string(env.data().join("settings.json")).unwrap();
     assert_eq!(
-        file(&env),
+        serde_json::from_str::<serde_json::Value>(&text).unwrap(),
         serde_json::json!({
             "inProgressLimit": 5,
             "later": [1],
+            "upgradeNews": {"1": 7, "2": 9},
             "projectPauses": [
                 {"project": "pernix", "paused": true, "reason": "Orca Restart", "at": 10, "by": "human", "quote": "stop it"},
                 {"project": "api", "paused": true, "at": 11, "by": "human"},

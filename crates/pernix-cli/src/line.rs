@@ -7,7 +7,8 @@ use std::io::Write as _;
 
 use pernix_model::text::parse_idem_key;
 use pernix_model::wire::{
-    EventIdent, MessageEvent, MessageEventKind, PauseBy, PauseEvent, WatchLine, WatchState,
+    EventIdent, MessageEvent, MessageEventKind, NewsEvent, PauseBy, PauseEvent, WatchLine,
+    WatchState,
 };
 use pernix_model::{Handle, ItemId, ThreadId};
 use serde::Deserialize;
@@ -466,6 +467,12 @@ pub fn pause(out: &mut Vec<u8>, e: &PauseEvent) {
         out,
         ". Finish the current step, commit finished work, leave no half-written file, start nothing new, end the turn and wait for resume."
     );
+}
+
+/// An upgrade line: the daemon's text, cleaned to one line.
+pub fn news(out: &mut Vec<u8>, e: &NewsEvent) {
+    clean(out, &e.text, usize::MAX);
+    out.push(b'\n');
 }
 
 /// `<item> start-blocked <role> <reason> <terminal>\n`: a start failed while its agent waited
@@ -1266,6 +1273,24 @@ mod tests {
             String::from_utf8(out).unwrap(),
             "pernix resume by the foreman at 2026-12-25T09:13:20Z. Drain your watch lines and go on from where you stopped.\n"
         );
+        // Upgrade lines print whole; the command ends before the cut at 200, item prefix of 55
+        // included.
+        let ends = ["<YYYY-MM-DDTHH:MM:SSZ>", "--until <implement|merge>"];
+        for ((n, _, text), end) in pernix_model::wire::UPGRADE_NEWS.into_iter().zip(ends) {
+            let mut out = Vec::new();
+            let at = pernix_model::Millis(0);
+            news(
+                &mut out,
+                &NewsEvent {
+                    n,
+                    text: text.into(),
+                    at,
+                },
+            );
+            let out = String::from_utf8(out).unwrap();
+            assert_eq!(out, format!("{text}\n"));
+            assert!(55 + out.find(end).unwrap() + end.len() < CUT, "{out}");
+        }
     }
 
     /// Doorbell R5.9: `--help` documents `--drain`, the caught-up line and the doorbell text;
