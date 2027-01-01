@@ -122,15 +122,15 @@ export type Fake = {
   onItem(fn: (id: string) => CommandReply): void;
   /** `GET /api/agents`; default `fx.agentMatrix()` (read from Orca normally). */
   onAgents(fn: () => CommandReply): void;
-  /** AI help setting as another client: sets the entry (`null` clears it) and emits resync. */
+  /** Form help setting as another client: sets the entry (`null` clears it) and emits resync. */
   setAiHelp(entry: RoleAgent | null): void;
-  /** Sign-in and install state per AI help agent; agents not listed are `ok`. */
+  /** Sign-in and install state per Form help agent; agents not listed are `ok`. */
   aiHelpStates(states: Partial<Record<string, AiHelpState["state"]>>): void;
-  /** `GET /api/settings/ai-help`: a failure, or undefined to answer normally. */
+  /** `GET /api/settings/form-help`: a failure, or undefined to answer normally. */
   onAiHelpRead(fn: () => CommandReply | undefined): void;
-  /** `GET /api/settings/ai-help/state`: a failure, or undefined to answer normally. */
+  /** `GET /api/settings/form-help/state`: a failure, or undefined to answer normally. */
   onAiHelpStateRead(fn: () => CommandReply | undefined): void;
-  /** `PUT /api/settings/ai-help`: a refusal, or undefined to save. */
+  /** `PUT /api/settings/form-help`: a refusal, or undefined to save. */
   onAiHelpSave(fn: (body: SetAiHelp) => CommandReply | undefined): void;
   onLimit(fn: (method: string, body: unknown) => CommandReply): void;
   onLogin(fn: (body: LoginRequest) => CommandReply): void;
@@ -1746,17 +1746,17 @@ export async function startFake(opts: {
       for (const res of open) res.write("event: resync\ndata: {}\n\n");
       return send(res, 200, roleAgents());
     }
-    if (r === "GET /api/settings/ai-help" || r === "PUT /api/settings/ai-help") {
-      const o = r === "GET /api/settings/ai-help" ? onAiRead() : onAiSave(parsed as SetAiHelp);
+    if (r === "GET /api/settings/form-help" || r === "PUT /api/settings/form-help") {
+      const o = r === "GET /api/settings/form-help" ? onAiRead() : onAiSave(parsed as SetAiHelp);
       if (o) return reply(o);
-      if (r === "PUT /api/settings/ai-help") {
+      if (r === "PUT /api/settings/form-help") {
         const b = parsed as SetAiHelp;
         aiSets.push({ entry: b.entry, at: Date.now(), by: "human", quote: b.quote ?? null });
         for (const res of open) res.write("event: resync\ndata: {}\n\n");
       }
       return send(res, 200, aiView());
     }
-    if (r === "GET /api/settings/ai-help/state") {
+    if (r === "GET /api/settings/form-help/state") {
       const o = onAiStateRead();
       if (o) return reply(o);
       const agent = aiEntry()?.agent ?? fx.AI_HELP_BUILT_IN.agent;

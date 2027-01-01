@@ -22,7 +22,7 @@ const PATH = "/api/settings/auto-merge";
 const APPROVE = "/api/settings/auto-approve";
 const ROLES = "/api/settings/role-agents";
 const CARDS = "/api/settings/cards-per-column";
-const AI_HELP = "/api/settings/ai-help";
+const AI_HELP = "/api/settings/form-help";
 const MODELS = "/api/settings/models";
 
 export const autoMergeDefault = () => call<AutoMergeDefault>("GET", PATH);

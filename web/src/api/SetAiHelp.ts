@@ -2,7 +2,7 @@
 import type { RoleAgent } from "./RoleAgent";
 
 /**
- * `PUT /api/settings/ai-help`: the AI help entry; `entry` null unsets it. The human, or the
- * foreman with the human's `quote` (assist-agent D6).
+ * `PUT /api/settings/form-help` and `PUT /api/settings/help-chats`: the entry; `entry` null unsets
+ * it. The human, or the foreman with the human's `quote` (assist-agent D6).
  */
 export type SetAiHelp = { entry: RoleAgent | null, quote?: string, };

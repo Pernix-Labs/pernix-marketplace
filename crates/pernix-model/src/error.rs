@@ -545,7 +545,7 @@ impl fmt::Display for AiHelpRefusal {
         match self {
             Self::Agent { agent } => write!(
                 f,
-                "AI help can't run on {agent}. Choose {}.",
+                "Form help can't run on {agent}. Choose {}.",
                 AI_HELP_AGENTS.join(" or ")
             ),
             Self::Model { agent, model } => {

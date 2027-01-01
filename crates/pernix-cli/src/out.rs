@@ -63,8 +63,10 @@ pub enum Shape {
     Listen,
     /// `settings role-agents`, `settings role-agent`: one line per role set globally.
     RoleAgents,
-    /// `settings ai-help`: the entry, its source and, on a read, why it can't run.
-    AiHelp,
+    /// `settings form-help`: the entry, its source and, on a read, why it can't run.
+    FormHelp,
+    /// `settings help-chats`: the entry and its source.
+    HelpChats,
     /// `pr merge`: one fixed line; the board flags show what blocks the merge.
     MergeRequested,
     /// `item move`: applied; a T7 `dag-incomplete` refusal names the open coords (RG2).
@@ -236,7 +238,8 @@ pub fn human(out: &mut dyn Write, shape: Shape, body: &[u8], o: Opts) -> Result<
             let m: MessageView = decode(&v)?;
             w(writeln!(out, "{} done", m.id))
         }
-        Shape::AiHelp => ai_help(out, &v),
+        Shape::FormHelp => form_help(out, &v),
+        Shape::HelpChats => agent_setting(out, &v, "Help chats").map(drop),
         Shape::RoleAgents => {
             let r: pernix_model::wire::RoleAgents = decode(&v)?;
             let mut s = String::new();
@@ -376,9 +379,27 @@ fn listen(out: &mut dyn Write, l: &ListenView) -> Result<(), Local> {
     w(out.write_all(s.as_bytes()))
 }
 
-/// `settings ai-help` (assist-agent design, CLI). A read's `state` adds the second line for a
+/// `settings form-help` (assist-agent design, CLI). A read's `state` adds the second line for a
 /// state that can't run; `unknown` and a set's body add none.
-fn ai_help(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
+fn form_help(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
+    let agent = agent_setting(out, v, "Form help")?;
+    match v["state"].as_str() {
+        Some("signed-out") => w(writeln!(
+            out,
+            "Can't run: {agent} is signed out on this computer"
+        )),
+        Some("not-installed") => w(writeln!(out, "Can't run: Pernix can't find {agent}")),
+        Some("not-offered") => w(writeln!(
+            out,
+            "Can't run: Form help no longer works with {agent}"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// One line, `label: agent, model, effort (source)`, of the entry or the built-in default. Returns
+/// the agent's name.
+fn agent_setting(out: &mut dyn Write, v: &Value, label: &str) -> Result<String, Local> {
     let view: AiHelpView = decode(v)?;
     let (entry, source) = match &view.entry {
         Some(e) => (e, "set for all of Pernix"),
@@ -391,20 +412,8 @@ fn ai_help(out: &mut dyn Write, v: &Value) -> Result<(), Local> {
     if let Some(e) = &entry.effort {
         parts.push(format!("effort {}", e.as_str()));
     }
-    w(writeln!(out, "AI help: {} ({source})", parts.join(", ")))?;
-    let agent = entry.agent.as_str();
-    match v["state"].as_str() {
-        Some("signed-out") => w(writeln!(
-            out,
-            "Can't run: {agent} is signed out on this computer"
-        )),
-        Some("not-installed") => w(writeln!(out, "Can't run: Pernix can't find {agent}")),
-        Some("not-offered") => w(writeln!(
-            out,
-            "Can't run: AI help no longer works with {agent}"
-        )),
-        _ => Ok(()),
-    }
+    w(writeln!(out, "{label}: {} ({source})", parts.join(", ")))?;
+    Ok(entry.agent.as_str().to_owned())
 }
 
 /// `agent model effort`, `-` for an unset model or effort.

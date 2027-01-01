@@ -343,17 +343,22 @@ fn fake_agents(d: &Daemon) {
     });
 }
 
-/// AI help (assist-agent C9-C10, R3.4, R4.1-R4.4): no flag reads both routes, a human sets or
-/// unsets the agent, the foreman needs its quote, and a signed-out agent gets its second line.
+/// Form help (assist-agent C9-C10, R3.4, R4.1-R4.4): no flag reads both routes, a human sets or
+/// unsets the agent, the foreman needs its quote, and a signed-out agent gets its second line. The
+/// hidden `ai-help` name is the same command.
 #[cfg(unix)]
 #[test]
 fn settings_ai_help_read_set_and_unset() {
     let (d, fakes, _orca, _) = start_world("cli-ai-help");
     fake_agents(&d);
-    let read = ["settings", "ai-help"];
-    let default = "AI help: claude, haiku, effort low (built-in default)\n";
+    let read = ["settings", "form-help"];
+    let default = "Form help: claude, haiku, effort low (built-in default)\n";
     assert_eq!(expect(&d, &fakes, &[], &read, 0), default);
-    let out = expect(&d, &fakes, &[], &["--json", "settings", "ai-help"], 0);
+    assert_eq!(
+        expect(&d, &fakes, &[], &["settings", "ai-help"], 0),
+        default
+    );
+    let out = expect(&d, &fakes, &[], &["--json", "settings", "form-help"], 0);
     let v: serde_json::Value = serde_json::from_str(&out).expect("json");
     assert_eq!(v["state"], "ok", "{v}");
     assert_eq!(v["builtIn"]["agent"], "claude", "{v}");
@@ -362,13 +367,13 @@ fn settings_ai_help_read_set_and_unset() {
         &d,
         &fakes,
         &[],
-        &["settings", "ai-help", "--agent", "codex"],
+        &["settings", "form-help", "--agent", "codex"],
         0,
     );
-    assert_eq!(set, "AI help: codex (set for all of Pernix)\n");
+    assert_eq!(set, "Form help: codex (set for all of Pernix)\n");
     assert_eq!(
         expect(&d, &fakes, &[], &read, 0),
-        "AI help: codex (set for all of Pernix)\n\
+        "Form help: codex (set for all of Pernix)\n\
          Can't run: codex is signed out on this computer\n"
     );
 
@@ -377,12 +382,12 @@ fn settings_ai_help_read_set_and_unset() {
         &d,
         &fakes,
         &env_ref(&fm),
-        &["settings", "ai-help", "--unset"],
+        &["settings", "form-help", "--unset"],
         10,
     );
     let quoted = [
         "settings",
-        "ai-help",
+        "form-help",
         "--unset",
         "--quote",
         "Back to the default.",
@@ -391,19 +396,71 @@ fn settings_ai_help_read_set_and_unset() {
     assert_eq!(expect(&d, &fakes, &[], &read, 0), default);
 
     // Usage: `--quote` without a change, `--model` without `--agent`, `--agent` with `--unset`.
-    expect(&d, &fakes, &[], &["settings", "ai-help", "--quote", "x"], 2);
     expect(
         &d,
         &fakes,
         &[],
-        &["settings", "ai-help", "--model", "haiku"],
+        &["settings", "form-help", "--quote", "x"],
         2,
     );
     expect(
         &d,
         &fakes,
         &[],
-        &["settings", "ai-help", "--agent", "claude", "--unset"],
+        &["settings", "form-help", "--model", "haiku"],
         2,
     );
+    expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "form-help", "--agent", "claude", "--unset"],
+        2,
+    );
+}
+
+/// Help chats (Help chats 1, R12.2, R12.10): the own setting reads, sets and unsets with its
+/// default `claude, opus, effort medium`; the foreman without its quote is refused.
+#[cfg(unix)]
+#[test]
+fn settings_help_chats_read_set_and_unset() {
+    let (d, fakes, _orca, _) = start_world("cli-help-chats");
+    fake_agents(&d);
+    let read = ["settings", "help-chats"];
+    let default = "Help chats: claude, opus, effort medium (built-in default)\n";
+    assert_eq!(expect(&d, &fakes, &[], &read, 0), default);
+    let set = expect(
+        &d,
+        &fakes,
+        &[],
+        &["settings", "help-chats", "--agent", "opencode"],
+        0,
+    );
+    assert_eq!(set, "Help chats: opencode (set for all of Pernix)\n");
+    assert_eq!(
+        expect(&d, &fakes, &[], &read, 0),
+        "Help chats: opencode (set for all of Pernix)\n"
+    );
+    assert_eq!(
+        expect(&d, &fakes, &[], &["settings", "form-help"], 0),
+        "Form help: claude, haiku, effort low (built-in default)\n"
+    );
+
+    let fm = fm_env(&d, None);
+    expect(
+        &d,
+        &fakes,
+        &env_ref(&fm),
+        &["settings", "help-chats", "--unset"],
+        10,
+    );
+    let quoted = [
+        "settings",
+        "help-chats",
+        "--unset",
+        "--quote",
+        "Back to the default.",
+    ];
+    expect(&d, &fakes, &env_ref(&fm), &quoted, 0);
+    assert_eq!(expect(&d, &fakes, &[], &read, 0), default);
 }

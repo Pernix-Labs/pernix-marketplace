@@ -895,8 +895,13 @@ pub enum Settings {
     /// Set or unset the global agent for a role (human, or foreman with --quote).
     /// PUT /api/settings/role-agents
     RoleAgent(RoleAgentArgs),
-    /// Agent for Pernix's own AI help, such as filling in a new expert or changing one.
-    AiHelp(AiHelpArgs),
+    /// Agent for Form help, which fills in a new expert or changes one. Hidden alias `ai-help`.
+    /// GET /api/settings/form-help
+    #[command(alias = "ai-help")]
+    FormHelp(AiHelpArgs),
+    /// Agent for Help chats, which answer questions in `pernix chat`.
+    /// GET /api/settings/help-chats
+    HelpChats(AiHelpArgs),
     /// Your own model names for opencode, codex and antigravity. GET /api/settings/models
     Models(ModelsArgs),
 }
@@ -927,10 +932,11 @@ pub struct ModelChange {
     pub quote: Option<String>,
 }
 
-/// AI help's entry: agent, model and effort as one unit, or `--unset`.
+/// A help setting's entry: agent, model and effort as one unit, or `--unset`.
 #[derive(Debug, Args)]
 pub struct AiHelpArgs {
-    /// `claude` or `codex`.
+    /// The agent: `claude` or `codex` for Form help, `claude`, `opencode`, `antigravity` or `codex`
+    /// for Help chats (Codex only when Help can use it).
     #[arg(long, value_parser = de::<AgentName>, conflicts_with = "unset")]
     pub agent: Option<AgentName>,
     /// Absent: the agent's own default model.
@@ -939,7 +945,8 @@ pub struct AiHelpArgs {
     /// Absent: the agent's own default effort.
     #[arg(long, value_parser = de::<Effort>, requires = "agent")]
     pub effort: Option<Effort>,
-    /// Back to the built-in default: claude, haiku, low.
+    /// Back to the built-in default: claude, haiku, low for Form help; claude, opus, medium for
+    /// Help chats.
     #[arg(long)]
     pub unset: bool,
     /// The human's words, verbatim: needed by the foreman, with --agent or --unset.

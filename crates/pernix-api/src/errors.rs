@@ -369,7 +369,7 @@ impl ApiError {
                     "codex" => "Codex",
                     other => other,
                 };
-                msg = format!("AI help no longer works with {name}.");
+                msg = format!("Form help no longer works with {name}.");
                 (
                     ErrorKind::AiHelpAgent,
                     ErrorDetail::Unavailable { reason: agent },
@@ -616,7 +616,7 @@ mod tests {
             assert!(json(&e)["message"].is_string());
         }
         let e = ApiError::AiHelpAgent("codex".into());
-        assert_eq!(json(&e)["message"], "AI help no longer works with Codex.");
+        assert_eq!(json(&e)["message"], "Form help no longer works with Codex.");
         assert_eq!(json(&e)["detail"]["unavailable"]["reason"], "codex");
         let e = ApiError::Core(CoreError::AmbiguousRepo("repo name x matches a, b".into()));
         assert_eq!(json(&e)["message"], "repo name x matches a, b");

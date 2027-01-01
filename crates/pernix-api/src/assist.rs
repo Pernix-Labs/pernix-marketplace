@@ -393,7 +393,7 @@ pub(crate) async fn availability(
     }
 }
 
-/// `GET /api/settings/ai-help` (assist-agent D5): the entry, the built-in default and the history.
+/// `GET /api/settings/form-help` (assist-agent D5): the entry, the built-in default and the history.
 pub(crate) async fn ai_help_get(
     _g: Gate,
     State(c): State<Conn>,
@@ -402,7 +402,7 @@ pub(crate) async fn ai_help_get(
     with_core(&c.app, |core, _| Ok(to_json(&core.ai_help_view()))).await
 }
 
-/// `PUT /api/settings/ai-help`: the human, or the foreman with the human's quote.
+/// `PUT /api/settings/form-help`: the human, or the foreman with the human's quote.
 pub(crate) async fn ai_help_put(
     _g: Gate,
     State(c): State<Conn>,
@@ -419,7 +419,33 @@ pub(crate) async fn ai_help_put(
     r
 }
 
-/// `GET /api/settings/ai-help/state` (assist-agent D8): the agent AI help runs now and its state.
+/// `GET /api/settings/help-chats` (Help chats 1, R12.2): the entry, the default and the history.
+pub(crate) async fn help_chats_get(
+    _g: Gate,
+    State(c): State<Conn>,
+    _who: Who,
+) -> Result<Response, ApiError> {
+    with_core(&c.app, |core, _| Ok(to_json(&core.help_chats_view()))).await
+}
+
+/// `PUT /api/settings/help-chats`: the human, or the foreman with the human's quote.
+pub(crate) async fn help_chats_put(
+    _g: Gate,
+    State(c): State<Conn>,
+    who: Who,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let req: wire::SetAiHelp = serde_json::from_slice(&json_body(body, JSON_MAX)?)
+        .map_err(|_| ApiError::BadRequest("helpChats"))?;
+    let r = with_core(&c.app, move |core, _| {
+        Ok(to_json(&core.set_help_chats(req, &who.actor)?))
+    })
+    .await;
+    c.app.wake.notify_one();
+    r
+}
+
+/// `GET /api/settings/form-help/state` (assist-agent D8): the agent Form help runs now and its state.
 /// Its own route, since a sign-in read can take 30 s.
 pub(crate) async fn ai_help_state(
     _g: Gate,
@@ -786,7 +812,7 @@ fn check(v: serde_json::Value, m: &Matrix) -> Option<ExpertDraft> {
 /// the slot is taken. Codex: `CODEX_EDIT_MAX` characters. Claude: `PERSONA_MAX`.
 fn edit_length(instructions: &str, help: &str) -> Result<(), ApiError> {
     let reason = if help == "codex" && instructions.chars().count() > CODEX_EDIT_MAX {
-        "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in AI help."
+        "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in Form help."
     } else if instructions.len() > PERSONA_MAX {
         "Too long for Claude (over 100 KiB). Edit by hand."
     } else {

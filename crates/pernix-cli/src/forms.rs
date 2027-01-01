@@ -36,9 +36,11 @@ pub const CARDS_PER_COLUMN: (&str, &str) = ("GET", "/api/settings/cards-per-colu
 pub const CARDS_PER_COLUMN_SET: (&str, &str) = ("PUT", "/api/settings/cards-per-column");
 pub const ROLE_AGENTS: (&str, &str) = ("GET", "/api/settings/role-agents");
 pub const ROLE_AGENTS_SET: (&str, &str) = ("PUT", "/api/settings/role-agents");
-pub const AI_HELP: (&str, &str) = ("GET", "/api/settings/ai-help");
-pub const AI_HELP_SET: (&str, &str) = ("PUT", "/api/settings/ai-help");
-pub const AI_HELP_STATE: (&str, &str) = ("GET", "/api/settings/ai-help/state");
+pub const AI_HELP: (&str, &str) = ("GET", "/api/settings/form-help");
+pub const AI_HELP_SET: (&str, &str) = ("PUT", "/api/settings/form-help");
+pub const AI_HELP_STATE: (&str, &str) = ("GET", "/api/settings/form-help/state");
+pub const HELP_CHATS: (&str, &str) = ("GET", "/api/settings/help-chats");
+pub const HELP_CHATS_SET: (&str, &str) = ("PUT", "/api/settings/help-chats");
 pub const OWN_MODELS: (&str, &str) = ("GET", "/api/settings/models");
 pub const OWN_MODELS_SET: (&str, &str) = ("POST", "/api/settings/models");
 pub const OWN_MODELS_REMOVE: (&str, &str) = ("DELETE", "/api/settings/models");
@@ -260,18 +262,26 @@ pub const FORMS: &[Form] = &[
     },
     f(&["settings", "role-agents"], ROLE_AGENTS),
     f(&["settings", "role-agent"], ROLE_AGENTS_SET),
-    // AI help reads both GET routes; `group` tells the state row apart (assist-agent D8).
-    f(&["settings", "ai-help"], AI_HELP),
+    // Form help reads both GET routes; `group` tells the state row apart (assist-agent D8).
+    f(&["settings", "form-help"], AI_HELP),
     Form {
-        words: &["settings", "ai-help"],
+        words: &["settings", "form-help"],
         route: Some(AI_HELP_STATE),
         tag: None,
         group: Some("state"),
         svc: false,
     },
     Form {
-        words: &["settings", "ai-help"],
+        words: &["settings", "form-help"],
         route: Some(AI_HELP_SET),
+        tag: None,
+        group: Some("set"),
+        svc: false,
+    },
+    f(&["settings", "help-chats"], HELP_CHATS),
+    Form {
+        words: &["settings", "help-chats"],
+        route: Some(HELP_CHATS_SET),
         tag: None,
         group: Some("set"),
         svc: false,

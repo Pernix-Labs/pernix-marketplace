@@ -3643,7 +3643,7 @@ pub enum AiHelpAvailability {
     NotOffered,
 }
 
-/// `GET /api/settings/ai-help/state`: the AI help agent's state (assist-agent D8).
+/// `GET /api/settings/form-help/state`: the Form help agent's state (assist-agent D8).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3653,7 +3653,8 @@ pub struct AiHelpState {
     pub state: AiHelpAvailability,
 }
 
-/// `GET /api/settings/ai-help`: the AI help setting (assist-agent D5). `entry` None = default.
+/// `GET /api/settings/form-help` and `GET /api/settings/help-chats`: the setting (assist-agent D5,
+/// Help chats 1 R12.2). `entry` None = default.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3666,8 +3667,8 @@ pub struct AiHelpView {
     pub history: Vec<crate::role_agent::AiHelpSet>,
 }
 
-/// `PUT /api/settings/ai-help`: the AI help entry; `entry` null unsets it. The human, or the
-/// foreman with the human's `quote` (assist-agent D6).
+/// `PUT /api/settings/form-help` and `PUT /api/settings/help-chats`: the entry; `entry` null unsets
+/// it. The human, or the foreman with the human's `quote` (assist-agent D6).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
