@@ -101,7 +101,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Gate: Rust gates 1 to 7, then `cargo test --locked --all-features --no-fail-fast -p pernix-engine`. Expected red: V6 and V7, nothing else.
   - Acceptance: two tests, red by result, output in the report.
 
-- [ ] 2 Wake-up line: command first, title last
+- [x] 2 Wake-up line: command first, title last
   - Deps: 1
   - Files: crates/pernix-model/src/history.rs, crates/pernix-model/tests/wire_roundtrip.rs, crates/pernix-model/tests/ts.rs, crates/pernix-store/src/text.rs, crates/pernix-store/src/lines.rs, crates/pernix-store/tests/fixtures/lines.jsonl, crates/pernix-rules/src/idem.rs, crates/pernix-rules/tests/props.rs, crates/pernix-engine/src/kind.rs, crates/pernix-engine/tests/kind.rs, crates/pernix-engine/tests/quiet.rs, crates/pernix-cli/src/line.rs, web/src/api/Nudge.ts, web/src/api/OpenStep.ts, web/src/text/history.ts, web/src/text/history.test.ts
   - Agent: claude:claude-haiku-5-5:high
