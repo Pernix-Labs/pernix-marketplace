@@ -10,6 +10,8 @@ The approved documents stay as they are. Where they differ from the code, this f
 - 2026-12-30: design C8 wants both new commands with all their refusals, and the wake-up line, in the general agent manual. The manual has one line for both commands, which ends with "Exit 10 names the reason", and no text about the wake-up line. It may hold 16384 bytes and now holds 16383. The manuals of the coordinator and of the foreman do explain the wake-up line.
 - 2026-12-30: the table of open steps in design C1 has no row for a pull request with the verdict "changes". The code names the step "fix the review findings" for it. A merge conflict and failed checks are named first.
 - 2026-12-30: the documents do not name two commands that the code needed: `RecordNudge` writes a wake-up into the history and `RecordWaitEnd` writes the early end of a wait. Only Pernix itself may use them. Agents and people are refused.
+- 2027-01-01 (it_739c2ce8d2): replaces R3.9, worked example 4, and the rule that an abandoned dependency excuses an item like an open one. An item blocked by an open dependency is neither woken nor red. An item blocked by an abandoned item only can be both.
+- 2027-01-01 (it_739c2ce8d2): the design puts the `pernix upgrade:` line in `## Doorbell` of the shared manual. It is in `## Watch lines` of the coordinator and foreman manuals instead, and the shared manual keeps its 16383 bytes. The coordinator manual cap is 26100 B, not 25500 B, for the wait text.
 
 ## Known limits
 

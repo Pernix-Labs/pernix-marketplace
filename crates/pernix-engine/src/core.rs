@@ -899,9 +899,31 @@ impl Core {
         self.watch
             .set_messages(self.messages.unfinished().flat_map(messages::events));
         self.watch.set_pauses(&self.settings.pauses);
+        self.note_news();
+        self.watch.set_news(&self.settings.upgrade_news);
         self.note_pause_audience();
         // A stored pause shows Orca unseen until the first publish (C9).
         self.restart_seen(false);
+    }
+
+    /// Stores now as the first start with each new row of `UPGRADE_NEWS`. Not written: the start
+    /// goes on, no line, the next start tries again.
+    fn note_news(&mut self) {
+        if self.settings.keep_file() {
+            return;
+        }
+        let now = self.cfg.clock.now();
+        let mut news = self.settings.upgrade_news.clone();
+        for (n, ..) in pernix_model::wire::UPGRADE_NEWS {
+            news.entry(n).or_insert(now);
+        }
+        if news.len() == self.settings.upgrade_news.len() {
+            return;
+        }
+        match settings::save_news(&self.cfg.data, &news) {
+            Ok(()) => self.settings.upgrade_news = news,
+            Err(e) => eprintln!("pernixd: settings upgradeNews not written, no upgrade line: {e}"),
+        }
     }
 
     /// Changes `from..` of `projectPauses` are stored: the watch owes their lines (pause-agents
@@ -954,7 +976,8 @@ impl Core {
         }
     }
 
-    /// Open assignment handles of each paused project, for the pause lines (pause-agents C5).
+    /// Open assignment handles of each paused project, for the pause lines (pause-agents C5), and
+    /// of all projects, for the upgrade lines.
     /// Called whenever `open` or the pauses change.
     pub(crate) fn note_pause_audience(&mut self) {
         let mut a: HashMap<ProjectKey, Vec<Handle>> = self
@@ -984,6 +1007,8 @@ impl Core {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(lines);
         self.watch.set_pause_audience(a);
+        self.watch
+            .set_owners(self.open.iter().map(|o| o.handle).collect());
     }
 
     /// Replaces the repo set after an Orca repos-section change: open/close slots, rescan, warm new items.

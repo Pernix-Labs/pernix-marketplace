@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use pernix_model::wire::{EventKind, WaitRole};
 use pernix_model::{
-    Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemPart, Millis,
-    MissingExpert, Nudge, NudgeWhy, Op, PrVerdict, Status, Until, Verdict, WaitEnd,
+    Assignee, Ci, DagChange, DagVerdict, DocKind, EndReason, Event, Item, ItemId, ItemPart, Millis,
+    MissingExpert, Nudge, NudgeWhy, Op, OpenStep, PrVerdict, Status, Until, Verdict, WaitEnd,
 };
 
 /// Summary cap in chars; CR, LF and TAB become spaces.
@@ -128,7 +128,7 @@ pub fn summary(item: &Item, before: &[Event], op: &Op, out: &mut String) {
         titled(&item.title, out);
         return;
     }
-    if quiet(&item.title, item.status, before, op, out) {
+    if quiet(item.id, &item.title, item.status, before, op, out) {
         return;
     }
     out.push_str(&item.title);
@@ -451,27 +451,57 @@ pub fn submitted_missing(item: &Item, doc: DocKind, experts: &[MissingExpert], o
 
 /// The line of a wake-up, of a message to the foreman or of a wait, in the board's words
 /// (quiet-items C3). False for every other op.
-fn quiet(title: &str, status: Status, before: &[Event], op: &Op, out: &mut String) -> bool {
+fn quiet(
+    id: ItemId,
+    title: &str,
+    status: Status,
+    before: &[Event],
+    op: &Op,
+    out: &mut String,
+) -> bool {
     match op {
-        Op::Nudge(n) => nudge(status, before, *n, out),
+        Op::Nudge(n) => {
+            nudge(id, status, before, *n, out);
+            // R1.1: the title comes last. The wait-ended line has none (R3.1).
+            if n.why != NudgeWhy::WaitEnded {
+                out.push(' ');
+                out.push_str(title);
+                clean(out);
+            }
+        }
         Op::Waits { what, until, .. } => {
             let _ = write!(out, ": Waits until {}: {what}", clock(*until));
+            titled(title, out);
         }
         _ => return false,
     }
-    titled(title, out);
     true
 }
 
-/// State, then the open step.
-fn nudge(status: Status, before: &[Event], n: Nudge, out: &mut String) {
+/// The instruction first, then the state and the open step (R1.1, R1.5).
+fn nudge(id: ItemId, status: Status, before: &[Event], n: Nudge, out: &mut String) {
+    let wait =
+        format!("pernix item wait {id} --for \"<foreman|what>\" --until <YYYY-MM-DDTHH:MM:SSZ>");
     let _ = match n.why {
-        NudgeWhy::Quiet => write!(out, ": Inactive for 15m ({status:?})"),
+        NudgeWhy::Quiet if n.step == OpenStep::AbandonedDependency => write!(
+            out,
+            "Its dependency was abandoned: ask the foreman to remove or replace it ({status:?})."
+        ),
+        NudgeWhy::Quiet => write!(
+            out,
+            "Waiting for anything? {wait}. Else: {} ({status:?}, inactive 15m).",
+            n.step
+        ),
         NudgeWhy::CannotWake => write!(
             out,
-            ": Inactive for 15m ({status:?}), Pernix can't wake this agent"
+            "Type to the agent in its terminal, Pernix can't wake it. Open step: {}. Inactive for 15m ({status:?}).",
+            n.step
         ),
-        NudgeWhy::Late => write!(out, ": Waiting on foreman for 15m ({status:?})"),
+        NudgeWhy::Late => write!(
+            out,
+            "Do this step: {}. Waiting on foreman for 15m ({status:?}).",
+            n.step
+        ),
         NudgeWhy::AgentStopped => {
             let woken = before
                 .iter()
@@ -482,17 +512,37 @@ fn nudge(status: Status, before: &[Event], n: Nudge, out: &mut String) {
                     _ => None,
                 })
                 .max_by_key(|w| (w.0, w.1));
+            let hold = "Does the agent hold on purpose? If not, restart or replace it.";
             match woken {
                 Some((at, _, NudgeWhy::Quiet)) => write!(
                     out,
-                    ": Agent stopped ({status:?}), woken at {}, without a result",
-                    clock(at)
+                    "{hold} Agent stopped ({status:?}), woken at {}, without a result. Open step: {}.",
+                    clock(at),
+                    n.step
                 ),
-                _ => write!(out, ": Agent stopped ({status:?}), never woken"),
+                _ => write!(
+                    out,
+                    "{hold} Agent stopped ({status:?}), never woken. Open step: {}.",
+                    n.step
+                ),
             }
         }
+        NudgeWhy::WaitEnded => {
+            // The newest wait in the history: its `what`, cut to 71 chars.
+            let what = before
+                .iter()
+                .filter_map(|e| match &e.op {
+                    Op::Waits { what, .. } => Some((e.at, e.seq, what)),
+                    _ => None,
+                })
+                .max_by_key(|w| (w.0, w.1))
+                .map_or_else(String::new, |w| w.2.chars().take(71).collect());
+            write!(
+                out,
+                "Your wait ended. Still waiting? {wait} It was for: {what}"
+            )
+        }
     };
-    let _ = write!(out, ". Open step: {}", n.step);
 }
 
 /// `HH:MM UTC`: the daemon does not know the reader's time zone.
@@ -526,7 +576,7 @@ fn clean(s: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pernix_model::{DocKind, ItemId, NoteId, Status, SubmissionId};
+    use pernix_model::{DocKind, ItemId, NoteId, Stage, Status, SubmissionId};
 
     #[test]
     fn table_rows() {
@@ -594,71 +644,136 @@ mod tests {
         assert!(!line.contains(['\r', '\n']) && line.chars().count() <= SUMMARY_MAX);
     }
 
-    /// quiet-items C3: the lines of a wake-up and of a wait stay one line, and only the title
-    /// gives way: status, step and `what` are whole.
+    /// quiet-items C3 and 2027-01-01-waiting-coordinators R1.2: for every `NudgeWhy`, `OpenStep`
+    /// and `Status`, the line with its 55 char prefix, cut at `SUMMARY_MAX`, holds the whole
+    /// instruction of its row. The title gives way and stays last.
     #[test]
     fn quiet_lines_shorten_the_title() {
+        let id = ItemId::from_raw([1, 0, 0, 0, 0x77]);
+        let prefix = format!("{id} nudge nudge-cdba2c4eebe71874/0 by=system ");
+        assert_eq!(prefix.chars().count(), 55);
         let title = format!("{}\nend", "t".repeat(116));
-        let nudge = |why| {
-            Op::Nudge(Nudge {
-                to: pernix_model::NudgeTo::Foreman,
-                why,
-                step: pernix_model::OpenStep::DecideDoc(DocKind::Requirements),
-            })
-        };
-        let what = "w".repeat(120);
-        let step = "Open step: decide whether requirements still fits";
+        let cmd = format!(
+            "pernix item wait {id} --for \"<foreman|what>\" --until <YYYY-MM-DDTHH:MM:SSZ>"
+        );
         let at = Millis(14 * 3_600_000);
-        let (by, via) = (
+        let mut woken = pernix_model::History::new();
+        woken.append(
+            at,
             pernix_model::ActorRef::System,
             pernix_model::Channel::System,
+            pernix_model::text::parse_idem_key("n").unwrap(),
+            0,
+            Op::Nudge(Nudge {
+                to: pernix_model::NudgeTo::Foreman,
+                why: NudgeWhy::Quiet,
+                step: OpenStep::Implement,
+            }),
         );
-        let key = pernix_model::text::parse_idem_key("n").unwrap();
-        let mut woken = pernix_model::History::new();
-        woken.append(at, by, via, key, 0, nudge(NudgeWhy::Quiet));
-        for (before, op, tail) in [
-            (
-                &[][..],
-                nudge(NudgeWhy::Quiet),
-                format!(": Inactive for 15m (Specifying). {step}"),
-            ),
-            (
-                &[],
-                nudge(NudgeWhy::CannotWake),
-                format!(": Inactive for 15m (Specifying), Pernix can't wake this agent. {step}"),
-            ),
-            (
-                &[],
-                nudge(NudgeWhy::Late),
-                format!(": Waiting on foreman for 15m (Specifying). {step}"),
-            ),
-            (
-                &[],
-                nudge(NudgeWhy::AgentStopped),
-                format!(": Agent stopped (Specifying), never woken. {step}"),
-            ),
-            (
-                woken.as_slice(),
-                nudge(NudgeWhy::AgentStopped),
-                format!(
-                    ": Agent stopped (Specifying), woken at 14:00 UTC, without a result. {step}"
-                ),
-            ),
-            (
-                &[],
-                Op::Waits {
-                    what: what.as_str().into(),
-                    until: at,
-                    again: true,
-                },
-                format!(": Waits until 14:00 UTC: {what}"),
-            ),
+        let mut waits = pernix_model::History::new();
+        waits.append(
+            at,
+            pernix_model::ActorRef::System,
+            pernix_model::Channel::System,
+            pernix_model::text::parse_idem_key("n").unwrap(),
+            0,
+            Op::Waits {
+                what: "w".repeat(120).as_str().into(),
+                until: at,
+                again: true,
+            },
+        );
+        for why in [
+            NudgeWhy::Quiet,
+            NudgeWhy::AgentStopped,
+            NudgeWhy::CannotWake,
+            NudgeWhy::Late,
+            NudgeWhy::WaitEnded,
         ] {
-            let mut line = String::new();
-            assert!(quiet(&title, Status::Specifying, before, &op, &mut line));
-            assert!(line.ends_with(&tail), "{line}");
-            assert!(line.starts_with("ttt") && !line.contains('\n'), "{line}");
-            assert!(line.chars().count() <= SUMMARY_MAX, "{line}");
+            let befores: Vec<&[Event]> = match why {
+                NudgeWhy::WaitEnded => vec![waits.as_slice()],
+                _ => vec![&[], woken.as_slice()],
+            };
+            for step in steps() {
+                for status in Status::ALL {
+                    for before in &befores {
+                        let op = Op::Nudge(Nudge {
+                            to: pernix_model::NudgeTo::Foreman,
+                            why,
+                            step,
+                        });
+                        let mut line = String::new();
+                        assert!(quiet(id, &title, status, before, &op, &mut line));
+                        assert!(
+                            line.chars().count() <= SUMMARY_MAX && !line.contains('\n'),
+                            "{line}"
+                        );
+                        let head: String = format!("{prefix}{line}")
+                            .chars()
+                            .take(SUMMARY_MAX)
+                            .collect();
+                        let must = match (why, step) {
+                            (NudgeWhy::Quiet, OpenStep::AbandonedDependency) => format!(
+                                "Its dependency was abandoned: ask the foreman to remove or replace it ({status:?})."
+                            ),
+                            (NudgeWhy::Quiet, _) => format!("Waiting for anything? {cmd}."),
+                            (NudgeWhy::WaitEnded, _) => {
+                                format!("Your wait ended. Still waiting? {cmd}")
+                            }
+                            (NudgeWhy::CannotWake, _) => {
+                                "Type to the agent in its terminal, Pernix can't wake it.".into()
+                            }
+                            (NudgeWhy::Late, _) => format!("Do this step: {step}."),
+                            (NudgeWhy::AgentStopped, _) => {
+                                "Does the agent hold on purpose? If not, restart or replace it."
+                                    .into()
+                            }
+                        };
+                        assert!(head.contains(&must), "{must} not in {head}");
+                        if why == NudgeWhy::Quiet && step == OpenStep::AbandonedDependency {
+                            assert!(!line.contains("pernix item wait"), "{line}");
+                        }
+                        if why == NudgeWhy::WaitEnded {
+                            assert!(!line.contains("ttt"), "{line}");
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    fn steps() -> Vec<OpenStep> {
+        let mut v = Vec::new();
+        for d in DocKind::ALL {
+            v.extend([
+                OpenStep::DecideDoc(d),
+                OpenStep::WriteDoc(d),
+                OpenStep::SubmitDoc(d),
+                OpenStep::ReworkDoc(d),
+                OpenStep::ApproveDoc(d),
+            ]);
+        }
+        v.extend([
+            OpenStep::StartWork,
+            OpenStep::Implement,
+            OpenStep::StartReview,
+            OpenStep::FixReview,
+            OpenStep::StartQa,
+            OpenStep::FixCases,
+            OpenStep::FixConflict,
+            OpenStep::FixCi,
+            OpenStep::RequestMerge,
+            OpenStep::WriteReport,
+            OpenStep::Verdict,
+            OpenStep::DagCap,
+            OpenStep::QaEnv,
+            OpenStep::AcceptReport,
+            OpenStep::StartAgent,
+            OpenStep::Answer,
+            OpenStep::Close,
+            OpenStep::AbandonedDependency,
+        ]);
+        v.extend([Stage::CodeReview, Stage::Qa, Stage::Pr].map(OpenStep::RoundCap));
+        v
     }
 }

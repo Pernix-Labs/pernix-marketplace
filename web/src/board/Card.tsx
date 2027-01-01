@@ -9,9 +9,11 @@ import type {
   LivenessState,
   Standing,
   StartAgent,
+  Until,
   WaitKind,
   WaitRole,
 } from "../api";
+import { LinkTip } from "../item/LinkTip";
 import { Link } from "../router";
 import {
   agentLabel,
@@ -64,7 +66,44 @@ export type CardProps = {
   entry: BoardEntry;
   sig: string;
   now: number;
+  depTitles?: Record<string, string>;
 };
+
+const GATE: Record<Until, string> = { start: "Start", implement: "In Progress", merge: "Merge" };
+
+export type DepFacts = { own: boolean; merged: boolean; notDone: boolean };
+
+export function depInfo(
+  d: { target: string; until: Until; abandoned: boolean },
+  f: DepFacts,
+  title?: string,
+): string {
+  const subject = title ?? "It";
+  if (d.abandoned)
+    return `${subject} was abandoned.${f.own && !(d.until === "merge" && f.merged) ? " Remove or replace this dependency." : ""}`;
+  if (d.until === "merge" && f.notDone) return `${subject} is not Done.`;
+  return `${title ? `${title}. ` : ""}${GATE[d.until]} waits until it is Done.`;
+}
+
+export function depTip(info: string, titled: boolean): string {
+  return !titled && info.startsWith("It ") ? info.slice(2) : `: ${info}`;
+}
+
+const depOf = (f: Flag) =>
+  typeof f.reason === "object" && "dependency" in f.reason ? f.reason.dependency : null;
+
+export function depTitles(
+  e: BoardEntry,
+  titles: ReadonlyMap<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of e.flags) {
+    const t = depOf(f)?.target;
+    const title = t && titles.get(t);
+    if (t && title !== undefined) out[t] = title;
+  }
+  return out;
+}
 
 /** A flag as shown: `look` is its chip class: `quiet` when no red is due (`quietLabel`), `attention` for a late foreman. */
 export type ShownFlag = Flag & { look: FlagKind | "quiet"; label: string };
@@ -207,7 +246,7 @@ function marksOf(e: BoardEntry): Mark[] {
   return list.every((m) => m.gate === "missing") ? [] : list;
 }
 
-function view(e: BoardEntry, now: number) {
+function view(e: BoardEntry, now: number, titles: Record<string, string>) {
   const terminal = !open(e);
   const replaced = isReplaced(e.status, e.outcome);
   const assigned = entryAssigned(e);
@@ -228,14 +267,31 @@ function view(e: BoardEntry, now: number) {
     replaced,
     movable,
     edge: edge?.look ?? null,
-    flags: flags.map((f) => ({
-      kind: f.look,
-      label: f.label,
-      age: age(f.raisedAt, now),
-      href: f.kind === "waiting-human" ? waitHref(e.id, e.flags) : null,
-      tip: f.kind === "waiting-human" && e.wait ? waitText(e.wait) : undefined,
-      info: stoppedInfo(f, e.startAgent?.agent ?? e.agent),
-    })),
+    flags: flags.map((f) => {
+      const d = depOf(f);
+      const title = d && titles[d.target];
+      return {
+        kind: f.look,
+        label: d ? "Blocked by" : f.label,
+        age: age(f.raisedAt, now),
+        href: f.kind === "waiting-human" ? waitHref(e.id, e.flags) : null,
+        tip: f.kind === "waiting-human" && e.wait ? waitText(e.wait) : undefined,
+        info: stoppedInfo(f, e.startAgent?.agent ?? e.agent),
+        dep: d && {
+          id: d.target,
+          // shortcut: BoardEntry has no PR state, so the card cannot see closing(v) (status "pr" and pr.merged, web/src/text/flags.ts): `merged` is false here, so a merged item reads "Merge waits until it is Done." where the item page reads "X is not Done."; upgrade when the board entry carries `pr`.
+          text: depTip(
+            depInfo(
+              d,
+              { own: e.writable, merged: false, notDone: !!e.skips?.includes("pr") },
+              title || undefined,
+            ),
+            !!title,
+          ),
+          spoken: title ? `${d.target}, ${title}` : d.target,
+        },
+      };
+    }),
     still: standingChip(e.standing, now),
     priority,
     size,
@@ -248,9 +304,9 @@ function view(e: BoardEntry, now: number) {
 }
 
 /** Spoken name. Tooltips show the bare value; this keeps the word, e.g. "Size Large" (R6.7). */
-export function cardName(e: BoardEntry, now: number): string {
+export function cardName(e: BoardEntry, now: number, titles: Record<string, string> = {}): string {
   if (e.error !== null) return `${e.id}, Can't read this item`;
-  const v = view(e, now);
+  const v = view(e, now, titles);
   const who = v.who;
   const bare = v.effort && !LEVELS.includes(v.effort) ? v.effort : null;
   return [
@@ -260,7 +316,7 @@ export function cardName(e: BoardEntry, now: number): string {
     v.size?.text,
     v.category?.text,
     e.title,
-    ...v.flags.flatMap((f) => [`${f.label} ${f.age}`, f.info]),
+    ...v.flags.flatMap((f) => [`${f.label} ${f.age}`, f.dep ? f.dep.spoken : f.info]),
     v.still && `${v.still.label} ${v.still.age}`,
     v.still?.info,
     v.replaced && "Replaced",
@@ -277,7 +333,7 @@ export function cardName(e: BoardEntry, now: number): string {
     .join(", ");
 }
 
-function CardView({ entry: e, now }: CardProps) {
+function CardView({ entry: e, now, depTitles: titles = {} }: CardProps) {
   const href = `/items/${e.id}`;
   if (e.error !== null)
     return (
@@ -300,7 +356,7 @@ function CardView({ entry: e, now }: CardProps) {
         </Link>
       </article>
     );
-  const v = view(e, now);
+  const v = view(e, now, titles);
   const cls = [
     "px-card",
     v.terminal || !e.writable ? "px-card--readonly" : "px-card--movable",
@@ -356,7 +412,7 @@ function CardView({ entry: e, now }: CardProps) {
         href={href}
         class="px-card__link"
         draggable={false}
-        aria-label={cardName(e, now)}
+        aria-label={cardName(e, now, titles)}
         aria-describedby={v.movable ? MOVE_HINT_ID : ICONS_HINT_ID}
         onPointerEnter={prefetch}
         onFocus={prefetch}
@@ -370,6 +426,15 @@ function CardView({ entry: e, now }: CardProps) {
             f.href ? (
               <span key={f.label} data-tip={f.tip}>
                 <FlagChip kind={f.kind} label={f.label} age={f.age} href={f.href} />
+              </span>
+            ) : f.dep ? (
+              <span key={f.dep.id}>
+                <FlagChip
+                  kind={f.kind}
+                  label={f.label}
+                  age={f.age}
+                  tail={<LinkTip id={f.dep.id} text={f.dep.text} />}
+                />
               </span>
             ) : (
               <span key={f.label} aria-hidden={f.info ? undefined : "true"} data-tip={f.tip}>

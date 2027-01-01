@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"experts":[..],"localExperts":[..],"aiHelp":[..],"helpChats":[..],"ownModels":{..},"modelNames":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"upgradeNews":{..},"experts":[..],"localExperts":[..],"aiHelp":[..],"helpChats":[..],"ownModels":{..},"modelNames":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -60,6 +60,9 @@ pub struct Settings {
     /// `projectPauses`: every pause and resume, oldest first; the last change of a project counts
     /// (pause-agents C1). Unreadable entries are dropped.
     pub pauses: Vec<ProjectPauseChange>,
+    /// `upgradeNews`: time of the first start with each row of `UPGRADE_NEWS`. Unreadable reads
+    /// as empty: the next start writes it anew, and the watch journal still repeats no line.
+    pub upgrade_news: BTreeMap<u32, Millis>,
     /// `experts`: global expert events, oldest first (global experts D1). Unreadable entries are
     /// left out here and stay in `file`; `save` never writes this list, `push_expert` appends (D2).
     pub experts: Vec<ProjectEvent>,
@@ -104,6 +107,17 @@ impl Settings {
             .map(|c| (c.project.as_str(), c))
             .collect();
         last.into_iter().filter(|(_, c)| c.paused)
+    }
+
+    /// Whether a start leaves the file as it is: `autoApproveDefault` is unreadable
+    /// (auto-approve-default R2.5) or `listenAddrs` holds an invalid entry (listen-addresses R2.5).
+    pub(crate) fn keep_file(&self) -> bool {
+        let kept = self.listen.as_ref().map(Vec::len);
+        self.auto_approve_bad
+            || self
+                .file
+                .get("listenAddrs")
+                .is_some_and(|v| v.as_array().is_none_or(|a| Some(a.len()) != kept))
     }
 
     /// The AI help entry the last change set; `None` = default (assist-agent R1.2, R1.5, R1.7).
@@ -237,7 +251,13 @@ fn parse(b: &[u8]) -> Option<Settings> {
     let (help_chats, help_chats_last_bad, help_chats_bad) = agent_changes(&m, "helpChats");
     let own_models = own_models(&m);
     let model_names = model_names(&m);
+    let upgrade_news = m.get("upgradeNews").and_then(|v| {
+        serde_json::from_value(v.clone())
+            .inspect_err(|_| eprintln!("pernixd: settings.json upgradeNews unreadable, using none"))
+            .ok()
+    });
     Some(Settings {
+        upgrade_news: upgrade_news.unwrap_or_default(),
         experts,
         experts_bad,
         local_experts,
@@ -553,6 +573,21 @@ pub fn save(data: &DataDir, s: &Settings) -> io::Result<()> {
     models::stored(|| write(data, s))
 }
 
+/// Writes only `upgradeNews` into the file on disk. Not `save`: that drops unreadable entries of
+/// other keys, and no person asked for this write.
+pub(crate) fn save_news(data: &DataDir, news: &BTreeMap<u32, Millis>) -> io::Result<()> {
+    let mut m: Map<String, Value> = match fs::read(data.0.join(FILE)) {
+        Ok(b) => serde_json::from_slice(&b).map_err(io::Error::other)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Map::new(),
+        Err(e) => return Err(e),
+    };
+    m.insert(
+        "upgradeNews".into(),
+        serde_json::to_value(news).map_err(io::Error::other)?,
+    );
+    write_atomic(data, FILE, &Value::Object(m).to_string())
+}
+
 /// Sets `s.model_names` to the names a write of `s` would keep (D7). Core calls it before each
 /// save, so the list in memory never loses a name.
 pub fn remember_names(s: &mut Settings) {
@@ -616,6 +651,12 @@ fn held(s: &Settings) -> io::Result<Map<String, Value>> {
         m.insert(
             "projectPauses".into(),
             serde_json::to_value(&s.pauses).map_err(io::Error::other)?,
+        );
+    }
+    if !s.upgrade_news.is_empty() {
+        m.insert(
+            "upgradeNews".into(),
+            serde_json::to_value(&s.upgrade_news).map_err(io::Error::other)?,
         );
     }
     // Names as typed, never tokens: an older daemon skips the key.

@@ -9,7 +9,7 @@ import { columnState, highlight } from "./drag";
 export type ColumnProps = {
   status: Status;
   ids: string[];
-  byId: Map<string, { entry: BoardEntry; sig: string }>;
+  byId: Map<string, { entry: BoardEntry; sig: string; depTitles: Record<string, string> }>;
   now: number;
   filtered: boolean;
   perColumn?: number;
@@ -42,7 +42,7 @@ export function Column(p: ColumnProps) {
           return (
             c && (
               <li key={id}>
-                <Card entry={c.entry} sig={c.sig} now={now} />
+                <Card entry={c.entry} sig={c.sig} now={now} depTitles={c.depTitles} />
               </li>
             )
           );

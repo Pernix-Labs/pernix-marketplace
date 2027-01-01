@@ -322,6 +322,36 @@ pub struct PauseEvent {
     pub at: Millis,
 }
 
+/// Who an upgrade line is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewsRole {
+    Coordinator,
+    Foreman,
+}
+
+/// Upgrade lines: number, who gets it, text. Numbers are never reused: `up<n>` is the watch
+/// identity, `n` the key in `upgradeNews` of `settings.json`.
+pub const UPGRADE_NEWS: [(u32, NewsRole, &str); 2] = [
+    (
+        1,
+        NewsRole::Coordinator,
+        r#"pernix upgrade: You end a turn while waiting for anything? pernix item wait <id> --for "<foreman|what>" --until <YYYY-MM-DDTHH:MM:SSZ> (max 4h). Any later turn ends it, also this one: record it again. The human must act? Open a thread with --needs-reply instead."#,
+    ),
+    (
+        2,
+        NewsRole::Foreman,
+        r#"pernix upgrade: You tell an agent to hold for another item? pernix item dep add <id> <target> --until <implement|merge>. On "Agent stopped", first check if it holds on purpose: then do not restart it, see that the wait is recorded."#,
+    ),
+];
+
+/// One upgrade line: the frame data of `news` lines. `n` and `text` are of [`UPGRADE_NEWS`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewsEvent {
+    pub n: u32,
+    pub text: Box<str>,
+    pub at: Millis,
+}
+
 /// `PUT /api/settings/cards-per-column` body (foreman-messages C10). `quote`: the human's words,
 /// needed from the foreman.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
@@ -2328,10 +2358,22 @@ pub struct EventIdent {
     reason = "one line at a time, never stored in bulk"
 )]
 pub enum WatchLine<'a> {
-    Event { event: EventView<'a> },
-    State { state: WatchState<'a> },
-    Message { message: MessageEvent },
-    Pause { pause: PauseEvent },
+    Event {
+        event: EventView<'a>,
+    },
+    State {
+        state: WatchState<'a>,
+    },
+    Message {
+        message: MessageEvent,
+    },
+    Pause {
+        pause: PauseEvent,
+    },
+    #[cfg_attr(feature = "ts", ts(skip))] // the web reads no watch lines
+    News {
+        news: NewsEvent,
+    },
 }
 
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]

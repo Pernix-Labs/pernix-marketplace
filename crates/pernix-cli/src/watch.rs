@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use pernix_model::text::{parse_idem_key, parse_project_key, parse_repo_key};
 use pernix_model::wire::{
-    EventIdent, Health, MessageEvent, PauseEvent, WatchAck, WatchHello, WatchState,
+    EventIdent, Health, MessageEvent, NewsEvent, PauseEvent, WatchAck, WatchHello, WatchState,
 };
 use pernix_model::{ItemId, ThreadId};
 use serde_json::Value;
@@ -754,6 +754,31 @@ impl Watch<'_> {
                     line::splice(&mut self.lines, "pause", data);
                 } else {
                     line::pause(&mut self.lines, &p);
+                }
+                self.ends.push(self.lines.len());
+            }
+            b"news" => {
+                let ok = serde_json::from_slice::<NewsEvent>(data)
+                    .ok()
+                    .and_then(|p| Some((parse_idem_key(&format!("up{}", p.n)).ok()?, p)));
+                let Some((key, p)) = ok else {
+                    self.bad_frame("news");
+                    return None;
+                };
+                let id = EventIdent {
+                    item: NO_ITEM,
+                    key,
+                    group: 0,
+                };
+                self.burst_ev.push(id);
+                if self.seen(&id) {
+                    return None;
+                }
+                self.remember(id);
+                if self.v.json {
+                    line::splice(&mut self.lines, "news", data);
+                } else {
+                    line::news(&mut self.lines, &p);
                 }
                 self.ends.push(self.lines.len());
             }

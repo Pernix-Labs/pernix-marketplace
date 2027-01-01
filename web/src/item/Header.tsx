@@ -1,7 +1,6 @@
 import { createPortal } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
-  Board,
   DocKind,
   EventView,
   FlagReason,
@@ -13,7 +12,7 @@ import type {
   SystemStatus,
 } from "../api";
 import { canStart, isGone, itemAssigned, offReason, sendApplied } from "../assign/model";
-import { sortedFlags, standingChip, waitText } from "../board/Card";
+import { depTip, sortedFlags, standingChip, waitText } from "../board/Card";
 import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
 import { useConsultations, useLive } from "../live";
@@ -146,12 +145,6 @@ function useExpertName(v: ItemView): string | undefined {
   const wait = expertWait(v);
   const list = useConsultations(v.id, wait !== undefined);
   return list?.find((s) => s.id === wait)?.expertName;
-}
-
-function afterId(info: string, id: string, board: Board | null): string {
-  const titled = board?.entries.some((e) => e.id === id);
-  // Without a title the sentence can start with "It", which the id replaces.
-  return !titled && info.startsWith("It ") ? info.slice(2) : `: ${info}`;
 }
 
 export type StartAction = "start" | "restart" | null;
@@ -613,7 +606,16 @@ export function Header({
           {...c}
           // The space shows nowhere, but without it the text "Waiting on you2h" is not in the spoken name.
           age={c.age && ` ${c.age}`}
-          tail={dep && c.info && <LinkTip key={dep} id={dep} text={afterId(c.info, dep, board)} />}
+          tail={
+            dep &&
+            c.info && (
+              <LinkTip
+                key={dep}
+                id={dep}
+                text={depTip(c.info, !!board?.entries.some((e) => e.id === dep))}
+              />
+            )
+          }
         />
       ),
     }),

@@ -3,7 +3,12 @@ import { boardOf, entry, itemFor } from "./fake/fixtures";
 import type { Fake } from "./fake/server";
 import { expect, test } from "./test";
 
-test.skip(({ isMobile }) => isMobile, "card tooltips are desktop only");
+test.beforeEach(({ isMobile }, info) => {
+  test.skip(
+    isMobile !== info.tags.includes("@phone"),
+    "desktop tests skip the phone, the @phone test skips the desktop",
+  );
+});
 
 const tip = (page: Page) => page.getByRole("tooltip");
 const live = (page: Page) => page.locator("[data-copy-live]");
@@ -465,4 +470,34 @@ test.describe("on a touch screen", () => {
     await page.keyboard.press("Escape");
     await expect(page.locator(".px-ihead")).toHaveCount(0);
   });
+});
+
+test("two chips in one row of a card stand on the same top line", { tag: "@phone" }, async ({
+  fake,
+  page,
+}) => {
+  const now = Date.now();
+  await ready(page, fake, {
+    ...boardOf(0),
+    entries: [
+      {
+        ...entry(1),
+        id: "it_0000000001",
+        status: "planned",
+        flags: [
+          {
+            kind: "blocked",
+            reason: { dependency: { target: "it_0000000002", until: "start", abandoned: false } },
+            raisedAt: now - 120 * 60_000,
+          },
+        ],
+        standing: { quietSince: now - 30 * 60_000 },
+      },
+    ],
+  });
+  // The chips, not their wrappers: a chip outside its span stands 2 px higher.
+  const chips = page.locator(".px-card__flags .px-flag");
+  await expect(chips).toHaveCount(2);
+  const top = async (l: Locator) => (await box(l)).y;
+  expect(await top(chips.nth(0))).toBe(await top(chips.nth(1)));
 });

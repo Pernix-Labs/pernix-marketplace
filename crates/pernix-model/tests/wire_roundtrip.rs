@@ -3093,6 +3093,18 @@ fn pause_agents_wire() {
         "{json}"
     );
     roundtrip!(WatchLine, line);
+    let line = WatchLine::News {
+        news: pernix_model::wire::NewsEvent {
+            n: 1,
+            text: "New rule".into(),
+            at: Millis(7),
+        },
+    };
+    assert_eq!(
+        serde_json::to_string(&line).unwrap(),
+        r#"{"type":"news","news":{"n":1,"text":"New rule","at":7}}"#
+    );
+    roundtrip!(WatchLine, line);
     let seen = AgentSeen {
         project: Some("pernix".into()),
         who: AgentWho::Worker,
