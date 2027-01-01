@@ -117,6 +117,13 @@ fn set_workers(d: &Daemon, workers: &[(&str, &str)]) {
     write(d, "orchestration.workerList.json", &v);
 }
 
+/// The worker row of handle `h` is the terminal of `incarnation`.
+fn set_incarnation(d: &Daemon, h: &str, incarnation: &str) {
+    let p = d.fixtures.join("orchestration.workerList.json");
+    let v = std::fs::read_to_string(&p).expect("workers");
+    std::fs::write(p, v.replace(&format!("inc-{h}"), incarnation)).expect("workers");
+}
+
 /// Changes one field of the row of pane `pane` in Orca's terminal list.
 fn set_row(d: &Daemon, pane: &str, key: &str, v: &str) {
     let p = d.fixtures.join("terminal.list.json");
@@ -430,7 +437,13 @@ async fn new_handle() {
     let c = w.d.cli();
     assert_eq!(c.get("/api/board").await.status, 200, "H18 unknown reads");
     assert_eq!(w.acts(&c).await, "peer-unknown", "H18 unknown process");
-    // The agent of `06` from before: its process is known, its handle is the first one.
+    // The agent of `06` from before: its process is known, whichever of its handles it claims.
+    let now = w.d.cli().header(
+        "x-pernix-terminal",
+        &format!("{} tab-06:leaf-06 wt-06", handle("01")),
+    );
+    w.c.set(hops("06", 3));
+    assert_eq!(w.acts(&now).await, "agent", "H18 known process, new handle");
     w.c.set(hops("06", 3));
     assert_eq!(
         w.acts(&agent(&w.d, "06")).await,
@@ -438,6 +451,99 @@ async fn new_handle() {
         "H18 known process"
     );
     w.d.stop();
+}
+
+/// A worker of Help that wrote in the gap stays its worker once its run is listed, also after an
+/// Orca restart, whether Orca's worker rows carry the new handle or the old one. So does the
+/// worker of a run it makes then. A reused terminal and one with another open dispatch don't.
+#[tokio::test(flavor = "current_thread")]
+async fn worker_with_a_new_handle() {
+    for (tag, row) in [("new", "f4"), ("old", "04")] {
+        let mut w = World::with(
+            &format!("help-worker-{tag}"),
+            &[("run_f", "00")],
+            &[],
+            |c| entries(c).to_string(),
+        )
+        .await;
+        let first = agent(&w.d, "04");
+        w.c.set(hops("04", 1));
+        assert_eq!(w.acts(&first).await, "agent", "{tag} gap");
+        set_runs(&w.d, &RUNS[..2]);
+        set_workers(&w.d, &WORKERS[..1]);
+        w.read_again().await;
+        w.c.set(hops("04", 1));
+        w.is_worker(&first, &format!("{tag} listed")).await;
+
+        // Orca restarts; `04` then makes a run with worker `05`.
+        set_row(&w.d, "04", "handle", &handle("f4"));
+        set_runs(&w.d, &[RUNS[0], RUNS[1], ("run_10", row)]);
+        set_workers(&w.d, &[(row, "run_9"), WORKERS[1]]);
+        set_incarnation(&w.d, row, "inc-04");
+        w.read_again().await;
+        let claims = |w: &World| {
+            let new = w.d.cli().header(
+                "x-pernix-terminal",
+                &format!("{} tab-04:leaf-04 wt-04", handle("f4")),
+            );
+            [agent(&w.d, "04"), new, agent(&w.d, "a1"), w.d.cli()]
+        };
+        for start in [1, 2] {
+            for (i, c) in claims(&w).iter().enumerate() {
+                w.c.set(hops("04", start));
+                let case = format!("{tag} new handle, process {start}, claim {i}");
+                w.is_worker(c, &case).await;
+            }
+        }
+        // An open dispatch of another run takes the terminal out, until it is over. Checked before
+        // any other process writes: the scripted pids are shared, so that would drop its record.
+        set_workers(&w.d, &[(row, "run_f"), WORKERS[1]]);
+        set_incarnation(&w.d, row, "inc-04");
+        w.read_again().await;
+        w.c.set(hops("04", 1));
+        assert_eq!(w.acts(&first).await, "agent", "{tag} other dispatch");
+        set_workers(&w.d, &[(row, "run_9"), WORKERS[1]]);
+        set_incarnation(&w.d, row, "inc-04");
+        w.read_again().await;
+        w.c.set(hops("05", 1));
+        w.is_worker(&agent(&w.d, "05"), &format!("{tag} its worker"))
+            .await;
+        w.c.set(hops("a1", 1));
+        assert_eq!(w.acts(&agent(&w.d, "a1")).await, "agent", "{tag} other");
+
+        // Its old handle names `06` now: the process of `04` stays, the agent of `06` is normal.
+        set_row(&w.d, "06", "handle", &handle("04"));
+        w.read_again().await;
+        let reused = w.d.cli().header(
+            "x-pernix-terminal",
+            &format!("{} tab-06:leaf-06 wt-06", handle("04")),
+        );
+        w.c.set(hops("04", 1));
+        w.is_worker(&reused, &format!("{tag} old handle reused"))
+            .await;
+        w.c.set(hops("04", 7));
+        assert_eq!(w.acts(&reused).await, "agent", "{tag} reused handle");
+
+        // The worker rows are gone, the run is still listed; then the service restarts.
+        set_workers(&w.d, &[]);
+        w.read_again().await;
+        w.d.stop();
+        w.d.start();
+        w.read_rows().await;
+        w.c.set(hops("04", 1));
+        w.is_worker(&first, &format!("{tag} row gone, restart"))
+            .await;
+
+        // The terminal itself is another one now.
+        set_workers(&w.d, &[(row, "run_9")]);
+        set_incarnation(&w.d, row, "inc-04");
+        set_row(&w.d, "04", "incarnationId", "inc-other");
+        w.read_again().await;
+        let other = claims(&w)[1].clone();
+        w.c.set(hops("f4", 1));
+        assert_eq!(w.acts(&other).await, "agent", "{tag} reused terminal");
+        w.d.stop();
+    }
 }
 
 /// H17: the help terminals are gone, a normal agent has the handle and pane of one.

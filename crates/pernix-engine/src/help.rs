@@ -44,6 +44,18 @@ pub struct Starting {
     pub at: Millis,
 }
 
+/// A terminal Orca listed as a worker of `run`, a run of Help. It stays one until Orca lists the
+/// run or the terminal no more, under whatever handle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub run: Box<str>,
+    pub incarnation: Box<str>,
+    /// Every handle Orca gave the terminal since it was listed, oldest first.
+    pub handles: Vec<Handle>,
+    /// Agent processes seen in it.
+    pub procs: Vec<Proc>,
+}
+
 /// `terminals.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Terminals {
@@ -51,6 +63,7 @@ pub struct Terminals {
     pub starting: Vec<Starting>,
     /// Orca runs that a help agent or one of its workers coordinates.
     pub runs: Vec<Box<str>>,
+    pub workers: Vec<Member>,
 }
 
 fn list<T>(v: &Value, key: &str, f: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
@@ -97,6 +110,15 @@ fn starting(v: &Value) -> Option<Starting> {
     })
 }
 
+fn member(v: &Value) -> Option<Member> {
+    Some(Member {
+        run: text(v.get("run")?)?,
+        incarnation: text(v.get("incarnation")?)?,
+        handles: list(v, "handles", handle)?,
+        procs: list(v, "procs", proc)?,
+    })
+}
+
 fn parse(b: &[u8]) -> Option<Terminals> {
     let v: Value = serde_json::from_slice(b).ok()?;
     if v.get("v")?.as_u64()? != 1 {
@@ -106,11 +128,20 @@ fn parse(b: &[u8]) -> Option<Terminals> {
         terminals: list(&v, "terminals", entry)?,
         starting: list(&v, "starting", starting)?,
         runs: list(&v, "runs", text)?,
+        workers: match v.get("workers") {
+            Some(_) => list(&v, "workers", member)?,
+            None => Vec::new(),
+        },
     })
 }
 
 fn to_json(t: &Terminals) -> Value {
     let handles = |hs: &[Handle]| hs.iter().map(|h| json!(h.as_str())).collect::<Vec<_>>();
+    let procs = |ps: &[Proc]| {
+        ps.iter()
+            .map(|p| json!([p.pid, p.start]))
+            .collect::<Vec<_>>()
+    };
     json!({
         "v": 1,
         "terminals": t.terminals.iter().map(|e| json!({
@@ -119,7 +150,7 @@ fn to_json(t: &Terminals) -> Value {
             "later": handles(&e.later),
             "incarnation": e.incarnation,
             "pane": e.pane,
-            "procs": e.procs.iter().map(|p| json!([p.pid, p.start])).collect::<Vec<_>>(),
+            "procs": procs(&e.procs),
             "folders": e.folders.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>(),
             "boot": e.boot,
             "at": e.at.0,
@@ -130,6 +161,12 @@ fn to_json(t: &Terminals) -> Value {
             "at": s.at.0,
         })).collect::<Vec<_>>(),
         "runs": t.runs,
+        "workers": t.workers.iter().map(|m| json!({
+            "run": m.run,
+            "incarnation": m.incarnation,
+            "handles": handles(&m.handles),
+            "procs": procs(&m.procs),
+        })).collect::<Vec<_>>(),
     })
 }
 
@@ -223,23 +260,84 @@ fn taken(h: Handle, i: Option<&str>, t: &TermIndex) -> bool {
     matches!((now, i), (Some(now), Some(i)) if now != i)
 }
 
-/// Whether worker row `w` is the terminal that `h` names, also after Orca gave it a new handle.
-fn is_terminal(w: &Worker, h: &str, t: &TermIndex) -> bool {
-    let now = t.row(h).and_then(|r| r.incarnation.as_deref());
-    match (now, w.incarnation.as_deref()) {
+/// The incarnation of the terminal that `h` names or named: of its row, else of the worker of Help
+/// or the recorded agent that had the handle before Orca gave its terminal a new one.
+fn incarnation(h: &str, list: &Terminals, t: &TermIndex, ids: &Identities) -> Option<Box<str>> {
+    if let Some(r) = t.row(h) {
+        return r.incarnation.clone();
+    }
+    let member = list.workers.iter().find(|m| m.names(h));
+    member.map(|m| m.incarnation.clone()).or_else(|| {
+        let now = ids.handles(h, t);
+        now.iter()
+            .find_map(|x| t.row(x.as_str())?.incarnation.clone())
+    })
+}
+
+/// Whether the terminal of incarnation `i`, or else of handle `h`, is a worker of a run of Help.
+/// An unsettled row of another run takes it out: Orca reuses terminals.
+fn works(i: Option<&str>, h: &str, list: &Terminals, workers: &[Worker], t: &TermIndex) -> bool {
+    let now = i.and_then(|i| t.incarnation_row(i)).map(|r| &*r.handle);
+    let mine = |w: &&Worker| match (i, w.incarnation.as_deref()) {
         (Some(a), Some(b)) => a == b,
-        _ => w.terminal_handle.as_deref() == Some(h),
+        _ => w
+            .terminal_handle
+            .as_deref()
+            .is_some_and(|x| x == h || now == Some(x)),
+    };
+    let ours = |w: &Worker| w.run_id.as_ref().is_some_and(|r| list.runs.contains(r));
+    let listed = list.workers.iter().any(|m| i == Some(&*m.incarnation));
+    (listed || workers.iter().filter(mine).any(ours))
+        && !workers.iter().filter(mine).any(|w| !ours(w) && !over(w))
+}
+
+/// Keeps the terminals of the workers of Help's runs, each with its handles so far.
+fn enrol(list: &mut Terminals, workers: &[Worker], t: &TermIndex) {
+    for w in workers {
+        let Some(run) = w.run_id.as_ref().filter(|r| list.runs.contains(r)) else {
+            continue;
+        };
+        let h = w.terminal_handle.as_deref();
+        let i = w
+            .incarnation
+            .as_deref()
+            .or_else(|| t.row(h?)?.incarnation.as_deref());
+        let Some(i) = i.filter(|i| t.incarnation_row(i).is_some()) else {
+            continue;
+        };
+        let same = |m: &Member| m.run == *run && *m.incarnation == *i;
+        let k = list.workers.iter().position(same).unwrap_or_else(|| {
+            list.workers.push(Member {
+                run: run.clone(),
+                incarnation: i.into(),
+                handles: Vec::new(),
+                procs: Vec::new(),
+            });
+            list.workers.len() - 1
+        });
+        if let Some(h) = h.and_then(Handle::new).filter(|h| !taken(*h, Some(i), t)) {
+            list.workers[k].add(h);
+        }
+    }
+    for m in &mut list.workers {
+        if let Some(h) = t
+            .incarnation_row(&m.incarnation)
+            .and_then(|r| Handle::new(&r.handle))
+        {
+            m.add(h);
+        }
     }
 }
 
-/// Whether `h` is a worker of one of `runs`. An unsettled row of another run takes it out: Orca
-/// reuses terminals.
-fn works(h: &str, runs: &[Box<str>], workers: &[Worker], t: &TermIndex) -> bool {
-    let ours = |w: &Worker| w.run_id.as_ref().is_some_and(|r| runs.contains(r));
-    let mut mine = workers.iter().filter(|w| is_terminal(w, h, t)).peekable();
-    mine.peek().is_some() && {
-        let rows: Vec<&Worker> = mine.collect();
-        rows.iter().any(|w| ours(w)) && !rows.iter().any(|w| !ours(w) && !over(w))
+impl Member {
+    fn names(&self, h: &str) -> bool {
+        self.handles.iter().any(|x| x.as_str() == h)
+    }
+
+    fn add(&mut self, h: Handle) {
+        if !self.handles.contains(&h) {
+            self.handles.push(h);
+        }
     }
 }
 
@@ -328,9 +426,12 @@ impl Help {
         // A view from before the first read has no rows: an empty section says nothing.
         if !runs.rows.is_empty() && !runs.partial.is_some_and(|c| c.cut()) {
             list.runs.retain(|r| runs.rows.iter().any(|x| x.id == *r));
+            let Terminals { runs, workers, .. } = &mut *list;
+            workers.retain(|m| runs.contains(&m.run));
         }
         // Workers of a run may coordinate runs of their own, so until nothing is added.
         loop {
+            enrol(list, workers, t);
             let n = list.runs.len();
             for r in runs.rows.iter() {
                 let Some(c) = r.coordinator_handle.as_deref() else {
@@ -338,7 +439,13 @@ impl Help {
                 };
                 let ours = Handle::new(c)
                     .is_some_and(|h| list.terminals.iter().any(|e| e.is(h, t)))
-                    || works(c, &list.runs, workers, t);
+                    || works(
+                        incarnation(c, list, t, p.terms.ids()).as_deref(),
+                        c,
+                        list,
+                        workers,
+                        t,
+                    );
                 if ours && !list.runs.contains(&r.id) {
                     list.runs.push(r.id.clone());
                 }
@@ -364,6 +471,12 @@ impl Help {
                         || r.incarnation.is_none() && e.names(&r.handle)
                 }),
                 None => p.snap.terminals.rows.iter().any(|r| e.names(&r.handle)),
+            });
+            list.workers.retain(|m| {
+                p.snap.terminals.rows.iter().any(|r| {
+                    r.incarnation.as_ref() == Some(&m.incarnation)
+                        || r.incarnation.is_none() && m.names(&r.handle)
+                })
             });
         }
         *list != before
@@ -413,25 +526,50 @@ impl Help {
             return unclear;
         }
         let workers = &p.snap.workers.rows;
-        o.named()
-            .find(|h| works(h.as_str(), &list.runs, workers, t))
+        // Its process first: its handle may name another terminal now.
+        let ran = |m: &&Member| {
+            let seen = |x| m.procs.contains(x) || ids.ran(*x, &m.incarnation);
+            o.procs.iter().any(seen)
+        };
+        let known = list.workers.iter().filter(ran).find_map(|m| {
+            let h = *m.handles.first()?;
+            works(Some(&m.incarnation), h.as_str(), &list, workers, t).then_some(h)
+        });
+        known
+            .or_else(|| {
+                o.named().find(|h| {
+                    let i = incarnation(h.as_str(), &list, t, ids);
+                    works(i.as_deref(), h.as_str(), &list, workers, t)
+                })
+            })
             .map(|handle| Found::Worker { handle })
     }
 
-    /// Keeps the agent process of a help terminal while its handle is beyond doubt. `true` when
-    /// it is new: the caller saves.
+    /// Keeps the agent process of a help terminal or of a worker of Help while its handle is
+    /// beyond doubt. `true` when it is new: the caller saves.
     pub fn saw(&self, h: Handle, proc: Proc, t: &TermIndex) -> bool {
         let mut s = lock(&self.state);
-        let e = s.list.terminals.iter_mut().find(|e| {
-            e.names(h.as_str()) && e.row(t).is_some() && !taken(h, e.incarnation.as_deref(), t)
-        });
-        match e {
-            Some(e) if !e.procs.contains(&proc) => {
-                e.procs.push(proc);
-                true
+        let Terminals {
+            terminals, workers, ..
+        } = &mut s.list;
+        let sure =
+            |i: Option<&str>| i.is_some_and(|i| t.incarnation_row(i).is_some()) && !taken(h, i, t);
+        let entries = terminals
+            .iter_mut()
+            .filter(|e| e.names(h.as_str()) && sure(e.incarnation.as_deref()))
+            .map(|e| &mut e.procs);
+        let members = workers
+            .iter_mut()
+            .filter(|m| m.names(h.as_str()) && sure(Some(&m.incarnation)))
+            .map(|m| &mut m.procs);
+        let mut new = false;
+        for procs in entries.chain(members) {
+            if !procs.contains(&proc) {
+                procs.push(proc);
+                new = true;
             }
-            _ => false,
         }
+        new
     }
 
     /// Whether `h` is a help terminal.
@@ -566,7 +704,7 @@ mod tests {
         let dir = crate::testutil::Scratch::new("help");
         let data = DataDir(dir.to_path_buf());
         assert!(Help::load(&data, Millis(1)).is_empty());
-        let text = r#"{"v":1,"terminals":[{"for":"ch_0a1b2c3d4e","handle":"term_a","later":["term_b"],"incarnation":"inc-1","pane":"t1:l1","procs":[[4711,1798800000]],"folders":["/p/a"],"boot":"5F2C","at":5}],"starting":[{"for":"setup","before":["term_c"],"at":6}],"runs":["run_9"]}"#;
+        let text = r#"{"v":1,"terminals":[{"for":"ch_0a1b2c3d4e","handle":"term_a","later":["term_b"],"incarnation":"inc-1","pane":"t1:l1","procs":[[4711,1798800000]],"folders":["/p/a"],"boot":"5F2C","at":5}],"starting":[{"for":"setup","before":["term_c"],"at":6}],"runs":["run_9"],"workers":[{"run":"run_9","incarnation":"inc-4","handles":["term_d"],"procs":[[4712,1798800001]]}]}"#;
         fs::create_dir(data.0.join("help")).unwrap();
         fs::write(data.0.join(FILE), text).unwrap();
         let help = Help::load(&data, Millis(1));

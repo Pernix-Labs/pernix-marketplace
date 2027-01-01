@@ -8,7 +8,7 @@ Spec: [2027-01-01-help-chats](../specs/2027-01-01-help-chats/requirements.md), [
 
 | Component | Where | Role |
 |---|---|---|
-| Help terminals | `crates/pernix-engine/src/help.rs` | `<data>/help/terminals.json`: the terminals of Help, the ones being started, and the Orca runs of Help. `fold` takes each Orca view in, `find` says who a caller is. `label` names a file source. |
+| Help terminals | `crates/pernix-engine/src/help.rs` | `<data>/help/terminals.json`: the terminals of Help, the ones being started, the Orca runs of Help, and the terminals of their workers. `fold` takes each Orca view in, `find` says who a caller is. `label` names a file source. |
 | Process chain | `crates/pernix-api/src/peer/mod.rs` | `handles`: Orca handle of the caller, all its ancestors and its session leader. |
 | Check and gate | `crates/pernix-api/src/routes.rs` | `help_found` runs in `Who` and `AckWho`, before every other identity. `help_who` is the gate, closed for everything it doesn't name. |
 | Chat routes | `crates/pernix-api/src/chats.rs` | `reply` takes a note or the answer from the help agent of that chat only. |
@@ -17,11 +17,12 @@ Spec: [2027-01-01-help-chats](../specs/2027-01-01-help-chats/requirements.md), [
 
 1. No help terminal and no run of Help: nothing more happens, every caller is as without Help.
 2. A handle of the process chain, or the handle or pane of the claim, belongs to a help terminal: Help, whatever it claims. This needs no Orca.
-3. Its terminal has a worker row in a run of Help: a worker of Help.
+3. Its terminal is a worker of a run of Help: a worker of Help.
 4. Else the normal check.
 
 - Help passes `GET` except `/api/events`, `POST /api/render`, and the reply to the running turn of its own chat. Its workers pass `GET`, but no route of chats or Help. All else: `read-only`.
 - A terminal leaves the list when a complete terminal list of Orca no longer has its incarnation. From then on its handle and pane have normal rights.
+- A terminal listed once as a worker of a run of Help stays one until Orca no longer lists the run or the terminal. It is kept by its incarnation, with its handles and agent processes, so a new handle after an Orca restart changes nothing. An unsettled worker row of another run takes it out. Another terminal that gets its old handle has normal rights.
 - The first handle of a live help terminal can come to name another terminal. A process that Pernix knows from neither then reads, but changes nothing.
 - While a help terminal is open, a coordinator not seen as foreman before counts as foreman only from one read of both runs and workers.
 - A damaged list is moved aside as `terminals.json.bad-<ms>` and the service starts with an empty one. It is never written over without that copy. What then happens to terminals in the help folder belongs to the help lane.
