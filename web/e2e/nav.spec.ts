@@ -748,7 +748,13 @@ test("960 to 1040 px: no two parts of the top bar overlap, with a two-digit Need
   test.skip(isMobile, "desktop top bar");
   fake.setBoard({ ...board, entries: [], messageQuestions: 88 });
   await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  // The bar without a nav while the shell starts: the subtitle is already hidden at 1000 px.
+  const release = fake.hold("/api/board");
+  await page.setViewportSize({ width: 1000, height: 900 });
   await page.goto("/board");
+  await expect(page.locator(".px-topbar .px-brand__name")).toBeVisible();
+  await expect(page.locator(".px-topbar .px-brand__sub")).toBeHidden();
+  release();
   await expect(page.locator(".px-topbar .px-conn--connected")).toBeVisible();
   await expect(page.locator(".px-topbar .px-badge")).toHaveText("88");
   for (const width of [960, 1000, 1040]) {

@@ -94,9 +94,9 @@
   right: 0;
 }
 
-/* Next to the nav the subtitle goes first: the full bar needs 1092 px with "Reconnecting…" and a two-digit count, the rest is slack for wider fonts. */
+/* Below 1140 px with or without the nav: the full bar needs 1092 px with "Reconnecting…" and a two-digit count, and one rule keeps the subtitle from flashing at page load. */
 @media (max-width: 1139.98px) {
-  .px-brand:not(:last-child) .px-brand__sub {
+  .px-brand__sub {
     display: none;
   }
 }
@@ -111,11 +111,8 @@
   }
 }
 
-/* Narrow desktop: drop the subtitle and nav words (kept for screen readers) so nothing scrolls sideways. */
+/* Narrow desktop: drop the nav words (kept for screen readers) so nothing scrolls sideways. */
 @media (max-width: 959.98px) {
-  .px-brand__sub {
-    display: none;
-  }
   .px-topbar__nav .px-nav > span:not([aria-hidden]):not(.px-sr-only) {
     position: absolute;
     width: 1px;
