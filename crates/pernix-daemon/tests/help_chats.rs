@@ -4,14 +4,19 @@
 
 mod support;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use pernix_api::peer::ExecEnv;
 use serde_json::{Value, json};
-use support::world::{Sse, err, human, idem, ok, parse_frame, seed_session, text};
-use support::{Client, Daemon, Reply};
+use support::world::{
+    Sse, agent, err, fixture, handle, human, idem, ok, one_repo, parse_frame, seed_session, text,
+};
+use support::{Chain, Client, Daemon, Hop, Reply, chain};
 
 const WAIT: Duration = Duration::from_millis(200);
+const A: &str = "a1";
 
 /// A started daemon with a UI session; `windows` plays Windows (R4.6).
 fn world(tag: &str, windows: bool) -> (Daemon, String) {
@@ -96,17 +101,14 @@ async fn read_page_archive_and_delete() {
     let id = chat_of(&ok_created(&new_chat(&h, "k-1", json!({})).await));
 
     // Six agent changes make six entries, without a question.
+    // Only claude can run in this test, so the changes alternate its model.
     for n in 0..6 {
-        let agent = if n % 2 == 0 {
-            "opencode"
-        } else {
-            "antigravity"
-        };
+        let model = if n % 2 == 0 { "opus-5.5" } else { "sonnet-5.5" };
         let r = idem(&h, &format!("k-agent-{n}"))
             .send(
                 "PUT",
                 &format!("/api/chats/{id}/agent"),
-                Bytes::from(json!({"agent": agent}).to_string()),
+                Bytes::from(json!({"agent": "claude", "model": model}).to_string()),
             )
             .await;
         ok_head(&r);
@@ -131,7 +133,7 @@ async fn read_page_archive_and_delete() {
 
     // An active chat can't be deleted; archived, it can.
     assert_eq!(listed(&h, "").await, vec![id.clone()]);
-    let r = h
+    let r = idem(&h, "k-w")
         .send("DELETE", &format!("/api/chats/{id}"), Bytes::new())
         .await;
     assert_eq!(
@@ -141,21 +143,24 @@ async fn read_page_archive_and_delete() {
         text(&r)
     );
     ok_head(
-        &h.send("POST", &format!("/api/chats/{id}/archive"), Bytes::new())
+        &idem(&h, "k-w")
+            .send("POST", &format!("/api/chats/{id}/archive"), Bytes::new())
             .await,
     );
     assert!(listed(&h, "").await.is_empty());
     assert_eq!(listed(&h, "?archived=true").await, vec![id.clone()]);
     ok_head(
-        &h.send("POST", &format!("/api/chats/{id}/activate"), Bytes::new())
+        &idem(&h, "k-w")
+            .send("POST", &format!("/api/chats/{id}/activate"), Bytes::new())
             .await,
     );
     assert_eq!(listed(&h, "").await, vec![id.clone()]);
     ok_head(
-        &h.send("POST", &format!("/api/chats/{id}/archive"), Bytes::new())
+        &idem(&h, "k-w")
+            .send("POST", &format!("/api/chats/{id}/archive"), Bytes::new())
             .await,
     );
-    let r = h
+    let r = idem(&h, "k-w")
         .send("DELETE", &format!("/api/chats/{id}"), Bytes::new())
         .await;
     assert_eq!(r.status, 204, "{}", text(&r));
@@ -174,11 +179,11 @@ async fn seen_is_set_by_the_human_only_on_a_write() {
         .send(
             "PUT",
             &format!("/api/chats/{id}/agent"),
-            Bytes::from(json!({"agent": "opencode"}).to_string()),
+            Bytes::from(json!({"agent": "claude"}).to_string()),
         )
         .await;
     ok_head(&r);
-    let r = h
+    let r = idem(&h, "k-w")
         .send(
             "POST",
             &format!("/api/chats/{id}/seen"),
@@ -186,7 +191,7 @@ async fn seen_is_set_by_the_human_only_on_a_write() {
         )
         .await;
     assert_eq!(r.status, 204, "{}", text(&r));
-    let r = h
+    let r = idem(&h, "k-w")
         .send(
             "POST",
             &format!("/api/chats/{id}/seen"),
@@ -272,10 +277,220 @@ async fn help_refused_on_windows() {
         "{}",
         text(&plain)
     );
+    // A chat id of the right form: the Windows check comes before the chat is looked at.
+    let chat = "ch_0a1b2c3d4e";
+    let msg = idem(&h, "k-w-msg")
+        .post_json(
+            &format!("/api/chats/{chat}/messages"),
+            &json!({"text": "Where?"}),
+        )
+        .await;
+    assert_eq!(
+        err(&msg, 409)["detail"]["rule"]["chat"]["code"],
+        "windows",
+        "{}",
+        text(&msg)
+    );
+    let again = idem(&h, "k-w-again")
+        .post_json(&format!("/api/chats/{chat}/again"), &json!({"question": 1}))
+        .await;
+    assert_eq!(
+        err(&again, 409)["detail"]["rule"]["chat"]["code"],
+        "windows",
+        "{}",
+        text(&again)
+    );
 
     // Nothing was stored.
     assert!(listed(&h, "").await.is_empty());
     assert!(listed(&h, "?archived=true").await.is_empty());
+}
+
+/// K2, R4.4: an agent with a known reason from section 6 is refused with that reason, nothing is
+/// stored. An unknown sign-in passes. Two known reasons are checked: `Not installed` and the
+/// Codex gate, and one unknown: Claude here, whose program the service can't find.
+#[tokio::test(flavor = "current_thread")]
+async fn chat_agent_with_a_known_reason_is_refused_and_nothing_stored() {
+    let (d, session) = world("help-agent-reason", false);
+    let h = human(&d, &session);
+    let id = chat_of(&ok_created(&new_chat(&h, "k-ar-new", json!({})).await));
+    let default_agent = ok(&h.get(&format!("/api/chats/{id}")).await)["chat"]["agent"].clone();
+    for (agent, reason) in [
+        ("opencode", "Not installed"),
+        ("codex", "Can't use Pernix yet"),
+    ] {
+        let r = put_agent(&h, &id, agent, &format!("k-ar-{agent}")).await;
+        let e = err(&r, 409);
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["code"],
+            "agent-unusable",
+            "{}",
+            text(&r)
+        );
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["reason"],
+            reason,
+            "{}",
+            text(&r)
+        );
+        let create = new_chat(
+            &h,
+            &format!("k-ar-new-{agent}"),
+            json!({"agent": {"agent": agent}}),
+        )
+        .await;
+        assert_eq!(
+            err(&create, 409)["detail"]["rule"]["chat"]["code"],
+            "agent-unusable"
+        );
+    }
+    // Nothing stored: the chat keeps its agent, and only the first chat exists.
+    let head = ok(&h.get(&format!("/api/chats/{id}")).await);
+    assert_eq!(head["chat"]["agent"], default_agent, "{head}");
+    assert_eq!(listed(&h, "").await, vec![id.clone()]);
+    // The unknown sign-in passes.
+    let r = put_agent(&h, &id, "claude", "k-ar-claude").await;
+    ok_head(&r);
+}
+
+/// R7.4, R13.8: the foreman reads and searches a chat, and its head stays as it was. A write is
+/// refused `actor-not-allowed`.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn foreman_reads_and_searches_and_writes_nothing() {
+    let (d, _c, s) = roles("help-foreman");
+    let h = human(&d, &s);
+    let id = chat_of(&ok_created(&new_chat(&h, "k-fm", json!({})).await));
+    let before = ok(&h.get(&format!("/api/chats/{id}")).await)["chat"].clone();
+    let fm = agent(&d, "00");
+    assert_eq!(
+        ok(&fm.get(&format!("/api/chats/{id}")).await)["chat"],
+        before
+    );
+    assert_eq!(listed(&fm, "").await, vec![id.clone()]);
+    let hits = ok(&fm.get("/api/chats/search?text=nothing").await);
+    assert_eq!(hits["hits"], json!([]));
+    let r = idem(&fm, "k-fm-seen")
+        .post_json(&format!("/api/chats/{id}/seen"), &json!({"entry": 1}))
+        .await;
+    assert_actor_not_allowed(&r, "FM");
+    assert_eq!(
+        ok(&h.get(&format!("/api/chats/{id}")).await)["chat"],
+        before
+    );
+}
+
+/// R7.5: another agent is refused on a read and on a write with `actor-not-allowed`, never with
+/// `read-only`.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn agent_is_refused_on_chat_reads_and_writes() {
+    let (d, c, _s) = roles("help-agent-refused");
+    c.set(agent_hops(A));
+    let a = agent(&d, A);
+    assert_actor_not_allowed(&a.get("/api/chats").await, "AG");
+    let r = idem(&a, "k-ag-new")
+        .post_json("/api/chats", &json!({}))
+        .await;
+    assert_actor_not_allowed(&r, "AG");
+}
+
+/// K3: the writes that take an `Idempotency-Key` refuse a request without one (400).
+#[tokio::test(flavor = "current_thread")]
+async fn writes_need_the_idempotency_key() {
+    let (d, session) = world("help-keys", false);
+    let h = human(&d, &session);
+    let id = chat_of(&ok_created(&new_chat(&h, "k-key", json!({})).await));
+    for path in [
+        format!("/api/chats/{id}/stop"),
+        format!("/api/chats/{id}/archive"),
+        format!("/api/chats/{id}/activate"),
+        format!("/api/chats/{id}/seen"),
+    ] {
+        let r = h
+            .post_json(&path, &json!({"question": 1, "entry": 1}))
+            .await;
+        assert_eq!(r.status, 400, "{path}: {}", text(&r));
+    }
+    let r = h
+        .send("DELETE", &format!("/api/chats/{id}"), Bytes::new())
+        .await;
+    assert_eq!(r.status, 400, "{}", text(&r));
+}
+
+/// A refusal `actor-not-allowed` for `role` (`FM`, `AG`), and never `read-only`.
+fn assert_actor_not_allowed(r: &Reply, role: &str) {
+    let e = err(r, 403);
+    assert!(
+        e["detail"]["rule"]["actor-not-allowed"]["role"] == role,
+        "{}",
+        text(r)
+    );
+}
+
+/// `PUT /api/chats/{id}/agent` with `agent`.
+async fn put_agent(h: &Client, id: &str, agent: &str, key: &str) -> Reply {
+    idem(h, key)
+        .send(
+            "PUT",
+            &format!("/api/chats/{id}/agent"),
+            Bytes::from(json!({ "agent": agent }).to_string()),
+        )
+        .await
+}
+
+/// Hop of a process of this test: its image, and the handle it holds.
+fn hop(image: &'static str, handle: Option<&str>) -> Hop {
+    Hop {
+        image,
+        env: Some(ExecEnv {
+            handle: handle.map(Into::into),
+            pane: None,
+            launch: false,
+        }),
+        path: None,
+        start: 1,
+    }
+}
+
+/// A login shell with no Orca variables.
+fn hidden(image: &'static str) -> Hop {
+    Hop {
+        image,
+        env: None,
+        path: None,
+        start: 1,
+    }
+}
+
+/// `pernix` and `claude` holding the handle of `n`, each under a hidden login shell.
+fn agent_hops(n: &str) -> Vec<Hop> {
+    vec![
+        hop("pernix", Some(&handle(n))),
+        hidden("zsh"),
+        hop("claude", Some(&handle(n))),
+        hidden("zsh"),
+    ]
+}
+
+/// A daemon with terminals `00` and `a1`, where `00` coordinates a run, and this process
+/// running as `00`'s agent. Callers set the chain to another agent as they need.
+#[cfg(unix)]
+fn roles(tag: &str) -> (Daemon, Arc<Chain>, String) {
+    let mut d = Daemon::new(tag);
+    let c = chain(agent_hops("00"));
+    d.procs = Some(Arc::clone(&c) as _);
+    one_repo(&d, "alice", &["00", "a1"]);
+    let mut runs = fixture("orchestration.runList.json");
+    runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
+    std::fs::write(
+        d.fixtures.join("orchestration.runList.json"),
+        runs.to_string(),
+    )
+    .expect("runs");
+    let s = seed_session(&d);
+    d.start();
+    (d, c, s)
 }
 
 /// Unwraps a `201` chat creation.

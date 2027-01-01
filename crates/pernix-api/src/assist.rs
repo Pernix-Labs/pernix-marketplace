@@ -201,52 +201,40 @@ impl Assist {
         let _ = rx.wait_for(|s| s.open.is_none()).await;
     }
 
-    /// One row per agent of Help (R3.3, R5.2): `codex_gate()` first, then the availability check
-    /// of the experts (`Avail::state`), mapped to the reasons of design section 6.
-    pub(crate) async fn help_agents(&self, m: &Matrix) -> Vec<HelpAgent> {
+    /// The row of one agent of Help (R3.3, R5.2, design section 6). Codex is answered by
+    /// `codex_gate()` alone, with no sign-in check (K1). Others: `Avail::state`. `None` for a name
+    /// that is no valid agent name.
+    pub(crate) async fn help_agent(&self, m: &Matrix, name: &str) -> Option<HelpAgent> {
+        let agent = parse_agent_name(name).ok()?;
+        let known = |usable, reason: Option<&str>| HelpAgent {
+            agent,
+            usable,
+            reason: reason.map(Into::into),
+            note: None,
+        };
+        if name == "codex"
+            && let Err(text) = pernix_engine::rules::help::codex_gate()
+        {
+            return Some(known(false, Some(text)));
+        }
         let found = |n: &str| self.agent(n).map(|p| p.agent);
+        Some(match self.avail.state(m, name, found).await {
+            ExpertAvailability::Ok => known(true, None),
+            ExpertAvailability::NotInstalled => known(false, Some("Not installed")),
+            ExpertAvailability::SignedOut => known(false, Some("Not signed in")),
+            // Unknown: usable, start is tried (design section 6).
+            ExpertAvailability::Unknown => HelpAgent {
+                note: Some("Pernix can't check the sign-in".into()),
+                ..known(true, None)
+            },
+        })
+    }
+
+    /// One row per agent of `HELP_CHAT_AGENTS`.
+    pub(crate) async fn help_agents(&self, m: &Matrix) -> Vec<HelpAgent> {
         let mut rows = Vec::new();
         for name in HELP_CHAT_AGENTS {
-            let Ok(agent) = parse_agent_name(name) else {
-                continue;
-            };
-            let gated = (name == "codex")
-                .then(pernix_engine::rules::help::codex_gate)
-                .and_then(Result::err);
-            let row = match (gated, self.avail.state(m, name, found).await) {
-                (Some(text), _) => HelpAgent {
-                    agent,
-                    usable: false,
-                    reason: Some(text.into()),
-                    note: None,
-                },
-                (None, ExpertAvailability::Ok) => HelpAgent {
-                    agent,
-                    usable: true,
-                    reason: None,
-                    note: None,
-                },
-                (None, ExpertAvailability::NotInstalled) => HelpAgent {
-                    agent,
-                    usable: false,
-                    reason: Some("Not installed".into()),
-                    note: None,
-                },
-                (None, ExpertAvailability::SignedOut) => HelpAgent {
-                    agent,
-                    usable: false,
-                    reason: Some("Not signed in".into()),
-                    note: None,
-                },
-                // Unknown: usable, start is tried (design section 6).
-                (None, ExpertAvailability::Unknown) => HelpAgent {
-                    agent,
-                    usable: true,
-                    reason: None,
-                    note: Some("Pernix can't check the sign-in".into()),
-                },
-            };
-            rows.push(row);
+            rows.extend(self.help_agent(m, name).await);
         }
         rows
     }

@@ -13,8 +13,8 @@ use pernix_engine::chats::{Hits, Unreadable};
 use pernix_engine::{Core, CoreError};
 use pernix_model::chat::ChatId;
 use pernix_model::{
-    Action, Actor, AgentName, ChatEntry, ChatHead, ChatRefusal, ChatView, HelpAgent, HelpState,
-    HelpView, Hit, ItemId, Role, RoleAgent, RuleError, Turn,
+    Action, Actor, AgentName, ChatEntry, ChatHead, ChatRefusal, ChatView, HELP_CHAT_AGENTS,
+    HelpAgent, HelpState, HelpView, Hit, ItemId, Role, RoleAgent, RuleError, Turn,
 };
 use serde::{Deserialize, Serialize};
 
@@ -135,6 +135,25 @@ fn writer(who: Who) -> Result<(), ApiError> {
         Ok(())
     } else {
         Err(not_allowed(who))
+    }
+}
+
+/// Refuses an agent that can't run Help now, with its known reason from section 6
+/// (`agent-unusable`, R4.4). An unknown sign-in passes. Setup (task 10) uses it too.
+pub(crate) async fn agent_usable(app: &Arc<App>, agent: &RoleAgent) -> Result<(), ApiError> {
+    let name = agent.agent.as_str();
+    // Not a Help agent: the engine's entry check names it.
+    let Some(name) = HELP_CHAT_AGENTS.into_iter().find(|a| *a == name) else {
+        return Ok(());
+    };
+    let m = with_core(app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+    match app.assist.help_agent(&m, name).await {
+        Some(HelpAgent {
+            usable: false,
+            reason: Some(reason),
+            ..
+        }) => Err(refused(ChatRefusal::AgentUnusable { reason })),
+        _ => Ok(()),
     }
 }
 
@@ -350,6 +369,9 @@ pub(crate) async fn new(
     if req.text.is_some() {
         not_ready(&c.app).await?;
     }
+    if let Some(agent) = &req.agent {
+        agent_usable(&c.app, agent).await?;
+    }
     let out = with_core(&c.app, move |core, cache| {
         let head = core.chat_new(&who.actor, req.agent, req.text.as_deref(), key)?;
         page(core, cache, head.id, None, PAGE_DEFAULT)
@@ -409,6 +431,7 @@ pub(crate) async fn delete(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
+    Idem(_): Idem,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     writer(who)?;
@@ -448,6 +471,7 @@ pub(crate) async fn stop(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
+    Idem(_): Idem,
     Path(id): Path<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
@@ -495,6 +519,7 @@ pub(crate) async fn archive(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
+    Idem(_): Idem,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     writer(who)?;
@@ -513,6 +538,7 @@ pub(crate) async fn activate(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
+    Idem(_): Idem,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     writer(who)?;
@@ -537,6 +563,7 @@ pub(crate) async fn set_agent(
     writer(who)?;
     let id = chat_id(&id)?;
     let agent: RoleAgent = parse(body, JSON_MAX)?;
+    agent_usable(&c.app, &agent).await?;
     let head = with_core(&c.app, move |core, _| {
         Ok(core.chat_set_agent(&who.actor, id, agent, key)?)
     })
@@ -550,6 +577,7 @@ pub(crate) async fn seen(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
+    Idem(_): Idem,
     Path(id): Path<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
@@ -566,6 +594,7 @@ pub(crate) async fn seen(
 #[cfg(test)]
 mod tests {
     use pernix_model::text::parse_agent_name;
+    use pernix_model::{Author, ChatAnswer, ChatQuestion, Millis, RoleAgent, TurnState};
 
     use super::*;
 
@@ -623,6 +652,53 @@ mod tests {
         assert_eq!(v.state, HelpState::NoAgent);
         assert_eq!(v.agent, None);
         assert_eq!(&*v.text, NO_AGENT_TEXT);
+    }
+
+    /// A turn answered with `text`, for the answer HTML.
+    fn answered(text: &str) -> Turn {
+        Turn {
+            n: 1,
+            question: ChatQuestion {
+                by: Author::Human,
+                at: Millis(0),
+                text: "Where?".into(),
+                again: None,
+            },
+            state: TurnState::Answered,
+            queued: false,
+            notes: Vec::new(),
+            answer: Some(ChatAnswer {
+                by: Author::Help,
+                agent: RoleAgent {
+                    agent: parse_agent_name("claude").expect("agent"),
+                    model: None,
+                    effort: None,
+                },
+                at: Millis(0),
+                text: text.into(),
+                html: "".into(),
+                taken: None,
+                sources: Vec::new(),
+                items: Vec::new(),
+            }),
+            reason: None,
+            detail: None,
+            wait: None,
+            terminal: None,
+        }
+    }
+
+    /// Design section 3: the answer HTML comes from its markdown, and a script tag does not reach it.
+    #[test]
+    fn answer_html_comes_from_the_markdown_and_drops_scripts() {
+        let mut t = answered("In **Settings**.");
+        fill_turn(&Cache::default(), &mut t);
+        let html = &t.answer.as_ref().expect("answer").html;
+        assert_eq!(html.trim_end(), "<p>In <strong>Settings</strong>.</p>");
+        let mut t = answered("Hi<script>alert(1)</script>");
+        fill_turn(&Cache::default(), &mut t);
+        let html = &t.answer.as_ref().expect("answer").html;
+        assert!(!html.contains("<script"), "{html}");
     }
 
     #[test]
