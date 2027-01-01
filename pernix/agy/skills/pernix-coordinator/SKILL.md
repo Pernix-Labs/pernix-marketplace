@@ -98,7 +98,7 @@ Typed input that is not mail, a doorbell, a dispatch preamble or a `continue` nu
 ## Watch lines
 
 - `nudge`: do the step it names, ask (`## Foreman`; the human only by `## Reaching the human`) or record a wait (`## Wakes`). `Your wait ended`: record it again if it still holds, else go on. Nothing else.
-- The `pernix` and `pernixd` upgrade line (subject pernix upgrade:): new rules, follow them from now on.
+- A line that starts `pernix upgrade:`: new rules, follow them from now on.
 - `doc`: approved -> dispose its author, commit the doc's frontmatter approval, then dispatch the next phase (`## Spec phases`); `tasks` and `test-cases` approved -> commit the frontmatter approval, and once every required doc is approved, `pernix item move <id> --to in-progress`, then `pernix spec materialize <id>` (`## Spec phases`); Task `test-cases` approved -> `## Task` step 5; reset -> wait; `back to draft` -> revise or resubmit the doc.
 - `doc` `| decide:`: read both docs, `pernix doc decide <id> <doc> --fits|--matters --reason "<why>"`. Unsure: `--matters`.
 - `changes-requested`: run the line's `read:` command (`pernix item notes <id> <file>`), send the notes verbatim to the doc's author (description: worker) as a new task.

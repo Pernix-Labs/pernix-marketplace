@@ -87,7 +87,7 @@ Line format: `pernix watch --help`. A rule needs the item -> `pernix item show <
 - `nudge` `Waits until` (always the second wait in a row): check that it is real. `foreman` -> the coordinator's question is still open in Orca, answer it. Other text -> that job or CI still runs, or the hold you ordered or the pause by the human still holds.
 - `message`: [Messages](#messages).
 - `message-answer`: read the message again, go on with it.
-- The `pernix` and `pernixd` upgrade line (subject pernix upgrade:): new rules, follow them from now on.
+- A line that starts `pernix upgrade:`: new rules, follow them from now on.
 - Other kinds: read, no action.
 
 ## Reaching the human

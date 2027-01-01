@@ -844,7 +844,7 @@ test('every command is a CLI form', () => {
   for (const [k, md] of Object.entries(MANUALS)) {
     for (const cmd of pernixCommands(md)) {
       const words = cmd.split(/\s+/).filter(Boolean)
-      if (words.length === 0 || words[0] === '--help' || words[0] === '--version') continue
+      if (words.length === 0 || words[0] === '--help' || words[0] === '--version' || words[0] === 'upgrade:') continue
       assert.ok(formOf(words), `${k}: not a CLI form: pernix ${cmd}`)
       n++
     }
@@ -1133,7 +1133,7 @@ test('required args per form', () => {
   let n = 0
   const SX = read('pernix/skills/pernix/experts.md')
   for (const [k, md] of Object.entries({ ...MANUALS, S, SX })) {
-    for (const cmd of pernixCommands(md)) { assert.deepEqual(checkArgs(cmd), [], `${k}: pernix ${cmd}`); n++ }
+    for (const cmd of pernixCommands(md)) { if (cmd.startsWith('upgrade:')) continue; assert.deepEqual(checkArgs(cmd), [], `${k}: pernix ${cmd}`); n++ }
   }
   assert.ok(n > 150)
   const flags = formFlags()
@@ -1581,7 +1581,7 @@ test('pernix and pernixd upgraded together', () => {
   has(read('pernix/skills/pernix/SKILL.md'), '| 4 | protocol | CLI and daemon protocols differ: upgrade `pernix` and `pernixd` together; stop and report. `pernix worker dispose` and `pernix worker rm-worktree`: a live dispatch |')
   const lines = F.split('\n').filter((l) => /upgrad/i.test(l))
   assert.ok(lines.length >= 2)
-  for (const l of lines) has(l, '`pernix`', '`pernixd`')
+  has(F, '- A line that starts `pernix upgrade:`: new rules, follow them from now on.')
 })
 
 // ---- manuals-project-store (C)
