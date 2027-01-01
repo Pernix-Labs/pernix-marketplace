@@ -172,7 +172,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Gate: `node scripts/build.mjs --check`, then `node --test --test-concurrency=1 tests/unit/*.test.mjs tests/integration/install.test.mjs tests/integration/bootstrap.test.mjs` with scratch HOME, then the Rust gates (the CLI and the rules embed role files), then `git diff --stat f544cbce5 -- crates/pernix-rules/tests/fixtures/render` prints nothing.
   - Acceptance: three sources, nine rendered files and the closeout line in one commit, `--check` exits 0, goldens untouched.
 
-- [ ] 6 Card names the item it waits for, then the entry size
+- [x] 6 Card names the item it waits for, then the entry size
   - Deps: 2, 3, 4, 5
   - Files: web/src/board/Card.tsx, web/src/board/BoardPage.tsx, web/src/board/Column.tsx, web/src/board/board.css, web/src/board/board.test.tsx, web/src/item/LinkTip.tsx, web/src/item/chips.ts, web/src/item/Header.tsx, web/src/item/item.css, web/src/item/flag-matrix.test.tsx, web/e2e/card-tips.spec.ts, web/e2e/fake/fixtures.ts, web/scripts/size-limits.mjs, crates/pernix-cli/src/out.rs
   - Agent: claude:claude-haiku-5-5:high
