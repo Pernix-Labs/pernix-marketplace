@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use core::fmt;
 
 use crate::actor::Role;
+use crate::chat::ChatRefusal;
 use crate::dag::DagRefusal;
 use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
@@ -253,6 +254,9 @@ pub enum RuleError {
     NoDocDecision {
         doc: DocKind,
     },
+    /// A refused help chat action: its code and text (Help chats 1, section 3). Boxed to keep the
+    /// enum at 40 bytes. Last: unions grow at the end.
+    Chat(Box<ChatRefusal>),
 }
 
 impl From<TextError> for RuleError {
@@ -459,6 +463,7 @@ impl fmt::Display for RuleError {
             Self::NoDocDecision { doc } => {
                 write!(f, "no decision is open on {}", doc.name())
             }
+            Self::Chat(code) => write!(f, "{code}"),
         }
     }
 }

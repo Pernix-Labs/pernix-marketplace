@@ -12,7 +12,7 @@ use pernix_model::wire::{
     AuthReason, Error, ErrorDetail, ErrorKind, ExpertSaveCode, ListenRefusal, StoreErrorView,
     VerifyReason,
 };
-use pernix_model::{ConsultRefusal, DagRefusal, ImageReject, RuleError};
+use pernix_model::{ChatRefusal, ConsultRefusal, DagRefusal, ImageReject, RuleError};
 
 /// `tab-not-open`: an unattended agent may not open the tab itself, so it reads its way out here.
 /// CLI text and `--json` print it whole. The watch state line cuts it at 200 chars, so what the
@@ -100,6 +100,11 @@ fn rule_status(e: &RuleError) -> StatusCode {
         RuleError::Dag(r) if matches!(**r, DagRefusal::TasksInvalid { .. }) => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
+        RuleError::Chat(code) => match **code {
+            ChatRefusal::BadSource { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            ChatRefusal::ReadOnly => StatusCode::FORBIDDEN,
+            _ => StatusCode::CONFLICT,
+        },
         RuleError::Listen { code } => match code {
             ListenRefusal::InvalidAddress | ListenRefusal::AddressNotAllowed => {
                 StatusCode::UNPROCESSABLE_ENTITY
@@ -580,6 +585,29 @@ mod tests {
                 ApiError::AiHelpAgent("opencode".into()),
                 409,
                 "ai-help-agent",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Chat(Box::new(
+                    ChatRefusal::TurnRuns,
+                )))),
+                409,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Chat(Box::new(
+                    ChatRefusal::ReadOnly,
+                )))),
+                403,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Chat(Box::new(
+                    ChatRefusal::BadSource {
+                        reason: "the path has ..".into(),
+                    },
+                )))),
+                422,
+                "rule",
             ),
         ];
         for (e, status, kind) in cases {

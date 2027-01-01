@@ -28,6 +28,7 @@ use pernix_model::wire::{
     WatchHello, WatchLine,
 };
 use pernix_model::wire::{ExpertLookup, ExpertsAll};
+use pernix_model::{ChatEvent, ChatHead, ChatRefusal, ChatView, HelpView, Hit, Turn};
 use ts_rs::{Config, TS};
 
 const API: &str = "web/src/api";
@@ -123,6 +124,13 @@ fn export(root: &Path) -> BTreeMap<String, String> {
         MissingExperts,
         OwnModelsView,
         OwnModelChange,
+        HelpView,
+        ChatRefusal,
+        ChatHead,
+        ChatView,
+        Turn,
+        Hit,
+        ChatEvent,
     );
     all!(ExpertLookup<'static>);
     all!(ExpertsAll<'static>);
@@ -734,7 +742,7 @@ fn generated_types_additive() {
         ),
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | "wait-for-nothing" | "wait-time-passed" | { "wait-too-long": { latest: Millis, } } | { "wait-not-active": { status: Status, } } | { "no-doc-decision": { doc: DocKind, } };"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | "wait-for-nothing" | "wait-time-passed" | { "wait-too-long": { latest: Millis, } } | { "wait-not-active": { status: Status, } } | { "no-doc-decision": { doc: DocKind, } } | { "chat": ChatRefusal };"#,
         ),
         (
             "Action.ts",
@@ -781,9 +789,10 @@ fn refusal_unions_unchanged() {
     for (name, grown, import) in [
         (
             "RuleError.ts",
-            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | "wait-for-nothing" | "wait-time-passed" | { "wait-too-long": { latest: Millis, } } | { "wait-not-active": { status: Status, } } | { "no-doc-decision": { doc: DocKind, } }"#,
+            r#" | { "dag": DagRefusal } | { "task-only": { action: Action, } } | "qa-by-declaration" | { "cases-invalid": { line: number, } } | { "case-mismatch": { case: string, } } | "no-test-cases" | { "doc-not-allowed": { doc: DocKind, } } | "head-required" | { "listen": { code: ListenRefusal, } } | "human-word-required" | "quote-on-agent-start" | { "size-not-allowed": { ty: ItemType, } } | "category-required" | { "message": { code: MessageRefusal, } } | "experts-who" | { "consult": { code: ConsultRefusal, } } | { "project-paused": { project: string, reason: string | null, } } | { "project-already-paused": { project: string, } } | { "project-not-paused": { project: string, } } | "expert-assign-who" | { "expert-already-assigned": { name: string, } } | { "expert-not-assigned": { name: string, } } | "expert-removed" | "expert-item-closed" | "part-not-on-item" | { "ai-help": { code: AiHelpRefusal, } } | { "own-model": OwnModelRefusal } | { "model-not-known": { token: string, } } | { "doc-decision-open": { item: string, doc: DocKind, by: DocKind, } } | "wait-for-nothing" | "wait-time-passed" | { "wait-too-long": { latest: Millis, } } | { "wait-not-active": { status: Status, } } | { "no-doc-decision": { doc: DocKind, } } | { "chat": ChatRefusal }"#,
             &[
                 r#"import type { AiHelpRefusal } from "./AiHelpRefusal";"#,
+                r#"import type { ChatRefusal } from "./ChatRefusal";"#,
                 r#"import type { ConsultRefusal } from "./ConsultRefusal";"#,
                 r#"import type { DagRefusal } from "./DagRefusal";"#,
                 r#"import type { ListenRefusal } from "./ListenRefusal";"#,

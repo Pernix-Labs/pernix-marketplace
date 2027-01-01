@@ -3624,3 +3624,175 @@ fn expert_lookup_project_row_carries_copies() {
     v.as_object_mut().unwrap().remove("copies");
     assert_eq!(ExpertLookup::deserialize(&v).unwrap(), row);
 }
+
+/// Help chats 1 (design section 3): each sample parses and prints back the same JSON.
+#[test]
+fn help_chat_samples_round_trip() {
+    fn same<T: serde::de::DeserializeOwned + serde::Serialize>(text: &str) -> T {
+        let v: Value = serde_json::from_str(text).unwrap();
+        let t: T = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&t).unwrap(), v, "{text}");
+        t
+    }
+
+    let unsupported: HelpView = same(
+        r#"{"state":"unsupported","agent":null,"terminal":null,"reason":null,"text":"Help doesn't work on Windows yet.","agents":[]}"#,
+    );
+    assert_eq!(unsupported.state, HelpState::Unsupported);
+    let starting: HelpView = same(
+        r#"{"state":"starting","agent":"claude","terminal":null,"reason":null,"text":"Claude is starting.","agents":[]}"#,
+    );
+    assert_eq!(starting.state, HelpState::Starting);
+    let waiting: HelpView = same(
+        r#"{"state":"waiting","agent":"claude","terminal":"term_a","reason":null,"text":"Claude asks once whether it may work in this folder. Choose Yes at the computer.","agents":[]}"#,
+    );
+    assert!(waiting.terminal.is_some());
+    same::<HelpView>(
+        r#"{"state":"not-set-up","agent":"claude","terminal":null,"reason":"Claude was closed before it was ready.","text":"Set up Help.","agents":[]}"#,
+    );
+    let no_agent: HelpView = same(
+        r#"{"state":"no-agent","agent":null,"terminal":null,"reason":null,"text":"No agent can run Help.","agents":[{"agent":"claude","usable":false,"reason":"Not signed in"},{"agent":"codex","usable":false,"reason":"Can't use Pernix yet"}]}"#,
+    );
+    assert_eq!(no_agent.agents.len(), 2);
+    let note: HelpAgent = same(
+        r#"{"agent":"opencode","usable":true,"reason":null,"note":"Pernix can't check the sign-in"}"#,
+    );
+    assert!(note.note.is_some());
+    same::<HelpAgent>(r#"{"agent":"claude","usable":false,"reason":"Not signed in"}"#);
+
+    let head: ChatHead = same(
+        r#"{"id":"ch_0a1b2c3d4e","title":"Where is the limit of open items","archivedAt":null,"openedBy":{"kind":"human"},"agent":{"agent":"opencode","model":null,"effort":null},"createdAt":1798800000000,"changedAt":1798800060000,"lastEntry":3,"state":"waiting-at-computer","wait":"permission","terminal":"term_a","newAnswer":false}"#,
+    );
+    assert_eq!(head.wait, Some(WaitKind::Permission));
+
+    let view: ChatView = same(
+        r#"{"chat":{"id":"ch_0a1b2c3d4e","title":"Where is the limit","archivedAt":null,"openedBy":{"kind":"human"},"agent":{"agent":"opencode","model":null,"effort":null},"createdAt":1798800000000,"changedAt":1798800060000,"lastEntry":3,"state":"waiting-at-computer","wait":"permission","terminal":"term_a","newAnswer":false},"earlier":false,"entries":[
+ {"n":1,"kind":"turn","question":{"by":{"kind":"human"},"at":1798800000000,"text":"Where is the limit?","again":null},
+  "state":"answered","queued":false,"notes":[{"at":1798800004000,"text":"I am looking in Settings."}],
+  "answer":{"by":{"kind":"help"},"agent":{"agent":"claude","model":"opus","effort":"medium"},"at":1798800009000,
+   "text":"In **Settings**.","html":"<p>In <strong>Settings</strong>.</p>","taken":null,
+   "sources":[{"kind":"page","path":"/settings"},{"kind":"item","id":"it_d91e4d3f3a"},{"kind":"file","path":"/p/weather/docs/limits.md","line":12,"label":"weather/docs/limits.md"}],
+   "items":["it_d91e4d3f3a"]},
+  "reason":null,"detail":null,"wait":null,"terminal":null},
+ {"n":2,"kind":"agent","at":1798800020000,"from":{"agent":"claude","model":"opus","effort":"medium"},"to":{"agent":"opencode","model":null,"effort":null}},
+ {"n":3,"kind":"turn","question":{"by":{"kind":"human"},"at":1798800030000,"text":"And the default?","again":null},
+  "state":"waiting-at-computer","queued":false,"notes":[],"answer":null,"reason":null,"detail":"OpenCode waits for a permission.","wait":"permission","terminal":"term_a"}]}"#,
+    );
+    assert_eq!(view.entries.len(), 3);
+
+    let hit: Hit = same(
+        r#"{"chat":"ch_0a1b2c3d4e","title":"Where is the limit of open items","archived":false,"changedAt":1798800060000,"archivedAt":null,"where":"answer","entry":1,"snippet":"In Settings."}"#,
+    );
+    assert_eq!(hit.place, HitWhere::Answer);
+
+    let event: ChatEvent = same(r#"{"chat":"ch_0a1b2c3d4e","change":"turn","entry":3}"#);
+    assert_eq!(event.change, ChatChange::Turn);
+    same::<HelpEvent>("{}");
+
+    let refused: RuleError = same(r#"{"chat":{"code":"turn-runs"}}"#);
+    assert_eq!(
+        refused.to_string(),
+        "An answer is running. You can stop it."
+    );
+    let not_ready: RuleError = same(
+        r#"{"chat":{"code":"help-not-ready","help":{"state":"no-agent","agent":null,"terminal":null,"reason":null,"text":"No agent can run Help.","agents":[{"agent":"claude","usable":false,"reason":"Not signed in"},{"agent":"codex","usable":false,"reason":"Can't use Pernix yet"}]}}}"#,
+    );
+    assert_eq!(
+        not_ready.to_string(),
+        "Help isn't ready. Run: pernix chat setup"
+    );
+    for code in [
+        r#"{"chat":{"code":"no-turn"}}"#,
+        r#"{"chat":{"code":"not-repeatable"}}"#,
+        r#"{"chat":{"code":"late"}}"#,
+        r#"{"chat":{"code":"not-archived"}}"#,
+        r#"{"chat":{"code":"agent-unusable","reason":"Not signed in"}}"#,
+        r#"{"chat":{"code":"orca-unreachable"}}"#,
+        r#"{"chat":{"code":"windows"}}"#,
+        r#"{"chat":{"code":"bad-source","reason":"Path has ..."}}"#,
+        r#"{"chat":{"code":"read-only"}}"#,
+    ] {
+        same::<RuleError>(code);
+    }
+    assert_eq!(
+        serde_json::to_value(RuleError::Chat(Box::new(ChatRefusal::OrcaUnreachable))).unwrap(),
+        serde_json::json!({"chat":{"code":"orca-unreachable"}})
+    );
+}
+
+/// Help chats 1 (R1.8): a question or answer by an unknown `kind` reads as another agent, not as
+/// damage; the chat still parses.
+#[test]
+fn help_chat_unknown_author_kind() {
+    assert_eq!(
+        serde_json::from_str::<Author>(r#"{"kind":"robot"}"#).unwrap(),
+        Author::Other
+    );
+    assert_eq!(
+        serde_json::from_str::<Author>(r#"{"kind":"human"}"#).unwrap(),
+        Author::Human
+    );
+    let turn: Turn = serde_json::from_str(
+        r#"{"n":1,"question":{"by":{"kind":"robot"},"at":1,"text":"x","again":null},"state":"working","queued":false,"notes":[],"answer":null,"reason":null,"detail":null,"wait":null,"terminal":null}"#,
+    )
+    .unwrap();
+    assert_eq!(turn.question.by, Author::Other);
+    assert_eq!(turn.state, TurnState::Working);
+
+    let reply: ReplySource = serde_json::from_str(r#"{"kind":"file","path":"/p/a.md"}"#).unwrap();
+    assert_eq!(
+        reply,
+        ReplySource::File {
+            path: "/p/a.md".into(),
+            line: None
+        }
+    );
+}
+
+/// Help chats 1 (design section 4): the stored `chat.json` and entry files parse and print back
+/// the same JSON, a waiting turn keeps its `wait`.
+#[test]
+fn help_chat_stored_samples_round_trip() {
+    fn same<T: serde::de::DeserializeOwned + serde::Serialize>(text: &str) -> T {
+        let v: Value = serde_json::from_str(text).unwrap();
+        let t: T = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&t).unwrap(), v, "{text}");
+        t
+    }
+
+    let head: ChatFile = same(
+        r#"{"v":1,"id":"ch_0a1b2c3d4e","title":"Where is the limit","titleBy":"first-words","openedBy":{"kind":"human"},"createdAt":1798800000000,"archivedAt":null,"agent":{"agent":"claude","model":"opus","effort":"medium"},"seen":1,"key":"k1"}"#,
+    );
+    assert_eq!(head.seen, 1);
+
+    let turn: EntryFile = same(
+        r#"{"kind":"turn","v":1,"n":1,"key":"k2","question":{"by":{"kind":"human"},"at":1798800000000,"text":"…","again":null},"state":"working","sent":{"at":1798800001000,"handle":"term_a","boot":"5f2c"},"tries":1,"notes":[],"answer":null,"reason":null,"detail":null,"wait":null}"#,
+    );
+    let EntryFile::Turn(turn) = turn else {
+        panic!("turn entry")
+    };
+    assert_eq!(turn.state, TurnState::Working);
+
+    let waiting: EntryFile = same(
+        r#"{"kind":"turn","v":1,"n":3,"key":"k4","question":{"by":{"kind":"human"},"at":1798800030000,"text":"And the default?","again":null},"state":"waiting-at-computer","sent":{"at":1798800031000,"handle":"term_a","boot":"5f2c"},"tries":1,"notes":[],"answer":null,"reason":null,"detail":"OpenCode waits for a permission.","wait":"permission"}"#,
+    );
+    let EntryFile::Turn(waiting) = waiting else {
+        panic!("turn entry")
+    };
+    assert_eq!(waiting.wait, Some(WaitKind::Permission));
+
+    let file: EntryFile = same(
+        r#"{"kind":"turn","v":1,"n":1,"key":"k3","question":{"by":{"kind":"human"},"at":1798800000000,"text":"Where is the limit?","again":null},"state":"answered","sent":null,"tries":1,"notes":[],"answer":{"by":{"kind":"help"},"agent":{"agent":"claude","model":"opus","effort":"medium"},"at":1798800009000,"text":"In **Settings**.","html":"<p>In <strong>Settings</strong>.</p>","taken":null,"sources":[{"kind":"file","path":"/p/weather/docs/limits.md","line":12,"label":"weather/docs/limits.md"}],"items":[]},"reason":null,"detail":null,"wait":null}"#,
+    );
+    let EntryFile::Turn(file) = file else {
+        panic!("turn entry")
+    };
+    assert!(matches!(
+        file.answer.map(|a| a.sources),
+        Some(ref s) if matches!(s.first(), Some(ChatSource::File { label, .. }) if &**label == "weather/docs/limits.md")
+    ));
+
+    same::<EntryFile>(
+        r#"{"kind":"agent","v":1,"n":2,"key":"k5","at":1798800020000,"from":{"agent":"claude","model":"opus","effort":"medium"},"to":{"agent":"opencode","model":null,"effort":null}}"#,
+    );
+}

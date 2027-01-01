@@ -132,6 +132,7 @@ const errors = variants<RuleError>()(
   { "ai-help": { code: { agent: { agent: "opencode" } } } },
   { "own-model": { pattern: { agent: "codex" } } },
   { "model-not-known": { token: "px-example" } },
+  { chat: { code: "turn-runs" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
