@@ -6092,45 +6092,6 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
     })
 }
 
-#[cfg(test)]
-mod tests {
-    /// API-1 (review round 1): the header reason is cut to 200 chars at a char boundary, then
-    /// "...", control chars become spaces; a short reason and none stay whole.
-    #[test]
-    fn paused_line_cuts_long_reason() {
-        let long = format!("Grün\nstop {}", "x".repeat(4096));
-        let want = format!("Grün stop {}", "x".repeat(190));
-        assert_eq!(
-            &*super::paused_line("proj", Some(&long)),
-            format!("Agents are paused in proj: {want}.... Wait for resume.")
-        );
-        assert_eq!(
-            &*super::paused_line("proj", Some("Orca Restart")),
-            "Agents are paused in proj: Orca Restart. Wait for resume."
-        );
-        assert_eq!(
-            &*super::paused_line("proj", None),
-            "Agents are paused in proj. Wait for resume."
-        );
-    }
-
-    #[test]
-    fn owner_login_needs_exactly_one_match() {
-        let own = |l: &[&str]| l.iter().map(|&s| s.into()).collect::<Vec<Box<str>>>();
-        let key = "github.com/Alice/r";
-        assert_eq!(
-            super::owner_login(&own(&["alice", "bob"]), key),
-            Some("alice")
-        );
-        assert_eq!(super::owner_login(&own(&["bob"]), key), None);
-        assert_eq!(super::owner_login(&own(&["alice", "ALICE"]), key), None);
-        assert_eq!(
-            super::owner_login(&own(&["alice"]), "gitlab.com/alice/r"),
-            None
-        );
-    }
-}
-
 /// The Help chats agents the gate lets through (R12.3): `HELP_CHAT_AGENTS` without Codex while
 /// `codex_gate()` refuses it.
 fn help_chat_agents() -> Vec<&'static str> {
@@ -6167,5 +6128,44 @@ impl HelpSetting {
             Self::FormHelp => RoleAgent::ai_help_builtin(),
             Self::HelpChats => RoleAgent::builtin(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// API-1 (review round 1): the header reason is cut to 200 chars at a char boundary, then
+    /// "...", control chars become spaces; a short reason and none stay whole.
+    #[test]
+    fn paused_line_cuts_long_reason() {
+        let long = format!("Grün\nstop {}", "x".repeat(4096));
+        let want = format!("Grün stop {}", "x".repeat(190));
+        assert_eq!(
+            &*super::paused_line("proj", Some(&long)),
+            format!("Agents are paused in proj: {want}.... Wait for resume.")
+        );
+        assert_eq!(
+            &*super::paused_line("proj", Some("Orca Restart")),
+            "Agents are paused in proj: Orca Restart. Wait for resume."
+        );
+        assert_eq!(
+            &*super::paused_line("proj", None),
+            "Agents are paused in proj. Wait for resume."
+        );
+    }
+
+    #[test]
+    fn owner_login_needs_exactly_one_match() {
+        let own = |l: &[&str]| l.iter().map(|&s| s.into()).collect::<Vec<Box<str>>>();
+        let key = "github.com/Alice/r";
+        assert_eq!(
+            super::owner_login(&own(&["alice", "bob"]), key),
+            Some("alice")
+        );
+        assert_eq!(super::owner_login(&own(&["bob"]), key), None);
+        assert_eq!(super::owner_login(&own(&["alice", "ALICE"]), key), None);
+        assert_eq!(
+            super::owner_login(&own(&["alice"]), "gitlab.com/alice/r"),
+            None
+        );
     }
 }
