@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use pernix_model::chat::ChatId;
+use pernix_model::chat::{ChatId, ReplyKeyFile};
 use pernix_model::note;
 use pernix_model::text::{
     check_message_note, check_message_text, parse_machine_name, parse_project_key, parse_repo_key,
@@ -39,6 +39,7 @@ use pernix_store::{
 use crate::board::{self, IndexBoard};
 use crate::catalog;
 use crate::channels::{CHANNELS, ChannelNotAllowed, check, tag};
+use crate::chats::KeyRec;
 use crate::ci::{
     self, CiStatus, Decision, Fail, GitHub, MergeDone, MergeJob, Outcome, Recorder, Round,
 };
@@ -6101,7 +6102,8 @@ fn ci_target(item: &Item, login: &str, own: &[Box<str>], slot: usize) -> Option<
 }
 
 /// Help chats (Help chats 1, R1, R7 to R11). Each change is checked under this lock, written to
-/// the chat files first, taken into memory next, then one `chat` event goes out.
+/// the chat files first, taken into memory next, then one `chat` event goes out. A retry with a
+/// stored `Idempotency-Key` returns the first result and writes nothing (R14.3).
 impl Core {
     /// `GET /api/chats`: active chats, or archived ones with `archived`, newest change first.
     pub fn chat_list(&self, archived: bool) -> crate::chats::ChatList {
@@ -6146,6 +6148,10 @@ impl Core {
             .map(check_message_text)
             .transpose()
             .map_err(chat_text_error)?;
+        let fp = chat_fp("new", serde_json::to_string(&(text, &agent)));
+        if let Some(rec) = self.replay(None, &key, &fp)? {
+            return Ok(self.chat(rec.id)?.head());
+        }
         let agent = match agent {
             Some(a) => {
                 self.check_entry(HelpSetting::HelpChats, &a)?;
@@ -6166,12 +6172,23 @@ impl Core {
             agent,
             seen: 0,
             key: key.as_str().into(),
+            fp: fp.clone(),
+            changed_at: Some(now),
         };
-        let first =
-            text.map(|t| EntryFile::Turn(crate::chats::question(1, key.as_str(), now, t, None)));
+        let first = text.map(|t| {
+            EntryFile::Turn(Box::new(crate::chats::question(
+                1,
+                key.as_str(),
+                "",
+                now,
+                t,
+                None,
+            )))
+        });
         self.chats
             .create(&self.cfg.data, file, first.as_ref())
             .map_err(|e| chat_io_error(&e))?;
+        self.chats.keep(key.as_str(), KeyRec { id, n: None, fp });
         self.log.chat(&ChatEvent {
             chat: id,
             change: ChatChange::Created,
@@ -6190,18 +6207,23 @@ impl Core {
     ) -> Result<Turn, CoreError> {
         chat_human(actor)?;
         let text = check_message_text(text).map_err(chat_text_error)?;
+        let fp = chat_fp("send", serde_json::to_string(text));
+        if let Some(rec) = self.replay(Some(id), &key, &fp)? {
+            return self.replayed_turn(&rec);
+        }
         let chat = self.chat(id)?;
         if chat.running() {
             return Err(refuse_chat(ChatRefusal::TurnRuns));
         }
-        let (n, head) = (chat.last() + 1, reopened(chat.file()));
-        let now = self.cfg.clock.now();
-        let turn = crate::chats::question(n, key.as_str(), now, text, None);
+        let (n, now) = (chat.last() + 1, self.cfg.clock.now());
+        let head = turn_head(chat.file(), text, now);
+        let turn = crate::chats::question(n, key.as_str(), &fp, now, text, None);
         self.add_turn(id, &turn, head.as_ref(), now)
     }
 
     /// `POST /api/chats/{id}/again`: the question of entry `question` again, as a new turn. Only
-    /// the newest entry, and only after a stop or no answer (R9.7).
+    /// the newest question, and only after a stop or no answer (R9.7). Agent changes after it do
+    /// not count: the new turn runs with the agent chosen now.
     pub fn chat_again(
         &mut self,
         actor: &Actor,
@@ -6210,23 +6232,32 @@ impl Core {
         key: IdemKey,
     ) -> Result<Turn, CoreError> {
         chat_human(actor)?;
+        let fp = chat_fp("again", serde_json::to_string(&question));
+        if let Some(rec) = self.replay(Some(id), &key, &fp)? {
+            return self.replayed_turn(&rec);
+        }
         let chat = self.chat(id)?;
         if chat.running() {
             return Err(refuse_chat(ChatRefusal::TurnRuns));
         }
         let repeatable = chat.newest().is_some_and(|(n, s)| {
-            n == question
-                && n == chat.last()
-                && matches!(s, TurnState::Stopped | TurnState::NoAnswer)
+            n == question && matches!(s, TurnState::Stopped | TurnState::NoAnswer)
         });
         if !repeatable {
             return Err(refuse_chat(ChatRefusal::NotRepeatable));
         }
         let old =
             crate::chats::read_turn(&self.cfg.data, id, question).map_err(|e| chat_io_error(&e))?;
-        let (n, head) = (chat.last() + 1, reopened(chat.file()));
-        let now = self.cfg.clock.now();
-        let turn = crate::chats::question(n, key.as_str(), now, &old.question.text, Some(question));
+        let (n, now) = (chat.last() + 1, self.cfg.clock.now());
+        let head = turn_head(chat.file(), &old.question.text, now);
+        let turn = crate::chats::question(
+            n,
+            key.as_str(),
+            &fp,
+            now,
+            &old.question.text,
+            Some(question),
+        );
         self.add_turn(id, &turn, head.as_ref(), now)
     }
 
@@ -6254,7 +6285,16 @@ impl Core {
 
     /// `POST /api/chats/{id}/reply` (CLI only): a note or the answer of a running turn. Refused as
     /// `late` once the turn is over or another question is newer (R9.10, R10.3).
-    pub fn chat_reply(&mut self, id: ChatId, req: &ChatReply) -> Result<Turn, CoreError> {
+    pub fn chat_reply(
+        &mut self,
+        id: ChatId,
+        req: &ChatReply,
+        key: IdemKey,
+    ) -> Result<Turn, CoreError> {
+        let fp = chat_fp("reply", serde_json::to_string(req));
+        if let Some(rec) = self.replay(Some(id), &key, &fp)? {
+            return self.replayed_turn(&rec);
+        }
         let chat = self.chat(id)?;
         let open = chat.newest().is_some_and(|(n, s)| {
             n == req.question && matches!(s, TurnState::Working | TurnState::WaitingAtComputer)
@@ -6285,10 +6325,14 @@ impl Core {
         let sources: Vec<ChatSource> = req.sources.iter().map(|s| self.chat_source(s)).collect();
         let (agent, now) = (chat.file().agent, self.cfg.clock.now());
         let text: Box<str> = text.into();
-        let html = crate::chats::answer_html(&text);
         let (note, items) = (req.note, req.items.clone());
-        self.update_turn(id, req.question, move |t| {
+        let reply = ReplyKeyFile {
+            key: key.as_str().into(),
+            fp: fp.clone(),
+        };
+        let turn = self.update_turn(id, req.question, move |t| {
             t.wait = None;
+            t.replies.push(reply);
             if note {
                 if t.state == TurnState::WaitingAtComputer {
                     t.state = TurnState::Working;
@@ -6301,16 +6345,27 @@ impl Core {
                     agent,
                     at: now,
                     text,
-                    html,
+                    // Filled by the API from the markdown cache at each read and answer.
+                    html: "".into(),
                     taken: None,
                     sources,
                     items,
                 });
             }
-        })
+        })?;
+        self.chats.keep(
+            key.as_str(),
+            KeyRec {
+                id,
+                n: Some(req.question),
+                fp,
+            },
+        );
+        Ok(turn)
     }
 
-    /// `POST /api/chats/{id}/archive`: a running turn stops first (R7.10).
+    /// `POST /api/chats/{id}/archive`: a running turn stops first (R7.10). The stop is a change of
+    /// its own: if the archiving then fails, the turn stays stopped.
     pub fn chat_archive(&mut self, actor: &Actor, id: ChatId) -> Result<ChatHead, CoreError> {
         chat_human(actor)?;
         let chat = self.chat(id)?;
@@ -6323,6 +6378,7 @@ impl Core {
         let now = self.cfg.clock.now();
         let file = ChatFile {
             archived_at: Some(now),
+            changed_at: Some(now),
             ..self.chat(id)?.file().clone()
         };
         self.chats
@@ -6346,6 +6402,7 @@ impl Core {
         let now = self.cfg.clock.now();
         let file = ChatFile {
             archived_at: None,
+            changed_at: Some(now),
             ..chat.file().clone()
         };
         self.chats
@@ -6368,6 +6425,10 @@ impl Core {
         key: IdemKey,
     ) -> Result<ChatHead, CoreError> {
         chat_human(actor)?;
+        let fp = chat_fp("agent", serde_json::to_string(&agent));
+        if let Some(rec) = self.replay(Some(id), &key, &fp)? {
+            return Ok(self.chat(rec.id)?.head());
+        }
         let chat = self.chat(id)?;
         if chat.running() {
             return Err(refuse_chat(ChatRefusal::TurnRuns));
@@ -6380,12 +6441,14 @@ impl Core {
         let (n, now) = (chat.last() + 1, self.cfg.clock.now());
         let head = ChatFile {
             agent,
+            changed_at: Some(now),
             ..chat.file().clone()
         };
         let entry = AgentFile {
             v: 1,
             n,
             key: key.as_str().into(),
+            fp: fp.clone(),
             at: now,
             from: chat.file().agent,
             to: agent,
@@ -6400,6 +6463,7 @@ impl Core {
                 now,
             )
             .map_err(|e| chat_io_error(&e))?;
+        self.chats.keep(key.as_str(), KeyRec { id, n: Some(n), fp });
         self.log.chat(&ChatEvent {
             chat: id,
             change: ChatChange::Agent,
@@ -6489,8 +6553,38 @@ impl Core {
         })
     }
 
+    /// The chat `id`. An unreadable chat is `unavailable`, an unknown id `not-found`.
     fn chat(&self, id: ChatId) -> Result<&crate::chats::Chat, CoreError> {
-        self.chats.get(id).ok_or(CoreError::NoEntry("chat"))
+        match self.chats.get(id) {
+            Some(chat) => Ok(chat),
+            None if self.chats.is_unreadable(id) => Err(CoreError::Unavailable("chats")),
+            None => Err(CoreError::NoEntry("chat")),
+        }
+    }
+
+    /// The first result of a retry: the record of `key` when it was made by the same request
+    /// (`fp`) in the same chat (`id`, when given). Another request under the key is a conflict.
+    fn replay(
+        &self,
+        id: Option<ChatId>,
+        key: &IdemKey,
+        fp: &str,
+    ) -> Result<Option<KeyRec>, CoreError> {
+        match self.chats.keyed(key.as_str()) {
+            None => Ok(None),
+            Some(rec) if *rec.fp == *fp && id.is_none_or(|i| i == rec.id) => Ok(Some(rec.clone())),
+            Some(_) => Err(CoreError::Rule(RuleError::IdempotencyConflict)),
+        }
+    }
+
+    /// The turn a retry repeats, as it is now: the entry of `rec`.
+    fn replayed_turn(&self, rec: &KeyRec) -> Result<Turn, CoreError> {
+        let n = rec
+            .n
+            .ok_or(CoreError::Rule(RuleError::IdempotencyConflict))?;
+        let turn =
+            crate::chats::read_turn(&self.cfg.data, rec.id, n).map_err(|e| chat_io_error(&e))?;
+        Ok(crate::chats::turn_of(&turn))
     }
 
     /// Stores a new turn entry (and the head when the chat reopens), logs it, returns it.
@@ -6507,11 +6601,19 @@ impl Core {
                 &self.cfg.data,
                 id,
                 n,
-                &EntryFile::Turn(turn.clone()),
+                &EntryFile::Turn(Box::new(turn.clone())),
                 head,
                 now,
             )
             .map_err(|e| chat_io_error(&e))?;
+        self.chats.keep(
+            &turn.key,
+            KeyRec {
+                id,
+                n: Some(n),
+                fp: turn.fp.clone(),
+            },
+        );
         self.log.chat(&ChatEvent {
             chat: id,
             change: ChatChange::Turn,
@@ -6529,14 +6631,15 @@ impl Core {
     ) -> Result<Turn, CoreError> {
         let mut turn =
             crate::chats::read_turn(&self.cfg.data, id, n).map_err(|e| chat_io_error(&e))?;
-        change(&mut turn);
         let now = self.cfg.clock.now();
+        change(&mut turn);
+        turn.changed_at = Some(now);
         self.chats
             .write_entry(
                 &self.cfg.data,
                 id,
                 n,
-                &EntryFile::Turn(turn.clone()),
+                &EntryFile::Turn(Box::new(turn.clone())),
                 None,
                 now,
             )
@@ -6582,6 +6685,35 @@ impl Core {
     }
 }
 
+/// The head a question writes: the first question makes the title (R8.5), and a question to an
+/// archived chat takes the archiving back (R7.6). `None` when the head stays as it is.
+fn turn_head(file: &ChatFile, text: &str, now: Millis) -> Option<ChatFile> {
+    let untitled = file.title.is_empty();
+    if !untitled && file.archived_at.is_none() {
+        return None;
+    }
+    Some(ChatFile {
+        archived_at: None,
+        title: if untitled {
+            crate::chats::first_words(text)
+        } else {
+            file.title.clone()
+        },
+        title_by: if untitled {
+            "first-words".into()
+        } else {
+            file.title_by.clone()
+        },
+        changed_at: Some(now),
+        ..file.clone()
+    })
+}
+
+/// The fingerprint of a request: its kind and its JSON (see `chats::fingerprint`).
+fn chat_fp(kind: &str, json: serde_json::Result<String>) -> Box<str> {
+    crate::chats::fingerprint(kind, &json.unwrap_or_default())
+}
+
 /// Only the person writes chats; Help and its workers get `read-only` (R6, R7.5).
 fn chat_human(actor: &Actor) -> Result<(), CoreError> {
     match actor {
@@ -6602,14 +6734,6 @@ fn chat_text_error(e: TextError) -> CoreError {
 fn chat_io_error(e: &std::io::Error) -> CoreError {
     eprintln!("pernixd: chats: {e}");
     CoreError::Unavailable("chats")
-}
-
-/// The head with the archiving taken back, for a turn that reopens an archived chat (R7.6).
-fn reopened(file: &ChatFile) -> Option<ChatFile> {
-    file.archived_at.map(|_| ChatFile {
-        archived_at: None,
-        ..file.clone()
-    })
 }
 
 /// The Help chats agents the gate lets through (R12.3): `HELP_CHAT_AGENTS` without Codex while

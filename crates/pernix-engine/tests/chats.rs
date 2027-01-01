@@ -164,7 +164,7 @@ fn answer(text: &str, question: u32) -> ChatReply {
 /// A chat with one question, started and running: turn 1 is `working`.
 fn running_chat(c: &mut Core, text: &str) -> ChatId {
     let head = c
-        .chat_new(&human(), None, Some(text), key("k-new"))
+        .chat_new(&human(), None, Some(text), key(&format!("k-{text}")))
         .unwrap();
     c.chat_turn_state(head.id, 1, TurnState::Working, None)
         .unwrap();
@@ -189,7 +189,8 @@ fn round_trip_and_restart() {
     let id = head.id;
     c.chat_turn_state(id, 1, TurnState::Working, None).unwrap();
     env.at(1_000_500);
-    c.chat_reply(id, &answer("In Settings.", 1)).unwrap();
+    c.chat_reply(id, &answer("In Settings.", 1), key("r-1"))
+        .unwrap();
     let before = c.chat_view(id, None, 50).unwrap();
     assert_eq!(before.entries.len(), 1);
     match &before.entries[0] {
@@ -243,7 +244,10 @@ fn damaged_chat_beside_a_good_one() {
     );
     assert_eq!(list.chats.len(), 1);
     assert_eq!(list.chats[0].id, good);
-    assert!(c.chat_head(bad).is_err());
+    assert!(matches!(
+        c.chat_head(bad),
+        Err(CoreError::Unavailable("chats"))
+    ));
     // Serving the good chat never writes into the damaged one.
     c.chat_send(&human(), good, "more", key("k-c")).unwrap_err();
     c.chat_turn_state(good, 1, TurnState::Working, None)
@@ -290,7 +294,8 @@ fn search_table() {
         .id;
     c.chat_turn_state(a, 1, TurnState::Working, None).unwrap();
     env.at(1_000_200);
-    c.chat_reply(a, &answer("In Settings.", 1)).unwrap();
+    c.chat_reply(a, &answer("In Settings.", 1), key("r-2"))
+        .unwrap();
 
     env.at(1_000_300);
     let b = c
@@ -299,7 +304,8 @@ fn search_table() {
         .id;
     c.chat_turn_state(b, 1, TurnState::Working, None).unwrap();
     env.at(1_000_400);
-    c.chat_reply(b, &note("LIMIT page is old", 1)).unwrap();
+    c.chat_reply(b, &note("LIMIT page is old", 1), key("r-3"))
+        .unwrap();
     env.at(1_000_500);
     let archived = c.chat_archive(&human(), b).unwrap();
     assert_eq!(archived.archived_at, Some(Millis(1_000_500)));
@@ -380,7 +386,7 @@ fn stop_against_answer_one_wins() {
     let env = Env::new();
     let mut c = env.core();
     let id = running_chat(&mut c, "first");
-    c.chat_reply(id, &answer("done", 1)).unwrap();
+    c.chat_reply(id, &answer("done", 1), key("r-4")).unwrap();
     assert_eq!(refusal(c.chat_stop(&human(), id, 1)), ChatRefusal::NoTurn);
     assert_eq!(
         c.chat_view(id, None, 50).unwrap().chat.state,
@@ -391,11 +397,11 @@ fn stop_against_answer_one_wins() {
     let stopped = c.chat_stop(&human(), id, 1).unwrap();
     assert_eq!(stopped.state, TurnState::Stopped);
     assert_eq!(
-        refusal(c.chat_reply(id, &answer("late", 1))),
+        refusal(c.chat_reply(id, &answer("late", 1), key("r-5"))),
         ChatRefusal::Late
     );
     assert_eq!(
-        refusal(c.chat_reply(id, &note("late", 1))),
+        refusal(c.chat_reply(id, &note("late", 1), key("r-6"))),
         ChatRefusal::Late
     );
 }
@@ -443,8 +449,8 @@ fn stop_and_reply_clear_the_wait_and_notes_keep_order() {
     )
     .unwrap();
     assert_eq!(c.chat_head(id).unwrap().wait, Some(WaitKind::Permission));
-    c.chat_reply(id, &note("one", 1)).unwrap();
-    c.chat_reply(id, &note("two", 1)).unwrap();
+    c.chat_reply(id, &note("one", 1), key("r-7")).unwrap();
+    c.chat_reply(id, &note("two", 1), key("r-8")).unwrap();
     let head = c.chat_head(id).unwrap();
     assert_eq!(head.wait, None);
     assert_eq!(head.state, Some(TurnState::Working));
@@ -470,10 +476,10 @@ fn reply_to_an_older_question_is_late() {
     c.chat_again(&human(), id, 1, key("k-2")).unwrap();
     c.chat_turn_state(id, 2, TurnState::Working, None).unwrap();
     assert_eq!(
-        refusal(c.chat_reply(id, &answer("old", 1))),
+        refusal(c.chat_reply(id, &answer("old", 1), key("r-9"))),
         ChatRefusal::Late
     );
-    c.chat_reply(id, &answer("new", 2)).unwrap();
+    c.chat_reply(id, &answer("new", 2), key("r-10")).unwrap();
 }
 
 #[test]
@@ -542,7 +548,7 @@ fn bad_item_source_is_refused() {
         items: vec![pernix_model::ItemId::from_raw([1, 2, 3, 4, 5])],
     };
     assert!(matches!(
-        refusal(c.chat_reply(id, &req)),
+        refusal(c.chat_reply(id, &req, key("r-11"))),
         ChatRefusal::BadSource { .. }
     ));
     assert_eq!(c.chat_head(id).unwrap().state, Some(TurnState::Working));
@@ -561,4 +567,243 @@ fn unknown_chat_is_not_found() {
         c.chat_view(id, None, 50),
         Err(CoreError::NoEntry("chat"))
     ));
+}
+
+/// A retry with the same key gives the first result and stores nothing twice; another request
+/// under the key is a conflict. Also after a restart (R14.3).
+#[test]
+fn a_retry_with_the_same_key_returns_the_first_result() {
+    let env = Env::new();
+    let mut c = env.core();
+    let first = c
+        .chat_new(&human(), None, Some("same"), key("n-1"))
+        .unwrap();
+    let again = c
+        .chat_new(&human(), None, Some("same"), key("n-1"))
+        .unwrap();
+    assert_eq!(first.id, again.id);
+    assert_eq!(c.chat_list(false).chats.len(), 1);
+    assert!(matches!(
+        c.chat_new(&human(), None, Some("other"), key("n-1")),
+        Err(CoreError::Rule(RuleError::IdempotencyConflict))
+    ));
+    let id = first.id;
+    c.chat_turn_state(id, 1, TurnState::Working, None).unwrap();
+    c.chat_reply(id, &answer("done", 1), key("r-1")).unwrap();
+    let replay = c.chat_reply(id, &answer("done", 1), key("r-1")).unwrap();
+    assert_eq!(replay.state, TurnState::Answered);
+    assert!(matches!(
+        c.chat_reply(id, &note("x", 1), key("r-1")),
+        Err(CoreError::Rule(RuleError::IdempotencyConflict))
+    ));
+    c.chat_set_agent(&human(), id, agent("opencode"), key("a-1"))
+        .unwrap();
+    c.chat_set_agent(&human(), id, agent("opencode"), key("a-1"))
+        .unwrap();
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 2);
+    let sent = c.chat_send(&human(), id, "next", key("s-1")).unwrap();
+    let sent_again = c.chat_send(&human(), id, "next", key("s-1")).unwrap();
+    assert_eq!((sent.n, sent_again.n), (3, 3));
+    assert!(matches!(
+        c.chat_send(&human(), id, "other", key("s-1")),
+        Err(CoreError::Rule(RuleError::IdempotencyConflict))
+    ));
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 3);
+    drop(c);
+
+    let mut c = env.core();
+    assert_eq!(
+        c.chat_new(&human(), None, Some("same"), key("n-1"))
+            .unwrap()
+            .id,
+        id
+    );
+    assert_eq!(c.chat_send(&human(), id, "next", key("s-1")).unwrap().n, 3);
+    c.chat_set_agent(&human(), id, agent("opencode"), key("a-1"))
+        .unwrap();
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 3);
+}
+
+/// The title is made by the first question, also when an agent change came before it (R8.5).
+#[test]
+fn first_question_makes_the_title_after_an_agent_change() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = c.chat_new(&human(), None, None, key("t-1")).unwrap().id;
+    assert_eq!(&*c.chat_head(id).unwrap().title, "");
+    c.chat_set_agent(&human(), id, agent("opencode"), key("t-2"))
+        .unwrap();
+    let turn = c
+        .chat_send(&human(), id, "Where is the limit?\nmore", key("t-3"))
+        .unwrap();
+    assert_eq!(turn.n, 2);
+    assert_eq!(&*c.chat_head(id).unwrap().title, "Where is the limit?");
+    let text = std::fs::read_to_string(env.chat_dir(id).join("chat.json")).unwrap();
+    assert!(text.contains(r#""titleBy":"first-words""#));
+    drop(c);
+    let c = env.core();
+    assert_eq!(&*c.chat_head(id).unwrap().title, "Where is the limit?");
+}
+
+/// A hit shows at most 120 characters with the match inside, also when the match is far back.
+#[test]
+fn snippet_keeps_a_match_further_back() {
+    let env = Env::new();
+    let mut c = env.core();
+    let long = format!("{}needle here{}", "word ".repeat(60), " end".repeat(40));
+    let id = c
+        .chat_new(&human(), None, Some(&long), key("q-1"))
+        .unwrap()
+        .id;
+    let got = search(&c.chat_search_plan(false), "NEEDLE");
+    let hit = got
+        .hits
+        .iter()
+        .find(|h| h.chat == id && h.place == HitWhere::Question)
+        .expect("question hit");
+    assert!(hit.snippet.chars().count() <= 120);
+    assert!(hit.snippet.contains("needle here"));
+}
+
+/// The answer's html stays empty in the file; the API fills it at each read (C4).
+#[test]
+fn answer_html_is_left_empty_in_the_file() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    c.chat_reply(id, &answer("**bold** <x>", 1), key("r-x"))
+        .unwrap();
+    let file = std::fs::read_to_string(env.chat_dir(id).join("000001.json")).unwrap();
+    assert!(file.contains(r#""html":"""#));
+    match &c.chat_view(id, None, 50).unwrap().entries[0] {
+        ChatEntry::Turn(t) => assert_eq!(t.answer.as_ref().unwrap().html.as_ref(), ""),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The time of a stop and of making a chat active survives a restart (C5).
+#[test]
+fn changed_at_survives_a_restart() {
+    let env = Env::new();
+    let mut c = env.core();
+    env.at(1_000_100);
+    let id = running_chat(&mut c, "first");
+    env.at(1_000_300);
+    c.chat_stop(&human(), id, 1).unwrap();
+    env.at(1_000_500);
+    c.chat_archive(&human(), id).unwrap();
+    env.at(1_000_600);
+    c.chat_activate(&human(), id).unwrap();
+    assert_eq!(c.chat_head(id).unwrap().changed_at, Millis(1_000_600));
+    drop(c);
+    let c = env.core();
+    assert_eq!(c.chat_head(id).unwrap().changed_at, Millis(1_000_600));
+    match &c.chat_view(id, None, 50).unwrap().entries[0] {
+        ChatEntry::Turn(t) => assert_eq!(t.state, TurnState::Stopped),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Ask again works on the newest question after an agent change, and on no other (C6).
+#[test]
+fn ask_again_after_an_agent_change_uses_the_new_agent() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    c.chat_turn_state(id, 1, TurnState::NoAnswer, None).unwrap();
+    c.chat_set_agent(&human(), id, agent("opencode"), key("a-1"))
+        .unwrap();
+    let again = c.chat_again(&human(), id, 1, key("g-1")).unwrap();
+    assert_eq!((again.n, again.question.again), (3, Some(1)));
+    c.chat_turn_state(id, 3, TurnState::Working, None).unwrap();
+    c.chat_reply(id, &answer("new", 3), key("r-new")).unwrap();
+    match &c.chat_view(id, None, 50).unwrap().entries[2] {
+        ChatEntry::Turn(t) => {
+            assert_eq!(t.answer.as_ref().unwrap().agent.agent.as_str(), "opencode")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        refusal(c.chat_again(&human(), id, 1, key("g-2"))),
+        ChatRefusal::NotRepeatable
+    ));
+}
+
+/// A failed archive leaves the stop in place: the stop is a change of its own (F2).
+#[test]
+fn a_failed_archive_keeps_the_stop() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    // A folder stands where the head file is written: the archiving fails.
+    std::fs::create_dir(env.chat_dir(id).join("chat.json.tmp")).unwrap();
+    assert!(matches!(
+        c.chat_archive(&human(), id),
+        Err(CoreError::Unavailable("chats"))
+    ));
+    let view = c.chat_view(id, None, 50).unwrap();
+    assert_eq!(view.chat.archived_at, None);
+    assert_eq!(view.chat.state, Some(TurnState::Stopped));
+}
+
+/// A failed head write removes the new entry and leaves the head as it was (F4).
+#[test]
+fn failed_head_write_removes_the_new_entry() {
+    let env = Env::new();
+    let mut c = env.core();
+    // An untitled chat: the first question writes the head (the title).
+    let id = c.chat_new(&human(), None, None, key("k-1")).unwrap().id;
+    c.chat_set_agent(&human(), id, agent("opencode"), key("k-2"))
+        .unwrap();
+    let head_before = std::fs::read(env.chat_dir(id).join("chat.json")).unwrap();
+    std::fs::create_dir(env.chat_dir(id).join("chat.json.tmp")).unwrap();
+    assert!(matches!(
+        c.chat_send(&human(), id, "second", key("s-2")),
+        Err(CoreError::Unavailable("chats"))
+    ));
+    assert!(!env.chat_dir(id).join("000002.json").exists());
+    assert_eq!(
+        std::fs::read(env.chat_dir(id).join("chat.json")).unwrap(),
+        head_before
+    );
+    assert_eq!(c.chat_head(id).unwrap().last_entry, 1);
+    assert_eq!(&*c.chat_head(id).unwrap().title, "");
+}
+
+/// A crash between the entry and the head: the agent is the `to` of the last change (F3).
+#[test]
+fn crash_before_the_head_keeps_the_last_agent() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = c.chat_new(&human(), None, None, key("k-1")).unwrap().id;
+    let head_before = std::fs::read(env.chat_dir(id).join("chat.json")).unwrap();
+    c.chat_set_agent(&human(), id, agent("opencode"), key("k-2"))
+        .unwrap();
+    std::fs::write(env.chat_dir(id).join("chat.json"), head_before).unwrap();
+    drop(c);
+    let c = env.core();
+    assert_eq!(c.chat_head(id).unwrap().agent.agent.as_str(), "opencode");
+}
+
+/// A crash after a turn began on an archived chat: the chat loads as active (F3).
+#[test]
+fn turn_after_the_archiving_loads_as_active() {
+    let env = Env::new();
+    let mut c = env.core();
+    env.at(1_000_100);
+    let id = c
+        .chat_new(&human(), None, Some("first"), key("k-1"))
+        .unwrap()
+        .id;
+    env.at(1_000_200);
+    c.chat_archive(&human(), id).unwrap();
+    let archived_head = std::fs::read(env.chat_dir(id).join("chat.json")).unwrap();
+    env.at(1_000_300);
+    c.chat_send(&human(), id, "second", key("k-2")).unwrap();
+    std::fs::write(env.chat_dir(id).join("chat.json"), archived_head).unwrap();
+    drop(c);
+    let c = env.core();
+    let head = c.chat_head(id).unwrap();
+    assert_eq!(head.archived_at, None);
+    assert_eq!(head.last_entry, 2);
 }
