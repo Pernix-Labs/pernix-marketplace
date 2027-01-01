@@ -121,7 +121,7 @@ A revision is applied in place with a one-line Changelog entry. Superseded text 
   - Gate: Rust gates and Web gates.
   - Acceptance: V1 and V4 green. V6 gets past step 2 and is red at step 3.
 
-- [ ] 3 Rule: a wait that ended is told, a blocked item is left alone
+- [x] 3 Rule: a wait that ended is told, a blocked item is left alone
   - Deps: 2
   - Files: crates/pernix-rules/src/quiet.rs, crates/pernix-rules/src/deps.rs, crates/pernix-rules/tests/quiet.rs
   - Agent: claude:opus:medium
