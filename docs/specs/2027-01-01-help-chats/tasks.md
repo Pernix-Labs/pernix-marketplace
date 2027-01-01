@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T14:53:19Z
+updatedAt: 2027-01-01T15:09:18Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -180,7 +180,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: no `orca` and no `pernix *` in any command.
   - Gate: Rust gate, `pernix-rules` (`--lib`), `pernix-cli` (`--lib --test role_start`).
 
-- [ ] 9 Orca writes, ADR and no-spawn tests
+- [x] 9 Orca writes, ADR and no-spawn tests
   - Deps: 8
   - Files: crates/pernix-orca/src/help.rs, crates/pernix-orca/src/lib.rs, crates/pernix-orca/src/cli.rs, crates/pernix-orca/src/fake, crates/pernix-orca/src/bin/fake-orca.rs, crates/pernix-orca/Cargo.toml, Cargo.lock, crates/pernix-daemon/tests/nospawn.rs, docs/adr/0001-service-starts-help-terminals.md, docs/architecture/watch-doorbell.md
   - Agent: claude:claude-haiku-5-5:high
