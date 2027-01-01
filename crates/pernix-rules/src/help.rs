@@ -1,0 +1,310 @@
+//! The fixed start command of each Help agent (R2.9, R4.1, R4.2, R5.1, R6.9). Only this module
+//! builds one; a chat's text, the person's words and the instructions never reach it. Its inputs
+//! are the model, the effort and the folders the service already holds.
+
+use pernix_model::shell::{ShellRefused, shell_word};
+
+use crate::start_values::{ValueError, check_values, opencode_model};
+
+/// What a Help agent may run in its terminal. Each entry is the rule `pernix <entry>`, never
+/// `pernix *`. Entries without ` *` take no arguments.
+pub const HELP_COMMANDS: &[&str] = &[
+    "chat reply *",
+    "chat list *",
+    "chat read *",
+    "chat search *",
+    "item list *",
+    "item show *",
+    "item notes *",
+    "project show *",
+    "project charter --project *",
+    "project rulings *",
+    "project history *",
+    "expert list *",
+    "expert show *",
+    "expert log *",
+    "message list *",
+    "message show *",
+    "agents",
+    "system",
+    "daemon status",
+    "--help",
+    "* --help",
+];
+
+/// The start command of a help terminal, as one line for the terminal to type. No public
+/// constructor: only [`help_command`] builds one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HelpCommand(String);
+
+impl HelpCommand {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpStartError {
+    /// The Codex gate refused the start; the text is the gate's.
+    Refused(&'static str),
+    /// No Help agent of this name.
+    Agent,
+    /// A model or effort the agent would misread.
+    Value(ValueError),
+    /// A value that needs quoting, on Windows.
+    Shell,
+}
+
+impl From<ValueError> for HelpStartError {
+    fn from(e: ValueError) -> Self {
+        HelpStartError::Value(e)
+    }
+}
+
+impl From<ShellRefused> for HelpStartError {
+    fn from(_: ShellRefused) -> Self {
+        HelpStartError::Shell
+    }
+}
+
+/// The one place with the Codex rule (R5.1). Help starts no Codex until the later check says so.
+pub fn codex_gate() -> Result<(), &'static str> {
+    Err("Can't use Pernix yet")
+}
+
+/// The start command of Help agent `agent` (`claude`, `opencode` or `antigravity`) with `model`,
+/// `effort` and the read-only `folders`, which only Antigravity needs.
+pub fn help_command(
+    agent: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+    folders: &[&str],
+) -> Result<HelpCommand, HelpStartError> {
+    let windows = cfg!(windows);
+    if agent == "codex" {
+        codex_gate().map_err(HelpStartError::Refused)?;
+    }
+    check_values(model, effort)?;
+    let text = match agent {
+        "claude" => claude(model, effort, windows)?,
+        "opencode" => opencode(model, effort, windows)?,
+        "antigravity" => antigravity(model, effort, folders, windows)?,
+        _ => return Err(HelpStartError::Agent),
+    };
+    Ok(HelpCommand(text))
+}
+
+/// ` --model <m> --effort <e>`, each value as one shell word.
+fn flags(
+    model: Option<&str>,
+    effort: Option<&str>,
+    windows: bool,
+) -> Result<String, HelpStartError> {
+    let mut out = String::new();
+    for (flag, value) in [(" --model ", model), (" --effort ", effort)] {
+        if let Some(v) = value {
+            out.push_str(flag);
+            out.push_str(&shell_word(v, windows)?);
+        }
+    }
+    Ok(out)
+}
+
+/// A JSON string. Only `\` and `"` need an escape here: the values are refused before when they
+/// hold a control character.
+fn json_str(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', r"\\").replace('"', r#"\""#))
+}
+
+fn claude(
+    model: Option<&str>,
+    effort: Option<&str>,
+    windows: bool,
+) -> Result<String, HelpStartError> {
+    let rules: Vec<String> = HELP_COMMANDS
+        .iter()
+        .map(|r| format!(" 'Bash(pernix {r})'"))
+        .collect();
+    let rules = rules.concat();
+    let models = flags(model, effort, windows)?;
+    Ok(format!(
+        "claude --permission-mode dontAsk --allowedTools 'Read' 'Grep' 'Glob'{rules}{models}; exit"
+    ))
+}
+
+fn opencode(
+    model: Option<&str>,
+    effort: Option<&str>,
+    windows: bool,
+) -> Result<String, HelpStartError> {
+    let mut rules = vec![
+        r#"{"action":"edit","resource":"*","effect":"deny"}"#.to_owned(),
+        r#"{"action":"shell","resource":"*","effect":"deny"}"#.to_owned(),
+    ];
+    rules.extend(HELP_COMMANDS.iter().map(|r| {
+        let resource = json_str(&format!("pernix {r}"));
+        format!(r#"{{"action":"shell","resource":{resource},"effect":"allow"}}"#)
+    }));
+    let rules = rules.join(",");
+    let model = match opencode_model(model, effort)? {
+        Some(m) => format!(r#""model":{},"#, json_str(&m)),
+        None => String::new(),
+    };
+    let config = format!(r#"{{"agents":{{"build":{{{model}"permissions":[{rules}]}}}}}}"#);
+    let config = shell_word(&config, windows)?;
+    Ok(format!(
+        "OPENCODE_CONFIG_CONTENT={config} opencode --standalone; exit"
+    ))
+}
+
+fn antigravity(
+    model: Option<&str>,
+    effort: Option<&str>,
+    folders: &[&str],
+    windows: bool,
+) -> Result<String, HelpStartError> {
+    let mut allow: Vec<String> = HELP_COMMANDS
+        .iter()
+        .map(|&r| {
+            json_str(&format!(
+                "command(pernix {})",
+                r.strip_suffix(" *").unwrap_or(r)
+            ))
+        })
+        .collect();
+    // A folder with a control character would end the typed line: it is left out.
+    allow.extend(
+        folders
+            .iter()
+            .filter(|f| !f.chars().any(char::is_control))
+            .map(|f| json_str(&format!("read_file({f})"))),
+    );
+    let settings = format!(r#"{{"permissions":{{"allow":[{}]}}}}"#, allow.join(","));
+    let settings = shell_word(&settings, windows)?;
+    let models = flags(model, effort, windows)?;
+    Ok(format!(
+        "agy --mode accept-edits --settings {settings}{models}; exit"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Check C2 by hand: the commands without `; exit`, so the terminal stays open.
+    #[test]
+    #[ignore = "prints the start commands for check C2"]
+    fn print_help_commands() {
+        for agent in ["claude", "opencode", "antigravity"] {
+            if let Ok(cmd) = help_command(agent, Some("opus"), Some("high"), &["/p/repo"]) {
+                println!("{}", cmd.as_str().trim_end_matches("; exit"));
+            }
+        }
+    }
+
+    #[test]
+    fn claude_text_is_exact() {
+        let cmd = help_command("claude", None, None, &[]).expect("claude");
+        assert_eq!(
+            cmd.as_str(),
+            "claude --permission-mode dontAsk --allowedTools 'Read' 'Grep' 'Glob' \
+             'Bash(pernix chat reply *)' 'Bash(pernix chat list *)' 'Bash(pernix chat read *)' \
+             'Bash(pernix chat search *)' 'Bash(pernix item list *)' 'Bash(pernix item show *)' \
+             'Bash(pernix item notes *)' 'Bash(pernix project show *)' \
+             'Bash(pernix project charter --project *)' 'Bash(pernix project rulings *)' \
+             'Bash(pernix project history *)' 'Bash(pernix expert list *)' \
+             'Bash(pernix expert show *)' 'Bash(pernix expert log *)' \
+             'Bash(pernix message list *)' 'Bash(pernix message show *)' \
+             'Bash(pernix agents)' 'Bash(pernix system)' 'Bash(pernix daemon status)' \
+             'Bash(pernix --help)' 'Bash(pernix * --help)'; exit"
+        );
+    }
+
+    #[test]
+    fn claude_takes_model_and_effort_as_flags() {
+        let cmd = help_command("claude", Some("opus"), Some("high"), &[]).expect("claude");
+        assert!(cmd.as_str().ends_with(" --model opus --effort high; exit"));
+    }
+
+    #[test]
+    fn opencode_text_has_model_and_rules_in_the_config() {
+        let cmd = help_command("opencode", Some("m"), Some("e"), &[]);
+        if cfg!(windows) {
+            assert_eq!(cmd, Err(HelpStartError::Shell));
+            return;
+        }
+        let cmd = cmd.expect("opencode").as_str().to_owned();
+        assert!(cmd.starts_with(
+            "OPENCODE_CONFIG_CONTENT='{\"agents\":{\"build\":{\"model\":\"m#e\",\"permissions\":\
+             [{\"action\":\"edit\",\"resource\":\"*\",\"effect\":\"deny\"},\
+             {\"action\":\"shell\",\"resource\":\"*\",\"effect\":\"deny\"},\
+             {\"action\":\"shell\",\"resource\":\"pernix chat reply *\",\"effect\":\"allow\"},"
+        ));
+        assert!(cmd.ends_with(
+            "{\"action\":\"shell\",\"resource\":\"pernix * --help\",\"effect\":\"allow\"}]}}}' \
+             opencode --standalone; exit"
+        ));
+    }
+
+    #[test]
+    fn antigravity_folder_with_apostrophe_is_shell_quoted() {
+        let cmd = help_command("antigravity", None, None, &["/p/it's repo"]);
+        if cfg!(windows) {
+            assert_eq!(cmd, Err(HelpStartError::Shell));
+            return;
+        }
+        let cmd = cmd.expect("antigravity");
+        assert!(
+            cmd.as_str()
+                .starts_with("agy --mode accept-edits --settings '{\"permissions\":{\"allow\":[")
+        );
+        assert!(cmd.as_str().ends_with("]}}'; exit"));
+        assert!(cmd.as_str().contains(r#""read_file(/p/it'\''s repo)""#));
+        assert!(cmd.as_str().contains(r#""command(pernix agents)""#));
+    }
+
+    #[test]
+    fn antigravity_leaves_out_a_folder_with_control_character() {
+        let cmd = help_command("antigravity", None, None, &["/p/a\nb"]);
+        if let Ok(cmd) = cmd {
+            assert!(!cmd.as_str().contains("read_file"));
+        }
+    }
+
+    #[test]
+    fn codex_is_refused_with_the_gate_text() {
+        assert_eq!(codex_gate(), Err("Can't use Pernix yet"));
+        assert_eq!(
+            help_command("codex", None, None, &[]),
+            Err(HelpStartError::Refused("Can't use Pernix yet"))
+        );
+    }
+
+    #[test]
+    fn unknown_agent_and_bad_model_are_refused() {
+        assert_eq!(
+            help_command("gemini", None, None, &[]),
+            Err(HelpStartError::Agent)
+        );
+        assert!(matches!(
+            help_command("claude", Some("-x"), None, &[]),
+            Err(HelpStartError::Value(ValueError { field: "model", .. }))
+        ));
+    }
+
+    #[test]
+    fn no_command_has_orca_or_the_pernix_wildcard() {
+        for agent in ["claude", "opencode", "antigravity"] {
+            let cmd = help_command(agent, Some("m"), Some("e"), &["/p/repo"]);
+            // Windows refuses the quoted JSON of opencode and antigravity.
+            let Ok(cmd) = cmd else {
+                continue;
+            };
+            let text = cmd.as_str();
+            assert!(!text.contains("orca"), "{text}");
+            assert!(!text.contains("pernix *)"), "{text}");
+            assert!(!text.contains("pernix *\""), "{text}");
+        }
+        assert!(HELP_COMMANDS.iter().all(|r| *r != "*"));
+    }
+}
