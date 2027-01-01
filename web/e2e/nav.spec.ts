@@ -740,6 +740,59 @@ test("F3: an item opened from Needs you keeps Needs you active; a deep load has 
   await expect(current).toHaveCount(0);
 });
 
+test("960 to 1040 px: no two parts of the top bar overlap, with a two-digit Needs you number", async ({
+  fake,
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "desktop top bar");
+  fake.setBoard({ ...board, entries: [], messageQuestions: 88 });
+  await page.request.post("/api/session", { data: { token: fake.issueToken() } });
+  await page.goto("/board");
+  await expect(page.locator(".px-topbar .px-conn--connected")).toBeVisible();
+  await expect(page.locator(".px-topbar .px-badge")).toHaveText("88");
+  for (const width of [960, 1000, 1040]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { names, hits } = await page.locator(".px-topbar").evaluate((bar) => {
+      // Controls and icons by their box, words by their text: the nav's own box shrinks while its entries run out of it.
+      const parts = [...bar.querySelectorAll("*")].flatMap((el) => {
+        const text = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent?.trim());
+        const range = document.createRange();
+        if (text) range.selectNode(text);
+        const own = el.matches("a, button, svg, .px-conn, .px-conn__dot, .px-badge") ? [el] : [];
+        return [...own, ...(text ? [range] : [])]
+          .map((x) => ({
+            el,
+            name: text?.textContent ?? el.getAttribute("aria-label") ?? el.tagName,
+            box: x.getBoundingClientRect(),
+          }))
+          .filter((p) => p.box.width > 0);
+      });
+      const hits = parts.flatMap((a, i) =>
+        parts.slice(i + 1).flatMap((b) => {
+          if (a.el.contains(b.el) || b.el.contains(a.el)) return [];
+          const x = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+          const y = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+          return x > 0 && y > 0 ? [`${a.name} / ${b.name}: ${x.toFixed(1)} px`] : [];
+        }),
+      );
+      return { names: parts.map((p) => p.name), hits };
+    });
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "Pernix",
+        "Board",
+        "Needs you",
+        "88",
+        "Settings",
+        "pernixd",
+        "New item",
+      ]),
+    );
+    expect(hits, `overlaps at ${width} px`).toEqual([]);
+  }
+});
+
 const ITEM = "it_00000000a0";
 async function openItem(page: Page, fake: Fake) {
   fake.setItem({ ...item(ITEM), title: "Sandbox item", project: SANDBOX });

@@ -94,6 +94,23 @@
   right: 0;
 }
 
+/* Next to the nav the subtitle goes first: the full bar needs 1092 px with "Reconnecting…" and a two-digit count, the rest is slack for wider fonts. */
+@media (max-width: 1139.98px) {
+  .px-brand:not(:last-child) .px-brand__sub {
+    display: none;
+  }
+}
+/* Then the gaps close up, while the nav still shows its words. */
+@media (min-width: 960px) and (max-width: 1059.98px) {
+  .px-topbar {
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+  }
+  .px-topbar__end {
+    gap: var(--space-3);
+  }
+}
+
 /* Narrow desktop: drop the subtitle and nav words (kept for screen readers) so nothing scrolls sideways. */
 @media (max-width: 959.98px) {
   .px-brand__sub {
