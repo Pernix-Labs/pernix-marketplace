@@ -543,6 +543,10 @@ impl Help {
         let _ = self.folder.set(folder);
     }
 
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.folder.get().map(PathBuf::as_path)
+    }
+
     /// The list could not be read, and no two complete Orca lists were looked at since (design
     /// "Error handling").
     pub fn damaged(&self) -> bool {
