@@ -53,12 +53,15 @@ export function AgentTag({
   size = "sm",
   effort,
   state,
+  faded,
   handle,
 }: {
   who: Who;
   size?: "sm" | "md";
   effort?: string | null;
   state?: AgentState;
+  /** The look of `planned` without its word: an agent that is gone. */
+  faded?: boolean;
   handle?: ComponentChildren;
 }) {
   const md = size === "md";
@@ -78,7 +81,7 @@ export function AgentTag({
     );
   return (
     <span
-      class={`px-agent px-agent--${size}${state ? ` px-agent--${state}` : ""}`}
+      class={`px-agent px-agent--${size}${state ? ` px-agent--${state}` : ""}${faded ? " px-agent--planned" : ""}`}
       title={tip}
       data-tip={tip}
     >

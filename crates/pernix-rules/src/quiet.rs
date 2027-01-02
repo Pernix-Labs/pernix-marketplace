@@ -182,10 +182,11 @@ pub fn judge<B: Board>(
     t.each(|x| x.since = Millis(x.since.0.saturating_add(lost)).min(now));
 
     let has = |k| flags.iter().any(|f| f.kind == k);
-    let excused = has(FlagKind::Paused)
-        || has(FlagKind::WaitingHuman)
+    let on_human = has(FlagKind::WaitingHuman);
+    let parked = has(FlagKind::Paused)
         || item.assignee == Assignee::Human
         || stopped_by_dependency(item, board);
+    let excused = on_human || parked;
     // Mutes the wake-up and the red, not the quiet time (2027-01-01-waiting-coordinators R4.1).
     let blocked = flags.iter().any(|f| {
         f.kind == FlagKind::Blocked
@@ -245,7 +246,9 @@ pub fn judge<B: Board>(
     let standing = Standing {
         quiet_since: t.quiet.filter(|_| stopped.is_none()).map(|x| x.since),
         wait: wait
-            .filter(|_| t.idle && coordinator && !excused)
+            .filter(|_| t.idle && coordinator && !parked)
+            // Beside "Waiting on you" only the wait that raises no label of its own (R10.1).
+            .filter(|w| !on_human || w.what == wait::FOREMAN)
             .map(|w| (w.until, w.what.into())),
         foreman_late: t.steps.iter().any(|s| s.late(now)),
         red,
