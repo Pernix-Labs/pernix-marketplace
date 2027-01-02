@@ -13,7 +13,7 @@ use pernix_model::chat::{
     Hit, HitWhere, Turn, TurnFile, TurnState,
 };
 use pernix_model::wire::WaitKind;
-use pernix_model::{Millis, RuleError};
+use pernix_model::{Handle, Millis, RuleError};
 use pernix_rules::Fnv;
 
 use crate::clock::Entropy;
@@ -44,6 +44,11 @@ pub struct Chat {
     newest: Option<Newest>,
     /// Newest entry number of an answered or unanswered turn, 0 for none.
     answered: u32,
+    /// Time of the newest change of agent: a help terminal opened before it has the old agent.
+    agent_at: Option<Millis>,
+    /// Of the newest turn while it runs, memory only: it waits for a free terminal; its terminal.
+    queued: bool,
+    terminal: Option<Handle>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +56,7 @@ struct Newest {
     n: u32,
     state: TurnState,
     wait: Option<WaitKind>,
+    asked: Millis,
 }
 
 /// A chat that can't be read. `archived` is known only when its head can be read.
@@ -76,6 +82,8 @@ pub struct Chats {
     unreadable: Vec<Unreadable>,
     /// Every key stored in a readable chat, as the store of `messages.rs` keeps its keys.
     keys: HashMap<Box<str>, KeyRec>,
+    /// Running turns whose last state could not be written; the next change writes it.
+    pending: HashMap<(ChatId, u32), TurnFile>,
 }
 
 /// What `GET /api/chats` answers.
@@ -112,7 +120,7 @@ fn answered(s: TurnState) -> bool {
 }
 
 impl Chat {
-    /// The head as `GET /api/chats` shows it. `terminal` is set by the lane (Help chats 2).
+    /// The head as `GET /api/chats` shows it. `terminal` only while the turn waits at the computer.
     pub(crate) fn head(&self) -> ChatHead {
         ChatHead {
             id: self.file.id,
@@ -125,7 +133,7 @@ impl Chat {
             last_entry: self.last,
             state: self.newest.map(|t| t.state),
             wait: self.newest.and_then(|t| t.wait),
-            terminal: None,
+            terminal: self.waiting_terminal(),
             new_answer: self.answered > self.file.seen,
         }
     }
@@ -147,6 +155,31 @@ impl Chat {
         self.newest.map(|t| (t.n, t.state))
     }
 
+    fn waiting_terminal(&self) -> Option<Handle> {
+        self.terminal.filter(|_| {
+            self.newest
+                .is_some_and(|t| t.state == TurnState::WaitingAtComputer)
+        })
+    }
+
+    pub(crate) fn agent_at(&self) -> Option<Millis> {
+        self.agent_at
+    }
+
+    /// When the newest question was asked, while its turn runs.
+    pub(crate) fn asked(&self) -> Option<Millis> {
+        self.newest.filter(|t| running(t.state)).map(|t| t.asked)
+    }
+
+    /// Adds to the newest turn what only memory knows.
+    pub(crate) fn live(&self, mut t: Turn) -> Turn {
+        if self.newest.is_some_and(|x| x.n == t.n) && running(t.state) {
+            t.queued = self.queued && t.state == TurnState::WaitingToStart;
+            t.terminal = self.waiting_terminal();
+        }
+        t
+    }
+
     /// Notes entry `n` of the chat; the newest turn is the one with the highest number.
     fn note(&mut self, n: u32, e: &EntryFile) {
         self.last = self.last.max(n);
@@ -156,11 +189,18 @@ impl Chat {
                     n,
                     state: t.state,
                     wait: t.wait,
+                    asked: t.question.at,
                 });
             }
             if answered(t.state) {
                 self.answered = self.answered.max(n);
             }
+            if !running(t.state) {
+                (self.queued, self.terminal) = (false, None);
+            }
+        }
+        if let EntryFile::Agent(a) = e {
+            self.agent_at = self.agent_at.max(Some(a.at));
         }
     }
 
@@ -203,6 +243,9 @@ fn summarize(mut file: ChatFile, entries: &[EntryFile]) -> Chat {
         changed,
         newest: None,
         answered: 0,
+        agent_at: None,
+        queued: false,
+        terminal: None,
         file,
     };
     for (i, e) in entries.iter().enumerate() {
@@ -495,6 +538,7 @@ fn entry_view(e: &EntryFile) -> ChatEntry {
 /// numbers run from 1 to `chat.last`.
 pub(crate) fn view(
     data: &DataDir,
+    chats: &Chats,
     chat: &Chat,
     before: Option<u32>,
     limit: usize,
@@ -503,7 +547,16 @@ pub(crate) fn view(
     let end = before.map_or(chat.last, |b| b.saturating_sub(1).min(chat.last));
     let start = end.saturating_sub(u32::try_from(limit).unwrap_or(u32::MAX));
     let entries = (start + 1..=end)
-        .map(|n| read_entry(&dir, n).map(|e| entry_view(&e)))
+        .map(|n| {
+            let e = match chats.pending.get(&(chat.file.id, n)) {
+                Some(t) => ChatEntry::Turn(turn_of(t)),
+                None => entry_view(&read_entry(&dir, n)?),
+            };
+            Ok(match e {
+                ChatEntry::Turn(t) => ChatEntry::Turn(chat.live(t)),
+                e => e,
+            })
+        })
         .collect::<io::Result<Vec<_>>>()?;
     Ok(ChatView {
         chat: chat.head(),
@@ -602,6 +655,49 @@ fn hit(head: &ChatHead, place: HitWhere, entry: Option<u32>, text: &str, needle:
 impl Chats {
     pub(crate) fn get(&self, id: ChatId) -> Option<&Chat> {
         self.chats.get(&id)
+    }
+
+    /// The turn `n` as it is now: from memory when its last state is not on disk.
+    pub(crate) fn turn(&self, data: &DataDir, id: ChatId, n: u32) -> io::Result<TurnFile> {
+        match self.pending.get(&(id, n)) {
+            Some(t) => Ok(t.clone()),
+            None => read_turn(data, id, n),
+        }
+    }
+
+    /// The files of a chat, oldest entry first.
+    pub(crate) fn entries(&self, data: &DataDir, id: ChatId) -> io::Result<Vec<EntryFile>> {
+        read_entries(&chat_dir(data, id))
+    }
+
+    /// Ids of the chats whose newest turn runs, oldest question first.
+    pub(crate) fn waiting(&self) -> Vec<ChatId> {
+        let mut v: Vec<_> = self
+            .chats
+            .iter()
+            .filter_map(|(id, c)| Some((c.asked()?, *id)))
+            .collect();
+        v.sort_unstable();
+        v.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Notes whether the newest turn waits for a place, and its terminal. `true` when it changed.
+    pub(crate) fn set_live(&mut self, id: ChatId, queued: bool, terminal: Option<Handle>) -> bool {
+        let Some(c) = self.chats.get_mut(&id) else {
+            return false;
+        };
+        let new = (queued, terminal) != (c.queued, c.terminal);
+        (c.queued, c.terminal) = (queued, terminal);
+        new
+    }
+
+    /// Takes a turn that could not be written into memory; its next change writes it.
+    pub(crate) fn hold(&mut self, id: ChatId, t: TurnFile, now: Millis) {
+        let e = EntryFile::Turn(Box::new(t.clone()));
+        if let Some(c) = self.chats.get_mut(&id) {
+            c.apply(t.n, &e, None, now);
+        }
+        self.pending.insert((id, t.n), t);
     }
 
     /// Whether the chat `id` is in the folders but can't be read.
@@ -718,6 +814,7 @@ impl Chats {
     ) -> io::Result<()> {
         let folder = id.to_string();
         store_entry(data, &folder, n, e)?;
+        self.pending.remove(&(id, n));
         if let Some(h) = head
             && let Err(err) = store_head(data, &folder, h)
         {
@@ -759,6 +856,7 @@ impl Chats {
         self.chats.remove(&id);
         self.unreadable.retain(|u| u.id != id);
         self.keys.retain(|_, r| r.id != id);
+        self.pending.retain(|(c, _), _| *c != id);
         Ok(())
     }
 }
