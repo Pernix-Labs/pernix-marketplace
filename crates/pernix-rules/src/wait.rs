@@ -27,12 +27,34 @@ pub(crate) const fn board_change(op: &Op) -> bool {
     !matches!(op, Op::Nudge(_) | Op::Waits { .. } | Op::WaitEnded { .. })
 }
 
+/// The foreman's answer to a wait for him: a doc, a review, a PR verdict, an override or a merge.
+const fn answer(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::DocApproved { .. }
+            | Op::ChangesRequested { .. }
+            | Op::PrVerdict(_)
+            | Op::Override { .. }
+            | Op::Merged(_)
+    )
+}
+
+/// An answer cuts last: a `WaitEnded` or a new line of the coordinator is never hidden by it.
+const fn cut_rank(op: &Op) -> u8 {
+    match op {
+        Op::WaitEnded { .. } => 2,
+        Op::Waits { .. } | Op::AssignmentStarted { .. } => 1,
+        _ => 0,
+    }
+}
+
 /// `e` as a wait, and the line after it that ends or replaces it before its time: a `WaitEnded` if
-/// there is one.
+/// there is one. For a wait for the foreman, his answer ends it too.
 fn wait_of<'a>(item: &'a Item, e: &'a Event) -> Option<(Wait<'a>, Option<&'a Event>)> {
     let Op::Waits { what, until, .. } = &e.op else {
         return None;
     };
+    let foreman = &**what == FOREMAN;
     let cut = item
         .history
         .as_slice()
@@ -42,9 +64,9 @@ fn wait_of<'a>(item: &'a Item, e: &'a Event) -> Option<(Wait<'a>, Option<&'a Eve
             matches!(
                 x.op,
                 Op::Waits { .. } | Op::WaitEnded { .. } | Op::AssignmentStarted { .. }
-            )
+            ) || (foreman && answer(&x.op))
         })
-        .max_by_key(|x| (matches!(x.op, Op::WaitEnded { .. }), x.at, x.seq));
+        .max_by_key(|x| (cut_rank(&x.op), x.at, x.seq));
     let wait = Wait {
         at: e.at,
         until: *until,

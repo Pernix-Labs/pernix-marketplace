@@ -841,6 +841,73 @@ fn waits_for_the_foreman() {
     );
 }
 
+fn approval(at: Millis) -> Op {
+    let approval = Approval {
+        by: Approver::Human,
+        via: Via::Verbal,
+        quote: Some("yes".into()),
+        at,
+        hash: ContentHash([1; 32]),
+    };
+    Op::DocApproved {
+        doc: DocKind::Design,
+        approval: Box::new(approval),
+    }
+}
+
+/// it_228d5c8130: the order of it_d67ccd24cc. The coordinator works on and records the wait, the
+/// doc is submitted 55 s later and approved 90 s after the wait: no flag and no late line.
+#[test]
+fn a_foreman_approval_ends_the_wait() {
+    let mut rig = Rig::new(designing(DocGate::Missing), at(10, 0));
+    rig.run(wait("foreman", at(11, 0)), &as_());
+    assert_eq!(rig.labels(), ["Waiting on foreman"]);
+    rig.now = Millis(at(10, 0).0 + 55_000);
+    rig.log(rig.now, Op::DocSubmitted(DocKind::Design));
+    rig.now = Millis(at(10, 0).0 + 90_000);
+    rig.log(rig.now, approval(rig.now));
+    rig.works();
+    rig.to(at(10, 15));
+    assert_eq!(rig.labels(), Vec::<String>::new());
+    assert_eq!(rig.new_lines(), Vec::<String>::new());
+}
+
+/// it_228d5c8130: an approval before a wait for the foreman does not end it, and an approval does
+/// not end a wait for something else.
+#[test]
+fn an_approval_ends_only_a_wait_for_the_foreman_after_it() {
+    let mut rig = Rig::new(designing(DocGate::Missing), at(10, 0));
+    rig.log(at(9, 55), approval(at(9, 55)));
+    rig.run(wait("foreman", at(11, 0)), &as_());
+    assert_eq!(rig.labels(), ["Waiting on foreman"]);
+
+    let mut rig = Rig::new(designing(DocGate::Missing), at(10, 0));
+    rig.run(wait("load test", at(11, 0)), &as_());
+    rig.to(at(10, 1));
+    rig.log(rig.now, approval(rig.now));
+    rig.check();
+    let running = pernix_rules::wait::running(&rig.item, rig.now).map(|w| w.what);
+    assert_eq!(running, Some("load test"));
+    assert_eq!(rig.new_lines(), Vec::<String>::new());
+}
+
+/// it_228d5c8130: an approval does not hide a new coordinator that stands after the wait.
+#[test]
+fn an_approval_does_not_hide_a_new_coordinator() {
+    let mut rig = Rig::new(designing(DocGate::Missing), at(10, 0));
+    rig.run(wait("foreman", at(11, 0)), &as_());
+    rig.to(at(10, 1));
+    ends(&mut rig);
+    let mut rec = rig.item.assignments[0].clone();
+    (rec.started, rec.end) = (at(10, 2), None);
+    rig.item.assignments.push(rec);
+    rig.log(at(10, 2), Op::AssignmentStarted { index: 1 });
+    rig.log(at(10, 3), approval(at(10, 3)));
+    rig.now = at(10, 3);
+    rig.works();
+    assert_eq!(rig.new_lines(), ["10:03 NewCoordinator"]);
+}
+
 /// R10.1, R10.10: an item that waits for the human still says until when its coordinator waits for
 /// the foreman. Any other wait, and any other excuse, shows nothing.
 #[test]
