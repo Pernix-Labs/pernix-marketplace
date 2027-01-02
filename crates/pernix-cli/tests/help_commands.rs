@@ -89,7 +89,15 @@ fn text_commands() -> Vec<String> {
 
 #[test]
 fn commands_of_the_text_parse_and_are_allowed() {
-    for cmd in text_commands() {
+    let all = text_commands();
+    for cmd in &all {
+        // Named without its arguments: the same command, shown in full elsewhere, is checked there.
+        let full = format!("{cmd} ");
+        if all.iter().any(|c| c.starts_with(&full))
+            && HELP_COMMANDS.contains(&&*format!("{} *", &cmd["pernix ".len()..]))
+        {
+            continue;
+        }
         if let Err(e) = Cli::try_parse_from(cmd.split(' ')) {
             assert_eq!(e.kind(), clap::error::ErrorKind::DisplayHelp, "{cmd}: {e}");
         }

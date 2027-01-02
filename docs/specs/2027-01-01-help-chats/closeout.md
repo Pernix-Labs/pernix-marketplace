@@ -4,13 +4,13 @@ The approved documents stay as they are. Where they differ from the code, this f
 
 ## Still open
 
-- **The text of Help on the real agents:** the foreman tried it on 2027-01-02 with `1af46c4d0`. Claude and OpenCode passed (files of another project, `.git/HEAD`, the folder of an item). Antigravity needed the deny list, see "Start commands". One more line in the text waits for the word of the human.
+- **The text of Help on the real agents:** the foreman tried it on 2027-01-02 with `1af46c4d0`. Claude and OpenCode passed (files of another project, `.git/HEAD`, the folder of an item). Antigravity needed the deny list, see "Start commands". Nothing in the text waits for the human any more. The lines on the documents of an item and on the page of the experts came after that try. The foreman tried the first one on Antigravity, together with the deny list.
 - **Check C1 is open:** does "Show in Orca" bring a help terminal to the front while the folder's entry is hidden? Until it passes, `HIDE_ENTRY` stays `false` and the entry stays visible in Orca.
-- **Codex is refused for Help,** in one place, `codex_gate()` in `crates/pernix-rules/src/help.rs`. If the human says yes, that is a follow-up of its own.
+- **Codex is refused for Help,** in one place, `codex_gate()` in `crates/pernix-rules/src/help.rs`. The human wants it ("Yes, from the start"). It comes as an item of its own, it_72fc53cc65, after this one is merged.
 
 ## The text of Help
 
-The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approve this prompts" for the shorter text, and "I approve" for the section "Questions about a project", which came on his wish. It is `src/pernix/help/AGENTS.md`, the same text as part A of `help-instructions.md`. Another wording is one change in both files.
+The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approve this prompts" for the shorter text, and "I approve" for the section "Questions about a project", which came on his wish. On the same day he approved the line on the documents of an item and the page of the experts: "I approve both corrections". It is `src/pernix/help/AGENTS.md`, the same text as part A of `help-instructions.md`. Another wording is one change in both files.
 
 ## Where the code differs from the approved documents
 
@@ -61,6 +61,7 @@ The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approv
 
 - After an update Help does not restart the service by itself. Its command ends with the message about the two versions.
 - `pernix daemon uninstall --purge` now also deletes `settings.json`, `chats` and `help` in the data folder, by exact name and without following links, and the copies and leftovers named `settings.json.*`. This is the old rule Q4 of `docs/specs/2026-11-23-service`. A plain uninstall keeps them. `~/.pernix-help` is never touched. The test `purge_removes_known_and_keeps_unknown` could fail on main since #317 for this reason.
+- Changed on Windows: while the service is down, `pernix chat reply`, the project commands and the expert commands look for its address again at each try, and say the same as on Unix. `uninstall --purge` removes a linked folder as the link only.
 - The manual of the foreman names `pernix chat setup` with the human's quote. The shared manual says that a sentence in a help chat is never a quote of the human.
 
 ### Tests
@@ -83,6 +84,8 @@ The limits L1 to L5 of the design, and who still counts as the human, are in `do
 - **Damaged list where Help doesn't run** (Windows, or no home folder): nothing ends the damage there. Agents whose terminal Orca has not listed stay refused.
 - **The same setup key twice at the same moment, with two different requests:** both answer 202, one setup starts. Later the second one would be refused as a conflict.
 - **Setup keys are forgotten** when the service restarts, and only the newest 32 are kept.
+- **`pernix daemon uninstall --purge` doesn't know `title.json`** (nor `assist.json`, which main has too). One that a hard kill of the service left behind stays in the data folder, unless the service starts once more before.
+- **New chat or delete on Windows:** both rename a folder. Windows refuses that while a file in it is open, so it can fail once. The person tries again. The messages of the foreman work the same way today.
 - **A setup that can't be stored** leaves the new "Help chats" setting in place.
 - **Deleted key holder:** the service looks at a known key, then stores the request in two steps. If the archived chat that holds the key is deleted at exactly that moment, the request is stored without the check of readiness and agent. Found by reading, not reproduced. It grants no one a right they do not have.
 
