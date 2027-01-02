@@ -182,15 +182,18 @@ fn a_blank_or_too_long_text_is_refused_with_exit_10_and_nothing_stored() {
         (long.as_str(), "The text is over 65536 bytes."),
     ];
     for (text, reason) in cases {
-        let arg = pernix(&d, &fakes, &["chat", "new", text], &[]);
-        assert_eq!(code(&arg), Some(10), "new: {}", err(&arg));
-        assert!(err(&arg).contains(reason), "new: {}", err(&arg));
+        // Windows starts no process with a command line over 32767 characters.
+        if cfg!(unix) || text.len() < 32_000 {
+            let arg = pernix(&d, &fakes, &["chat", "new", text], &[]);
+            assert_eq!(code(&arg), Some(10), "new: {}", err(&arg));
+            assert!(err(&arg).contains(reason), "new: {}", err(&arg));
+            let arg = pernix(&d, &fakes, &["chat", "send", &id, text], &[]);
+            assert_eq!(code(&arg), Some(10), "send: {}", err(&arg));
+            assert!(err(&arg).contains(reason), "send: {}", err(&arg));
+        }
         let stdin = pernix_stdin(&d, &fakes, &["chat", "new", "-"], &[], text.as_bytes());
         assert_eq!(code(&stdin), Some(10), "new stdin: {}", err(&stdin));
         assert!(err(&stdin).contains(reason), "new stdin: {}", err(&stdin));
-        let arg = pernix(&d, &fakes, &["chat", "send", &id, text], &[]);
-        assert_eq!(code(&arg), Some(10), "send: {}", err(&arg));
-        assert!(err(&arg).contains(reason), "send: {}", err(&arg));
         let stdin = pernix_stdin(
             &d,
             &fakes,
@@ -582,24 +585,20 @@ fn help_writes_no_project_context() {
     std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
     let on = ["project", "context", "--project", "project-1"];
     let add = ["add", "--link", "https://example.com/a", "--why", "w"];
-    let t0 = std::time::Instant::now();
-    // The first tries can come before Orca's projects are read and the repo is open.
-    loop {
-        let o = as_person(&d, &c, &[&on[..], &add].concat());
-        if code(&o) == Some(0) {
-            break;
-        }
-        assert!(t0.elapsed().as_secs() < 10, "{}", err(&o));
-        as_person(&d, &c, &["orca", "read-now"]);
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    let person = |args: &[&str]| {
+        let o = as_person(&d, &c, args);
+        assert_eq!(code(&o), Some(0), "{}", err(&o));
+        out(&o)
+    };
+    person(&["orca", "read-now"]);
+    common::until("the repo with its project", || {
+        let v: Value = serde_json::from_str(&person(&["system", "--json"])).expect("json");
+        v["repos"][0]["project"] == "project-1"
+    });
+    person(&[&on[..], &add].concat());
     let stored = || {
-        ["context", "history"].map(|verb| {
-            let args = ["project", verb, "--project", "project-1", "--json"];
-            let o = as_person(&d, &c, &args);
-            assert_eq!(code(&o), Some(0), "{}", err(&o));
-            out(&o)
-        })
+        ["context", "history"]
+            .map(|verb| person(&["project", verb, "--project", "project-1", "--json"]))
     };
     let before = stored();
     let history: Value = serde_json::from_str(&before[1]).expect("json");

@@ -337,7 +337,17 @@ fn antigravity(
             .filter(|f| !f.chars().any(char::is_control))
             .map(|f| json_str(&format!("read_file({f})"))),
     );
-    let settings = format!(r#"{{"permissions":{{"allow":[{}]}}}}"#, allow.join(","));
+    // Without the deny list Antigravity asks the person for these commands. With it, it refuses
+    // them and goes on with its file tools (tried on the real program).
+    let deny = [
+        "ls", "rg", "grep", "cat", "find", "head", "tail", "sed", "git",
+    ]
+    .map(|c| json_str(&format!("command({c})")));
+    let settings = format!(
+        r#"{{"permissions":{{"deny":[{}],"allow":[{}]}}}}"#,
+        deny.join(","),
+        allow.join(",")
+    );
     let settings = shell_word(&settings, windows)?;
     let models = flags(model, effort, windows)?;
     Ok(format!(
@@ -430,7 +440,10 @@ mod tests {
             return;
         }
         let head = concat!(
-            r#"agy --mode accept-edits --settings '{"permissions":{"allow":["#,
+            r#"agy --mode accept-edits --settings '{"permissions":{"deny":["#,
+            r#""command(ls)","command(rg)","command(grep)","command(cat)","#,
+            r#""command(find)","command(head)","command(tail)","command(sed)","#,
+            r#""command(git)"],"allow":["#,
             r#""command(pernix chat reply)","command(pernix chat list)","#,
             r#""command(pernix chat read)","command(pernix chat search)","#,
             r#""command(pernix item list)","command(pernix item show)","#,
@@ -488,7 +501,7 @@ mod tests {
         let cmd = cmd.expect("antigravity");
         assert!(
             cmd.as_str()
-                .starts_with("agy --mode accept-edits --settings '{\"permissions\":{\"allow\":[")
+                .starts_with("agy --mode accept-edits --settings '{\"permissions\":{\"deny\":[")
         );
         assert!(cmd.as_str().ends_with("]}}'; exit"));
         assert!(cmd.as_str().contains(r#""read_file(/p/it'\''s repo)""#));
