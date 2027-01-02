@@ -612,6 +612,7 @@ mod lane {
     use super::*;
 
     use super::help_world::{A, World, code};
+    use super::support::world::REPO;
 
     /// Setup without a question of the agent, a second request meanwhile, and a repeated setup.
     #[tokio::test(flavor = "current_thread")]
@@ -1397,6 +1398,90 @@ mod lane {
             if !git {
                 assert_eq!(std::fs::read_to_string(&mine).expect("mine"), "MINE");
             }
+        }
+    }
+
+    /// The folder of Help is no project of the person, under the path of Help, the resolved one or a
+    /// linked one, before and after setup. A project with another repo stays. Help itself works, also
+    /// when Orca lists the project late or no longer knows the folder.
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_folder_is_no_project() {
+        fn projects(w: &World, rows: &[(&str, &[&str])]) {
+            let p = w.d.fixtures.join("project.list.json");
+            let mut v: Value =
+                serde_json::from_slice(&std::fs::read(&p).expect("projects")).expect("json");
+            let like = v["projects"][0].clone();
+            let rows = rows.iter().map(|(name, repos)| {
+                let mut x = like.clone();
+                x["id"] = json!(format!("id-{name}"));
+                x["displayName"] = json!(name);
+                x["sourceRepoIds"] = json!(repos);
+                x
+            });
+            v["projects"] = rows.collect();
+            std::fs::write(&p, v.to_string()).expect("projects");
+        }
+        /// `GET /api/system` and `GET /api/experts/all` name `want`, and nothing is unreadable.
+        async fn listed(w: &World, want: &[&str], when: &str) {
+            let h = w.human();
+            let system = ok(&h.get("/api/system").await);
+            let all = ok(&h.get("/api/experts/all").await);
+            let names = |v: &Value, k: &str| -> Vec<String> {
+                let rows = v["projects"].as_array().expect("projects").iter();
+                let mut n: Vec<_> = rows.map(|p| p[k].as_str().expect("name").into()).collect();
+                n.sort();
+                n
+            };
+            assert_eq!(names(&system, "name"), want, "{when}: {system}");
+            assert_eq!(names(&all, "project"), want, "{when}: {all}");
+            if !want.contains(&"both") {
+                assert_eq!(all["unreadable"], json!([]), "{when}");
+            }
+        }
+        const OWN: (&str, &[&str]) = ("proj", &[REPO]);
+        const HELP: (&str, &[&str]) = ("help", &["r-help"]);
+        for (case, home, orca) in [
+            ("same", "real", "real"),
+            ("resolved", "link", "real"),
+            ("link", "link", "link"),
+        ] {
+            let mut w = World::new(&format!("lane-no-project-{case}"));
+            let root = w.d.scratch.root.canonicalize().expect("root");
+            std::fs::create_dir(root.join("real")).expect("real");
+            std::os::unix::fs::symlink(root.join("real"), root.join("link")).expect("link");
+            projects(&w, &[OWN, HELP]);
+            w.move_folder(root.join(home).join("help"), root.join(orca).join("help"));
+            w.orca_up().await;
+            listed(&w, &["proj"], &format!("{case}, before setup")).await;
+            assert!(!root.join("real/help").exists(), "{case}: nothing written");
+
+            projects(&w, &[OWN]);
+            w.look(60_000).await;
+            w.finish_setup().await;
+            projects(&w, &[OWN, HELP]);
+            w.look(60_000).await;
+            listed(&w, &["proj"], &format!("{case}, late")).await;
+            w.ask(json!({"text": "Where?"})).await;
+            w.created(2).await;
+            assert!(w.calls("repo add").is_empty(), "{case}: Orca has it");
+
+            projects(&w, &[OWN, ("both", &[REPO, "r-help"])]);
+            w.look(60_000).await;
+            listed(&w, &["both", "proj"], &format!("{case}, with another repo")).await;
+
+            let p = w.d.fixtures.join("repo.list.json");
+            let mut v: Value =
+                serde_json::from_slice(&std::fs::read(&p).expect("repos")).expect("json");
+            v["repos"].as_array_mut().expect("repos").truncate(1);
+            std::fs::write(&p, v.to_string()).expect("repos");
+            projects(&w, &[OWN]);
+            w.look(60_000).await;
+            listed(&w, &["proj"], &format!("{case}, removed in Orca")).await;
+            let h = w.human();
+            let r = w.setup(&h, json!({})).await;
+            assert_eq!(r.status, 202, "{}", text(&r));
+            w.until("repo add", async |w| !w.calls("repo add").is_empty())
+                .await;
         }
     }
 

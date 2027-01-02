@@ -15,6 +15,7 @@ Spec: [2027-01-01-help-chats](../specs/2027-01-01-help-chats/requirements.md), [
 | Start command | `crates/pernix-rules/src/help.rs` | `help_command`: fixed text per agent, checked values. `HELP_COMMANDS`, `ANTIGRAVITY_HELP`, `codex_gate`. |
 | Help lane | `crates/pernix-api/src/help.rs` | One lane, one thread per job. Writes the help folder at each start. The only caller of `pernix_orca::help`. |
 | Orca writes | `crates/pernix-orca/src/help.rs` | `repo add`, `hide`, `unhide`, `terminal create`, `terminal send`. `HIDE_ENTRY` is `false`. |
+| Folder of Help | `roots_of` in `crates/pernix-api/src/lib.rs`, `own_projects` in `crates/pernix-engine/src/orca.rs` | The folder gets no repo slot. A project of Orca with no other repo is left out of every published Orca read, so no list shows it. The lane still sees the folder among Orca's repos. |
 | Process chain | `crates/pernix-api/src/peer/mod.rs` | `handles`: Orca handle of the caller, all its ancestors and its session leader. |
 | Check and gate | `crates/pernix-api/src/routes.rs` | `help_found` runs in `Who` and `AckWho`, before every other identity. `help_who` is the gate, closed for everything it doesn't name. |
 | Chat routes | `crates/pernix-api/src/chats.rs` | `/api/help*` and `/api/chats*`. `reply` takes a note or the answer from the help agent of that chat only. |

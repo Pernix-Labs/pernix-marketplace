@@ -1,12 +1,14 @@
 //! Orca thread state: the reader's snapshot published on change only (R14).
 
+use std::path::Path as FsPath;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::Thread;
 
-use pernix_orca::{OrcaState, Path, Reader, Reason, Sections, Snapshot};
+use pernix_orca::{OrcaState, Path, Project, Reader, Reason, Sections, Snapshot};
 use tokio::sync::Notify;
 
+use crate::help::spellings;
 use crate::verify::TermIndex;
 
 /// What the runtime side reads; replaced as a whole on change.
@@ -31,7 +33,7 @@ pub struct Published {
 impl Published {
     /// The reader's current view; `prev` lends its `TermIndex` when no input section changed.
     pub fn of(reader: &Reader, changed: Sections, prev: Option<&Published>, now: u64) -> Published {
-        let snap = Arc::clone(reader.snapshot());
+        let mut snap = Arc::clone(reader.snapshot());
         let inputs = [Sections::TERMINALS, Sections::RUNS, Sections::WORKERS];
         let terms = match prev {
             Some(p) if !inputs.iter().any(|&s| changed.contains(s)) => Arc::clone(&p.terms),
@@ -45,6 +47,9 @@ impl Published {
                 Arc::new(t)
             }
         };
+        if let Some(rows) = own_projects(&snap, changed, prev, terms.ids().help().folder()) {
+            Arc::make_mut(&mut snap).projects.rows = rows;
+        }
         // The shared array is stamped by `step` after the swap, not here: `prev` still serves it.
         let fresh = prev.map_or_else(
             || {
@@ -64,6 +69,42 @@ impl Published {
             endpoint: reader.endpoint_text().map(Arc::from),
         }
     }
+}
+
+/// The projects without the one of the help folder, which is no project of the person; `None`
+/// when there is none. A project with another repo stays whole. Equal rows keep the `Arc` of
+/// `prev`: a new one tells the core that the projects changed.
+fn own_projects(
+    snap: &Snapshot,
+    changed: Sections,
+    prev: Option<&Published>,
+    folder: Option<&FsPath>,
+) -> Option<Arc<[Project]>> {
+    let folder = folder?;
+    let same = |s| !changed.contains(s);
+    if let Some(p) = prev
+        && same(Sections::REPOS)
+        && same(Sections::PROJECTS)
+    {
+        let rows = &p.snap.projects.rows;
+        return (!Arc::ptr_eq(rows, &snap.projects.rows)).then(|| Arc::clone(rows));
+    }
+    let folder = spellings(folder);
+    let help: Vec<&str> = (snap.repos.rows.iter())
+        .filter(|r| folder.iter().any(|f| f == FsPath::new(&*r.path)))
+        .map(|r| &*r.id)
+        .collect();
+    let is_help =
+        |p: &Project| !p.repo_ids.is_empty() && p.repo_ids.iter().all(|id| help.contains(&&**id));
+    if !snap.projects.rows.iter().any(is_help) {
+        return None;
+    }
+    let own = snap.projects.rows.iter().filter(|p| !is_help(p));
+    let own: Arc<[Project]> = own.cloned().collect();
+    Some(match prev {
+        Some(p) if p.snap.projects.rows == own => Arc::clone(&p.snap.projects.rows),
+        _ => own,
+    })
 }
 
 impl Published {

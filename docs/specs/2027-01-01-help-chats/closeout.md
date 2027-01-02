@@ -41,6 +41,7 @@ The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approv
 - An older turn that is open on disk although a newer one exists ends at the start of the service as no answer, `no-text`. The design has no row for it.
 - Setup and every start refuse a folder or a file of Help that is a link. A home folder behind a link works, and the terminal then opens under the path that Orca lists.
 - The help folder holds five manual files. Design section 5 names four. `manual/experts.md` came with the review of the text.
+- The folder of Help is no project of the person. A project of Orca that holds only this folder is in no list: not in Settings, Experts, the Projects page, the Pause dialog, `pernix system` or `pernix expert list --all`. A pause set on it earlier stays and can be ended.
 
 ### Start commands (design section 6)
 
@@ -80,6 +81,7 @@ The limits L1 to L5 of the design, and who still counts as the human, are in `do
 - **Agent ended while the service was down:** if its terminal stays open, the turn waits. Put it right: stop the turn, or close the terminal. A setup in the same state has no stop, so close its terminal in Orca.
 - **Antigravity can still ask the person** when it tries a command that is on neither list. The chat then shows that it waits at the computer. R4.2 (no permission question) holds for reading files, not for every guess of the agent.
 - **Your own terminal in `~/.pernix-help`:** if a person opens a terminal or an agent there around an interrupted start, Pernix takes it for a left-over and closes it once an agent shows in it.
+- **The folder of Help under a path that Pernix doesn't know:** the home folder is a real path, but Orca lists the folder through a link. Pernix then takes it for a plain folder of the person. Its project is in the lists and can be paused, and the form of a new item offers it, but creating the item is refused. Settings, Experts leaves it out.
 - **Very late terminal:** a terminal that Orca lists only long after an unclear start is not recognised as a left-over.
 - **Damaged list where Help doesn't run** (Windows, or no home folder): nothing ends the damage there. Agents whose terminal Orca has not listed stay refused.
 - **The same setup key twice at the same moment, with two different requests:** both answer 202, one setup starts. Later the second one would be refused as a conflict.
