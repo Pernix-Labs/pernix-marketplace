@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-02T02:51:45Z
+updatedAt: 2027-01-02T03:52:04Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -212,7 +212,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: question to answer with the fake Orca; `terminals.json` has the entry before the text is typed. A second setup request while one runs starts, checks and stores nothing. A refused setup leaves setting, state and log of the fake Orca as they were.
   - Gate: Rust gate, `pernix-api` (`--lib`), `pernix-engine` (`--test help`), `pernix-daemon` (`--test help_chats --test help_rights --test nospawn --test system`).
 
-- [ ] 11 `pernix chat`
+- [x] 11 `pernix chat`
   - Deps: 10
   - Files: crates/pernix-cli/src/chat.rs, crates/pernix-cli/src/lib.rs, crates/pernix-cli/src/help_guard.rs, crates/pernix-cli/src/cli.rs, crates/pernix-cli/src/build.rs, crates/pernix-cli/src/forms.rs, crates/pernix-cli/src/out.rs, crates/pernix-cli/src/run.rs, crates/pernix-cli/tests/chat.rs, crates/pernix-cli/tests/parity.rs, crates/pernix-cli/tests/alloc.rs, src/pernix/skills/pernix/SKILL.src.md, pernix/skills/pernix/SKILL.md, pernix/agy/skills/pernix/SKILL.md, pernix/opencode/skills/pernix/SKILL.md
   - Agent: claude:claude-haiku-5-5:high
