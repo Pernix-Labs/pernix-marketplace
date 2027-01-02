@@ -6815,15 +6815,14 @@ impl Core {
         if &*chat.file().title != first {
             return Ok(false);
         }
-        let now = self.cfg.clock.now();
+        // The change time stays: a late title is no change of the chat, so the list keeps its order.
         let head = ChatFile {
             title: title.into(),
             title_by: "agent".into(),
-            changed_at: Some(now),
             ..chat.file().clone()
         };
         self.chats
-            .write_head(&self.cfg.data, head, Some(now))
+            .write_head(&self.cfg.data, head, None)
             .map_err(|e| chat_io_error(&e))?;
         self.log.chat(&ChatEvent {
             chat: id,

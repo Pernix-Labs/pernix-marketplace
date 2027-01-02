@@ -3,6 +3,7 @@
 //! never waits for it. A title is stored only while the chat's title is still the first words of
 //! its first question. Any failure keeps those words and writes nothing into the chat.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use pernix_engine::Core;
@@ -31,6 +32,7 @@ pub(crate) async fn lane(p: Parts) {
             let entry = crate::lock(&p.core).ai_help_entry();
             let Some((made, dir)) = p.assist.title_run(&entry, &job.question).await else {
                 eprintln!("pernixd: chat {}: no title run started", job.chat);
+                p.assist.report_title(PathBuf::new());
                 continue;
             };
             match made.as_deref().and_then(checked) {

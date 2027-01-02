@@ -73,7 +73,8 @@ const TITLE_SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"st
 
 /// Test seam (`Running::assist_hook`): the fake agents a run may start, each with its env, and
 /// the run limit. An agent not listed is not found. Each run's temp dir goes to `done` once it
-/// is reaped and deleted and the slot is free.
+/// is reaped and deleted and the slot is free. A title job that starts no run reports an empty
+/// path instead, once it is done.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct Hook {
