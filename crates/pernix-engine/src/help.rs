@@ -618,6 +618,16 @@ impl Help {
         self.save()
     }
 
+    /// Setup is over or runs anew: what it opened so far is no longer its terminal, also after a
+    /// restart. The caller saves.
+    pub(crate) fn retire(&self, h: Handle) {
+        let mut s = lock(&self.state);
+        let mut all = s.list.terminals.iter_mut();
+        if let Some(e) = all.find(|e| e.handle == h) {
+            e.owner = RETIRED.into();
+        }
+    }
+
     /// Drops the entry of a terminal that is closed or gone; the caller saves.
     pub fn drop_entry(&self, h: Handle) {
         let mut s = lock(&self.state);
@@ -638,6 +648,8 @@ impl Help {
             return false;
         }
         let before = list.clone();
+        // When its terminals were read: a publish for another section is newer than its rows here.
+        let read = read_at(p, Sections::TERMINALS).unwrap_or(0);
         // A view from before the first read has no rows: an empty section says nothing.
         if !runs.rows.is_empty() && !runs.partial.is_some_and(|c| c.cut()) {
             list.runs.retain(|r| runs.rows.iter().any(|x| x.id == *r));
@@ -672,7 +684,7 @@ impl Help {
         for e in &mut list.terminals {
             // The first view that lists a new terminal names its incarnation and pane.
             if e.incarnation.is_none()
-                && p.at > seen.get(&e.handle).copied().unwrap_or(0)
+                && read > seen.get(&e.handle).copied().unwrap_or(0)
                 && let Some(r) = t.row(e.handle.as_str())
             {
                 e.incarnation.clone_from(&r.incarnation);
@@ -690,9 +702,9 @@ impl Help {
                 let listed = e.listed(p);
                 let at = seen.get(&e.handle).copied().unwrap_or(0);
                 if listed {
-                    seen.insert(e.handle, at.max(p.at));
+                    seen.insert(e.handle, at.max(read));
                 }
-                let keep = listed || p.at <= at;
+                let keep = listed || read <= at;
                 if !keep {
                     gone.push(e.clone());
                 }
@@ -993,6 +1005,18 @@ pub(crate) const ORPHAN: &str = "orphan";
 /// Owner of a terminal found in the help folder after the list was damaged. It counts as Help, takes
 /// no place and is never closed by the service.
 pub(crate) const UNKNOWN: &str = "unknown";
+/// Owner of a terminal of a setup that is over. It counts as Help until the service closed it.
+pub(crate) const RETIRED: &str = "retired";
+
+/// What a folder or start job is for. Its result changes nothing newer.
+#[derive(Clone, Debug)]
+pub(crate) struct StartOf {
+    /// The question, or the run of setup.
+    pub n: u32,
+    pub agent: RoleAgent,
+    /// The folders the agent is told.
+    pub folders: Vec<PathBuf>,
+}
 
 /// What a call about help terminals knows besides the core.
 #[derive(Clone, Copy, Debug)]
@@ -1040,14 +1064,14 @@ pub(crate) enum Stop {
 /// What memory knows of one open terminal.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Term {
-    /// A question is being typed.
-    pub typing: bool,
+    /// The question that is being typed.
+    pub typing: Option<u32>,
     pub close: bool,
     /// Close was asked for and failed at this time: asked again after a newer list.
     pub closing: Option<u64>,
     /// Opened since the service started.
     pub new: bool,
-    /// The agent was seen in it.
+    /// The agent was seen in it since the service started.
     pub agent: bool,
     /// Agent reads without it after that.
     pub left: Option<TwoReads>,
@@ -1056,6 +1080,8 @@ pub(crate) struct Term {
     /// The question whose attempt is counted already (R2.8).
     pub attempt: Option<u32>,
     pub idle_since: Option<u64>,
+    /// The question, already typed, the agent was seen busy with.
+    pub worked: Option<u32>,
     /// After the typing: the agent must begin.
     pub begin: Option<TwoReads>,
     /// Lists without it.
@@ -1072,18 +1098,22 @@ pub(crate) struct Lane {
     pub wait: Option<WaitKind>,
     /// Current handle of the terminal of setup.
     pub terminal: Option<Handle>,
+    /// Number of the setup since the service started.
+    pub run: u32,
     /// The folder and its entry are made in this run.
     pub folder: bool,
-    /// Setup ended: its terminal is closed.
+    /// Setup ended or begins anew: the terminal it had is closed.
     pub retired: bool,
-    /// Setup or start jobs under way, by owner, with the folders the agent is told.
-    pub jobs: HashMap<Box<str>, Vec<PathBuf>>,
+    /// Setup or start jobs under way, by owner.
+    pub jobs: HashMap<Box<str>, StartOf>,
     /// Starts without a clear answer, by owner, with the time of the answer.
-    pub unclear: HashMap<Box<str>, u64>,
+    pub unclear: HashMap<Box<str>, (u64, StartOf)>,
     pub terms: HashMap<Handle, Term>,
     pub stops: HashMap<ChatId, Stop>,
     /// The first complete list after the start was looked at.
     pub swept: bool,
+    /// Reads without any terminal while one should be there.
+    pub empty: Option<TwoReads>,
 }
 
 impl Lane {
@@ -1093,6 +1123,7 @@ impl Lane {
             unsaved: false,
             wait: None,
             terminal: None,
+            run: 0,
             folder: false,
             retired: false,
             jobs: HashMap::new(),
@@ -1100,6 +1131,7 @@ impl Lane {
             terms: HashMap::new(),
             stops: HashMap::new(),
             swept: false,
+            empty: None,
         }
     }
 
@@ -1158,6 +1190,17 @@ pub(crate) fn doing(a: Option<&Agent>) -> Doing {
 pub(crate) fn read_at(p: &Published, s: Sections) -> Option<u64> {
     let i = p.paths.iter().position(|(x, _)| *x == s)?;
     Some(p.fresh[i].load(Ordering::Acquire)).filter(|t| *t != NEVER)
+}
+
+/// When the oldest of the terminals, worktrees and agents was read; `None` while one of them was
+/// never read or is cut.
+pub(crate) fn all_read(p: &Published) -> Option<u64> {
+    let whole = |c: Option<pernix_orca::Partial>| !c.is_some_and(|c| c.cut());
+    if !complete(p) || !whole(p.snap.worktrees.partial) || !whole(p.snap.agents.partial) {
+        return None;
+    }
+    let all = [Sections::TERMINALS, Sections::WORKTREES, Sections::AGENTS];
+    all.into_iter().map(|s| read_at(p, s)).min().flatten()
 }
 
 /// Whether `p` holds a complete terminal list from Orca itself.

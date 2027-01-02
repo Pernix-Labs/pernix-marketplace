@@ -52,9 +52,9 @@ use crate::derived::{Derived, Started, dependents, derive, seen, unseen};
 use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code, view};
 use crate::help::{
     Doing, Entry as HelpEntry, HelpCtx, HelpJob, HelpResult, IDLE_MS, MAX_TERMINALS,
-    ORCA_MESSAGE_MAX, ORPHAN, SETUP, SetupFile, StartFail, Starting, Stop, Term, TwoReads, Typed,
-    UNKNOWN, agent_name, complete, doing, in_folder, no_answer_text, read_at, typed_text,
-    wait_text,
+    ORCA_MESSAGE_MAX, ORPHAN, RETIRED, SETUP, SetupFile, StartFail, StartOf, Starting, Stop, Term,
+    TwoReads, Typed, UNKNOWN, agent_name, all_read, complete, doing, in_folder, no_answer_text,
+    read_at, typed_text, wait_text,
 };
 use crate::lease::{LeaseRef, Leases, START_LEASE};
 use crate::liveness::{self, LiveTracker, Open};
@@ -6748,6 +6748,9 @@ impl Core {
                 CoreError::Unavailable("help")
             })?;
             self.help.setup = next;
+            self.help.run += 1;
+            // A terminal of the setup before says nothing about this one.
+            self.help.retired = true;
             (self.help.unsaved, self.help.folder) = (false, false);
             (self.help.wait, self.help.terminal) = (None, None);
             self.log.help();
@@ -6755,7 +6758,8 @@ impl Core {
         Ok(self.help.view())
     }
 
-    /// Takes the result of a job and the current Orca view.
+    /// Takes the result of a job and the current Orca view. Views may come while a job is under way:
+    /// during a start nothing in the help folder is judged, its terminal may be listed already.
     pub fn fold_help(&mut self, done: Option<HelpResult>, c: &HelpCtx<'_>) {
         let before = self.help.view();
         self.help_booted(c);
@@ -6763,6 +6767,7 @@ impl Core {
             self.help_done(done, c);
         }
         let help = c.p.terms.ids().help();
+        self.help_retire(help);
         if help.fold(c.p) {
             help.save();
         }
@@ -6794,16 +6799,13 @@ impl Core {
     fn help_next(&mut self, c: &HelpCtx<'_>) -> Option<HelpJob> {
         let help = c.p.terms.ids().help();
         let now = self.cfg.clock.mono_ms();
+        self.help_retire(help);
         let entries = help.entries();
         // A stop without a terminal has nothing left to end.
         self.help.stops.retain(|id, _| {
             let owner = id.to_string();
             entries.iter().any(|e| *e.owner == *owner)
         });
-        let retired = std::mem::take(&mut self.help.retired);
-        for e in entries.iter().filter(|e| retired && *e.owner == *SETUP) {
-            self.help.terms.entry(e.handle).or_default().close = true;
-        }
         for e in &entries {
             let chat = ChatId::parse(&e.owner).ok();
             let lost = match chat {
@@ -6816,10 +6818,14 @@ impl Core {
             // list never.
             let lost = lost && *e.owner != *UNKNOWN && (*e.owner != *ORPHAN || t.agent);
             // Typing under way: a stop closes at once (design "Stop").
-            t.close |= lost || matches!(stop, Some(Stop::Close)) || stop.is_some() && t.typing;
+            t.close |=
+                lost || matches!(stop, Some(Stop::Close)) || stop.is_some() && t.typing.is_some();
             let list = read_at(c.p, Sections::TERMINALS).unwrap_or(0);
             let close = t.close && t.closing.is_none_or(|at| list > at);
-            let handle = help_handle(e, c);
+            // Not listed as itself: its handle may name another terminal, so a list must show it.
+            let Some(handle) = help_handle(e, c) else {
+                continue;
+            };
             if close {
                 t.closing = Some(u64::MAX);
                 return Some(HelpJob::Close { handle });
@@ -6853,7 +6859,19 @@ impl Core {
             idle.is_some_and(|at| now.saturating_sub(at) >= IDLE_MS)
         };
         let e = entries.iter().find(old)?;
-        Some(self.help_close(e, c))
+        self.help_close(e, c)
+    }
+
+    /// Closes what a setup that is over opened; a newer one doesn't take it for its own.
+    fn help_retire(&mut self, help: &crate::help::Help) {
+        if !std::mem::take(&mut self.help.retired) {
+            return;
+        }
+        for e in help.entries().iter().filter(|e| *e.owner == *SETUP) {
+            self.help.terms.entry(e.handle).or_default().close = true;
+            help.retire(e.handle);
+            help.save();
+        }
     }
 
     /// Since when no turn runs in the terminal; `None` while one runs, or while it closes.
@@ -6864,12 +6882,13 @@ impl Core {
             .filter(|_| self.chats.get(id).is_some_and(|x| !x.running()))
     }
 
-    fn help_close(&mut self, e: &HelpEntry, c: &HelpCtx<'_>) -> HelpJob {
+    /// Closes the terminal, at once when Orca lists it.
+    fn help_close(&mut self, e: &HelpEntry, c: &HelpCtx<'_>) -> Option<HelpJob> {
         let t = self.help.terms.entry(e.handle).or_default();
-        (t.close, t.closing) = (true, Some(u64::MAX));
-        HelpJob::Close {
-            handle: help_handle(e, c),
-        }
+        t.close = true;
+        let handle = help_handle(e, c)?;
+        t.closing = Some(u64::MAX);
+        Some(HelpJob::Close { handle })
     }
 
     /// The step of setup, if one is due.
@@ -6879,7 +6898,12 @@ impl Core {
             return None;
         }
         if !self.help.folder {
-            self.help.jobs.insert(SETUP.into(), Vec::new());
+            let of = StartOf {
+                n: self.help.run,
+                agent,
+                folders: Vec::new(),
+            };
+            self.help.jobs.insert(SETUP.into(), of);
             return Some(HelpJob::Setup { agent });
         }
         match self.help_place(SETUP, c) {
@@ -6889,7 +6913,7 @@ impl Core {
         }
         self.help.setup.tries += 1;
         self.help_store();
-        self.help_start(SETUP, agent, c).or_else(|| {
+        self.help_start(SETUP, self.help.run, agent, c).or_else(|| {
             self.help_setup_failed("Pernix could not write the list of its terminals.");
             None
         })
@@ -6905,19 +6929,20 @@ impl Core {
         if state != TurnState::WaitingToStart
             || self.help.stops.contains_key(&id)
             || self.help.jobs.contains_key(&*owner)
+            || self.help.unclear.contains_key(&*owner)
         {
             return None;
         }
         let help = c.p.terms.ids().help();
         if let Some(e) = help.entries().into_iter().find(|e| *e.owner == *owner) {
             let term = self.help.terms.get(&e.handle).copied().unwrap_or_default();
-            if term.close || term.typing {
+            if term.close || term.typing.is_some() {
                 return None;
             }
             let folders = help_folders(&agent, c);
             let stale = agent_at.is_some_and(|at| at >= e.at);
             if stale || folders.iter().any(|f| !e.folders.contains(f)) {
-                return Some(self.help_close(&e, c));
+                return self.help_close(&e, c);
             }
             let row = e.now(&c.p.terms)?;
             if !matches!(doing(agent_row(c.p, row)), Doing::Idle(_)) {
@@ -6926,7 +6951,12 @@ impl Core {
             return self.help_type(id, n, &e, term, c);
         }
         // Without a readable turn its tries can't be counted: no start.
-        self.chats.turn(&self.cfg.data, id, n).ok()?;
+        let tries = self.chats.turn(&self.cfg.data, id, n).ok()?.tries;
+        // Both starts are used up, also when the service ended in them (R2.8).
+        if tries >= 2 {
+            self.help_end(id, n, NoAnswerReason::CouldNotStart);
+            return None;
+        }
         match self.help_place(&owner, c) {
             Place::Free => {}
             Place::Close(job) => return Some(job),
@@ -6937,7 +6967,7 @@ impl Core {
         }
         self.help_live(id, n, false, None);
         self.help_turn(id, n, |t| t.tries += 1);
-        self.help_start(&owner, agent, c).or_else(|| {
+        self.help_start(&owner, n, agent, c).or_else(|| {
             self.help_failed(id, n, NoAnswerReason::CouldNotStart);
             None
         })
@@ -6952,7 +6982,7 @@ impl Core {
         term: Term,
         c: &HelpCtx<'_>,
     ) -> Option<HelpJob> {
-        let handle = help_handle(e, c);
+        let handle = help_handle(e, c)?;
         let data = self.cfg.data.clone();
         // A terminal that answered a question of this chat knows what came before.
         let entries = self.chats.entries(&data, id).ok()?;
@@ -6994,7 +7024,7 @@ impl Core {
             return None;
         }
         let t = self.help.terms.entry(e.handle).or_default();
-        (t.typing, t.attempt, t.begin, t.idle_since) = (true, Some(n), None, None);
+        (t.typing, t.attempt, t.begin, t.idle_since) = (Some(n), Some(n), None, None);
         Some(HelpJob::Type {
             chat: id,
             n,
@@ -7004,7 +7034,14 @@ impl Core {
     }
 
     /// Marks the start on disk, then gives the job. `None`: the mark could not be written.
-    fn help_start(&mut self, owner: &str, agent: RoleAgent, c: &HelpCtx<'_>) -> Option<HelpJob> {
+    /// `n`: the question, or the run of setup.
+    fn help_start(
+        &mut self,
+        owner: &str,
+        n: u32,
+        agent: RoleAgent,
+        c: &HelpCtx<'_>,
+    ) -> Option<HelpJob> {
         let rows = c.p.snap.terminals.rows.iter();
         let mark = Starting {
             owner: owner.into(),
@@ -7015,7 +7052,12 @@ impl Core {
             return None;
         }
         let folders = help_folders(&agent, c);
-        self.help.jobs.insert(owner.into(), folders.clone());
+        let of = StartOf {
+            n,
+            agent,
+            folders: folders.clone(),
+        };
+        self.help.jobs.insert(owner.into(), of);
         Some(HelpJob::Start {
             owner: owner.into(),
             agent,
@@ -7044,7 +7086,7 @@ impl Core {
             .filter_map(|e| Some((self.help_idle(e)?, e)))
             .min_by_key(|(at, _)| *at);
         match idle {
-            Some((_, e)) => Place::Close(self.help_close(e, c)),
+            Some((_, e)) => self.help_close(e, c).map_or(Place::None, Place::Close),
             None => Place::None,
         }
     }
@@ -7089,7 +7131,11 @@ impl Core {
         let now = self.cfg.clock.mono_ms();
         match done {
             HelpResult::Setup(result) => {
-                self.help.jobs.remove(SETUP);
+                // Another setup runs by now: it makes the folder for its own agent.
+                let of = self.help.jobs.remove(SETUP);
+                if of.is_none_or(|of| of.n != self.help.run) {
+                    return;
+                }
                 match result {
                     Ok(repo) => {
                         self.help.folder = true;
@@ -7100,7 +7146,9 @@ impl Core {
                 }
             }
             HelpResult::Started { owner, result } => {
-                let folders = self.help.jobs.remove(&owner).unwrap_or_default();
+                let Some(of) = self.help.jobs.remove(&owner) else {
+                    return;
+                };
                 // A handle of another shape could not be read back from the chat's file.
                 let shaped = |h: Handle| parse_handle(h.as_str()).map_err(|_| StartFail::Unclear);
                 match result.and_then(shaped) {
@@ -7111,48 +7159,55 @@ impl Core {
                             .iter()
                             .find(|m| m.owner == owner)
                             .map(|m| m.at);
+                        help.unmark(&owner);
+                        // The terminal of a setup that is over is closed.
+                        let over =
+                            *owner == *SETUP && (of.n != self.help.run || !self.help.setup.runs());
                         let saved = help.open(
                             HelpEntry {
-                                owner: owner.clone(),
+                                owner: if over { RETIRED.into() } else { owner.clone() },
                                 handle,
                                 later: Vec::new(),
                                 incarnation: None,
                                 pane: None,
                                 procs: Vec::new(),
-                                folders,
+                                folders: of.folders.clone(),
                                 boot: c.boot.into(),
                                 at: at.unwrap_or_else(|| self.cfg.clock.now()),
                             },
                             now,
                         );
-                        let chat = ChatId::parse(&owner).ok().and_then(|id| self.chats.get(id));
-                        let attempt = chat.and_then(|x| x.newest()).map(|(n, _)| n);
                         let term = Term {
                             new: true,
-                            attempt,
+                            attempt: Some(of.n),
                             close: !saved,
                             ..Term::default()
                         };
                         self.help.terms.insert(handle, term);
                         if !saved {
-                            self.help_start_failed(&owner, StartFail::Failed, true);
+                            self.help_start_failed(&owner, &of, StartFail::Failed, true);
                         }
                     }
                     Err(StartFail::Unclear) => {
-                        self.help.unclear.insert(owner, now);
+                        self.help.unclear.insert(owner, (now, of));
                     }
                     Err(f) => {
                         help.unmark(&owner);
                         help.save();
-                        self.help_start_failed(&owner, f, false);
+                        self.help_start_failed(&owner, &of, f, false);
                     }
                 }
             }
             HelpResult::Typed { chat, n, result } => {
-                let entry = help_entry(help, chat);
+                // Only the terminal it was typed into: the chat may have another one by now.
+                let typed = |e: &HelpEntry| {
+                    let t = self.help.terms.get(&e.handle);
+                    t.is_some_and(|t| t.typing == Some(n))
+                };
+                let entry = help_entry(help, chat).filter(typed);
                 if let Some(e) = &entry {
                     let t = self.help.terms.entry(e.handle).or_default();
-                    t.typing = false;
+                    t.typing = None;
                     t.begin = Some(TwoReads::since(now));
                 }
                 // Stopped or answered meanwhile: nothing of it changes.
@@ -7170,20 +7225,24 @@ impl Core {
                 self.help_failed(chat, n, NoAnswerReason::CouldNotStart);
             }
             HelpResult::Escaped { handle } => {
-                let entries = help.entries();
-                let Some(e) = entries.iter().find(|e| e.names(handle.as_str())) else {
-                    return;
-                };
-                if let Ok(id) = ChatId::parse(&e.owner)
-                    && let Some(s) = self.help.stops.get_mut(&id)
-                    && matches!(s, Stop::Pressing)
-                {
-                    *s = Stop::Pressed(TwoReads::since(now));
+                // Two entries may name one handle: only one of them waits for this.
+                for e in help.entries() {
+                    if e.names(handle.as_str())
+                        && let Ok(id) = ChatId::parse(&e.owner)
+                        && let Some(s) = self.help.stops.get_mut(&id)
+                        && matches!(s, Stop::Pressing)
+                    {
+                        *s = Stop::Pressed(TwoReads::since(now));
+                    }
                 }
             }
             HelpResult::Closed { handle, ok } => {
                 let entries = help.entries();
-                let Some(e) = entries.iter().find(|e| e.names(handle.as_str())) else {
+                let asked = |e: &&HelpEntry| {
+                    let t = self.help.terms.get(&e.handle);
+                    e.names(handle.as_str()) && t.is_some_and(|t| t.closing == Some(u64::MAX))
+                };
+                let Some(e) = entries.iter().find(asked) else {
                     return;
                 };
                 if ok {
@@ -7199,9 +7258,10 @@ impl Core {
 
     /// The first complete list after a start of the service, and the one after an unclear start:
     /// what a start left in the help folder without an entry is recorded, to be closed (R14.6). The
-    /// mark of the start is the proof: without one, a terminal there is the person's.
+    /// mark of the start is the proof: without one, a terminal there is the person's. The
+    /// terminals, the worktrees and the agents must all be read since then.
     fn help_sweep(&mut self, c: &HelpCtx<'_>) {
-        let Some(at) = read_at(c.p, Sections::TERMINALS).filter(|_| complete(c.p)) else {
+        let Some(at) = all_read(c.p) else {
             return;
         };
         let help = c.p.terms.ids().help();
@@ -7210,14 +7270,27 @@ impl Core {
             .help
             .unclear
             .iter()
-            .filter(|(_, t)| at > **t)
+            .filter(|(_, (t, _))| at > *t)
             .map(|(o, _)| o.clone())
             .collect();
         if !first && over.is_empty() {
             return;
         }
-        self.help.swept = true;
         let marks = help.starting();
+        // The terminal of a start under way is listed before its result is known.
+        if marks.iter().any(|m| self.help.jobs.contains_key(&m.owner)) {
+            return;
+        }
+        // An Orca that just started shows nothing at first; the second such read counts.
+        let snap = &c.p.snap;
+        let none = snap.terminals.rows.is_empty() || snap.worktrees.rows.is_empty();
+        let due = !marks.is_empty() || help.damaged() || !help.entries().is_empty();
+        let empty = self.help.empty.get_or_insert_with(|| TwoReads::since(0));
+        if none && due && !empty.saw(at) {
+            return;
+        }
+        self.help.empty = None;
+        self.help.swept = true;
         let looked = |m: &&Starting| first || over.contains(&m.owner);
         let before: Vec<Handle> = marks
             .iter()
@@ -7263,8 +7336,9 @@ impl Core {
         }
         help.save();
         for owner in over {
-            self.help.unclear.remove(&owner);
-            self.help_start_failed(&owner, StartFail::Failed, false);
+            if let Some((_, of)) = self.help.unclear.remove(&owner) {
+                self.help_start_failed(&owner, &of, StartFail::Failed, false);
+            }
         }
         let open = help.entries().iter().any(|e| *e.owner == *SETUP);
         if first && self.help.setup.runs() && !open {
@@ -7299,27 +7373,21 @@ impl Core {
         };
         let agent = agent_row(c.p, row);
         let does = doing(agent);
-        let handle = help_handle(e, c);
+        let handle = help_handle(e, c).unwrap_or(e.handle);
         let agents_at = read_at(c.p, Sections::AGENTS).unwrap_or(0);
         let chat = ChatId::parse(&e.owner).ok();
         let running = match chat {
             Some(id) => self.chats.get(id).is_some_and(|x| x.running()),
             None => true,
         };
-        // A turn or a setup that got this far had an agent, also before this start of the service.
-        let begun = match chat.and_then(|id| self.chats.get(id)?.newest()) {
-            Some((_, s)) => matches!(s, TurnState::Working | TurnState::WaitingAtComputer),
-            None => self.help.setup.state == HelpState::Waiting,
-        };
         let ours = chat.is_some() || *e.owner == *SETUP && self.help.setup.runs();
         let whole = !c.p.snap.agents.partial.is_some_and(|x| x.cut());
         let t = self.help.terms.entry(e.handle).or_default();
         t.missing = None;
-        // The first look at a terminal from before this start of the service.
+        // The first look at a terminal from before this start of the service. Its agent may not be
+        // shown yet, as after a restart of Orca: it counts once it was seen.
         let old = !t.new && t.handle.is_none();
-        if old {
-            t.agent = begun;
-        } else if t.handle.is_some_and(|h| h != handle) {
+        if t.handle.is_some_and(|h| h != handle) {
             // Orca restarted: it may not show the agent again at once.
             (t.agent, t.new, t.left) = (false, false, None);
         }
@@ -7344,7 +7412,7 @@ impl Core {
             t.idle_since = None;
         } else {
             t.idle_since.get_or_insert(now);
-            (t.attempt, t.begin) = (None, None);
+            (t.attempt, t.begin, t.worked) = (None, None, None);
         }
         if ended {
             match chat {
@@ -7393,6 +7461,10 @@ impl Core {
         let Ok(turn) = self.chats.turn(&self.cfg.data, id, n) else {
             return;
         };
+        if turn.sent.is_some() && matches!(does, Doing::Works | Doing::Asks(_)) {
+            self.help.terms.entry(e.handle).or_default().worked = Some(n);
+        }
+        let worked = self.help.terms.get(&e.handle).and_then(|t| t.worked) == Some(n);
         if let Doing::Asks(kind) = does {
             self.help_live(id, n, false, Some(handle));
             self.help_state(id, n, TurnState::WaitingAtComputer, Some(kind));
@@ -7411,13 +7483,14 @@ impl Core {
                 }
                 self.help_state(id, n, TurnState::Working, None);
             }
-            Doing::Idle(Some(since)) if since > sent.at => {
+            // Seen busy with the question, or idle since a time after `sent`: its turn is over.
+            Doing::Idle(since) if worked || since.is_some_and(|at| at > sent.at) => {
                 let text = agent.and_then(|a| a.last_assistant_message.as_deref());
                 self.help_last_message(id, n, text.unwrap_or("").trim());
             }
             Doing::Idle(_) => {
                 let t = self.help.terms.entry(e.handle).or_default();
-                let over = !t.typing
+                let over = t.typing.is_none()
                     && t.begin
                         .get_or_insert_with(|| TwoReads::since(now))
                         .saw(agents_at);
@@ -7486,10 +7559,11 @@ impl Core {
         self.help_end(id, n, reason);
     }
 
-    /// A start for `owner` failed. `over`: it is not tried again.
-    fn help_start_failed(&mut self, owner: &str, f: StartFail, over: bool) {
+    /// The start `of` for `owner` failed. `over`: it is not tried again. What it was for may be over:
+    /// then nothing changes.
+    fn help_start_failed(&mut self, owner: &str, of: &StartOf, f: StartFail, over: bool) {
         let Ok(id) = ChatId::parse(owner) else {
-            if !self.help.setup.runs() {
+            if of.n != self.help.run || !self.help.setup.runs() {
                 return;
             }
             let reason = match f {
@@ -7505,15 +7579,23 @@ impl Core {
             }
             return;
         };
-        let Some((n, TurnState::WaitingToStart)) = self.chats.get(id).and_then(|x| x.newest())
-        else {
+        let Some(chat) = self.chats.get(id) else {
             return;
         };
+        let n = of.n;
+        if chat.newest() != Some((n, TurnState::WaitingToStart))
+            || chat.file().agent.agent != of.agent.agent
+        {
+            return;
+        }
         match f {
             StartFail::Missing => self.help_end(id, n, NoAnswerReason::AgentMissing),
             StartFail::SignedOut => self.help_end(id, n, NoAnswerReason::NotSignedIn),
             StartFail::Folder => {
-                self.help_setup_failed("Orca doesn't know the folder of Help.");
+                // A setup that runs makes the folder itself.
+                if !self.help.setup.runs() {
+                    self.help_setup_failed("Orca doesn't know the folder of Help.");
+                }
                 self.help_end(id, n, NoAnswerReason::HelpNotReady);
             }
             StartFail::Unreachable => self.help_failed(id, n, NoAnswerReason::OrcaUnreachable),
@@ -7659,10 +7741,9 @@ enum Place {
     None,
 }
 
-/// The handle Orca knows the terminal by now.
-fn help_handle(e: &HelpEntry, c: &HelpCtx<'_>) -> Handle {
-    let row = e.now(&c.p.terms).and_then(|r| parse_handle(&r.handle).ok());
-    row.or_else(|| e.later.last().copied()).unwrap_or(e.handle)
+/// The handle Orca knows the terminal by now; `None` while no row is its own.
+fn help_handle(e: &HelpEntry, c: &HelpCtx<'_>) -> Option<Handle> {
+    parse_handle(&e.now(&c.p.terms)?.handle).ok()
 }
 
 fn help_entry(help: &crate::help::Help, id: ChatId) -> Option<HelpEntry> {

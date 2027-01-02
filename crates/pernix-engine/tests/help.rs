@@ -13,7 +13,7 @@ use pernix_engine::help::{
     Found, HelpCtx, HelpJob, HelpResult, IDLE_MS, Origin, StartFail, Typed, typed_text,
 };
 use pernix_engine::identity::Identities;
-use pernix_engine::orca::Published;
+use pernix_engine::orca::{NEVER, Published};
 use pernix_engine::verify::TermIndex;
 use pernix_engine::{Clock, Config, Core, DataDir, Entropy};
 use pernix_model::chat::{
@@ -83,6 +83,13 @@ struct World {
     up: bool,
     boot: &'static str,
     made: u32,
+    /// The terminal list is cut.
+    cut: bool,
+    /// A section that was never read.
+    unread: Option<Sections>,
+    no_worktrees: bool,
+    /// Orca gives no time with the state of an agent.
+    timeless: bool,
 }
 
 const ASK: (&str, &str) = ("hook", "agent-approval-prompt");
@@ -109,6 +116,10 @@ impl World {
             up: true,
             boot: "boot-1",
             made: 0,
+            cut: false,
+            unread: None,
+            no_worktrees: false,
+            timeless: false,
         };
         w.row("term_00", "inc-own", A::None, false);
         w
@@ -158,6 +169,12 @@ impl World {
             incarnation: Some((*r.inc).into()),
         });
         snap.terminals.rows = rows.collect();
+        snap.terminals.partial = self.cut.then_some(pernix_orca::Partial {
+            shown: 2,
+            total: Some(3),
+            truncated: true,
+            omitted_hosts: 0,
+        });
         let agents = self.rows.iter().filter(|r| !matches!(r.agent, A::None));
         snap.agents.rows = agents
             .map(|r| {
@@ -179,7 +196,7 @@ impl World {
                     blocked: Some(source.is_some()),
                     blocked_source: None,
                     address: None,
-                    state_started_at: Some(r.since),
+                    state_started_at: (!self.timeless).then_some(r.since),
                     last_assistant_message: match r.agent {
                         A::Idle(m) if !m.is_empty() => Some(m.into()),
                         _ => None,
@@ -201,6 +218,9 @@ impl World {
             main: None,
         }]
         .into();
+        if self.no_worktrees {
+            snap.worktrees.rows = Vec::new().into();
+        }
         let repos = self.repos.iter().map(|p| Repo {
             id: (**p).into(),
             name: (**p).into(),
@@ -216,6 +236,7 @@ impl World {
         let read = self.clock.mono_ms();
         let mut paths = [(Sections::STATUS, ReadPath::Socket); 9];
         paths[1].0 = Sections::TERMINALS;
+        paths[3].0 = Sections::WORKTREES;
         paths[4].0 = Sections::AGENTS;
         Published {
             snap: Arc::new(snap),
@@ -235,7 +256,10 @@ impl World {
                 }
             },
             paths,
-            fresh: Arc::new(std::array::from_fn(|_| AtomicU64::new(read))),
+            fresh: Arc::new(std::array::from_fn(|i| {
+                let never = Some(paths[i].0) == self.unread;
+                AtomicU64::new(if never { NEVER } else { read })
+            })),
             terms: Arc::new(terms),
             at: read,
             endpoint: None,
@@ -273,6 +297,29 @@ impl World {
             folder: &folder,
         };
         self.core.help_job(&c)
+    }
+
+    /// The next job must be a start: for whom.
+    fn starts(&mut self) -> Box<str> {
+        match self.job() {
+            Some(HelpJob::Start { owner, .. }) => owner,
+            other => panic!("no start: {other:?}"),
+        }
+    }
+
+    /// The service ended in a start that left the terminal `term_e2`.
+    fn orphan(&mut self) {
+        self.see();
+        self.ask("q");
+        self.starts();
+        self.row("term_e2", "inc-lost", A::Idle(""), true);
+        self.restart();
+    }
+
+    /// Orca gives the terminal another handle.
+    fn moved(&mut self, from: Handle, to: &str) {
+        let mut rows = self.rows.iter_mut();
+        rows.find(|r| r.handle == from.as_str()).unwrap().handle = to.into();
     }
 
     /// The next job must be a start: does it, with an agent that does `a`.
@@ -442,6 +489,11 @@ fn agent(name: &str) -> RoleAgent {
         model: None,
         effort: None,
     }
+}
+
+fn started(owner: Box<str>, h: &str) -> Option<HelpResult> {
+    let result = Ok(Handle::new(h).unwrap());
+    Some(HelpResult::Started { owner, result })
 }
 
 fn late<T: std::fmt::Debug>(r: Result<T, CoreError>) {
@@ -842,15 +894,37 @@ fn turn_table() {
             w.see();
             assert_eq!((w.is(id, 1).0, w.job()), (WaitingToStart, None));
         }),
-        ("the agent ended while the service was down", |w| {
-            let (id, h) = w.working("q");
-            w.restart();
-            w.agent(h, A::None);
-            w.see();
-            w.see();
-            assert_eq!(w.is(id, 1), (NoAnswer, Some(R::Ended), None));
-            w.closes(h);
-        }),
+        (
+            "the agent ended while the service was down: waits for the terminal or a stop",
+            |w| {
+                let (id, h) = w.working("q");
+                w.restart();
+                w.agent(h, A::None);
+                for _ in 0..3 {
+                    w.see();
+                }
+                assert_eq!((w.is(id, 1).0, w.job()), (Working, None));
+                w.gone(h);
+                assert_eq!(w.is(id, 1), (NoAnswer, Some(R::TerminalClosed), None));
+            },
+        ),
+        (
+            "Orca restarts, then the service: an agent not shown yet has not ended",
+            |w| {
+                let (id, h) = w.working("q");
+                w.moved(h, "term_e4");
+                w.rows.last_mut().unwrap().agent = A::None;
+                w.see();
+                w.restart();
+                for _ in 0..3 {
+                    w.see();
+                }
+                assert_eq!((w.is(id, 1).0, w.job()), (Working, None));
+                let h = Handle::new("term_e4").unwrap();
+                w.agent(h, A::Idle("here it is"));
+                assert_eq!(w.is(id, 1).0, Answered);
+            },
+        ),
         (
             "Orca restart: an agent it doesn't show yet has not ended",
             |w| {
@@ -960,6 +1034,326 @@ fn turn_table() {
                 assert_eq!(caller(w, "term_e1"), None);
             },
         ),
+        (
+            "rows read before the start, published after it, say nothing",
+            |w| {
+                w.see();
+                let id = w.ask("q");
+                let owner = w.starts();
+                // The handle named another terminal when the rows were read.
+                w.row("term_a9", "inc-before", A::None, false);
+                let listed = w.view();
+                w.rows.pop();
+                let without = w.view();
+                w.pass(5);
+                w.fold(started(owner, "term_a9"), &without);
+                w.pass(5);
+                for mut p in [without, listed] {
+                    p.at = w.clock.mono_ms();
+                    w.fold(None, &p);
+                    let all = w.ids.help().entries();
+                    assert_eq!((all.len(), &all[0].incarnation), (1, &None));
+                }
+                assert_eq!(w.is(id, 1), (WaitingToStart, None, None));
+            },
+        ),
+        (
+            "a late result of a start leaves the next question alone",
+            |w| {
+                w.see();
+                for f in [StartFail::Missing, StartFail::SignedOut, StartFail::Folder] {
+                    let id = w.ask("one");
+                    let owner = w.starts();
+                    w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+                    let k = parse_idem_key(&format!("k-{f:?}")).unwrap();
+                    w.core
+                        .chat_set_agent(&Actor::Human, id, agent("opencode"), k)
+                        .unwrap();
+                    let n = w.send(id, "two").n;
+                    w.done(HelpResult::Started {
+                        owner,
+                        result: Err(f),
+                    });
+                    let t = w.turn(id, n);
+                    assert_eq!((t.state, t.detail), (WaitingToStart, None));
+                    assert_eq!(w.help(), HelpState::NotSetUp);
+                    assert_eq!(w.core.help_view().reason, None);
+                    w.core.chat_stop(&Actor::Human, id, n).unwrap();
+                }
+            },
+        ),
+        (
+            "a late result, same agent: the next question has its own start",
+            |w| {
+                w.see();
+                let id = w.ask("one");
+                let owner = w.starts();
+                w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+                w.send(id, "two");
+                w.done(HelpResult::Started {
+                    owner,
+                    result: Err(StartFail::Missing),
+                });
+                assert_eq!(w.is(id, 2), (WaitingToStart, None, None));
+                w.starts();
+            },
+        ),
+        (
+            "the end of an unclear start leaves the next question alone",
+            |w| {
+                w.see();
+                let id = w.ask("one");
+                for n in 1..=2 {
+                    let owner = w.starts();
+                    w.done(HelpResult::Started {
+                        owner,
+                        result: Err(StartFail::Unclear),
+                    });
+                    if n == 2 {
+                        w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+                        w.send(id, "two");
+                    }
+                    w.see();
+                }
+                assert_eq!(w.is(id, 2), (WaitingToStart, None, None));
+                w.starts();
+            },
+        ),
+        (
+            "a terminal started for the question before is used: two tries, not three",
+            |w| {
+                w.see();
+                let id = w.ask("one");
+                let owner = w.starts();
+                w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+                w.send(id, "two");
+                w.row("term_a9", "inc-9", A::Idle(""), true);
+                let p = w.view();
+                w.fold(started(owner, "term_a9"), &p);
+                w.see();
+                w.types(Typed::Failed);
+                w.types(Typed::Failed);
+                assert_eq!(w.is(id, 2), (NoAnswer, Some(R::CouldNotStart), None));
+                w.closes(Handle::new("term_a9").unwrap());
+            },
+        ),
+        (
+            "a late result of a typing leaves the next question alone",
+            |w| {
+                w.see();
+                let id = w.ask("one");
+                let h = w.start(A::Idle(""));
+                assert!(matches!(w.job(), Some(HelpJob::Type { .. })));
+                w.gone(h);
+                w.send(id, "two");
+                w.start(A::Idle(""));
+                assert!(matches!(w.job(), Some(HelpJob::Type { n: 2, .. })));
+                w.done(HelpResult::Typed {
+                    chat: id,
+                    n: 1,
+                    result: Typed::Failed,
+                });
+                for _ in 0..3 {
+                    w.see();
+                }
+                assert_eq!((w.is(id, 2).0, w.job()), (Working, None));
+            },
+        ),
+        ("a close names the terminal that was asked to close", |w| {
+            let (a, ha) = w.working("a");
+            // Its terminal had the handle that the one of b gets.
+            for h in ["term_b9", "term_c9"] {
+                let now = w.ids.help().entries()[0].clone();
+                w.moved(now.later.last().copied().unwrap_or(ha), h);
+                w.see();
+            }
+            let b = w.ask("b");
+            let owner = w.starts();
+            w.row("term_b9", "inc-b9", A::Idle(""), true);
+            let p = w.view();
+            w.fold(started(owner, "term_b9"), &p);
+            w.see();
+            w.core.chat_stop(&Actor::Human, b, 1).unwrap();
+            w.core.chat_archive(&Actor::Human, b).unwrap();
+            w.core.chat_delete(&Actor::Human, b).unwrap();
+            w.closes(Handle::new("term_b9").unwrap());
+            let left = w.ids.help().entries();
+            assert_eq!((left.len(), &*left[0].owner), (1, &*a.to_string()));
+        }),
+        (
+            "a handle that names another terminal: no Escape, no close, until a list tells",
+            |w| {
+                let (id, h) = w.working("q");
+                w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+                let own = w.rows.pop().unwrap();
+                w.row(h.as_str(), "inc-foreign", A::Works, false);
+                w.cut = true;
+                w.see();
+                assert_eq!(w.job(), None);
+                w.core.chat_archive(&Actor::Human, id).unwrap();
+                w.core.chat_delete(&Actor::Human, id).unwrap();
+                assert_eq!(w.job(), None);
+                w.cut = false;
+                w.rows.push(own);
+                w.rows.last_mut().unwrap().handle = "term_e4".into();
+                w.see();
+                let handle = Handle::new("term_e4").unwrap();
+                assert_eq!(w.job(), Some(HelpJob::Close { handle }));
+            },
+        ),
+        (
+            "the service ends in each start: two starts, then no answer",
+            |w| {
+                w.see();
+                let id = w.ask("q");
+                for _ in 0..2 {
+                    w.starts();
+                    w.restart();
+                    w.see();
+                }
+                assert_eq!(w.job(), None);
+                assert_eq!(w.is(id, 1), (NoAnswer, Some(R::CouldNotStart), None));
+            },
+        ),
+        (
+            "an orphan is found once terminals, worktrees and agents are read whole",
+            |w| {
+                w.orphan();
+                let own = std::mem::take(&mut w.rows);
+                // Nothing listed yet, then the worktrees missing, then a cut list.
+                w.see();
+                w.rows = own;
+                for unread in [Sections::WORKTREES, Sections::AGENTS] {
+                    w.unread = Some(unread);
+                    w.see();
+                    w.see();
+                }
+                w.unread = None;
+                w.cut = true;
+                w.see();
+                w.see();
+                w.cut = false;
+                assert_eq!((caller(w, "term_e2"), w.job()), (None, None));
+                w.see();
+                w.closes(Handle::new("term_e2").unwrap());
+            },
+        ),
+        ("terminals listed, worktrees empty: one read waits", |w| {
+            w.orphan();
+            w.no_worktrees = true;
+            w.see();
+            w.no_worktrees = false;
+            w.see();
+            assert!(matches!(caller(w, "term_e2"), Some(Found::Help { .. })));
+        }),
+        ("no terminal at all: the second empty list counts", |w| {
+            w.orphan();
+            w.rows.clear();
+            w.see();
+            assert_eq!(w.job(), None);
+            // The same read again is not a second one.
+            let p = w.view();
+            w.fold(None, &p);
+            w.fold(None, &p);
+            w.starts();
+        }),
+        (
+            "a list during the start of another: its terminal is no orphan",
+            |w| {
+                w.see();
+                w.ask("a");
+                let a = w.starts();
+                w.done(HelpResult::Started {
+                    owner: a,
+                    result: Err(StartFail::Unclear),
+                });
+                w.ask("b");
+                let b = w.starts();
+                w.row("term_a1", "inc-lost", A::Idle(""), true);
+                w.row("term_b9", "inc-b9", A::Idle(""), true);
+                w.see();
+                assert_eq!(w.ids.help().entries().len(), 0);
+                let p = w.view();
+                w.fold(started(b.clone(), "term_b9"), &p);
+                w.see();
+                let mut all = w.ids.help().entries();
+                all.retain(|e| e.handle.as_str() == "term_b9");
+                assert_eq!((all.len(), &all[0].owner), (1, &b));
+                w.closes(Handle::new("term_a1").unwrap());
+            },
+        ),
+        (
+            "seen working, then idle without a time: its turn is over",
+            |w| {
+                w.timeless = true;
+                for (m, want) in [("words", Answered), ("", NoAnswer)] {
+                    let (id, h) = w.working("q");
+                    w.agent(h, A::Idle(m));
+                    assert_eq!(w.is(id, 1).0, want);
+                    let reason = (want == NoAnswer).then_some(R::NoText);
+                    assert_eq!(w.is(id, 1).1, reason);
+                }
+                // Never seen working: it did not begin.
+                w.see();
+                let id = w.ask("q");
+                w.start(A::Idle("old words"));
+                w.types(Typed::Done);
+                w.see();
+                w.see();
+                assert_eq!(w.is(id, 1), (NoAnswer, Some(R::CouldNotStart), None));
+            },
+        ),
+        ("limit: a start without a clear end takes a place", |w| {
+            w.working("a");
+            w.working("b");
+            w.ask("c");
+            let owner = w.starts();
+            w.done(HelpResult::Started {
+                owner,
+                result: Err(StartFail::Unclear),
+            });
+            let d = w.ask("d");
+            assert_eq!((w.job(), w.turn(d, 1).queued), (None, true));
+        }),
+        (
+            "limit: of two idle ones the one idle longest is closed",
+            |w| {
+                let (a, ha) = w.working("a");
+                let (b, hb) = w.working("b");
+                w.working("c");
+                for (id, h) in [(b, hb), (a, ha)] {
+                    w.reply(id, 1, false, "done").unwrap();
+                    w.agent(h, A::Idle("done"));
+                }
+                w.ask("d");
+                w.closes(hb);
+                w.starts();
+            },
+        ),
+        ("the next question waits while a stop is not through", |w| {
+            let (id, h) = w.working("q");
+            w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+            assert!(matches!(w.job(), Some(HelpJob::Escape { .. })));
+            w.send(id, "two");
+            // Idle already, and Escape not pressed yet: it would hit the new question.
+            w.agent(h, A::Idle(""));
+            assert_eq!(w.job(), None);
+            w.done(HelpResult::Escaped { handle: h });
+            assert_eq!(w.job(), None);
+            w.see();
+            w.see();
+            w.types(Typed::Done);
+        }),
+        ("stop: OpenCode needs two Escapes", |w| {
+            w.see();
+            let k = parse_idem_key("k-oc").unwrap();
+            let oc = Some(agent("opencode"));
+            let chat = w.core.chat_new(&Actor::Human, oc, Some("q"), k).unwrap();
+            let handle = w.start(A::Idle(""));
+            w.types(Typed::Done);
+            w.core.chat_stop(&Actor::Human, chat.id, 1).unwrap();
+            assert_eq!(w.job(), Some(HelpJob::Escape { handle, times: 2 }));
+        }),
         ("a deleted chat: its terminal is closed", |w| {
             let (id, h) = w.working("q");
             w.core.chat_archive(&Actor::Human, id).unwrap();
@@ -1189,6 +1583,44 @@ fn setup_table() {
             w.gone(h);
             assert!(matches!(w.job(), Some(HelpJob::Start { .. })));
         }),
+        (
+            "ready, service restart, again: not ready from the old terminal",
+            |w| {
+                w.setup();
+                let owner = w.starts();
+                w.row("term_a9", "inc-9", A::Idle(""), true);
+                let p = w.view();
+                w.fold(started(owner, "term_a9"), &p);
+                let old = Handle::new("term_a9").unwrap();
+                // The service ends before the next look.
+                assert_eq!(w.help(), HelpState::Ready);
+                w.restart();
+                w.core.help_setup(agent("opencode")).unwrap();
+                w.see();
+                assert_eq!(w.help(), HelpState::Starting);
+                w.closes(old);
+            },
+        ),
+        (
+            "again while the old terminal closes: it says nothing about the new setup",
+            |w| {
+                w.setup();
+                let old = w.start(A::Idle(""));
+                assert_eq!(w.job(), Some(HelpJob::Close { handle: old }));
+                w.core.help_setup(agent("opencode")).unwrap();
+                w.see();
+                assert_eq!(w.help(), HelpState::Starting);
+                // Also after a restart before it is closed.
+                w.restart();
+                w.see();
+                assert_eq!(w.help(), HelpState::Starting);
+                w.closes(old);
+                assert!(matches!(w.job(), Some(HelpJob::Setup { .. })));
+                w.done(HelpResult::Setup(Ok("r-help".into())));
+                w.start(A::Idle(""));
+                assert_eq!(w.help(), HelpState::Ready);
+            },
+        ),
         (
             "restart, its terminal lives: goes on, no second start",
             |w| {
