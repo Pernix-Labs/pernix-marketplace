@@ -135,7 +135,8 @@ fn send_exit_not_zero_is_the_error_of_orca() {
         let fixture = s.path().join(format!("{code}.json"));
         let text = format!(r#"{{"ok":false,"error":{{"code":"{code}","message":"m"}}}}"#);
         fs::write(&fixture, text).expect("fixture");
-        let exe = support::fake_cli(s.path(), &[&rule(&argv, &fixture, 1)]);
+        // A folder for each: Windows may still hold the program that just ran.
+        let exe = support::fake_cli(&s.path().join(code), &[&rule(&argv, &fixture, 1)]);
         let mut cli = cli(&exe, Duration::from_secs(15));
         let e = help::send(&mut cli, H, "q").expect_err("refused");
         assert!(

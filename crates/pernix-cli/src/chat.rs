@@ -834,8 +834,12 @@ mod tests {
             out: &mut out,
             err: &mut err,
         };
-        let code = run_with(&Chat::Reply(reply), &global, &env, &mut io, &mut || {});
+        let mut pauses = 0;
+        let code = run_with(&Chat::Reply(reply), &global, &env, &mut io, &mut || {
+            pauses += 1;
+        });
         assert_eq!(code, 3);
+        assert_eq!(pauses, REPLY_TRIES - 1, "every try was made");
         assert_eq!(
             String::from_utf8_lossy(&err).trim_end(),
             "Pernix is not running. Run the same command again."
