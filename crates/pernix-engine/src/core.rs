@@ -7292,23 +7292,19 @@ impl Core {
         self.help.empty = None;
         self.help.swept = true;
         let looked = |m: &&Starting| first || over.contains(&m.owner);
-        let before: Vec<Handle> = marks
-            .iter()
-            .filter(looked)
-            .flat_map(|m| m.before.iter().copied())
-            .collect();
-        let marked = marks.iter().any(|m| looked(&m));
+        // Each mark is proof on its own: a later one lists what an earlier start left.
+        let left = |h: &Handle| marks.iter().filter(looked).any(|m| !m.before.contains(h));
         // The marks are lost with a damaged list: its terminals count as Help, none is closed.
         let damaged = first && help.damaged();
         let mut unknown = 0;
         for (h, agent) in in_folder(c) {
-            if before.contains(&h) || help.has(h.as_str(), &c.p.terms) {
+            if help.has(h.as_str(), &c.p.terms) {
                 continue;
             }
             let owner = if damaged && agent {
                 unknown += 1;
                 UNKNOWN
-            } else if marked {
+            } else if left(&h) {
                 ORPHAN
             } else {
                 continue;
