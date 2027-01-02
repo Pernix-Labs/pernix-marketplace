@@ -35,8 +35,10 @@ const KEEP: &[&str] = &[
 pub const AUTH_LIMIT: Duration = Duration::from_secs(30);
 /// Kill limit of a run: codex without network never ends (assist-agent D14).
 pub const RUN_LIMIT: Duration = Duration::from_secs(5 * 60);
-/// Names the open run while it is open.
-const LEFTOVER: &str = "assist.json";
+/// Names the open expert run while it is open.
+pub const LEFTOVER: &str = "assist.json";
+/// Names the open title run while it is open (section 8 of Help chats 1).
+pub const TITLE_LEFTOVER: &str = "title.json";
 
 /// A run's arguments: see [`Spec::args`].
 pub type ArgsFn = fn(&Path, &str, &str, Option<&str>, Option<&str>) -> io::Result<Vec<OsString>>;
@@ -343,10 +345,18 @@ struct Leftover {
     dir: PathBuf,
 }
 
-/// Ends a run a hard kill of pernixd left behind: kills its group only if the pid's start
-/// time still matches (Windows: the job died with pernixd), then deletes its dir and the file.
+/// Ends the runs a hard kill of pernixd left behind, one per record file.
 pub fn clear_leftover(data: &Path, start_of: &dyn Fn(u32) -> io::Result<u64>) {
-    let file = data.join(LEFTOVER);
+    for name in [LEFTOVER, TITLE_LEFTOVER] {
+        clear_record(data, start_of, name);
+    }
+}
+
+/// Ends the run of record `name` a hard kill of pernixd left behind: kills its group only if the
+/// pid's start time still matches (Windows: the job died with pernixd), then deletes its dir and
+/// the file. Other records are not touched: a run of another kind may be open now.
+fn clear_record(data: &Path, start_of: &dyn Fn(u32) -> io::Result<u64>, name: &str) {
+    let file = data.join(name);
     let Ok(bytes) = std::fs::read(&file) else {
         return;
     };
@@ -422,23 +432,25 @@ impl Run {
         Ok(run)
     }
 
-    /// Writes `<data>/assist.json` for [`clear_leftover`]; deleted after the reap.
+    /// Writes `<data>/<name>` for [`clear_leftover`]; deleted after the reap. `name` is
+    /// [`LEFTOVER`] for an expert run or [`TITLE_LEFTOVER`] for a title run.
     pub fn record(
         &mut self,
         data: &Path,
         start_of: &dyn Fn(u32) -> io::Result<u64>,
+        name: &str,
     ) -> io::Result<()> {
         let Some(pid) = self.pid() else {
             return Ok(());
         };
         // Before the overwrite: an earlier run's dir that stayed would lose its record here.
-        clear_leftover(data, start_of);
+        clear_record(data, start_of, name);
         let l = Leftover {
             pid,
             start: start_of(pid).ok(),
             dir: self.dir.clone(),
         };
-        let file = data.join(LEFTOVER);
+        let file = data.join(name);
         std::fs::write(&file, serde_json::to_vec(&l).map_err(io::Error::other)?)?;
         self.record = Some(file);
         Ok(())

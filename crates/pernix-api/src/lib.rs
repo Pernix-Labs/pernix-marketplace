@@ -27,6 +27,7 @@ mod role_agents;
 pub mod routes;
 pub mod sse;
 pub mod start;
+mod title;
 pub mod upload;
 pub mod watch;
 pub mod web;
@@ -897,6 +898,12 @@ async fn serve(
             }
             _ => None,
         };
+        // Detached: a title run is ended by `assist.close()` below, which waits for its reap.
+        tokio::spawn(title::lane(title::Parts {
+            core: Arc::clone(&p.core),
+            assist: Arc::clone(&app.assist),
+            wake: lock(&p.core).title_wake(),
+        }));
         work = Some((seals, orca_task, bell_task, sched, help_task));
         stopped.await;
     }

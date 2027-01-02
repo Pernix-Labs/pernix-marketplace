@@ -230,7 +230,8 @@ fn assist_leftover_other_start_not_killed() {
     let port = l.local_addr().expect("addr").port();
     let prompt = format!("{port}\n{}\n", never("leftover").display());
     let mut run = Run::start(&fake(&CLAUDE), None, None, "system", &prompt, "{}").expect("start");
-    run.record(&data, &|_| Ok(1)).expect("record");
+    run.record(&data, &|_| Ok(1), "assist.json")
+        .expect("record");
     let file = data.join("assist.json");
     assert!(file.is_file(), "no assist.json while the run is open");
     let (_, child_sock) = accept(&l);

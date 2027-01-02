@@ -458,6 +458,8 @@ pub struct Core {
     help: crate::help::Lane,
     /// Wakes the help lane: an Orca change or a change of a chat or of setup.
     help_wake: Arc<tokio::sync::Notify>,
+    /// Wakes the title lane: a first question queued a title run.
+    title_wake: Arc<tokio::sync::Notify>,
     /// `Watch::foreman_state` UI streams were last told of.
     foreman: wire::ForemanState,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
@@ -858,6 +860,7 @@ impl Core {
             chats,
             help,
             help_wake: Arc::default(),
+            title_wake: Arc::default(),
             foreman: wire::ForemanState::Unknown,
             ci: Recorder::default(),
             merges: Vec::new(),
@@ -6253,6 +6256,9 @@ impl Core {
             change: ChatChange::Created,
             entry: None,
         });
+        if let Some(t) = text {
+            self.queue_title(id, t);
+        }
         Ok(self.chat(id)?.head())
     }
 
@@ -6275,9 +6281,14 @@ impl Core {
             return Err(refuse_chat(ChatRefusal::TurnRuns));
         }
         let (n, now) = (chat.last() + 1, self.cfg.clock.now());
+        let untitled = chat.file().title.is_empty();
         let head = turn_head(chat.file(), text, now);
         let turn = crate::chats::question(n, key.as_str(), &fp, now, text, None);
-        self.add_turn(id, &turn, head.as_ref(), now)
+        let added = self.add_turn(id, &turn, head.as_ref(), now)?;
+        if untitled {
+            self.queue_title(id, text);
+        }
+        Ok(added)
     }
 
     /// `POST /api/chats/{id}/again`: the question of entry `question` again, as a new turn. Only
@@ -6778,6 +6789,47 @@ impl Core {
     /// Wakes the help lane.
     pub fn help_wake(&self) -> Arc<tokio::sync::Notify> {
         Arc::clone(&self.help_wake)
+    }
+
+    /// Wakes the title lane.
+    pub fn title_wake(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.title_wake)
+    }
+
+    /// The oldest first question whose title is to be made (section 8).
+    pub fn chat_next_title(&mut self) -> Option<crate::chats::TitleJob> {
+        self.chats.next_title()
+    }
+
+    /// Stores `title` as the title of chat `id` while its title is still `first`, the first
+    /// words of its first question. `false` when it is not: the chat is gone or was renamed.
+    pub fn chat_set_title(
+        &mut self,
+        id: ChatId,
+        first: &str,
+        title: &str,
+    ) -> Result<bool, CoreError> {
+        let Some(chat) = self.chats.get(id) else {
+            return Ok(false);
+        };
+        if &*chat.file().title != first {
+            return Ok(false);
+        }
+        // The change time stays: a late title is no change of the chat, so the list keeps its order.
+        let head = ChatFile {
+            title: title.into(),
+            title_by: "agent".into(),
+            ..chat.file().clone()
+        };
+        self.chats
+            .write_head(&self.cfg.data, head, None)
+            .map_err(|e| chat_io_error(&e))?;
+        self.log.chat(&ChatEvent {
+            chat: id,
+            change: ChatChange::Title,
+            entry: None,
+        });
+        Ok(true)
     }
 
     /// When the lane must look again without a wake: Orca reads that change nothing wake nobody, but
@@ -7818,6 +7870,19 @@ fn help_folders(agent: &RoleAgent, c: &HelpCtx<'_>) -> Vec<PathBuf> {
         .map(|r| PathBuf::from(&*r.path))
         .filter(|p| !help.contains(p))
         .collect()
+}
+
+impl Core {
+    /// A first question queues its title run and wakes the title lane (section 8). The answer
+    /// does not wait for it.
+    fn queue_title(&mut self, id: ChatId, text: &str) {
+        self.chats.queue_title(crate::chats::TitleJob {
+            chat: id,
+            first: crate::chats::first_words(text),
+            question: text.into(),
+        });
+        self.title_wake.notify_one();
+    }
 }
 
 /// The head a question writes: the first question makes the title (R8.5), and a question to an
