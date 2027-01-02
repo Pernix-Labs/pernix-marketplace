@@ -111,6 +111,8 @@ pub struct App {
     pub paused_lines: pernix_engine::core::PausedLines,
     /// Run slot of the draft route (expert-settings D4).
     pub assist: Arc<crate::assist::Assist>,
+    /// `Core::help_wake`, notified when a chat or setup changed.
+    pub help_wake: Arc<Notify>,
     /// Options of Help (`Opts`, Help chats 1).
     pub help: crate::chats::HelpOpts,
 }
@@ -1024,7 +1026,7 @@ async fn runs_and_workers(app: &App) -> Option<Arc<Published>> {
             if cut {
                 return None;
             }
-            fold_help(p.terms.ids(), &p).await;
+            fold_help(p.terms.ids(), &crate::help::steady(&app.orca)).await;
             return Some(p);
         }
         if t0.elapsed() >= CLAIM_WAIT {
@@ -1054,7 +1056,7 @@ async fn help_found(app: &App, peer: Option<u32>, c: Option<&Claim>) -> Option<F
     if ids.help().is_empty() {
         return None;
     }
-    fold_help(&ids, &p).await;
+    fold_help(&ids, &crate::help::steady(&app.orca)).await;
     let (seen, procs) = chain_of(app, &p, peer);
     let o = Origin {
         handles: &seen,

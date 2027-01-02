@@ -2,10 +2,13 @@
 //! types into one, and the only file with `repo add`, `repo hide` and `repo unhide`. Each call is
 //! one `orca` argv through [`Cli`], never a shell. Only the help lane calls these.
 
+use std::time::Duration;
+
 use pernix_rules::help::HelpCommand;
 use serde_json::Value;
 
-use crate::cli::{Cli, MAX_STDOUT};
+use crate::Config;
+use crate::cli::{Cli, MAX_STDOUT, parse_envelope};
 use crate::client::valid_handle;
 use crate::error::ErrorKind;
 
@@ -15,58 +18,90 @@ pub const HIDE_ENTRY: bool = false;
 
 /// `--wait-submit` of `terminal send`, as the design gives it.
 const SUBMIT_WAIT: &str = "30";
+/// The same as a time: the call itself needs longer than that.
+const SUBMIT: Duration = Duration::from_secs(30);
 /// The text of `terminal send` that presses Escape.
 const ESC: &str = "\u{1b}";
 
-/// `orca repo add --path <folder> --kind folder`. `Ok(true)`: Orca exited 0.
-pub fn add_entry(cli: &mut Cli, folder: &str) -> Result<bool, ErrorKind> {
-    cli.run_argv(&add_argv(folder), None, MAX_STDOUT)
+/// Codes with which Orca surely did nothing. Any other answer may come after the terminal opened or
+/// the text was typed, `terminal_handle_stale` too: the handle can go while Orca waits for the submit.
+/// - `terminal_not_found`: no such terminal (`tests/fixtures/bell/not-found.json`, `Method::TerminalShow`).
+/// - `invalid_argument`: the call was refused as it stands (`drift/cli-rejects-full.txt`,
+///   `tests/fixtures/bell/refused.json`).
+const NOTHING_DONE: [&str; 2] = ["terminal_not_found", "invalid_argument"];
+
+/// Whether a failed call surely changed nothing in Orca. In doubt: no.
+pub fn nothing_done(e: &ErrorKind) -> bool {
+    match e {
+        ErrorKind::CliNotFound => true,
+        ErrorKind::Remote { code, .. } => NOTHING_DONE.contains(&&**code),
+        _ => false,
+    }
 }
 
-/// `orca repo hide --repo path:<folder>`. `Ok(true)`: Orca exited 0.
-pub fn hide_entry(cli: &mut Cli, folder: &str) -> Result<bool, ErrorKind> {
-    let repo = format!("path:{folder}");
-    cli.run_argv(&entry_argv("hide", &repo), None, MAX_STDOUT)
+/// The CLI for these calls. Its limit is longer than the one of other calls, so that Orca's own
+/// wait for a submit ends first.
+pub fn cli(cfg: &Config) -> Cli {
+    let limit = cfg.timeouts.cli + SUBMIT;
+    Cli::new(cfg.orca_cli.clone(), cfg.cli_env.clone(), limit)
 }
 
-/// `orca repo unhide --repo path:<folder>`. `Ok(true)`: Orca exited 0.
-pub fn unhide_entry(cli: &mut Cli, folder: &str) -> Result<bool, ErrorKind> {
-    let repo = format!("path:{folder}");
-    cli.run_argv(&entry_argv("unhide", &repo), None, MAX_STDOUT)
+/// Runs `argv`. An exit that is not 0 is the error Orca printed, `CliBadOutput` without a readable one.
+fn run(cli: &mut Cli, argv: &[&str]) -> Result<(), ErrorKind> {
+    if cli.run_argv(argv, None, MAX_STDOUT)? {
+        return Ok(());
+    }
+    Err(refusal(cli.out()))
 }
 
-/// `orca terminal create --worktree path:<folder> --title <title> --command <command>`.
-/// `Ok(None)`: Orca exited non-zero. `Ok(Some(handle))`: the new terminal's handle.
+fn refusal(out: &[u8]) -> ErrorKind {
+    match parse_envelope(out, b"") {
+        Err(e @ ErrorKind::Remote { .. }) => e,
+        _ => ErrorKind::CliBadOutput,
+    }
+}
+
+/// `orca repo add --path <folder> --kind folder`.
+pub fn add_entry(cli: &mut Cli, folder: &str) -> Result<(), ErrorKind> {
+    run(cli, &add_argv(folder))
+}
+
+/// `orca repo hide --repo path:<folder>`.
+pub fn hide_entry(cli: &mut Cli, folder: &str) -> Result<(), ErrorKind> {
+    run(cli, &entry_argv("hide", &format!("path:{folder}")))
+}
+
+/// `orca repo unhide --repo path:<folder>`.
+pub fn unhide_entry(cli: &mut Cli, folder: &str) -> Result<(), ErrorKind> {
+    run(cli, &entry_argv("unhide", &format!("path:{folder}")))
+}
+
+/// `orca terminal create --worktree path:<folder> --title <title> --command <command>`: the new
+/// terminal's handle.
 pub fn create(
     cli: &mut Cli,
     folder: &str,
     title: &str,
     command: &HelpCommand,
-) -> Result<Option<Box<str>>, ErrorKind> {
+) -> Result<Box<str>, ErrorKind> {
     let wt = format!("path:{folder}");
-    let argv = create_argv(&wt, title, command.as_str());
-    if !cli.run_argv(&argv, None, MAX_STDOUT)? {
-        return Ok(None);
-    }
-    handle_of(cli.out()).map(Some)
+    run(cli, &create_argv(&wt, title, command.as_str()))?;
+    handle_of(cli.out())
 }
 
 /// `orca terminal send --terminal <handle> --text <text> --enter --wait-submit 30`: one question.
-/// `Ok(true)`: Orca exited 0.
-pub fn send(cli: &mut Cli, handle: &str, text: &str) -> Result<bool, ErrorKind> {
-    cli.run_argv(&send_argv(handle, text), None, MAX_STDOUT)
+pub fn send(cli: &mut Cli, handle: &str, text: &str) -> Result<(), ErrorKind> {
+    run(cli, &send_argv(handle, text))
 }
 
-/// `orca terminal send --terminal <handle> --text <Escape>`. `Ok(true)`: Orca exited 0.
-pub fn escape(cli: &mut Cli, handle: &str) -> Result<bool, ErrorKind> {
-    cli.run_argv(&escape_argv(handle), None, MAX_STDOUT)
+/// `orca terminal send --terminal <handle> --text <Escape>`.
+pub fn escape(cli: &mut Cli, handle: &str) -> Result<(), ErrorKind> {
+    run(cli, &escape_argv(handle))
 }
 
-/// `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms <ms>`. `Ok(true)`: Orca
-/// exited 0, the agent is idle.
-pub fn wait_idle(cli: &mut Cli, handle: &str, timeout_ms: u32) -> Result<bool, ErrorKind> {
-    let ms = timeout_ms.to_string();
-    cli.run_argv(&wait_argv(handle, &ms), None, MAX_STDOUT)
+/// `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms <ms>`. `Ok`: the agent is idle.
+pub fn wait_idle(cli: &mut Cli, handle: &str, timeout_ms: u32) -> Result<(), ErrorKind> {
+    run(cli, &wait_argv(handle, &timeout_ms.to_string()))
 }
 
 fn add_argv(folder: &str) -> [&str; 7] {
@@ -245,5 +280,38 @@ mod tests {
         ] {
             assert!(matches!(handle_of(bad), Err(ErrorKind::CliBadOutput)));
         }
+    }
+
+    /// Only a code that surely means "nothing was done" lets a question be typed again.
+    #[test]
+    fn what_a_failed_call_did() {
+        let error = |code: &str| {
+            format!(r#"{{"id":"1","ok":false,"error":{{"code":"{code}","message":"m"}}}}"#)
+        };
+        // (what Orca printed, nothing was done)
+        let cases = [
+            (error("terminal_not_found"), true),
+            (error("invalid_argument"), true),
+            // The wait for the submit ran out: the text is typed.
+            (error("timeout"), false),
+            (error("terminal_handle_stale"), false),
+            (error("something_new"), false),
+            (String::new(), false),
+            ("not json".into(), false),
+        ];
+        for (out, want) in cases {
+            assert_eq!(nothing_done(&refusal(out.as_bytes())), want, "{out}");
+        }
+        assert!(nothing_done(&ErrorKind::CliNotFound));
+        for e in [ErrorKind::CliTimeout, ErrorKind::CliBadOutput] {
+            assert!(!nothing_done(&e), "{e:?}");
+        }
+    }
+
+    #[test]
+    fn the_limit_outlasts_the_wait_for_the_submit() {
+        let limit = cli(&Config::default()).timeout;
+        assert_eq!(SUBMIT_WAIT, SUBMIT.as_secs().to_string());
+        assert!(limit >= SUBMIT + Duration::from_secs(10), "{limit:?}");
     }
 }

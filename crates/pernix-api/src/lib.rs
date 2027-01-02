@@ -10,6 +10,7 @@ mod consult;
 pub mod dag;
 pub mod errors;
 pub mod headers;
+mod help;
 mod item_experts;
 pub mod limit;
 pub mod listen;
@@ -34,7 +35,7 @@ pub use routes::{On, ROUTES, RouteSpec};
 
 use std::io;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -191,6 +192,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
     let orca_stop = Arc::new(AtomicBool::new(false));
     let repos_changed = Arc::new(Notify::new());
     let ids = Arc::new(identity::load(&data, clock.now(), start_of(procs.clone())));
+    if let Some(f) = &help_folder {
+        ids.help().set_folder(f.clone());
+    }
     let assignees = pernix_engine::verify::Assignees::default();
     let shared = orca_thread(
         cfg.orca.clone(),
@@ -260,6 +264,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             text: help_text,
             folder: help_folder,
             windows: help_windows,
+            last: Arc::default(),
         },
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -359,6 +364,21 @@ impl Running {
     #[doc(hidden)]
     pub fn wake_orca(&self) {
         self.orca.thread.unpark();
+    }
+
+    /// Test hook: whether the last read reached Orca.
+    #[doc(hidden)]
+    pub fn orca_up(&self) -> bool {
+        pernix_engine::orca::up(&published(&self.orca).state)
+    }
+
+    /// Test hook: Orca is read and the help lane looks at it now, as it does by itself after a while.
+    #[doc(hidden)]
+    pub fn help_kick(&self) {
+        help::read_orca(&self.orca);
+        if let Some(core) = self.core() {
+            lock(&core).help_wake().notify_one();
+        }
     }
 
     /// Blocks until the daemon exits (signal or `shutdown`).
@@ -548,11 +568,13 @@ fn repos_rows(shared: &Shared) -> Arc<[pernix_engine::pernix_orca::Repo]> {
     Arc::clone(&published(shared).snap.repos.rows)
 }
 
-fn roots_of(p: &Published) -> Vec<Root> {
+/// The repos of Orca without the folder of Help, which is no project.
+fn roots_of(p: &Published, help: Option<&Path>) -> Vec<Root> {
     p.snap
         .repos
         .rows
         .iter()
+        .filter(|r| help != Some(Path::new(&*r.path)))
         .map(|r| Root {
             orca_id: r.id.clone(),
             name: r.name.clone(),
@@ -565,13 +587,13 @@ fn roots_of(p: &Published) -> Vec<Root> {
 }
 
 /// Repo set from the first `repos` section within 2 s, else `<data>/repos` (R12.2).
-fn first_roots(shared: &Shared, data: &DataDir) -> Vec<Root> {
+fn first_roots(shared: &Shared, data: &DataDir, help: Option<&Path>) -> Vec<Root> {
     let initial = published(shared);
     let t0 = Instant::now();
     loop {
         let p = published(shared);
         if p.snap.repos.read_at.is_some() {
-            return roots_of(&p);
+            return roots_of(&p, help);
         }
         let ticked = !Arc::ptr_eq(&initial, &p);
         if t0.elapsed() >= REPOS_WAIT
@@ -719,6 +741,10 @@ async fn serve(
         .and_then(|l| l.local_addr().ok())
         .unwrap_or(ui_addr);
     let wake = Arc::new(Notify::new());
+    let (paused_lines, help_wake) = {
+        let core = lock(&p.core);
+        (core.paused_lines(), core.help_wake())
+    };
     let app = Arc::new(App {
         core: Arc::clone(&p.core),
         orca: Arc::clone(&p.shared),
@@ -753,7 +779,8 @@ async fn serve(
         focus: Arc::new(Mutex::new(pernix_engine::pernix_orca::Focus::new(&p.orca))),
         listen: p.listen,
         assist: p.assist,
-        paused_lines: lock(&p.core).paused_lines(),
+        paused_lines,
+        help_wake,
         help: p.help,
     });
     let router = routes::router();
@@ -789,8 +816,9 @@ async fn serve(
     tokio::pin!(stopped);
     let mut load = tokio::task::spawn_blocking({
         let (core, shared, data) = (Arc::clone(&p.core), Arc::clone(&p.shared), data.clone());
+        let help = app.help.folder.clone();
         move || {
-            let roots = first_roots(&shared, &data);
+            let roots = first_roots(&shared, &data, help.as_deref());
             lock(&core).open_roots(&roots);
         }
     });
@@ -824,18 +852,36 @@ async fn serve(
             wake,
             sync_rx,
             ci,
+            app.help.folder.clone(),
         ));
-        work = Some((seals, orca_task, bell_task, sched));
+        let help_task = match (&app.help.folder, app.help.text) {
+            (Some(folder), Some(text)) if !app.help.windows => {
+                Some(tokio::spawn(help::lane(help::Parts {
+                    core: Arc::clone(&p.core),
+                    shared: Arc::clone(&app.orca),
+                    clock: Arc::clone(&p.clock),
+                    orca: p.orca,
+                    assist: Arc::clone(&app.assist),
+                    text,
+                    folder: folder.clone(),
+                })))
+            }
+            _ => None,
+        };
+        work = Some((seals, orca_task, bell_task, sched, help_task));
         stopped.await;
     }
     // Stop accept: dropping the accept futures closes both listeners.
     ui_task.abort();
     cli_task.abort();
     app.listen.stop_all().await;
-    if let Some((_, orca_task, bell_task, sched)) = &work {
+    if let Some((_, orca_task, bell_task, sched, help_task)) = &work {
         sched.abort();
         orca_task.abort();
         bell_task.abort();
+        if let Some(t) = help_task {
+            t.abort();
+        }
     }
     app.stopping.store(true, Ordering::SeqCst);
     // Requests that wait in `Gate` for the repos get their 503 within the drain.
@@ -898,6 +944,10 @@ async fn pool<R: Send + 'static>(
 
 /// Sleeps until the earliest `Repo::due`, sweep or CI round (R12.3, R12.6); net jobs on the net
 /// thread, CI rounds on `pernix-ci`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call site; the task owns each piece"
+)]
 async fn scheduler(
     core: Arc<Mutex<Core>>,
     clock: Arc<dyn Clock>,
@@ -906,6 +956,7 @@ async fn scheduler(
     wake: Arc<Notify>,
     mut sync_rx: mpsc::UnboundedReceiver<Box<str>>,
     ci: CiLane,
+    help: Option<PathBuf>,
 ) {
     let CiLane {
         tx,
@@ -1052,7 +1103,7 @@ async fn scheduler(
                 ci_parked = None;
             }
             () = repos_changed.notified() => {
-                let roots = roots_of(&published(&shared));
+                let roots = roots_of(&published(&shared), help.as_deref());
                 pool(&core, move |c| c.set_roots(&roots)).await;
                 parked.clear();
                 ci_parked = None;

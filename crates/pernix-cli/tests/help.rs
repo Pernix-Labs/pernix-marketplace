@@ -97,6 +97,8 @@ impl World {
         let mut d = Daemon::new(tag);
         let c = chain(hops(None));
         d.procs = Some(Arc::clone(&c) as _);
+        // No help lane: it would rightly close or drop the entries these tests write by hand.
+        d.help_text = None;
         one_repo(&d, "alice", &["00", "a1", "01"]);
         std::fs::create_dir_all(d.data.join("help")).unwrap();
         let list = json!({"v": 1, "terminals": [{"for": "setup", "handle": handle("01"),
