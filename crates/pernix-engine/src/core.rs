@@ -456,6 +456,8 @@ pub struct Core {
     chats: crate::chats::Chats,
     /// Setup of Help and what memory knows of its terminals.
     help: crate::help::Lane,
+    /// Wakes the help lane: an Orca change or a change of a chat or of setup.
+    help_wake: Arc<tokio::sync::Notify>,
     /// `Watch::foreman_state` UI streams were last told of.
     foreman: wire::ForemanState,
     /// CI recorder state; targets come only from `note_ci` after a derive (R1.6).
@@ -855,6 +857,7 @@ impl Core {
             messages,
             chats,
             help,
+            help_wake: Arc::default(),
             foreman: wire::ForemanState::Unknown,
             ci: Recorder::default(),
             merges: Vec::new(),
@@ -3437,6 +3440,19 @@ impl Core {
         Ok(())
     }
 
+    /// The entry check of the setting "Help chats", for a setup with `e`.
+    pub fn check_help_chats(&self, e: &RoleAgent) -> Result<(), CoreError> {
+        if *e == HelpSetting::HelpChats.builtin() {
+            return Ok(());
+        }
+        self.check_entry(HelpSetting::HelpChats, e)
+    }
+
+    /// Who may set up Help (R3.12): as for the setting, which a setup can store.
+    pub fn help_setup_who(actor: &Actor, quote: Option<&str>) -> Result<(), CoreError> {
+        Self::check_global_set(actor, quote, pernix_model::Action::SetRoleAgent)
+    }
+
     /// The agent check of an entry: Form help takes `AI_HELP_AGENTS`; Help chats takes
     /// `HELP_CHAT_AGENTS`, and Codex only while `codex_gate()` lets it (R12.3). Then model and effort.
     fn check_entry(&self, which: HelpSetting, e: &RoleAgent) -> Result<(), CoreError> {
@@ -4480,6 +4496,7 @@ impl Core {
     /// Orca change (`orca_changed`, `Published.{snap, terms}`): mailboxes, current terminals
     /// for watch keys.
     pub fn watch_orca(&mut self, snap: &Arc<pernix_orca::Snapshot>, terms: &Arc<TermIndex>) {
+        self.help_wake.notify_one();
         // Up/down of the same publish: `sync_matrix` runs first on every Orca change.
         let up = self.matrix_in.as_ref().is_none_or(|m| m.1);
         self.watch.orca(snap, terms, up, self.cfg.clock.now());
@@ -6758,6 +6775,39 @@ impl Core {
         Ok(self.help.view())
     }
 
+    /// Wakes the help lane.
+    pub fn help_wake(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.help_wake)
+    }
+
+    /// When the lane must look again without a wake: Orca reads that change nothing wake nobody, but
+    /// they decide. `None`: nothing is open or asked for.
+    pub fn help_due(&self, c: &HelpCtx<'_>) -> Option<Duration> {
+        const SOON: Duration = Duration::from_secs(1);
+        let help = c.p.terms.ids().help();
+        let entries = help.entries();
+        let unswept = !self.help.swept
+            && (!entries.is_empty() || help.damaged() || !help.starting().is_empty());
+        let idle = |e: &HelpEntry| *e.owner == *UNKNOWN || self.help_idle(e).is_some();
+        if unswept
+            || self.help.setup.runs()
+            || !self.help.jobs.is_empty()
+            || !self.help.unclear.is_empty()
+            || !self.help.stops.is_empty()
+            || !self.chats.waiting().is_empty()
+            || !entries.iter().all(idle)
+        {
+            return Some(SOON);
+        }
+        // Idle ones: until the first is closed, and now and then whether they still exist.
+        let now = self.cfg.clock.mono_ms();
+        let left = entries
+            .iter()
+            .filter_map(|e| Some((self.help_idle(e)? + IDLE_MS).saturating_sub(now)))
+            .chain((!entries.is_empty()).then_some(60_000));
+        left.min().map(|ms| Duration::from_millis(ms).max(SOON))
+    }
+
     /// Takes the result of a job and the current Orca view. Views may come while a job is under way:
     /// during a start nothing in the help folder is judged, its terminal may be listed already.
     pub fn fold_help(&mut self, done: Option<HelpResult>, c: &HelpCtx<'_>) {
@@ -7330,6 +7380,7 @@ impl Core {
         for m in marks.iter().filter(looked) {
             help.unmark(&m.owner);
         }
+        help.repaired();
         help.save();
         for owner in over {
             if let Some((_, of)) = self.help.unclear.remove(&owner) {

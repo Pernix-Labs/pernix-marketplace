@@ -1,6 +1,7 @@
 //! Help chats web API (Help chats 1, design section 3, R13): Help's state before setup, the chat
 //! routes of the human (new, page with `before`, archive, delete, seen, agent change), the
-//! refusals of Windows (R4.6) and the UI live events with reconnect (R13.3, R13.4, R13.6).
+//! refusals of Windows (R4.6) and the UI live events with reconnect (R13.3, R13.4, R13.6). `lane`:
+//! setup and questions with the fake Orca (design section 5).
 
 mod support;
 
@@ -77,25 +78,6 @@ async fn help_reads_not_set_up_and_refuses_questions() {
     );
     assert_eq!(e["detail"]["rule"]["chat"]["help"]["state"], "not-set-up");
     assert_eq!(listed(&h, "").await, vec![chat_of(&c)]);
-}
-
-/// R3.1: setup is refused like a question until the lane exists; the refusal is the state.
-#[tokio::test(flavor = "current_thread")]
-async fn setup_is_refused_until_help_is_ready() {
-    let (d, session) = world("help-setup", false);
-    let h = human(&d, &session);
-    let r = idem(&h, "k-setup")
-        .post_json("/api/help/setup", &json!({}))
-        .await;
-    let e = err(&r, 409);
-    assert_eq!(
-        e["detail"]["rule"]["chat"]["code"],
-        "help-not-ready",
-        "{}",
-        text(&r)
-    );
-    let v = ok(&h.get("/api/help").await);
-    assert_eq!(v["state"], "not-set-up");
 }
 
 /// R7.1, R13.1: the human reads a chat, pages it with `before`, archives, activates and deletes.
@@ -512,4 +494,987 @@ fn ok_created(r: &Reply) -> Value {
 fn ok_head(r: &Reply) -> Value {
     assert_eq!(r.status, 200, "{}", text(r));
     r.json()
+}
+
+/// Setup, questions and restarts with the running help lane. The test plays Orca: it writes the
+/// terminals and agents the fake Orca lists. No agent runs, the fake `orca` only logs.
+#[cfg(unix)]
+mod lane {
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    use pernix_store::assist::{Agent, CLAUDE, Spec};
+    use support::world::{REPO, RepoRow, actor, cmd, create, mv, orca_world};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+
+    /// What the agent of a terminal shows.
+    #[derive(Clone, Debug)]
+    enum A {
+        Idle(&'static str),
+        Works,
+        Asks,
+    }
+
+    struct Row {
+        /// Names pane and incarnation.
+        n: String,
+        handle: String,
+        agent: A,
+        since: i64,
+        help: bool,
+    }
+
+    struct World {
+        d: Daemon,
+        c: Arc<Chain>,
+        session: String,
+        rows: Vec<Row>,
+        n: u32,
+    }
+
+    fn person() -> Vec<Hop> {
+        vec![hidden("pernix"), hidden("zsh")]
+    }
+
+    impl World {
+        fn new(tag: &str) -> World {
+            let mut d = Daemon::new(tag);
+            let c = chain(person());
+            d.procs = Some(Arc::clone(&c) as _);
+            one_repo(&d, "alice", &["00", "a1"]);
+            let main = d.scratch.root.join("main");
+            let folder = d.help_folder.clone().expect("folder");
+            let row = |id, path, kind| RepoRow { id, path, kind };
+            orca_world(
+                &d,
+                &["00", "a1"],
+                &[row(REPO, &main, "git"), row("r-help", &folder, "folder")],
+            );
+            let mut runs = fixture("orchestration.runList.json");
+            runs["runs"] = json!([runs["runs"][0]]);
+            runs["runs"][0]["coordinator_handle"] = json!(handle("00"));
+            write(&d, "orchestration.runList.json", &runs);
+            let mut workers = fixture("orchestration.workerList.json");
+            workers["workers"] = json!([]);
+            workers["page"]["total"] = json!(0);
+            write(&d, "orchestration.workerList.json", &workers);
+            let mut projects = fixture("project.list.json");
+            projects["projects"][0]["displayName"] = json!("proj");
+            projects["projects"][0]["sourceRepoIds"] = json!([REPO]);
+            write(&d, "project.list.json", &projects);
+            let session = seed_session(&d);
+            let mut w = World {
+                d,
+                c,
+                session,
+                rows: Vec::new(),
+                n: 0,
+            };
+            for n in ["00", "a1"] {
+                w.row(n, A::Idle(""), false);
+            }
+            // Terminal `H<i>` of the i-th create has handle `c<i>`.
+            let created: Vec<String> = (1..=9)
+                .map(|i| {
+                    let name = format!("create-{i}.json");
+                    let v = json!({"ok": true, "result": {"terminal": {"handle": handle(&format!("c{i}"))}}});
+                    std::fs::write(w.bin().join(&name), v.to_string()).expect("answer");
+                    name
+                })
+                .collect();
+            std::fs::write(w.bin().join("ok.json"), r#"{"ok":true}"#).expect("ok");
+            let text = format!(
+                "seq-prefix terminal create\t{}\t0\nseq-prefix repo\tok.json\t0\n{SENT}",
+                created.join(",")
+            );
+            w.cfg(&text);
+            w.d.start();
+            w
+        }
+
+        /// Dir of the fake `orca`.
+        fn bin(&self) -> PathBuf {
+            self.d.orca_cli.parent().expect("bin").to_path_buf()
+        }
+
+        fn cfg(&self, text: &str) {
+            std::fs::write(self.bin().join("fake-orca.cfg"), text).expect("cfg");
+        }
+
+        /// From now on every `terminal send` ends with `code` from Orca.
+        fn sends_fail(&self, code: &str) {
+            let v = json!({"ok": false, "error": {"code": code, "message": "m"}});
+            std::fs::write(self.bin().join("bad.json"), v.to_string()).expect("answer");
+            let p = self.bin().join("fake-orca.cfg");
+            let text = std::fs::read_to_string(&p).expect("cfg");
+            self.cfg(&text.replace(SENT, "seq-prefix terminal send\tbad.json\t1\n"));
+        }
+
+        fn row(&mut self, n: &str, agent: A, help: bool) {
+            self.rows.push(Row {
+                n: n.into(),
+                handle: handle(n),
+                agent,
+                since: 0,
+                help,
+            });
+            self.list();
+        }
+
+        /// The agent of terminal `n` now does `a`.
+        fn agent(&mut self, n: &str, a: A) {
+            self.d.clock.advance(10);
+            let now = support::T0 + i64::try_from(self.mono()).expect("ms");
+            let r = self.rows.iter_mut().find(|r| r.n == n).expect("row");
+            (r.agent, r.since) = (a, now);
+            self.list();
+        }
+
+        fn mono(&self) -> u64 {
+            pernix_engine::Clock::mono_ms(&*self.d.clock) - 1_000
+        }
+
+        fn gone(&mut self, n: &str) {
+            self.rows.retain(|r| r.n != n);
+            self.list();
+        }
+
+        /// Writes what Orca lists.
+        fn list(&self) {
+            let p = self.d.fixtures.join("terminal.list.json");
+            let mut t: Value =
+                serde_json::from_slice(&std::fs::read(&p).expect("list")).expect("json");
+            let like = t["terminals"][0].clone();
+            let place = |r: &Row| {
+                if r.help {
+                    "wt-help".to_owned()
+                } else {
+                    format!("wt-{}", r.n)
+                }
+            };
+            let terms = self.rows.iter().map(|r| {
+                let mut x = like.clone();
+                x["handle"] = json!(r.handle);
+                x["tabId"] = json!(format!("tab-{}", r.n));
+                x["leafId"] = json!(format!("leaf-{}", r.n));
+                x["worktreeId"] = json!(place(r));
+                x["ptyId"] = json!(format!("{}@@0", place(r)));
+                x["incarnationId"] = json!(format!("inc-{}", r.n));
+                x["agentIdentity"] = json!("claude");
+                x
+            });
+            t["terminals"] = terms.collect();
+            std::fs::write(p, t.to_string()).expect("list");
+            let folder = self.d.help_folder.clone().expect("folder");
+            let trees = ["wt-00", "wt-a1", "wt-help"].map(|id| {
+                let agents = self.rows.iter().filter(|r| place(r) == id);
+                let agents = agents.map(|r| {
+                    let (state, last, wait) = match r.agent {
+                        A::Idle("") => ("done", Value::Null, Value::Null),
+                        A::Idle(t) => ("done", json!(t), Value::Null),
+                        A::Works => ("working", Value::Null, Value::Null),
+                        A::Asks => (
+                            "waiting",
+                            Value::Null,
+                            json!({"source": "prompt-text", "reason": "agent-trust-workspace", "since": r.since}),
+                        ),
+                    };
+                    json!({"paneKey": format!("tab-{0}:leaf-{0}", r.n), "parentPaneKey": null,
+                        "state": state, "agentType": "claude", "stateStartedAt": r.since,
+                        "lastAssistantMessage": last, "agentWait": wait})
+                });
+                let path = if id == "wt-help" { folder.clone() } else { format!("/w/{id}").into() };
+                json!({"worktreeId": id, "repoId": "r-help", "path": path, "agents": agents.collect::<Vec<_>>()})
+            });
+            write(
+                &self.d,
+                "worktree.ps.json",
+                &json!({"worktrees": trees, "truncated": false, "totalCount": 3}),
+            );
+        }
+
+        /// The calls of the fake `orca` that begin with `verb`.
+        fn calls(&self, verb: &str) -> Vec<String> {
+            let log = std::fs::read_to_string(self.bin().join("fake-orca.log")).unwrap_or_default();
+            log.lines()
+                .filter(|l| l.starts_with(verb))
+                .map(|l| l.split('\t').next().unwrap_or_default().to_owned())
+                .collect()
+        }
+
+        /// The writes of Help. Reads may use the CLI too, while the socket is down.
+        fn writes(&self) -> Vec<String> {
+            let verbs = [
+                "repo add",
+                "repo hide",
+                "repo unhide",
+                "terminal create",
+                "terminal send",
+            ];
+            verbs.iter().flat_map(|v| self.calls(v)).collect()
+        }
+
+        fn closed(&self) -> usize {
+            let calls = self.d.fake.calls();
+            calls
+                .iter()
+                .filter(|(m, _)| &**m == "terminal.close")
+                .count()
+        }
+
+        /// One newer read of Orca that the lane looks at.
+        async fn tick(&self) {
+            self.d.clock.advance(2_100);
+            self.d.running.as_ref().expect("running").help_kick();
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+
+        /// Until `f` holds.
+        async fn until(&self, what: &str, f: impl AsyncFn(&World) -> bool) {
+            let t0 = Instant::now();
+            while !f(self).await {
+                assert!(
+                    t0.elapsed() < Duration::from_secs(10),
+                    "timed out: {what}\n{}\n{}",
+                    self.help().await,
+                    self.listed_file()
+                );
+                self.tick().await;
+            }
+        }
+
+        /// Several newer reads, for what must not happen.
+        async fn settle(&self) {
+            for _ in 0..12 {
+                self.tick().await;
+            }
+        }
+
+        /// Until the `n`-th terminal is recorded. The clock stands from its create on: two newer
+        /// reads without its row would mean that it was closed.
+        async fn created(&self, n: usize) {
+            self.until(&format!("create {n}"), async |w| {
+                w.calls("terminal create").len() == n
+            })
+            .await;
+            let (t0, h) = (Instant::now(), handle(&format!("c{n}")));
+            while !self.listed_file().contains(&h) {
+                assert!(t0.elapsed() < Duration::from_secs(10), "not recorded: {n}");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+
+        async fn sent(&self, n: usize) {
+            self.until(&format!("send {n}"), async |w| {
+                w.calls("terminal send").len() == n
+            })
+            .await;
+        }
+
+        fn listed_file(&self) -> String {
+            std::fs::read_to_string(self.d.data.join("help/terminals.json")).unwrap_or_default()
+        }
+
+        fn human(&self) -> Client {
+            human(&self.d, &self.session)
+        }
+
+        async fn help(&self) -> Value {
+            ok(&self.human().get("/api/help").await)
+        }
+
+        async fn state(&self, want: &str) -> Value {
+            self.until(want, async |w| w.help().await["state"] == want)
+                .await;
+            self.help().await
+        }
+
+        fn key(&mut self) -> String {
+            self.n += 1;
+            format!("lane-{}", self.n)
+        }
+
+        async fn setup(&mut self, c: &Client, body: Value) -> Reply {
+            let key = self.key();
+            idem(c, &key).post_json("/api/help/setup", &body).await
+        }
+
+        /// A ready Help: terminal `c1` came and went.
+        async fn ready(tag: &str) -> World {
+            let mut w = World::new(tag);
+            w.finish_setup().await;
+            w
+        }
+
+        async fn finish_setup(&mut self) {
+            self.until("Orca read", async |w| {
+                w.d.running.as_ref().expect("running").orca_up()
+            })
+            .await;
+            let h = self.human();
+            let r = self.setup(&h, json!({})).await;
+            assert_eq!(r.status, 202, "{}", text(&r));
+            self.created(1).await;
+            self.row("c1", A::Idle(""), true);
+            self.state("ready").await;
+            self.until("setup closed", async |w| w.closed() == 1).await;
+            self.gone("c1");
+        }
+
+        async fn ask(&mut self, body: Value) -> String {
+            let (h, key) = (self.human(), self.key());
+            chat_of(&ok_created(&new_chat(&h, &key, body).await))
+        }
+
+        async fn post(&mut self, id: &str, what: &str, body: Value) -> Reply {
+            let (h, key) = (self.human(), self.key());
+            idem(&h, &key)
+                .post_json(&format!("/api/chats/{id}/{what}"), &body)
+                .await
+        }
+
+        async fn chat(&self, id: &str) -> Value {
+            ok(&self.human().get(&format!("/api/chats/{id}")).await)
+        }
+
+        async fn turn(&self, id: &str, n: u64) -> Value {
+            let v = self.chat(id).await;
+            let mut e = v["entries"].as_array().expect("entries").iter();
+            e.find(|e| e["n"] == n).expect("entry").clone()
+        }
+
+        async fn turn_is(&self, id: &str, n: u64, want: &str) -> Value {
+            self.until(&format!("turn {n} {want}"), async |w| {
+                w.turn(id, n).await["state"] == want
+            })
+            .await;
+            self.turn(id, n).await
+        }
+
+        /// The help agent of terminal `n`, with its claim.
+        fn agent_of(&self, n: &str) -> Client {
+            // Own processes: Help is also known by the processes seen in its terminal.
+            let mut hops = agent_hops(n);
+            let start = n.bytes().fold(7, |a, b| a * 31 + u64::from(b));
+            hops.iter_mut().for_each(|h| h.start = start);
+            self.c.set(hops);
+            agent(&self.d, n)
+        }
+
+        async fn reply(&mut self, n: &str, id: &str, question: u32, note: bool, t: &str) -> Reply {
+            let (c, key) = (self.agent_of(n), self.key());
+            let body =
+                json!({"question": question, "note": note, "text": t, "sources": [], "items": []});
+            idem(&c, &key)
+                .post_json(&format!("/api/chats/{id}/reply"), &body)
+                .await
+        }
+
+        /// A question typed into terminal `c<t>`, the `s`-th text that is typed.
+        async fn working(&mut self, t: usize, s: usize, question: &str) -> String {
+            let id = self.ask(json!({"text": question})).await;
+            self.created(t).await;
+            self.row(&format!("c{t}"), A::Idle(""), true);
+            self.sent(s).await;
+            id
+        }
+    }
+
+    const SENT: &str = "seq-prefix terminal send\tok.json\t0\n";
+
+    fn write(d: &Daemon, name: &str, v: &Value) {
+        std::fs::write(d.fixtures.join(name), v.to_string()).expect("fixture");
+    }
+
+    fn code(r: &Reply) -> String {
+        let e = r.json();
+        let c = &e["detail"]["rule"]["chat"]["code"];
+        c.as_str().unwrap_or_default().to_owned()
+    }
+
+    /// Setup without a question of the agent, a second request meanwhile, and a repeated setup.
+    #[tokio::test(flavor = "current_thread")]
+    async fn setup_to_ready_and_again() {
+        let mut w = World::new("lane-setup");
+        w.until("Orca read", async |w| {
+            w.d.running.as_ref().expect("running").orca_up()
+        })
+        .await;
+        let h = w.human();
+        let first = idem(&h, "k-first")
+            .post_json("/api/help/setup", &json!({}))
+            .await;
+        assert_eq!(first.status, 202, "{}", text(&first));
+        assert_eq!(first.json()["state"], "starting");
+        assert_eq!(first.json()["agent"], "claude");
+        w.created(1).await;
+        w.row("c1", A::Works, true);
+
+        // While it runs: nothing checked, stored or started, whatever agent is sent.
+        let setting = ok(&h.get("/api/settings/help-chats").await);
+        let second = w.setup(&h, json!({"agent": {"agent": "codex"}})).await;
+        assert_eq!(second.status, 202, "{}", text(&second));
+        assert_eq!(second.json()["state"], "starting");
+        assert_eq!(ok(&h.get("/api/settings/help-chats").await), setting);
+        w.settle().await;
+        assert_eq!(w.calls("terminal create").len(), 1);
+
+        w.agent("c1", A::Idle(""));
+        let v = w.state("ready").await;
+        assert_eq!(v["terminal"], Value::Null);
+        w.until("closed", async |w| w.closed() == 1).await;
+        w.gone("c1");
+        let folder = w.d.help_folder.clone().expect("folder");
+        for f in ["AGENTS.md", "CLAUDE.md"] {
+            let t = std::fs::read_to_string(folder.join(f)).expect(f);
+            assert_eq!(t, "TEST INSTRUCTIONS");
+        }
+        for f in ["pernix.md", "commands.md", "foreman.md", "coordinator.md"] {
+            assert!(folder.join("manual").join(f).is_file(), "{f}");
+        }
+        assert!(!folder.join(".git").exists());
+        // Orca knew the folder: shown, not added. It is no project of the board.
+        assert!(w.calls("repo add").is_empty());
+        let system = ok(&h.get("/api/system").await);
+        let repos = system["repos"].as_array().expect("repos");
+        assert!(repos.iter().all(|r| r["repo"] != "r-help"), "{repos:?}");
+        // The same request once more gets its first answer and starts nothing.
+        let repeat = idem(&h, "k-first")
+            .post_json("/api/help/setup", &json!({}))
+            .await;
+        assert_eq!(repeat.json(), first.json());
+        // A new one runs again.
+        let r = w.setup(&h, json!({})).await;
+        assert_eq!(r.json()["state"], "starting");
+        w.created(2).await;
+    }
+
+    /// The agent asks about the folder; the person closes it. The foreman needs the quote.
+    #[tokio::test(flavor = "current_thread")]
+    async fn setup_asks_and_is_declined() {
+        let mut w = World::new("lane-asks");
+        // Orca doesn't know the folder yet.
+        let p = w.d.fixtures.join("repo.list.json");
+        let mut repos: Value =
+            serde_json::from_slice(&std::fs::read(&p).expect("repos")).expect("json");
+        repos["repos"].as_array_mut().expect("rows").pop();
+        std::fs::write(&p, repos.to_string()).expect("repos");
+        w.d.stop();
+        w.d.start();
+        w.until("Orca read", async |w| {
+            w.d.running.as_ref().expect("running").orca_up()
+        })
+        .await;
+        let a = w.agent_of(A);
+        assert_actor_not_allowed(&w.setup(&a, json!({})).await, "AG");
+        let fm = w.agent_of("00");
+        let r = w.setup(&fm, json!({})).await;
+        assert_eq!(
+            err(&r, 409)["detail"]["rule"],
+            "human-word-required",
+            "{}",
+            text(&r)
+        );
+        assert!(w.calls("terminal").is_empty());
+        let r = w.setup(&fm, json!({"quote": "Set up Help"})).await;
+        assert_eq!(r.status, 202, "{}", text(&r));
+        w.created(1).await;
+        assert_eq!(w.calls("repo add").len(), 1);
+
+        w.row("c1", A::Asks, true);
+        let v = w.state("waiting").await;
+        assert_eq!(v["terminal"], json!(handle("c1")));
+        assert!(
+            v["text"].as_str().expect("text").contains("Choose Yes"),
+            "{v}"
+        );
+        // The state and the terminal survive a restart of the service.
+        w.d.stop();
+        w.d.start();
+        w.until("terminal again", async |w| {
+            w.help().await["terminal"] == json!(handle("c1"))
+        })
+        .await;
+        assert_eq!(w.help().await["state"], "waiting");
+        w.gone("c1");
+        let v = w.state("not-set-up").await;
+        assert!(
+            v["reason"].as_str().expect("reason").contains("closed"),
+            "{v}"
+        );
+        assert_eq!(w.calls("terminal create").len(), 1);
+    }
+
+    /// Setup with an agent stores it; a refused one leaves setting, state and Orca as they were.
+    #[tokio::test(flavor = "current_thread")]
+    async fn setup_with_an_agent_and_refusals() {
+        let mut w = World::ready("lane-agent").await;
+        let h = w.human();
+        let setting = ok(&h.get("/api/settings/help-chats").await);
+        let (state, log) = (w.help().await, w.writes());
+        for agent in [
+            json!({"agent": "codex"}),
+            json!({"agent": "opencode"}),
+            json!({"agent": "claude", "model": "no-such-model"}),
+        ] {
+            let r = w.setup(&h, json!({ "agent": agent })).await;
+            assert_eq!(err(&r, 409)["kind"], "rule");
+            assert_eq!(code(&r), "agent-unusable", "{agent} {}", text(&r));
+        }
+        w.d.fake.stop();
+        w.until("Orca down", async |w| {
+            !w.d.running.as_ref().expect("running").orca_up()
+        })
+        .await;
+        let r = w.setup(&h, json!({"agent": {"agent": "claude"}})).await;
+        assert_eq!(code(&r), "orca-unreachable", "{}", text(&r));
+        assert_eq!(ok(&h.get("/api/settings/help-chats").await), setting);
+        assert_eq!((w.help().await, w.writes()), (state, log));
+        w.d.fake.resume();
+        w.until("Orca up", async |w| {
+            w.d.running.as_ref().expect("running").orca_up()
+        })
+        .await;
+        let sent = json!({"agent": "claude", "model": "sonnet-5.5", "effort": "low"});
+        let r = w.setup(&h, json!({ "agent": sent })).await;
+        assert_eq!(r.status, 202, "{}", text(&r));
+        assert_eq!(ok(&h.get("/api/settings/help-chats").await)["entry"], sent);
+        w.created(2).await;
+        assert!(w.calls("terminal create")[1].contains("--model sonnet-5.5 --effort low"));
+    }
+
+    /// Without instructions nothing starts and nothing is stored.
+    #[tokio::test(flavor = "current_thread")]
+    async fn no_instructions_open_no_terminal() {
+        let mut w = World::new("lane-no-text");
+        w.d.stop();
+        w.d.help_text = None;
+        w.d.start();
+        w.until("Orca read", async |w| {
+            w.d.running.as_ref().expect("running").orca_up()
+        })
+        .await;
+        let h = w.human();
+        let r = w.setup(&h, json!({})).await;
+        assert_eq!(code(&r), "help-not-ready", "{}", text(&r));
+        let help = &r.json()["detail"]["rule"]["chat"]["help"];
+        assert_eq!(help["reason"], "Help has no instructions yet.");
+        let r = new_chat(&h, "k-q", json!({"text": "Where?"})).await;
+        assert_eq!(code(&r), "help-not-ready", "{}", text(&r));
+        w.settle().await;
+        assert!(w.writes().is_empty());
+        assert!(!w.d.data.join("help/setup.json").exists());
+        assert!(listed(&h, "").await.is_empty());
+    }
+
+    /// From question to answer: one argument, a recorded terminal before the text, the rights of
+    /// the agent in it, also after a restart of the service, and what the foreman's reading changes.
+    #[tokio::test(flavor = "current_thread")]
+    async fn question_to_answer() {
+        const TRICKY: &str = "say \"hi\" $(rm -rf /) `id`\nit's line two";
+        let mut w = World::ready("lane-answer").await;
+        let item = create(&w.human(), "seed", "task", "Rights").await;
+        let other = w.ask(json!({})).await;
+        let mut events = Sse::open(&w.d, &w.session, None).await;
+        let id = w.ask(json!({"text": TRICKY})).await;
+        w.created(2).await;
+        assert!(
+            !w.calls("terminal create")[1].contains("say"),
+            "no text in a command"
+        );
+        // The send is held: its terminal is on disk already, and the question counts as sent.
+        std::fs::write(w.bin().join("fake-orca.hold"), "").expect("hold");
+        w.row("c2", A::Idle(""), true);
+        w.until("held send", async |w| {
+            w.bin().join("fake-orca.held").exists()
+        })
+        .await;
+        let file: Value = serde_json::from_str(&w.listed_file()).expect("json");
+        assert_eq!(file["terminals"][0]["for"], json!(id));
+        assert_eq!(file["terminals"][0]["handle"], json!(handle("c2")));
+        assert_eq!(w.turn(&id, 1).await["state"], "working");
+        std::fs::remove_file(w.bin().join("fake-orca.held")).expect("release");
+        w.agent("c2", A::Works);
+        let typed = TRICKY.replace('\n', "\\n");
+        let want = format!(
+            "terminal send --terminal {} --text Chat {id}, question 1.\\n\\n{typed} --enter --wait-submit 30 --json",
+            handle("c2")
+        );
+        assert_eq!(w.calls("terminal send"), [want]);
+
+        for round in ["running", "after a restart"] {
+            let c = w.agent_of("c2");
+            let post = json!({"kind": "open-thread", "body": "b", "needsReply": false, "images": [], "cites": []});
+            let key = w.key();
+            let r = cmd(&c, &item, &key, &post).await;
+            assert_eq!(code(&r), "read-only", "{round}: {}", text(&r));
+            assert_eq!(
+                r.json()["message"],
+                "Help can't do this. Only the person can."
+            );
+            let r = w.reply("c2", &other, 1, true, "n").await;
+            assert_eq!(code(&r), "read-only", "{round}: {}", text(&r));
+            let r = w.reply("c2", &id, 1, true, "I am looking.").await;
+            assert_eq!(r.status, 201, "{round}: {}", text(&r));
+            if round == "running" {
+                w.d.stop();
+                w.d.start();
+                w.settle().await;
+            }
+        }
+        // The question is not typed again after the restart.
+        assert_eq!(w.calls("terminal send").len(), 1);
+        let r = w.reply("c2", &id, 1, false, "In **Settings**.").await;
+        assert_eq!(r.status, 201, "{}", text(&r));
+        w.agent("c2", A::Idle("bye"));
+        w.settle().await;
+        let t = w.turn(&id, 1).await;
+        assert_eq!(
+            (&t["state"], &t["answer"]["taken"]),
+            (&json!("answered"), &Value::Null)
+        );
+        assert_eq!(t["notes"].as_array().expect("notes").len(), 2);
+
+        // The foreman reads: the answer stays new.
+        let fm = w.agent_of("00");
+        let head = ok(&fm.get(&format!("/api/chats/{id}")).await)["chat"].clone();
+        assert_eq!(head["newAnswer"], true);
+        assert_eq!(w.chat(&id).await["chat"], head);
+        assert_eq!(w.post(&id, "seen", json!({"entry": 1})).await.status, 204);
+        assert_eq!(w.chat(&id).await["chat"]["newAnswer"], false);
+
+        // The next question goes into the same terminal, without what it knows.
+        assert_eq!(
+            w.post(&id, "messages", json!({"text": "And now?"}))
+                .await
+                .status,
+            201
+        );
+        w.sent(2).await;
+        assert_eq!(w.calls("terminal create").len(), 2);
+        assert!(!w.calls("terminal send")[1].contains("line two"));
+        drop(events.next(WAIT).await);
+    }
+
+    /// Live events reach the page, not a CLI stream.
+    #[tokio::test(flavor = "current_thread")]
+    async fn events_of_help_on_the_ui_stream_only() {
+        let mut w = World::new("lane-events");
+        w.until("Orca read", async |w| {
+            w.d.running.as_ref().expect("running").orca_up()
+        })
+        .await;
+        let mut s = Sse::open(&w.d, &w.session, None).await;
+        let _ = w.agent_of("00");
+        let token = std::fs::read_to_string(w.d.data.join("cli.token")).expect("token");
+        let path = w.d.running.as_ref().expect("running").cli.clone();
+        let mut cli = tokio::net::UnixStream::connect(path).await.expect("cli");
+        let req = format!(
+            "GET /api/events?board=set HTTP/1.1\r\nhost: localhost\r\nx-pernix-token: {}\r\n\
+             x-pernix-terminal: {} tab-00:leaf-00 wt-00\r\nx-pernix-agent: claude opus-5\r\n\r\n",
+            token.trim(),
+            handle("00")
+        );
+        cli.write_all(req.as_bytes()).await.expect("request");
+        let h = w.human();
+        assert_eq!(w.setup(&h, json!({})).await.status, 202);
+        let mut seen = String::new();
+        let t0 = Instant::now();
+        while !seen.contains("event: help") {
+            assert!(t0.elapsed() < Duration::from_secs(10), "{seen}");
+            seen.push_str(&s.next(WAIT).await.unwrap_or_default());
+        }
+        // The thread came later: what the foreman's stream has before it is all it got.
+        w.d.clock.advance(1_000);
+        let item = create(&h, "seed", "task", "Later").await;
+        let post = json!({"kind": "open-thread", "body": "b", "needsReply": true, "images": [], "cites": []});
+        ok(&cmd(&h, &item, "k-thread", &post).await);
+        let mut got = String::new();
+        let mut buf = [0u8; 4096];
+        while !got.contains(&item) {
+            let read = tokio::time::timeout(Duration::from_secs(5), cli.read(&mut buf)).await;
+            let n = read
+                .unwrap_or_else(|_| panic!("no thread: {got}"))
+                .expect("read");
+            assert!(n > 0, "closed: {got}");
+            got.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        assert!(
+            !got.contains("event: help") && !got.contains("event: chat"),
+            "{got}"
+        );
+    }
+
+    /// No reply: the last message counts, marked; without text there is no answer.
+    #[tokio::test(flavor = "current_thread")]
+    async fn fallback_to_the_last_message() {
+        let long: &'static str = Box::leak("x".repeat(8_000).into_boxed_str());
+        let mut w = World::ready("lane-fallback").await;
+        let id = w.working(2, 1, "One?").await;
+        w.agent("c2", A::Idle("It is there."));
+        let t = w.turn_is(&id, 1, "answered").await;
+        assert_eq!(t["answer"]["taken"], "last-message");
+        assert_eq!(t["answer"]["text"], "It is there.");
+        for (n, last, state, taken, reason) in [
+            (2, long, "answered", json!("last-message-cut"), Value::Null),
+            (3, "", "no-answer", Value::Null, json!("no-text")),
+        ] {
+            assert_eq!(
+                w.post(&id, "messages", json!({"text": "Next?"}))
+                    .await
+                    .status,
+                201
+            );
+            w.sent(usize::try_from(n).expect("n")).await;
+            w.agent("c2", A::Idle(last));
+            let t = w.turn_is(&id, n, state).await;
+            assert_eq!((&t["answer"]["taken"], &t["reason"]), (&taken, &reason));
+        }
+    }
+
+    /// The wait for the submit ran out: the text may be typed, so it is never typed again. An
+    /// unknown terminal typed nothing: once more.
+    #[tokio::test(flavor = "current_thread")]
+    async fn only_a_sure_failure_is_typed_again() {
+        for (code, sends) in [("timeout", 1), ("terminal_not_found", 2)] {
+            let mut w = World::ready(&format!("lane-send-{code}")).await;
+            w.sends_fail(code);
+            let id = w.working(2, sends, "Once?").await;
+            let t = w.turn_is(&id, 1, "no-answer").await;
+            assert_eq!(t["reason"], "could-not-start", "{code}");
+            w.settle().await;
+            assert_eq!(w.calls("terminal send").len(), sends, "{code}");
+        }
+    }
+
+    /// The agent waits for the person: what for is in the turn and in the head.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_wait_shows_in_turn_and_head() {
+        let mut w = World::ready("lane-wait").await;
+        let id = w.working(2, 1, "Wait?").await;
+        w.agent("c2", A::Asks);
+        let t = w.turn_is(&id, 1, "waiting-at-computer").await;
+        let head = w.chat(&id).await["chat"].clone();
+        for v in [&t, &head] {
+            assert_eq!(v["wait"], "trust", "{v}");
+            assert_eq!(v["terminal"], json!(handle("c2")), "{v}");
+        }
+        w.agent("c2", A::Works);
+        let t = w.turn_is(&id, 1, "working").await;
+        assert_eq!((&t["wait"], &t["terminal"]), (&Value::Null, &Value::Null));
+        // A deleted chat leaves no terminal.
+        assert_eq!(w.post(&id, "archive", json!({})).await.status, 200);
+        let h = w.human();
+        let r = idem(&h, "k-del")
+            .send("DELETE", &format!("/api/chats/{id}"), Bytes::new())
+            .await;
+        assert_eq!(r.status, 204, "{}", text(&r));
+        w.until("terminal closed", async |w| w.closed() == 2).await;
+    }
+
+    /// Orca restarts and gives a new handle: the answer still arrives.
+    #[tokio::test(flavor = "current_thread")]
+    async fn answer_after_a_new_handle() {
+        let mut w = World::ready("lane-handle").await;
+        let id = w.working(2, 1, "Still there?").await;
+        w.agent("c2", A::Works);
+        w.settle().await;
+        let row = w.rows.iter_mut().find(|r| r.n == "c2").expect("row");
+        row.handle = handle("f2");
+        w.list();
+        w.until("new handle", async |w| {
+            w.listed_file().contains(&handle("f2"))
+        })
+        .await;
+        let r = w.reply("c2", &id, 1, false, "Yes.").await;
+        assert_eq!(r.status, 201, "{}", text(&r));
+        assert_eq!(w.turn(&id, 1).await["state"], "answered");
+    }
+
+    /// The Mac restarted: a question that was sent has no answer, one that was not is sent once.
+    #[tokio::test(flavor = "current_thread")]
+    async fn another_boot() {
+        let mut w = World::ready("lane-boot").await;
+        let sent = w.working(2, 1, "Sent?").await;
+        let open = w.ask(json!({"text": "Not sent?"})).await;
+        w.created(3).await;
+        w.d.stop();
+        for p in [
+            w.d.data.join("help/terminals.json"),
+            w.d.data.join(format!("chats/{sent}/000001.json")),
+        ] {
+            let mut v: Value =
+                serde_json::from_slice(&std::fs::read(&p).expect("file")).expect("json");
+            if v["sent"].is_object() {
+                v["sent"]["boot"] = json!("before");
+            } else {
+                v["boot"] = json!("before");
+                for t in v["terminals"].as_array_mut().expect("terminals") {
+                    t["boot"] = json!("before");
+                }
+            }
+            std::fs::write(&p, v.to_string()).expect("file");
+        }
+        w.gone("c2");
+        w.d.start();
+        let t = w.turn_is(&sent, 1, "no-answer").await;
+        assert_eq!(t["reason"], "computer-restarted");
+        w.created(4).await;
+        w.row("c4", A::Idle(""), true);
+        w.sent(2).await;
+        assert_eq!(w.turn(&open, 1).await["state"], "working");
+    }
+
+    /// Signed out: nothing starts and the reason is named. Another agent answers the same question.
+    #[tokio::test(flavor = "current_thread")]
+    async fn another_agent_after_signed_out() {
+        let fake = |spec: &'static Spec, auth: &str| Agent {
+            spec,
+            exe: support::fake_claude_exe(),
+            env: vec![("FAKE_CLAUDE_AUTH".into(), auth.into())],
+        };
+        let mut w = World::ready("lane-signed-out").await;
+        support::serve_catalog(
+            &w.d.fixtures,
+            &["claude", "antigravity"],
+            &[("opus-5.5", &["low"])],
+        );
+        w.d.stop();
+        w.d.start();
+        let (done, _) = std::sync::mpsc::channel();
+        w.d.running
+            .as_ref()
+            .expect("running")
+            .assist_hook(pernix_api::assist::Hook {
+                agents: vec![fake(&CLAUDE, "false")],
+                limit: None,
+                done,
+            });
+        w.until("both agents", async |w| {
+            let v = ok(&w.human().get("/api/help/agents").await);
+            let rows = v.as_array().expect("rows");
+            let is = |n: &str, usable: bool| {
+                rows.iter()
+                    .any(|a| a["agent"] == n && a["usable"] == usable)
+            };
+            is("claude", false) && is("antigravity", true)
+        })
+        .await;
+        let id = w.ask(json!({"text": "Who?"})).await;
+        let t = w.turn_is(&id, 1, "no-answer").await;
+        assert_eq!(t["reason"], "not-signed-in");
+        assert_eq!(w.calls("terminal create").len(), 1, "only the one of setup");
+        ok_head(&put_agent(&w.human(), &id, "antigravity", "k-agy").await);
+        let r = w.post(&id, "again", json!({"question": 1})).await;
+        assert_eq!(r.status, 201, "{}", text(&r));
+        let n = r.json()["n"].as_u64().expect("n");
+        w.created(2).await;
+        assert!(w.calls("terminal create")[1].contains("--command agy "));
+        w.row("c2", A::Idle(""), true);
+        w.sent(1).await;
+        let r = w
+            .reply("c2", &id, u32::try_from(n).expect("n"), false, "Me.")
+            .await;
+        assert_eq!(r.status, 201, "{}", text(&r));
+        let t = w.turn(&id, n).await;
+        assert_eq!(t["answer"]["agent"]["agent"], "antigravity");
+    }
+
+    /// Help chats are no items: neither the item limit nor "Pause agents" holds them back.
+    #[tokio::test(flavor = "current_thread")]
+    async fn limit_and_pause_do_not_hold_help() {
+        let mut w = World::ready("lane-limit").await;
+        let h = w.human();
+        let item = create(&h, "seed", "task", "Full").await;
+        let body = Bytes::from(json!({"inProgressLimit": 1}).to_string());
+        ok(&h.send("PUT", "/api/limit", body).await);
+        for (k, body) in [
+            (
+                "k1",
+                json!({"kind": "edit-agent-model", "agent": "claude", "model": "opus-5.5"}),
+            ),
+            ("k2", mv("planned")),
+            (
+                "k3",
+                json!({"kind": "start", "capacityOverride": null, "assignee": {"agent": {
+                    "dispatch": "ctx_00000000000a", "task": "task_00000000000a",
+                    "worktree": "/wt/a1", "actor": actor(A)}}}),
+            ),
+        ] {
+            ok(&cmd(&h, &item, k, &body).await);
+        }
+        let before = ok(&h.get("/api/limit").await);
+        assert_eq!(before, json!({"count": 1, "limit": 1}));
+        w.working(2, 1, "Over the limit?").await;
+        w.working(3, 2, "One more?").await;
+        assert_eq!(ok(&h.get("/api/limit").await), before);
+        let r = h
+            .post_json(
+                "/api/pauses",
+                &json!({"projects": ["proj"], "reason": "test"}),
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", text(&r));
+        w.working(4, 3, "While paused?").await;
+    }
+
+    /// The list is damaged: until Orca was read every agent in the help folder counts as Help,
+    /// from the first request on, also over another restart. Then it is recorded and stays open.
+    #[tokio::test(flavor = "current_thread")]
+    async fn damaged_list() {
+        let mut w = World::ready("lane-damaged").await;
+        let item = create(&w.human(), "seed", "task", "Rights").await;
+        w.working(2, 1, "Lost?").await;
+        w.d.stop();
+        std::fs::write(w.d.data.join("help/terminals.json"), "{").expect("damage");
+        // Orca doesn't answer: nobody knows which terminals are in the help folder.
+        w.d.fake.stop();
+        let post = json!({"kind": "open-thread", "body": "b", "needsReply": false, "images": [], "cites": []});
+        for round in 1..=2 {
+            w.d.start();
+            let c = w.agent_of("c2");
+            let key = w.key();
+            let r = cmd(&c, &item, &key, &post).await;
+            assert_eq!(r.status, 403, "start {round}: {}", text(&r));
+            w.d.stop();
+        }
+        w.d.fake.resume();
+        w.d.start();
+        w.until("recorded", async |w| {
+            let f = w.listed_file();
+            f.contains("unknown") && f.contains(&handle("c2"))
+        })
+        .await;
+        for round in 1..=2 {
+            let c = w.agent_of("c2");
+            let key = w.key();
+            let r = cmd(&c, &item, &key, &post).await;
+            assert_eq!(code(&r), "read-only", "recorded {round}: {}", text(&r));
+            w.d.stop();
+            w.d.start();
+            w.settle().await;
+        }
+        assert_eq!(w.closed(), 1, "only the one of setup");
+        // An agent elsewhere has its rights.
+        let a = w.agent_of(A);
+        let key = w.key();
+        ok(&cmd(&a, &item, &key, &post).await);
+    }
+
+    /// A terminal opened after the last read of Orca is not dropped by a request that folds that
+    /// read: Help stays Help.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_new_terminal_outlives_an_older_view() {
+        let mut w = World::ready("lane-young").await;
+        w.ask(json!({"text": "New?"})).await;
+        w.created(2).await;
+        let c = w.agent_of("c2");
+        for _ in 0..3 {
+            let me = ok(&c.get("/api/help/me").await);
+            assert_eq!(me, json!({"help": true, "worker": false}));
+        }
+        assert!(w.listed_file().contains(&handle("c2")));
+    }
 }

@@ -36,7 +36,7 @@ pub struct Cli {
     configured: Option<PathBuf>,
     resolved: Option<PathBuf>,
     env: CliEnv,
-    timeout: Duration,
+    pub(crate) timeout: Duration,
     out: Vec<u8>,
     /// Child processes actually started (callers count the delta per call).
     pub spawns: u64,

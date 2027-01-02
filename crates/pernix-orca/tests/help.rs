@@ -73,12 +73,12 @@ fn each_write_sends_its_argv() {
     let lines: Vec<&str> = rules.iter().map(String::as_str).collect();
     let exe = support::fake_cli(s.path(), &lines);
     let mut cli = cli(&exe, Duration::from_secs(15));
-    assert_eq!(help::add_entry(&mut cli, &folder), Ok(true));
-    assert_eq!(help::hide_entry(&mut cli, &folder), Ok(true));
-    assert_eq!(help::unhide_entry(&mut cli, &folder), Ok(true));
-    assert_eq!(help::send(&mut cli, H, "q"), Ok(true));
-    assert_eq!(help::escape(&mut cli, H), Ok(true));
-    assert_eq!(help::wait_idle(&mut cli, H, 900), Ok(true));
+    assert_eq!(help::add_entry(&mut cli, &folder), Ok(()));
+    assert_eq!(help::hide_entry(&mut cli, &folder), Ok(()));
+    assert_eq!(help::unhide_entry(&mut cli, &folder), Ok(()));
+    assert_eq!(help::send(&mut cli, H, "q"), Ok(()));
+    assert_eq!(help::escape(&mut cli, H), Ok(()));
+    assert_eq!(help::wait_idle(&mut cli, H, 900), Ok(()));
     assert_eq!(logged(&exe), argv);
 }
 
@@ -97,14 +97,14 @@ fn create_sends_its_argv_and_returns_the_handle() {
     let mut cli = cli(&exe, Duration::from_secs(15));
     assert_eq!(
         help::create(&mut cli, &folder, "Help", &cmd),
-        Ok(Some(Box::from(H)))
+        Ok(Box::from(H))
     );
     assert_eq!(logged(&exe), [argv]);
 }
 
 #[cfg(unix)]
 #[test]
-fn create_exit_not_zero_is_none() {
+fn create_exit_not_zero_is_an_error() {
     let s = support::Scratch::new("help-create-fail");
     let folder = s.path().join("help").display().to_string();
     let (ok, _) = answers(&s);
@@ -115,17 +115,35 @@ fn create_exit_not_zero_is_none() {
     );
     let exe = support::fake_cli(s.path(), &[&rule(&argv, &ok, 1)]);
     let mut cli = cli(&exe, Duration::from_secs(15));
-    assert_eq!(help::create(&mut cli, &folder, "Help", &cmd), Ok(None));
+    assert_eq!(
+        help::create(&mut cli, &folder, "Help", &cmd),
+        Err(ErrorKind::CliBadOutput)
+    );
 }
 
+/// The error Orca prints is given back; only some codes mean that nothing was typed.
 #[test]
-fn send_exit_not_zero_is_false() {
+fn send_exit_not_zero_is_the_error_of_orca() {
     let s = support::Scratch::new("help-send-fail");
-    let (ok, _) = answers(&s);
     let argv = format!("terminal send --terminal {H} --text q --enter --wait-submit 30 --json");
-    let exe = support::fake_cli(s.path(), &[&rule(&argv, &ok, 1)]);
-    let mut cli = cli(&exe, Duration::from_secs(15));
-    assert_eq!(help::send(&mut cli, H, "q"), Ok(false));
+    for (code, nothing) in [
+        ("terminal_not_found", true),
+        // The wait for the submit ran out: the text is typed.
+        ("timeout", false),
+        ("something_new", false),
+    ] {
+        let fixture = s.path().join(format!("{code}.json"));
+        let text = format!(r#"{{"ok":false,"error":{{"code":"{code}","message":"m"}}}}"#);
+        fs::write(&fixture, text).expect("fixture");
+        let exe = support::fake_cli(s.path(), &[&rule(&argv, &fixture, 1)]);
+        let mut cli = cli(&exe, Duration::from_secs(15));
+        let e = help::send(&mut cli, H, "q").expect_err("refused");
+        assert!(
+            matches!(&e, ErrorKind::Remote { code: c, .. } if **c == *code),
+            "{e:?}"
+        );
+        assert_eq!(help::nothing_done(&e), nothing, "{code}");
+    }
 }
 
 #[test]

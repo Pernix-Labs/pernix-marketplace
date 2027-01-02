@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::{fs, io};
 
 use pernix_model::chat::{ChatId, HelpState, HelpView, NoAnswerReason};
@@ -164,6 +164,9 @@ pub struct Terminals {
     /// Boot id of the computer when the list was last in use: process start times can repeat
     /// after another boot.
     pub boot: Option<Box<str>>,
+    /// The list before this one could not be read. Until the first complete Orca list the terminals
+    /// in the help folder are not known; kept on disk, so it holds over another restart too.
+    pub damaged: bool,
 }
 
 fn list<T>(v: &Value, key: &str, f: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
@@ -233,6 +236,7 @@ fn parse(b: &[u8]) -> Option<Terminals> {
             None => Vec::new(),
         },
         boot: v.get("boot").and_then(text),
+        damaged: v.get("damaged").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -271,6 +275,9 @@ fn to_json(t: &Terminals) -> Value {
     });
     if let Some(b) = &t.boot {
         v["boot"] = json!(b);
+    }
+    if t.damaged {
+        v["damaged"] = json!(true);
     }
     v
 }
@@ -354,7 +361,8 @@ struct State {
 #[derive(Debug, Default)]
 pub struct Help {
     state: Mutex<State>,
-    damaged: bool,
+    /// The help folder, once the service named it.
+    folder: OnceLock<PathBuf>,
     data: Option<DataDir>,
     /// Held over a whole save, taken before `state`.
     save_lock: Mutex<()>,
@@ -501,33 +509,86 @@ impl Entry {
 }
 
 impl Help {
-    /// Reads the list. Missing: empty. Damaged: moved aside, empty, and `damaged` says so. A
+    /// Reads the list. Missing: empty. Damaged: moved aside, and a new list says `damaged`. A
     /// damaged file that can't be moved aside is never written over.
     pub fn load(data: &DataDir, now: Millis) -> Help {
-        let (list, damaged, writable) = match read(data, now) {
-            Read::List(t) => (t, false, true),
-            Read::Damaged { kept } => (Terminals::default(), true, kept),
+        let (list, writable) = match read(data, now) {
+            Read::List(t) => (t, true),
+            Read::Damaged { kept } => {
+                let list = Terminals {
+                    damaged: true,
+                    ..Terminals::default()
+                };
+                (list, kept)
+            }
         };
-        Help {
+        let damaged = list.damaged;
+        let help = Help {
             state: Mutex::new(State {
                 list,
                 ..State::default()
             }),
-            damaged,
+            folder: OnceLock::new(),
             data: writable.then(|| data.clone()),
             save_lock: Mutex::new(()),
+        };
+        if damaged && writable {
+            help.save();
         }
+        help
     }
 
-    /// The list could not be read at start. The help lane acts on it (design "Error handling").
+    /// Names the help folder, before the first request is answered.
+    pub fn set_folder(&self, folder: PathBuf) {
+        let _ = self.folder.set(folder);
+    }
+
+    /// The list could not be read, and no complete Orca list was looked at since (design "Error
+    /// handling").
     pub fn damaged(&self) -> bool {
-        self.damaged
+        lock(&self.state).list.damaged
+    }
+
+    /// The terminals in the help folder are recorded; the caller saves.
+    pub(crate) fn repaired(&self) {
+        lock(&self.state).list.damaged = false;
     }
 
     /// No help terminal and no run of Help: every caller is treated as without Help.
     pub fn is_empty(&self) -> bool {
-        let s = lock(&self.state);
-        s.list.terminals.is_empty() && s.list.runs.is_empty()
+        let list = &lock(&self.state).list;
+        list.terminals.is_empty() && list.runs.is_empty() && !list.damaged
+    }
+
+    /// While the list is damaged: an agent in the help folder is Help, and a terminal Orca has not
+    /// shown yet may be one.
+    fn suspect(&self, o: &Origin<'_>, p: &Published) -> Option<Found> {
+        let folder = self.folder.get()?;
+        let snap = &p.snap;
+        let look = |h: Handle| {
+            let unclear = Some(Found::Unclear { handle: h });
+            let Some(r) = p.terms.row(h.as_str()) else {
+                return unclear;
+            };
+            let mut places = snap.worktrees.rows.iter();
+            let Some(w) = places.find(|w| w.id == r.worktree_id) else {
+                // Missing in a complete read: it is not the help folder.
+                return unclear.filter(|_| all_read(p).is_none());
+            };
+            if Path::new(&*w.path) != folder {
+                return None;
+            }
+            if r.agent_identity.is_some() || agent_row(p, r).is_some() {
+                return Some(Found::Help {
+                    handle: h,
+                    chat: None,
+                });
+            }
+            unclear.filter(|_| read_at(p, Sections::AGENTS).is_none())
+        };
+        let found: Vec<Found> = o.named().filter_map(look).collect();
+        let sure = found.iter().find(|f| matches!(f, Found::Help { .. }));
+        sure.or_else(|| found.first()).copied()
     }
 
     /// Writes the list, one line on a failure; memory keeps it. `false`: it is not on disk.
@@ -725,6 +786,11 @@ impl Help {
     pub fn find(&self, o: &Origin<'_>, p: &Published, ids: &Identities) -> Option<Found> {
         let list = lock(&self.state).list.clone();
         let t = &*p.terms;
+        if list.damaged
+            && let Some(f) = self.suspect(o, p)
+        {
+            return Some(f);
+        }
         let in_help = |e: &&Entry| o.procs.iter().any(|x| e.procs.contains(x));
         if let Some(e) = list.terminals.iter().find(in_help) {
             return Some(e.found());
@@ -1346,7 +1412,9 @@ mod tests {
         assert_eq!(back, serde_json::from_str::<Value>(text).unwrap());
         fs::write(data.0.join(FILE), "{").unwrap();
         let bad = Help::load(&data, Millis(7));
-        assert!(bad.is_empty() && bad.damaged());
+        assert!(bad.damaged() && bad.entries().is_empty());
+        // Another start before Orca was read still knows it.
+        assert!(Help::load(&data, Millis(7)).damaged());
         let copy = data.0.join("help/terminals.json.bad-7");
         assert_eq!(fs::read(copy).unwrap(), b"{");
         // The copy can't be made (a folder with a file has its name): nothing writes over the list.

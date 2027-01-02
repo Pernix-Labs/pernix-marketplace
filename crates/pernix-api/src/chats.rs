@@ -3,7 +3,7 @@
 //! changes chats and reads them, the foreman reads and searches (R7.4, R7.5).
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -11,12 +11,14 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use pernix_engine::chats::{Hits, Unreadable};
+use pernix_engine::orca::up;
 use pernix_engine::{Core, CoreError};
 use pernix_model::chat::ChatId;
+use pernix_model::wire::SetAiHelp;
 use pernix_model::{
-    Action, Actor, AgentName, ChatEntry, ChatHead, ChatRefusal, ChatReply, ChatView,
-    HELP_CHAT_AGENTS, HelpAgent, HelpState, HelpView, Hit, ItemId, ReplySource, Role, RoleAgent,
-    RuleError, Turn,
+    Action, Actor, ChatEntry, ChatHead, ChatRefusal, ChatReply, ChatView, HELP_CHAT_AGENTS,
+    HelpAgent, HelpState, HelpView, Hit, IdemKey, ItemId, ReplySource, Role, RoleAgent, RuleError,
+    Turn,
 };
 use serde::{Deserialize, Serialize};
 
@@ -30,14 +32,14 @@ use crate::routes::{
 /// Options of Help the service was started with (`Opts`, task 4 of Help chats 1).
 #[derive(Clone, Debug, Default)]
 pub struct HelpOpts {
-    /// The instructions of Help; `None` refuses setup and questions. Read by setup (task 10).
-    #[allow(dead_code)]
+    /// The instructions of Help; `None` refuses setup and questions.
     pub text: Option<&'static str>,
-    /// The folder of Help. Read by setup (task 10).
-    #[allow(dead_code)]
+    /// The folder of Help; `None` refuses them too.
     pub folder: Option<PathBuf>,
     /// Help doesn't work here (R4.6). Only this decides, never `cfg!(windows)`.
     pub windows: bool,
+    /// The last setup request that was taken, with its answer: a repeat gets the same.
+    pub last: Arc<Mutex<Option<(IdemKey, HelpView)>>>,
 }
 
 /// Longest chat page (design section 3: `limit`, most 200).
@@ -47,30 +49,26 @@ const PAGE_DEFAULT: usize = 50;
 
 /// The sentence of R4.6 and of `unsupported`.
 const WINDOWS_TEXT: &str = "Help doesn't work on Windows yet.";
-const NOT_SET_UP_TEXT: &str = "Set up Help.";
-const READY_TEXT: &str = "Help is ready.";
 const NO_AGENT_TEXT: &str = "No agent can run Help.";
+const NO_TEXT: &str = "Help has no instructions yet.";
+const NO_FOLDER: &str = "The folder of Help can't be made.";
 
 /// `ItemId` with no item: the markdown of an answer has no attachments to name.
 const NO_ITEM: ItemId = ItemId::from_raw([0; 5]);
 
-/// The state of Help for a read (design section 3, step 8). `ready` is the stored state: it is
-/// never set before setup (task 10), so every read gets `not-set-up` until then.
-/// `no-agent` is worked out here, never stored: `ready` with no usable agent, every reason known.
-pub(crate) fn help_view(ready: bool, agent: Option<AgentName>, agents: Vec<HelpAgent>) -> HelpView {
-    let all_known_unusable =
-        !agents.is_empty() && agents.iter().all(|a| !a.usable && a.reason.is_some());
-    let (state, text, agent, agents) = match (ready, all_known_unusable) {
-        (true, true) => (HelpState::NoAgent, NO_AGENT_TEXT, None, agents),
-        (true, false) => (HelpState::Ready, READY_TEXT, agent, Vec::new()),
-        (false, _) => (HelpState::NotSetUp, NOT_SET_UP_TEXT, agent, Vec::new()),
-    };
+/// The state of Help for a read (design section 3). `no-agent` is worked out here, never stored:
+/// `ready` with no usable agent, every reason known.
+pub(crate) fn help_view(view: HelpView, agents: Vec<HelpAgent>) -> HelpView {
+    let none = !agents.is_empty() && agents.iter().all(|a| !a.usable && a.reason.is_some());
+    if view.state != HelpState::Ready || !none {
+        return view;
+    }
     HelpView {
-        state,
-        agent,
+        state: HelpState::NoAgent,
+        agent: None,
         terminal: None,
         reason: None,
-        text: text.into(),
+        text: NO_AGENT_TEXT.into(),
         agents,
     }
 }
@@ -87,21 +85,44 @@ fn unsupported_view() -> HelpView {
     }
 }
 
-/// The view a read gets now. `ready` is false until setup stores a state (task 10), so the agents
-/// are read only for a ready Help.
+/// The view a read gets now.
 pub(crate) async fn current(app: &Arc<App>) -> Result<HelpView, ApiError> {
     if app.help.windows {
         return Ok(unsupported_view());
     }
-    let entry = with_core(app, |core, _| Ok(core.help_chats_entry().agent)).await?;
-    let ready = false;
-    let agents = if ready {
-        let m = with_core(app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
-        app.assist.help_agents(&m).await
-    } else {
-        Vec::new()
+    let (mut view, entry) = with_core(app, |core, _| {
+        Ok((core.help_view(), core.help_chats_entry()))
+    })
+    .await?;
+    // Without them nothing can run, whatever an earlier version stored.
+    let missing = match &app.help {
+        HelpOpts { text: None, .. } => Some(NO_TEXT),
+        HelpOpts { folder: None, .. } => Some(NO_FOLDER),
+        _ => None,
     };
-    Ok(help_view(ready, Some(entry), agents))
+    if let Some(reason) = missing {
+        return Ok(HelpView {
+            state: HelpState::NotSetUp,
+            agent: Some(entry.agent),
+            terminal: None,
+            reason: Some(reason.into()),
+            text: "Set up Help.".into(),
+            agents: Vec::new(),
+        });
+    }
+    if view.state == HelpState::Ready {
+        view.agent = Some(entry.agent);
+        let m = with_core(app, |core, _| Ok(Arc::clone(core.matrix()))).await?;
+        return Ok(help_view(view, app.assist.help_agents(&m).await));
+    }
+    view.agent = view.agent.or(Some(entry.agent));
+    Ok(view)
+}
+
+/// Wakes the scheduler and the help lane after a change of a chat or of setup.
+fn changed(app: &App) {
+    app.wake.notify_one();
+    app.help_wake.notify_one();
 }
 
 /// A refusal of a chat rule, as `RuleError::Chat` (design "Errors and refusals").
@@ -150,7 +171,7 @@ fn writer(who: Who) -> Result<(), ApiError> {
 }
 
 /// Refuses an agent that can't run Help now, with its known reason from section 6
-/// (`agent-unusable`, R4.4). An unknown sign-in passes. Setup (task 10) uses it too.
+/// (`agent-unusable`, R4.4). An unknown sign-in passes.
 pub(crate) async fn agent_usable(app: &Arc<App>, agent: &RoleAgent) -> Result<(), ApiError> {
     let name = agent.agent.as_str();
     // Not a Help agent: the engine's entry check names it.
@@ -253,8 +274,7 @@ fn search_out(h: Hits) -> SearchOut {
 
 #[derive(Deserialize)]
 struct SetupIn {
-    /// Read by setup (task 10).
-    #[allow(dead_code)]
+    /// Read only when no setup runs: then it may be anything.
     agent: Option<serde_json::Value>,
     quote: Option<Box<str>>,
 }
@@ -309,28 +329,89 @@ pub(crate) async fn help_get(
     Ok(to_json(&current(&c.app).await?))
 }
 
-/// `POST /api/help/setup`. Until task 10 setup stores nothing: it is refused like a question,
-/// after who may call and the Windows check.
+/// `POST /api/help/setup`, in the order of design section 3. A refusal stores and starts nothing.
 pub(crate) async fn help_setup(
     _g: Gate,
     State(c): State<Conn>,
     who: Who,
-    Idem(_key): Idem,
+    Idem(key): Idem,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
+    let app = &c.app;
     let req: SetupIn = parse(body, JSON_MAX)?;
-    // The human, or the foreman with the human's quote (R3.12).
-    let foreman_quoted = matches!(who.actor, Actor::Agent(a) if a.foreman) && req.quote.is_some();
-    if who.actor != Actor::Human && !foreman_quoted {
+    // 1. The human, or the foreman with the human's quote (R3.12).
+    if matches!(who.actor, Actor::Agent(a) if !a.foreman) {
         return Err(not_allowed(who));
     }
-    if c.app.help.windows {
+    Core::help_setup_who(&who.actor, req.quote.as_deref())?;
+    // 2. Where nothing can run.
+    if app.help.windows {
         return Err(refused(ChatRefusal::Windows));
     }
-    let help = current(&c.app).await?;
-    Err(refused(ChatRefusal::HelpNotReady {
-        help: Box::new(help),
-    }))
+    if !up(&app.published().state) {
+        return Err(refused(ChatRefusal::OrcaUnreachable));
+    }
+    if app.help.text.is_none() || app.help.folder.is_none() {
+        return Err(refused(ChatRefusal::HelpNotReady {
+            help: Box::new(current(app).await?),
+        }));
+    }
+    let last = || app.help.last.lock().unwrap_or_else(PoisonError::into_inner);
+    let repeat = last().clone().filter(|(k, _)| *k == key);
+    if let Some((_, view)) = repeat {
+        return Ok(accepted(&view));
+    }
+    // 3. One that runs answers as it is; the agent sent is not looked at.
+    if let Some(view) = with_core(app, |core, _| Ok(running(core))).await? {
+        return Ok(accepted(&view));
+    }
+    // 4. Off the core lock: the sign-in check starts a process.
+    let sent: Option<RoleAgent> = req
+        .agent
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| ApiError::Body(e.to_string().into()))?;
+    let agent = with_core(app, move |core, _| {
+        let agent = sent.unwrap_or_else(|| core.help_chats_entry());
+        match core.check_help_chats(&agent) {
+            Err(CoreError::Rule(e)) if !matches!(e, RuleError::Chat(_)) => {
+                Err(refused(ChatRefusal::AgentUnusable {
+                    reason: e.to_string().into(),
+                }))
+            }
+            r => Ok(r.map(|()| agent)?),
+        }
+    })
+    .await?;
+    agent_usable(app, &agent).await?;
+    // 5 and 6 under one lock, after another look whether one runs.
+    let view = with_core(app, move |core, _| {
+        if let Some(view) = running(core) {
+            return Ok(view);
+        }
+        if sent.is_some() {
+            let set = SetAiHelp {
+                entry: Some(agent),
+                quote: req.quote,
+            };
+            core.set_help_chats(set, &who.actor)?;
+        }
+        Ok(core.help_setup(agent)?)
+    })
+    .await?;
+    *last() = Some((key, view.clone()));
+    changed(app);
+    Ok(accepted(&view))
+}
+
+/// The view of a setup that runs.
+fn running(core: &Core) -> Option<HelpView> {
+    let view = core.help_view();
+    matches!(view.state, HelpState::Starting | HelpState::Waiting).then_some(view)
+}
+
+fn accepted(view: &HelpView) -> Response {
+    (axum::http::StatusCode::ACCEPTED, to_json(view)).into_response()
 }
 
 /// `GET /api/help/agents`: every agent of Help with its reason (R3.3, R5.2).
@@ -388,7 +469,7 @@ pub(crate) async fn new(
         page(core, cache, head.id, None, PAGE_DEFAULT)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok((axum::http::StatusCode::CREATED, to_json(&out)).into_response())
 }
 
@@ -448,6 +529,7 @@ pub(crate) async fn delete(
     writer(who)?;
     let id = chat_id(&id)?;
     with_core(&c.app, move |core, _| Ok(core.chat_delete(&who.actor, id)?)).await?;
+    changed(&c.app);
     Ok(axum::http::StatusCode::NO_CONTENT.into_response())
 }
 
@@ -473,7 +555,7 @@ pub(crate) async fn send(
         Ok(t)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok((axum::http::StatusCode::CREATED, to_json(&t)).into_response())
 }
 
@@ -495,7 +577,7 @@ pub(crate) async fn stop(
         Ok(t)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok(to_json(&t))
 }
 
@@ -521,7 +603,7 @@ pub(crate) async fn again(
         Ok(t)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok((axum::http::StatusCode::CREATED, to_json(&t)).into_response())
 }
 
@@ -540,7 +622,7 @@ pub(crate) async fn archive(
         move |core, _| Ok(core.chat_archive(&who.actor, id)?),
     )
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok(to_json(&head))
 }
 
@@ -558,7 +640,7 @@ pub(crate) async fn activate(
         Ok(core.chat_activate(&who.actor, id)?)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok(to_json(&head))
 }
 
@@ -579,7 +661,7 @@ pub(crate) async fn set_agent(
         Ok(core.chat_set_agent(&who.actor, id, agent, key)?)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok(to_json(&head))
 }
 
@@ -669,7 +751,7 @@ pub(crate) async fn reply(
         Ok(t)
     })
     .await?;
-    c.app.wake.notify_one();
+    changed(&c.app);
     Ok((axum::http::StatusCode::CREATED, to_json(&t)).into_response())
 }
 
@@ -689,8 +771,17 @@ mod tests {
         }
     }
 
-    fn name(s: &str) -> Option<AgentName> {
-        parse_agent_name(s).ok()
+    fn stored(ready: bool) -> HelpView {
+        let state = if ready {
+            HelpState::Ready
+        } else {
+            HelpState::NotSetUp
+        };
+        HelpView {
+            state,
+            agent: parse_agent_name("claude").ok(),
+            ..unsupported_view()
+        }
     }
 
     /// Design section 3 step 8 and section 6: `no-agent` only when every agent has a known reason.
@@ -717,7 +808,7 @@ mod tests {
             (true, Vec::new(), HelpState::Ready, 0),
         ];
         for (ready, agents, want, n) in cases {
-            let v = help_view(ready, name("claude"), agents);
+            let v = help_view(stored(ready), agents);
             assert_eq!(v.state, want, "ready={ready}");
             assert_eq!(v.agents.len(), n, "ready={ready}");
             assert!(v.terminal.is_none() && v.reason.is_none());
@@ -727,8 +818,7 @@ mod tests {
     #[test]
     fn no_agent_has_no_agent_name() {
         let v = help_view(
-            true,
-            name("claude"),
+            stored(true),
             vec![row("claude", false, Some("Not installed"))],
         );
         assert_eq!(v.state, HelpState::NoAgent);

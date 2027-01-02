@@ -164,6 +164,8 @@ impl World {
         let mut d = Daemon::new(tag);
         let c = chain(outside());
         d.procs = Some(Arc::clone(&c) as _);
+        // No help lane: it would rightly close or drop the entries these tests write by hand.
+        d.help_text = None;
         one_repo(&d, "alice", &TERMS);
         write(
             &d,
