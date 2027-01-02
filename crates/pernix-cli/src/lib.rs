@@ -2,6 +2,7 @@
 //! `main.rs` keeps the `--version` fast path and hands everything else to [`run`].
 
 pub mod build;
+pub mod chat;
 pub mod cli;
 pub mod conn;
 pub mod exit;
@@ -9,6 +10,7 @@ pub mod expert;
 pub mod expert_ask;
 pub mod expert_assign;
 pub mod forms;
+mod help_guard;
 pub mod http;
 pub mod line;
 pub mod login;
@@ -144,8 +146,23 @@ where
             return exit::Local::Usage.code();
         }
     };
+    if let Some(code) = help_guard::refuse(&cli.cmd, &cli.global, env, err) {
+        return code;
+    }
     if let cli::Cmd::Watch(w) = &cli.cmd {
         return run::watch(w, &cli.global, env, out, err);
+    }
+    if let cli::Cmd::Chat(c) = &cli.cmd {
+        let stdin = std::io::stdin();
+        let tty = std::io::IsTerminal::is_terminal(&stdin);
+        let mut lock = stdin.lock();
+        let mut io = chat::Io {
+            input: &mut lock,
+            tty,
+            out,
+            err,
+        };
+        return chat::run(c, &cli.global, env, &mut io);
     }
     if let cli::Cmd::Item(cli::Item::Start(s)) = &cli.cmd
         && start::spawns(s)

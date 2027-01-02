@@ -77,8 +77,8 @@ const FILL_FAILED = "Couldn't fill in the form. Try again or fill it in yourself
 const REPLY_ERRORS: Record<string, (agent: string) => string> = {
   "signed-out": (a) => `${a} is signed out on this computer. Sign in and try again.`,
   "bad-reply": (a) => `${a}'s reply didn't fit the form. Try again or fill it in yourself.`,
-  failed: (a) => `${a} couldn't fill in the form. Try again or check AI help in Settings.`,
-  "too-old": (a) => `${a} is too old for AI help. Update ${a} and try again.`,
+  failed: (a) => `${a} couldn't fill in the form. Try again or check Form help in Settings.`,
+  "too-old": (a) => `${a} is too old for Form help. Update ${a} and try again.`,
 };
 const unavailable = (d: ErrorDetail) =>
   "unavailable" in d ? agentLabel(d.unavailable.reason) : "";
@@ -86,7 +86,7 @@ const unavailable = (d: ErrorDetail) =>
 const EDIT_ERRORS: typeof REPLY_ERRORS = {
   ...REPLY_ERRORS,
   "bad-reply": (a) => `${a}'s reply didn't fit the form. Try again or change it yourself.`,
-  failed: (a) => `${a} couldn't change the form. Try again or check AI help in Settings.`,
+  failed: (a) => `${a} couldn't change the form. Try again or check Form help in Settings.`,
   "timed-out": (a) =>
     `${a} took longer than 5 minutes. Ask for a smaller change, or edit the fields yourself.`,
 };
@@ -141,7 +141,7 @@ export function fillFailed(
       </>
     );
   if (f.type === "api" && f.error.kind === "ai-help-agent")
-    return `AI help no longer works with ${unavailable(f.error.detail)}. Choose another agent in Settings.`;
+    return `Form help no longer works with ${unavailable(f.error.detail)}. Choose another agent in Settings.`;
   if (
     f.type === "api" &&
     "unavailable" in f.error.detail &&

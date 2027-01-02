@@ -9,7 +9,9 @@ use std::ffi::OsStr;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::Path;
 
-use support::{PROC_WAIT, Proc, Scratch, Svc, log_lines, peer, peer_json, timestamped};
+use support::{
+    Client, PROC_WAIT, Proc, Scratch, Svc, Target, log_lines, peer, peer_json, timestamped,
+};
 
 #[test]
 fn second_start_exits_zero_with_holder_pid() {
@@ -155,7 +157,10 @@ fn opening(s: &Scratch) -> (Proc, u32) {
     }
     let repo = s.clone(&s.bare("remote.git"), "main");
     std::fs::write(data.join("repos"), format!("r1\t{}\n", repo.display())).expect("repos");
-    let (root, path) = (s.root.display(), std::env::var("PATH").expect("PATH"));
+    let (root, path) = (
+        s.root.display(),
+        support::child_path().to_string_lossy().into_owned(),
+    );
     let git = shim.join("git");
     let script = format!(
         "#!/bin/sh\n[ -e '{root}/started' ] || echo $$ > '{root}/started'\n\
@@ -202,4 +207,36 @@ fn stop_ends_a_daemon_that_opens_a_repo() {
     assert_eq!(status, 204, "{body}");
     assert!(p.wait_exit().success());
     assert!(Svc::alive(git), "stop waited for the open");
+}
+
+/// Help chats 1, design section 2: `pernix` asks this before commands such as `daemon uninstall`,
+/// so the answer does not wait for the repo open, and it is right from the first request on.
+#[tokio::test(flavor = "current_thread")]
+async fn help_me_answers_while_a_repo_opens() {
+    let s = Scratch::new("open-help");
+    let help = s.root.join("data").join("help");
+    std::fs::create_dir_all(&help).expect("help dir");
+    let term = |n: u8| format!("term_00000000-0000-4000-8000-00000000000{n}");
+    let list = serde_json::json!({"v": 1, "starting": [], "runs": [], "terminals": [{
+        "for": "setup", "handle": term(1), "later": [], "incarnation": "inc-1",
+        "pane": "tab-1:leaf-1", "procs": [], "folders": [], "boot": "B", "at": 1}]});
+    std::fs::write(help.join("terminals.json"), list.to_string()).expect("list");
+    let (mut p, git) = opening(&s);
+    p.wait_up();
+    let token = std::fs::read_to_string(p.data.join("cli.token")).expect("cli.token");
+    let cli = Client {
+        target: Target::Unix(pernix_svc::paths::cli_socket(&p.data)),
+        headers: vec![
+            ("host".into(), "localhost".into()),
+            ("x-pernix-token".into(), token.trim().into()),
+        ],
+    };
+    for (n, is_help) in [(1, true), (2, false)] {
+        let claim = format!("{} tab-{n}:leaf-{n} wt-{n}", term(n));
+        let c = cli.clone().header("x-pernix-terminal", &claim);
+        let r = c.get("/api/help/me").await;
+        let want = serde_json::json!({"help": is_help, "worker": false});
+        assert_eq!((r.status, r.json()), (200, want), "terminal {n}");
+    }
+    assert!(Svc::alive(git), "answered only after the open");
 }

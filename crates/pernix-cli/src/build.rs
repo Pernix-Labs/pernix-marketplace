@@ -314,29 +314,22 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
                 .push(mutate(forms::ROLE_AGENTS_SET, None, &body, vec![]));
             p.shape = Shape::RoleAgents;
         }
-        Cmd::Settings(cli::Settings::AiHelp(a)) => {
-            if a.quote.is_some() && a.agent.is_none() && !a.unset {
-                return Err(usage("--quote needs --agent or --unset"));
-            }
-            if a.agent.is_none() && !a.unset {
-                // Both reads: the run.rs reader joins them into one line.
-                p.steps.push(Step::Read(Route::new(forms::AI_HELP, None)));
-                p.steps
-                    .push(Step::Read(Route::new(forms::AI_HELP_STATE, None)));
-            } else {
-                let body = SetAiHelp {
-                    entry: a.agent.map(|agent| RoleAgent {
-                        agent,
-                        model: a.model,
-                        effort: a.effort,
-                    }),
-                    quote: opt("--quote", check_quote, a.quote.as_ref())?,
-                };
-                p.steps
-                    .push(mutate(forms::AI_HELP_SET, None, &body, vec![]));
-            }
-            p.shape = Shape::AiHelp;
-        }
+        Cmd::Settings(cli::Settings::FormHelp(a)) => help_setting(
+            &mut p,
+            a,
+            forms::AI_HELP,
+            forms::AI_HELP_SET,
+            Some(forms::AI_HELP_STATE),
+            Shape::FormHelp,
+        )?,
+        Cmd::Settings(cli::Settings::HelpChats(a)) => help_setting(
+            &mut p,
+            a,
+            forms::HELP_CHATS,
+            forms::HELP_CHATS_SET,
+            None,
+            Shape::HelpChats,
+        )?,
         Cmd::Settings(cli::Settings::CardsPerColumn { n, quote }) => {
             p.steps.push(match n {
                 None => Step::Read(Route::new(forms::CARDS_PER_COLUMN, None)),
@@ -463,6 +456,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::Project(_) => return Err(Usage("project: not a request form".into())),
         // `lib::run` hands `expert` to `expert::run` before planning.
         Cmd::Expert(_) => return Err(Usage("expert: not a request form".into())),
+        // `lib::run` hands `chat` to `chat::run` before planning.
+        Cmd::Chat(_) => return Err(Usage("chat: not a request form".into())),
     }
     Ok(p)
 }
@@ -502,6 +497,40 @@ fn fill(at: &str, hole: Hole) -> Fill {
         at: at.into(),
         hole,
     }
+}
+
+/// `settings form-help` and `settings help-chats`: a read (plus the state read, when `state` is
+/// set) or a set of the entry.
+fn help_setting(
+    p: &mut Plan,
+    a: &cli::AiHelpArgs,
+    read: (&'static str, &'static str),
+    set: (&'static str, &'static str),
+    state: Option<(&'static str, &'static str)>,
+    shape: Shape,
+) -> Result<(), Usage> {
+    if a.quote.is_some() && a.agent.is_none() && !a.unset {
+        return Err(usage("--quote needs --agent or --unset"));
+    }
+    if a.agent.is_none() && !a.unset {
+        // Both reads: the run.rs reader joins them into one line.
+        p.steps.push(Step::Read(Route::new(read, None)));
+        if let Some(state) = state {
+            p.steps.push(Step::Read(Route::new(state, None)));
+        }
+    } else {
+        let body = SetAiHelp {
+            entry: a.agent.map(|agent| RoleAgent {
+                agent,
+                model: a.model,
+                effort: a.effort,
+            }),
+            quote: opt("--quote", check_quote, a.quote.as_ref())?,
+        };
+        p.steps.push(mutate(set, None, &body, vec![]));
+    }
+    p.shape = shape;
+    Ok(())
 }
 
 fn mutate<T: Serialize>(

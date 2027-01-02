@@ -1,5 +1,6 @@
 import type {
   Action,
+  ChatRefusal,
   Field,
   ItemType,
   ItemView,
@@ -186,6 +187,8 @@ export function actionText(a: Action): string {
       return "wake an agent";
     case "record-wait-end":
       return "end a wait";
+    case "chat":
+      return "use Help chats";
     default:
       return assertNever(a, "do that");
   }
@@ -347,6 +350,36 @@ export function ruleSegs(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
       return preFailureSegs(e.preconditions.primary, { ...ctx, row: e.preconditions.row });
   }
   return [ruleText(e, ctx, fallback)];
+}
+
+/** Help chat refusals: the same words as the service's text (Help chats 1, section 3). */
+function chatRefusalText(c: ChatRefusal, fallback: string): string {
+  switch (c.code) {
+    case "turn-runs":
+      return "An answer is running. You can stop it.";
+    case "no-turn":
+      return "No answer is running.";
+    case "not-repeatable":
+      return "Only the newest question can be asked again, and only after it stopped or got no answer.";
+    case "late":
+      return "This answer is over. Ask a new question.";
+    case "not-archived":
+      return "Archive the chat before you delete it.";
+    case "help-not-ready":
+      return "Help isn't ready. Run: pernix chat setup";
+    case "agent-unusable":
+      return `Help can't run on this agent: ${c.reason}.`;
+    case "orca-unreachable":
+      return "Pernix can't reach Orca. Open Orca and try again.";
+    case "windows":
+      return "Help doesn't work on Windows yet.";
+    case "bad-source":
+      return c.reason;
+    case "read-only":
+      return "Help can't do this. Only the person can.";
+    default:
+      return assertNever(c, fallback);
+  }
 }
 
 export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowed"): string {
@@ -577,7 +610,8 @@ export function ruleText(e: RuleError, ctx: RuleCtx = {}, fallback = "Not allowe
   }
   if ("model-not-known" in e)
     return `Model name not known on this computer yet: ${e["model-not-known"].token}`;
-  // A listen, consult or AI help refusal's daemon message is its text (listen-addresses DD7,
+  if ("chat" in e) return chatRefusalText(e.chat, fallback);
+  // A listen, consult or Form help refusal's daemon message is its text (listen-addresses DD7,
   // experts, assist-agent D6).
   if ("dag" in e || "listen" in e || "consult" in e || "ai-help" in e || "own-model" in e)
     return fallback;

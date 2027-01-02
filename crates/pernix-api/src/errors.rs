@@ -12,7 +12,7 @@ use pernix_model::wire::{
     AuthReason, Error, ErrorDetail, ErrorKind, ExpertSaveCode, ListenRefusal, StoreErrorView,
     VerifyReason,
 };
-use pernix_model::{ConsultRefusal, DagRefusal, ImageReject, RuleError};
+use pernix_model::{ChatRefusal, ConsultRefusal, DagRefusal, ImageReject, RuleError};
 
 /// `tab-not-open`: an unattended agent may not open the tab itself, so it reads its way out here.
 /// CLI text and `--json` print it whole. The watch state line cuts it at 200 chars, so what the
@@ -63,7 +63,7 @@ pub enum ApiError {
     DraftBusy,
     /// The agent is not found on this computer (expert-settings D2, assist-agent D4): 503.
     AgentMissing(Box<str>),
-    /// The AI help agent left the list (assist-agent D7): 409.
+    /// The Form help agent left the list (assist-agent D7): 409.
     AiHelpAgent(Box<str>),
     /// `Host` mismatch: 421, no body.
     Misdirected,
@@ -100,6 +100,11 @@ fn rule_status(e: &RuleError) -> StatusCode {
         RuleError::Dag(r) if matches!(**r, DagRefusal::TasksInvalid { .. }) => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
+        RuleError::Chat(code) => match **code {
+            ChatRefusal::BadSource { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            ChatRefusal::ReadOnly => StatusCode::FORBIDDEN,
+            _ => StatusCode::CONFLICT,
+        },
         RuleError::Listen { code } => match code {
             ListenRefusal::InvalidAddress | ListenRefusal::AddressNotAllowed => {
                 StatusCode::UNPROCESSABLE_ENTITY
@@ -364,7 +369,7 @@ impl ApiError {
                     "codex" => "Codex",
                     other => other,
                 };
-                msg = format!("AI help no longer works with {name}.");
+                msg = format!("Form help no longer works with {name}.");
                 (
                     ErrorKind::AiHelpAgent,
                     ErrorDetail::Unavailable { reason: agent },
@@ -581,6 +586,29 @@ mod tests {
                 409,
                 "ai-help-agent",
             ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Chat(Box::new(
+                    ChatRefusal::TurnRuns,
+                )))),
+                409,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Chat(Box::new(
+                    ChatRefusal::ReadOnly,
+                )))),
+                403,
+                "rule",
+            ),
+            (
+                ApiError::Core(CoreError::Rule(RuleError::Chat(Box::new(
+                    ChatRefusal::BadSource {
+                        reason: "the path has ..".into(),
+                    },
+                )))),
+                422,
+                "rule",
+            ),
         ];
         for (e, status, kind) in cases {
             assert_eq!(e.status().as_u16(), status, "{e:?}");
@@ -588,7 +616,7 @@ mod tests {
             assert!(json(&e)["message"].is_string());
         }
         let e = ApiError::AiHelpAgent("codex".into());
-        assert_eq!(json(&e)["message"], "AI help no longer works with Codex.");
+        assert_eq!(json(&e)["message"], "Form help no longer works with Codex.");
         assert_eq!(json(&e)["detail"]["unavailable"]["reason"], "codex");
         let e = ApiError::Core(CoreError::AmbiguousRepo("repo name x matches a, b".into()));
         assert_eq!(json(&e)["message"], "repo name x matches a, b");

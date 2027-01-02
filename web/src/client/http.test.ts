@@ -199,14 +199,14 @@ const PINS: Record<string, Pin> = {
     "/api/settings/role-agents",
     k,
   ],
-  "settings.aiHelp": [() => settings.aiHelp(), "GET", "/api/settings/ai-help"],
+  "settings.aiHelp": [() => settings.aiHelp(), "GET", "/api/settings/form-help"],
   "settings.setAiHelp": [
     () => settings.setAiHelp({ entry: null }, k),
     "PUT",
-    "/api/settings/ai-help",
+    "/api/settings/form-help",
     k,
   ],
-  "settings.aiHelpState": [() => settings.aiHelpState(), "GET", "/api/settings/ai-help/state"],
+  "settings.aiHelpState": [() => settings.aiHelpState(), "GET", "/api/settings/form-help/state"],
   "settings.addOwnModel": [
     () => settings.addOwnModel({ agent: "codex", name: "gpt-6-luna" }, k),
     "POST",

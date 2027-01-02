@@ -265,7 +265,8 @@ fn clap_parse_largest_form() {
     // Global experts (it_987ccdc321) add `--global` and a `copy` verb (removed later): debug 1965, release 1931 measured.
     // Merge of main 166508483 (it_6ecb454421 assign) with the AI help setting: debug 2018 measured.
     // Required consultation (it_1398ec9ec3) adds `--required` to expert assign and change: debug 2022, release 1988 measured.
-    let budget = if cfg!(debug_assertions) { 2024 } else { 1990 };
+    // Help chats 1 (it_d91e4d3f3a) adds the `chat` subcommands and their flags: debug 2159, release 2125 measured.
+    let budget = if cfg!(debug_assertions) { 2161 } else { 2127 };
     eprintln!(
         "clap parse, qa run with 8 --case: {} allocations, {} reallocs (budget {budget})",
         n.0, n.1

@@ -171,7 +171,7 @@ export function SettingsPage() {
   useLayoutEffect(() => {
     if (takeSkeletonFocus()) h1.current?.focus({ preventScroll: true });
   }, []);
-  // The card is the last section: follow it down until the user scrolls, types or clicks. Parts above it load late and in any order (status, network, default agents, AI help, experts).
+  // The card is the last section: follow it down until the user scrolls, types or clicks. Parts above it load late and in any order (status, network, default agents, Form help, experts).
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
   // The card's own skeleton is shorter than the loaded card: reserved space lets its top reach the viewport top from the start, so filling it moves nothing.

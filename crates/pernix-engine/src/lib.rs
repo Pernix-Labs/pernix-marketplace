@@ -3,6 +3,7 @@
 pub mod board;
 pub mod catalog;
 pub mod channels;
+pub mod chats;
 pub mod ci;
 pub mod clock;
 pub mod consult;
@@ -14,6 +15,7 @@ mod expert_all;
 pub mod expert_run;
 mod expert_save;
 mod expert_sync;
+pub mod help;
 pub mod identity;
 pub mod item_experts;
 pub mod journal;

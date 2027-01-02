@@ -300,13 +300,9 @@ impl Daemon {
             let _ = writeln!(err, "no data dir: set HOME or pass --data-dir");
             return None;
         };
-        let listener = match conn::listener(&data) {
-            Ok(l) => l,
-            Err(e) => {
-                conn::unreachable(err, &data, &data.join("run").join("pipe"), &e);
-                return None;
-            }
-        };
+        // For the messages only: without `run/pipe` on Windows the service is down, as without the
+        // socket on Unix, and `connect` says so.
+        let listener = conn::listener(&data).unwrap_or_else(|_| data.join("run").join("pipe"));
         let token = match conn::token(&data) {
             Ok(t) => t,
             Err(e) => {
@@ -324,6 +320,14 @@ impl Daemon {
         })
     }
 
+    /// Finds the listener again on each call: on Windows a service that starts writes `run/pipe`.
+    /// Never connects to that file itself: it would get the token (R1.2).
+    fn connect(&self) -> Result<conn::Conn, Local> {
+        conn::listener(&self.data)
+            .and_then(|l| conn::connect(&l, self.timeout))
+            .map_err(|_| Local::Unreachable)
+    }
+
     /// `/healthz` (protocol check, unless `health` is false), then one request.
     fn call(
         &self,
@@ -334,7 +338,7 @@ impl Daemon {
         health: bool,
         err: &mut dyn Write,
     ) -> Result<(Head, Vec<u8>), Local> {
-        let mut c = conn::connect(&self.listener, self.timeout).map_err(|_| Local::Unreachable)?;
+        let mut c = self.connect()?;
         let _ = c.set_read_timeout(Some(self.timeout));
         let h = Headers {
             token: &self.token,
@@ -433,7 +437,7 @@ impl Daemon {
         body: &[u8],
         err: &mut dyn Write,
     ) -> Result<(Head, Vec<u8>), Local> {
-        let mut c = conn::connect(&self.listener, self.timeout).map_err(|_| Local::Unreachable)?;
+        let mut c = self.connect()?;
         let h = Headers {
             token: &self.token,
             terminal: self.terminal.as_deref(),

@@ -14,6 +14,7 @@ use pernix_orca::{Sections, Terminal};
 use serde_json::{Value, json};
 
 use crate::core::DataDir;
+use crate::help::Help;
 use crate::orca::{self, Published};
 use crate::roots::write_atomic;
 use crate::verify::{Claim, NotVerified, TermIndex, age, verify_claim};
@@ -74,6 +75,8 @@ pub struct Identities {
     start_of: StartOf,
     /// Held over a whole save, taken before `recs` (never the reverse).
     save_lock: Mutex<()>,
+    /// The help terminals, checked before any other identity (Help chats 1).
+    help: Help,
 }
 
 /// One claim as `verify` sees it.
@@ -110,6 +113,7 @@ impl Default for Identities {
                 Err(io::ErrorKind::Unsupported.into())
             }),
             save_lock: Mutex::new(()),
+            help: Help::default(),
         }
     }
 }
@@ -157,6 +161,7 @@ pub fn load(data: &DataDir, now: Millis, start_of: StartOf) -> Identities {
         data: Some(data.clone()),
         start_of,
         save_lock: Mutex::new(()),
+        help: Help::load(data, now),
     }
 }
 
@@ -232,6 +237,17 @@ fn to_json(recs: &[Rec]) -> String {
 }
 
 impl Identities {
+    pub fn help(&self) -> &Help {
+        &self.help
+    }
+
+    /// Whether process `p` is recorded for terminal incarnation `i`.
+    pub(crate) fn ran(&self, p: Proc, i: &str) -> bool {
+        lock(&self.recs)
+            .iter()
+            .any(|r| &*r.incarnation == i && r.procs.contains(&p))
+    }
+
     /// Writes the records to `<data>/identities.json`: save lock, copy under the records lock,
     /// then the atomic write. A failed write logs one line and keeps the records in memory.
     pub fn save(&self) {

@@ -1,5 +1,5 @@
 //! Pernix client for the Orca runtime: the read side (P4), the doorbell send (`bell`),
-//! `terminal.focus` and `terminal.close` (`focus`).
+//! `terminal.focus` and `terminal.close` (`focus`), the terminals and the folder entry of Help (`help`).
 //! Synchronous; the caller owns the thread.
 
 use std::ffi::OsString;
@@ -22,6 +22,7 @@ mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod focus;
+pub mod help;
 mod json;
 pub mod method;
 mod permission;

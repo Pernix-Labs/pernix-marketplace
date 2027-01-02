@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use core::fmt;
 
 use crate::actor::Role;
+use crate::chat::ChatRefusal;
 use crate::dag::DagRefusal;
 use crate::docs::{DocGate, DocKind};
 use crate::id::{AttachmentId, IdError, ItemId, NoteId, ThreadId};
@@ -219,7 +220,7 @@ pub enum RuleError {
     ExpertItemClosed,
     /// The item has no such part (R1.2).
     PartNotOnItem,
-    /// The AI help setting names an agent, model or effort not allowed (assist-agent D6).
+    /// The Form help setting names an agent, model or effort not allowed (assist-agent D6).
     /// Boxed to keep the enum at 40 bytes. Last: unions grow at the end.
     AiHelp {
         code: Box<AiHelpRefusal>,
@@ -253,6 +254,9 @@ pub enum RuleError {
     NoDocDecision {
         doc: DocKind,
     },
+    /// A refused help chat action: its code and text (Help chats 1, section 3). Boxed to keep the
+    /// enum at 40 bytes. Last: unions grow at the end.
+    Chat(Box<ChatRefusal>),
 }
 
 impl From<TextError> for RuleError {
@@ -459,6 +463,7 @@ impl fmt::Display for RuleError {
             Self::NoDocDecision { doc } => {
                 write!(f, "no decision is open on {}", doc.name())
             }
+            Self::Chat(code) => write!(f, "{code}"),
         }
     }
 }
@@ -522,7 +527,7 @@ impl fmt::Display for ConsultRefusal {
     }
 }
 
-/// Why an AI help setting was refused (assist-agent D6, R2.2, R2.3).
+/// Why a Form help setting was refused (assist-agent D6, R2.2, R2.3).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
@@ -540,7 +545,7 @@ impl fmt::Display for AiHelpRefusal {
         match self {
             Self::Agent { agent } => write!(
                 f,
-                "AI help can't run on {agent}. Choose {}.",
+                "Form help can't run on {agent}. Choose {}.",
                 AI_HELP_AGENTS.join(" or ")
             ),
             Self::Model { agent, model } => {
@@ -736,6 +741,8 @@ pub enum Action {
     Wait,
     RecordNudge,
     RecordWaitEnd,
+    /// Help chats: a chat route of an agent that is not Help or the foreman (Help chats 1, R7.5).
+    Chat,
 }
 
 /// Field named by the lock table (R2.3).

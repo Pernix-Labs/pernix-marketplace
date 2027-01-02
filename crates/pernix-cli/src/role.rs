@@ -11,6 +11,7 @@ pub use pernix_model::AgentRole as Role;
 use pernix_model::shell::{ShellRefused, shell_word};
 use pernix_model::toml::toml_string;
 use pernix_orca::{Config, Permission, agent_permission};
+use pernix_rules::start_values::{ValueError, check_values, opencode_model};
 use serde_json::{Value, json};
 
 use crate::Env;
@@ -129,6 +130,15 @@ impl From<ShellRefused> for RoleError {
     }
 }
 
+impl From<ValueError> for RoleError {
+    fn from(e: ValueError) -> Self {
+        RoleError::Value {
+            field: e.field,
+            why: e.why,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Harness {
     Claude,
@@ -237,21 +247,6 @@ pub fn launch_command(l: &RoleLaunch<'_>, orca: Option<&Config>) -> Result<Strin
     build(l, orca.and_then(|c| agent_permission(c, id)), cfg!(windows))
 }
 
-/// Refuses a model or effort the agent would misread: empty, a flag, a control character.
-fn check_values(model: Option<&str>, effort: Option<&str>) -> Result<(), RoleError> {
-    for (field, value) in [("model", model), ("effort", effort)] {
-        let why = match value {
-            Some("") => "empty",
-            Some(v) if v.starts_with('-') => "starts with -, the agent would read it as a flag",
-            // Typed into a terminal: a control character is a key press there, also in quotes.
-            Some(v) if v.contains(char::is_control) => "has a control character",
-            _ => continue,
-        };
-        return Err(RoleError::Value { field, why });
-    }
-    Ok(())
-}
-
 /// ` --model <m> --effort <e>` and the permission flags Orca gives the human's choice, for the
 /// claude, codex and agy starts (roles and experts alike).
 fn flags(
@@ -286,24 +281,6 @@ fn flags(
         _ => "",
     });
     Ok(cmd)
-}
-
-/// opencode's `<model>#<effort>`; an effort needs a model, and a model with `#` takes none.
-fn opencode_model(model: Option<&str>, effort: Option<&str>) -> Result<Option<String>, RoleError> {
-    if pernix_model::expert::effort_without_model("opencode", model.is_some(), effort.is_some()) {
-        return Err(RoleError::Value {
-            field: "effort",
-            why: pernix_rules::project::EFFORT_WITHOUT_MODEL,
-        });
-    }
-    match (model, effort) {
-        (None, _) => Ok(None),
-        (Some(m), Some(_)) if m.contains('#') => Err(RoleError::Value {
-            field: "model",
-            why: "already names an effort after #",
-        }),
-        (Some(m), e) => Ok(Some(e.map_or_else(|| m.to_owned(), |e| format!("{m}#{e}")))),
-    }
 }
 
 /// The OpenCode launch line: the role's agent as `default_agent`, or with no role opencode's own

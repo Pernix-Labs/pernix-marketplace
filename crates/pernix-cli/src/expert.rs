@@ -1110,18 +1110,18 @@ fn draft(
         ),
         Some("too-old") => (
             unavailable,
-            format!("{agent} is too old for AI help. Update {agent} and try again."),
+            format!("{agent} is too old for Form help. Update {agent} and try again."),
         ),
         Some("failed") if edit => (
             unavailable,
             format!(
-                "{agent} couldn't change the form. Try again or check `pernix settings ai-help`."
+                "{agent} couldn't change the form. Try again or check `pernix settings form-help`."
             ),
         ),
         Some("failed") => (
             unavailable,
             format!(
-                "{agent} couldn't fill in the form. Try again or check `pernix settings ai-help`."
+                "{agent} couldn't fill in the form. Try again or check `pernix settings form-help`."
             ),
         ),
         _ => return Err(project::internal(err)),
@@ -1253,7 +1253,7 @@ fn draft_refusal(body: &[u8], err: &mut dyn Write) -> u8 {
             let agent = display(&refused_agent(v.as_ref()));
             let _ = writeln!(
                 err,
-                "AI help no longer works with {agent}. Choose another with `pernix settings ai-help --agent`."
+                "Form help no longer works with {agent}. Choose another with `pernix settings form-help --agent`."
             );
             exit::code(ErrorKind::AiHelpAgent)
         }

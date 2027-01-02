@@ -130,6 +130,8 @@ fn purge_removes_known_and_keeps_unknown() {
     s.install();
     s.wait_instance(|_| true);
     std::fs::write(s.data.join("notes.txt"), "mine").unwrap();
+    // The service writes it some time after its start; here it is there in every run.
+    std::fs::write(s.data.join("settings.json"), "{}").unwrap();
     let o = s.cli(&["daemon", "uninstall", "--purge"]);
     assert_eq!(o.code, 0, "{o:?}");
     assert!(

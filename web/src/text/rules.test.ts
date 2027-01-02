@@ -132,6 +132,7 @@ const errors = variants<RuleError>()(
   { "ai-help": { code: { agent: { agent: "opencode" } } } },
   { "own-model": { pattern: { agent: "codex" } } },
   { "model-not-known": { token: "px-example" } },
+  { chat: { code: "turn-runs" } },
 );
 true satisfies Covers<RuleError, typeof errors>;
 
@@ -446,6 +447,7 @@ const actions = variants<Action>()(
   "edit-category",
   "handle-message",
   "pause-agents",
+  "chat",
 );
 true satisfies Covers<Action, typeof actions>;
 const textFields = variants<TextField>()(

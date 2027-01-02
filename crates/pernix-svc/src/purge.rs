@@ -24,8 +24,8 @@ pub const UNINSTALL: [&str; 4] = ["logs", RUN_DIR, "service", record::FILE];
 pub const UNINSTALLED: &str = "uninstalled";
 
 /// Data dir entries `--purge` deletes besides [`UNINSTALL`]; plus `watch.jsonl.*`, `reads.json.*`,
-/// `identities.json.*`, `*.tmp` and the directory [`MESSAGES`].
-pub const KNOWN: [&str; 8] = [
+/// `identities.json.*`, `settings.json.*`, `*.tmp` and the directories [`DIRS`].
+pub const KNOWN: [&str; 9] = [
     "cli.token",
     "session.key",
     "sessions",
@@ -34,10 +34,12 @@ pub const KNOWN: [&str; 8] = [
     "watch.jsonl",
     "reads.json",
     "identities.json",
+    "settings.json",
 ];
 
-/// Foreman messages with their images: a directory, so not in [`KNOWN`].
-const MESSAGES: &str = "messages";
+/// Foreman messages with their images, Help's chats and its list of terminals: directories, so
+/// not in [`KNOWN`].
+const DIRS: [&str; 3] = ["messages", "chats", "help"];
 
 /// Entries that make a data dir pernix's; `resolve` refuses an existing dir with none.
 pub const MARKERS: [&str; 6] = [
@@ -249,6 +251,13 @@ fn rm_any(p: &Path, r: &mut Report) -> io::Result<()> {
             r.removed.push(p.to_path_buf());
             Ok(())
         }
+        // A link to a dir, or a junction: `remove_file` refuses it, `remove_dir` takes only the link.
+        #[cfg(windows)]
+        Ok(m) if std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()) => {
+            std::fs::remove_dir(p)?;
+            r.removed.push(p.to_path_buf());
+            Ok(())
+        }
         Ok(_) => rm_file(p, r),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
@@ -261,6 +270,7 @@ fn known(name: &str) -> bool {
         || name.starts_with("watch.jsonl.")
         || name.starts_with("reads.json.")
         || name.starts_with("identities.json.")
+        || name.starts_with("settings.json.")
         || name.ends_with(".tmp")
 }
 
@@ -323,7 +333,9 @@ pub fn uninstall(
             rm_any(&data.join(n), &mut r)?;
         }
         if u.purge {
-            rm_any(&data.join(MESSAGES), &mut r)?;
+            for n in DIRS {
+                rm_any(&data.join(n), &mut r)?;
+            }
             for e in std::fs::read_dir(data)? {
                 let e = e?;
                 let p = e.path();
@@ -573,6 +585,13 @@ mod tests {
         uninstall(&u, &mut m, &Dmn(Rc::clone(&e.world))).unwrap()
     }
 
+    /// A file in each of [`DIRS`].
+    const IN_DIRS: [&str; 3] = [
+        "messages/ms_0123456789/message.json",
+        "chats/ch_0123456789/chat.json",
+        "help/terminals.json",
+    ];
+
     fn seed(e: &Env) {
         e.install("0.0.1", &Faults::none()).unwrap();
         for n in [
@@ -587,14 +606,20 @@ mod tests {
             "reads.json.bad-1",
             "identities.json",
             "identities.json.bad-1",
+            "settings.json",
+            "settings.json.bad-1",
+            "settings.json.tmp",
             "x.tmp",
         ] {
             std::fs::write(e.data.join(n), b"k").unwrap();
         }
         std::fs::create_dir_all(e.data.join("logs")).unwrap();
         std::fs::write(e.data.join("logs/pernixd.log"), b"l").unwrap();
-        std::fs::create_dir_all(e.data.join("messages/ms_0123456789")).unwrap();
-        std::fs::write(e.data.join("messages/ms_0123456789/message.json"), b"m").unwrap();
+        for f in IN_DIRS {
+            let f = e.data.join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b"m").unwrap();
+        }
         std::fs::write(e.bin.path().join("other-tool"), b"t").unwrap();
     }
 
@@ -618,12 +643,11 @@ mod tests {
         // F7: the lock file stays, so a concurrent install never locks an unlinked inode.
         assert!(e.data.join(INSTALL_LOCK).exists(), "install.lock kept");
         for kept in KNOWN {
-            assert!(e.data.join(kept).exists(), "{kept}");
+            assert_eq!(std::fs::read(e.data.join(kept)).unwrap(), b"k", "{kept}");
         }
-        assert!(
-            e.data.join("messages/ms_0123456789/message.json").exists(),
-            "messages kept"
-        );
+        for kept in IN_DIRS {
+            assert_eq!(std::fs::read(e.data.join(kept)).unwrap(), b"m", "{kept}");
+        }
         // Second run: nothing installed.
         assert!(uninstall_env(&e, false).nothing());
     }
@@ -666,7 +690,12 @@ mod tests {
             "identities.json.bad-1",
             "x.tmp",
             "sessions.tmp",
+            "settings.json",
+            "settings.json.bad-1",
+            "settings.json.tmp",
             "messages",
+            "chats",
+            "help",
         ] {
             assert!(std::fs::symlink_metadata(e.data.join(n)).is_err(), "{n}");
         }
@@ -686,6 +715,31 @@ mod tests {
             [INSTALL_LOCK, UNINSTALLED],
             "R11.2: dir kept"
         );
+    }
+
+    /// A link with one of the purged names goes itself; what it points at stays.
+    #[test]
+    fn purge_removes_links_and_keeps_their_targets() {
+        let e = env("p-links");
+        seed(&e);
+        let outside = e.root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("mine"), b"o").unwrap();
+        std::fs::remove_dir_all(e.data.join("chats")).unwrap();
+        std::fs::remove_dir_all(e.data.join("help")).unwrap();
+        std::fs::remove_file(e.data.join("settings.json")).unwrap();
+        for (target, link) in [
+            (outside.clone(), "chats"),
+            (outside.clone(), "help"),
+            (outside.join("mine"), "settings.json"),
+        ] {
+            std::os::unix::fs::symlink(target, e.data.join(link)).unwrap();
+        }
+        let r = uninstall_env(&e, true);
+        assert!(r.kept.is_empty(), "{:?}", r.kept);
+        assert_eq!(names(&e.data), [INSTALL_LOCK, UNINSTALLED]);
+        assert_eq!(names(&outside), ["mine"]);
+        assert_eq!(std::fs::read(outside.join("mine")).unwrap(), b"o");
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -797,5 +851,31 @@ mod tests {
         let r = uninstall(&u, &mut m, &Dmn(Rc::clone(&e.world))).unwrap();
         assert!(!e.bin.path().exists(), "empty Windows bin dir removed");
         assert!(r.notes.is_empty());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// A junction (the directory link that needs no right) goes itself; its target stays.
+    #[test]
+    fn rm_any_removes_a_junction_and_keeps_its_target() {
+        let root = std::env::temp_dir().join(format!("pernix-purge-link-{}", std::process::id()));
+        let (link, target) = (root.join("chats"), root.join("outside"));
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("mine"), b"o").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &target])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let mut r = Report::default();
+        rm_any(&link, &mut r).unwrap();
+        assert_eq!(r.removed, std::slice::from_ref(&link));
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(std::fs::read(target.join("mine")).unwrap(), b"o");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

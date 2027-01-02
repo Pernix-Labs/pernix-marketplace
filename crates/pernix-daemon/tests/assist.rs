@@ -86,7 +86,7 @@ fn daemon(tag: &str, env: &[(&str, &str)]) -> (Daemon, String, Receiver<PathBuf>
     daemon_with(tag, vec![fake(&CLAUDE, env), fake(&CODEX, &[])], None)
 }
 
-/// The human sets AI help's entry through the UI route.
+/// The human sets Form help's entry through the UI route.
 fn set_ai_help(d: &Daemon, session: &str, entry: &Value) -> (u16, Value) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -94,7 +94,7 @@ fn set_ai_help(d: &Daemon, session: &str, entry: &Value) -> (u16, Value) {
         .expect("runtime");
     let reply = rt.block_on(
         support::world::human(d, session)
-            .put_json("/api/settings/ai-help", &json!({"entry": entry})),
+            .put_json("/api/settings/form-help", &json!({"entry": entry})),
     );
     (reply.status, reply.json())
 }
@@ -447,7 +447,7 @@ fn assist_stored_agent_outside_the_list_starts_nothing() {
     assert_eq!(code, 409, "{e}");
     assert_eq!(e["kind"], "ai-help-agent", "{e}");
     assert_eq!(
-        e["message"], "AI help no longer works with opencode.",
+        e["message"], "Form help no longer works with opencode.",
         "{e}"
     );
     assert!(done.try_recv().is_err(), "a run started");
@@ -513,7 +513,7 @@ fn expert(description: &str) -> Value {
         "model": null, "effort": null})
 }
 
-/// AI help in Edit (D18, D19): stdin is the request and the expert as JSON data, quotes and an
+/// Form help in Edit (D18, D19): stdin is the request and the expert as JSON data, quotes and an
 /// order inside a field included. The system text holds the rules, and the schema asks every
 /// field, each nullable. The reply changes only the field it names.
 #[test]
@@ -619,7 +619,7 @@ fn assist_edit_long_instructions_refused_for_codex_only() {
     assert_eq!(code, 400, "{e}");
     assert_eq!(
         e["message"],
-        "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in AI help.",
+        "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in Form help.",
         "{e}"
     );
     assert!(done.try_recv().is_err(), "a run started");

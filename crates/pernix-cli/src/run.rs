@@ -18,6 +18,7 @@ use crate::cli::Global;
 use crate::conn::{self, Conn, Watchdog};
 use crate::exit::Local;
 use crate::forms;
+use crate::help_guard;
 use crate::http::{self, Body, Head, Headers, Method};
 use crate::login;
 use crate::media::{self, Refused};
@@ -169,6 +170,8 @@ fn execute_once(
     if let End::Mismatch = end {
         // Nothing was sent past `/healthz`: rerunning the whole plan is safe.
         drop(r);
+        // Help may not restart the service: it gets exit 4, as after a restart.
+        let restarted = restarted || help_guard::is_help(&data, env);
         return match svc::mismatch(&data, env, err, restarted) {
             Ok(()) => execute_once(plan, global, env, out, err, true),
             Err(code) => code,
@@ -292,8 +295,8 @@ impl Runner<'_> {
             Err(Local::Protocol) => return End::Mismatch,
             Err(e) => return transport(e),
         }
-        if plan.shape == Shape::AiHelp && matches!(plan.steps.first(), Some(Step::Read(_))) {
-            return self.ai_help();
+        if plan.shape == Shape::FormHelp && matches!(plan.steps.first(), Some(Step::Read(_))) {
+            return self.form_help();
         }
         let last = self.plan.steps.len().saturating_sub(1);
         for (i, step) in self.plan.steps.iter().enumerate() {
@@ -548,9 +551,9 @@ impl Runner<'_> {
         Ok((h, b, route.path))
     }
 
-    /// `settings ai-help` read: the setting's body with `state` added. A state read that fails
+    /// `settings form-help` read: the setting's body with `state` added. A state read that fails
     /// or is unreadable is `unknown`: no line, exit 0.
-    fn ai_help(&mut self) -> End {
+    fn form_help(&mut self) -> End {
         let (head, body, path) = match self.read(&Route::new(forms::AI_HELP, None)) {
             Ok(x) => x,
             Err(e) => return e,

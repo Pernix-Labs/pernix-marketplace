@@ -46,8 +46,8 @@ impl Focus {
         self.write(FOCUS, PARAMS, handle)
     }
 
-    /// Closes an expert's terminal (D16); the caller checks a `started` line of this machine
-    /// records `handle`.
+    /// Closes an expert's terminal (D16) or a help terminal (ADR 0001); the caller checks that
+    /// `handle` is recorded: a `started` line of this machine, or an entry of `terminals.json`.
     pub fn close(&mut self, handle: &str) -> Result<(), ErrorKind> {
         self.write(CLOSE, b"{}", handle)
     }

@@ -1357,7 +1357,7 @@ test.describe("Fill in fails", () => {
     },
     {
       cause: "agent left the list",
-      text: "AI help no longer works with Codex. Choose another agent in Settings.",
+      text: "Form help no longer works with Codex. Choose another agent in Settings.",
       run: (fake) =>
         fake.onExpertDraft(() => ({
           status: 409,
@@ -1400,7 +1400,7 @@ test.describe("Fill in fails", () => {
     },
     {
       cause: "failed",
-      text: "Claude couldn't fill in the form. Try again or check AI help in Settings.",
+      text: "Claude couldn't fill in the form. Try again or check Form help in Settings.",
       run: (fake) => {
         const r = fake.holdDraft();
         void r.started.then(() => r.end({ error: "failed", agent: "claude" }));
@@ -1408,7 +1408,7 @@ test.describe("Fill in fails", () => {
     },
     {
       cause: "too old",
-      text: "Codex is too old for AI help. Update Codex and try again.",
+      text: "Codex is too old for Form help. Update Codex and try again.",
       run: (fake) => {
         const r = fake.holdDraft();
         void r.started.then(() => r.end({ error: "too-old", agent: "codex" }));
@@ -1481,7 +1481,7 @@ test("an error names the agent of its line, even when the setting changed during
   fake.setAiHelp({ agent: "codex", model: null, effort: null });
   r.end({ error: "failed", agent: "claude" });
   await expect(dialog.getByRole("alert")).toHaveText(
-    "Claude couldn't fill in the form. Try again or check AI help in Settings.",
+    "Claude couldn't fill in the form. Try again or check Form help in Settings.",
   );
 });
 
@@ -1490,7 +1490,7 @@ test.describe("Change with AI fails", () => {
 
   const line = (error: string) => (fake: Fake) => fake.setDraftLine({ error, agent: "claude" });
   const TOO_LONG =
-    "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in AI help.";
+    "Too long for Codex (over 25,000 characters). Edit by hand, or choose Claude in Form help.";
   const cases: [string, string, (fake: Fake) => void][] = [
     [
       "over 5 minutes",
@@ -1504,7 +1504,7 @@ test.describe("Change with AI fails", () => {
     ],
     [
       "failed",
-      "Claude couldn't change the form. Try again or check AI help in Settings.",
+      "Claude couldn't change the form. Try again or check Form help in Settings.",
       line("failed"),
     ],
     [

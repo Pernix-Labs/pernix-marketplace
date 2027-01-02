@@ -1,4 +1,5 @@
-//! The doorbell: the daemon's single Orca write (watch-doorbell DB1-DB5). One pinned argv
+//! The doorbell: one of the daemon's Orca CLI writes, the others are in `help.rs` (watch-doorbell
+//! DB1-DB5). One pinned argv
 //! `orchestration send --from pernix --to <mailbox> --type status …`, built only from a
 //! validated mailbox and an event count, spawned by `cli.rs` with cwd `/` and `Config.cli_env`.
 

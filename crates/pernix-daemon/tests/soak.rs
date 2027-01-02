@@ -407,7 +407,7 @@ mod run {
         let env = pernix_cli::Env {
             home: Some(home.into()),
             userprofile: Some(home.into()),
-            path: std::env::var_os("PATH"),
+            path: Some(support::child_path()),
             ..pernix_cli::Env::default()
         };
         if !claim {

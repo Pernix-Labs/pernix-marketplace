@@ -5,10 +5,12 @@ pub mod alloc_count;
 pub mod assist;
 pub mod auth;
 mod bell;
+pub mod chats;
 mod consult;
 pub mod dag;
 pub mod errors;
 pub mod headers;
+mod help;
 mod item_experts;
 pub mod limit;
 pub mod listen;
@@ -25,6 +27,7 @@ mod role_agents;
 pub mod routes;
 pub mod sse;
 pub mod start;
+mod title;
 pub mod upload;
 pub mod watch;
 pub mod web;
@@ -33,7 +36,7 @@ pub use routes::{On, ROUTES, RouteSpec};
 
 use std::io;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -56,7 +59,7 @@ use crate::markdown::Cache;
 use crate::routes::App;
 
 /// Bumped when a route, field or meaning is removed or changed (R7.2).
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
 
 /// How long start waits for Orca's first `repos` section before using `<data>/repos` (R12.2).
 pub const REPOS_WAIT: Duration = Duration::from_secs(2);
@@ -102,6 +105,16 @@ pub struct Opts {
     /// Test seam: added-listener limits; `None` = `listen::ADDED_LIMITS`.
     #[doc(hidden)]
     pub listen_limits: Option<listen::Limits>,
+    /// Help's instructions; `None` refuses setup and questions (Help chats 1, task 10).
+    pub help_text: Option<&'static str>,
+    /// Help's folder; `None` refuses setup like a folder that can't be made (task 10).
+    pub help_folder: Option<PathBuf>,
+    /// Help doesn't work here (R4.6). `pernixd` passes `cfg!(windows)`; no route reads `cfg!`.
+    pub help_windows: bool,
+    /// Test seam: the agents a run may start, set before any lane or route runs
+    /// (`Running::assist_hook` replaces it later); `None` finds them on `PATH` and under `HOME`.
+    #[doc(hidden)]
+    pub assist_hook: Option<assist::Hook>,
 }
 
 /// Sample source: `(mono_ms, wall) -> Sample`.
@@ -121,6 +134,7 @@ pub struct Running {
     loaded: tokio::sync::watch::Receiver<bool>,
     core: std::sync::Weak<Mutex<Core>>,
     orca: Arc<Shared>,
+    help: Arc<help::Progress>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<io::Result<()>>>,
 }
@@ -156,6 +170,10 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         net,
         listen_every,
         listen_limits,
+        help_text,
+        help_folder,
+        help_windows,
+        assist_hook,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -179,8 +197,12 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 
     let orca = cfg.orca.clone();
     let orca_stop = Arc::new(AtomicBool::new(false));
+    let progress: Arc<help::Progress> = Arc::default();
     let repos_changed = Arc::new(Notify::new());
     let ids = Arc::new(identity::load(&data, clock.now(), start_of(procs.clone())));
+    if let Some(f) = &help_folder {
+        ids.help().set_folder(f.clone());
+    }
     let assignees = pernix_engine::verify::Assignees::default();
     let shared = orca_thread(
         cfg.orca.clone(),
@@ -224,6 +246,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         start_of(procs.clone()),
         Arc::clone(&clock),
     ));
+    if let Some(h) = assist_hook {
+        assist.set_hook(h);
+    }
     let parts = Parts {
         core: Arc::clone(&core),
         shared: Arc::clone(&shared),
@@ -246,6 +271,13 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         listen: Arc::clone(&listen),
         assist: Arc::clone(&assist),
         loaded: loaded_tx,
+        help: chats::HelpOpts {
+            text: help_text,
+            folder: help_folder,
+            windows: help_windows,
+            last: Arc::default(),
+            progress: Arc::clone(&progress),
+        },
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let (stop_tx, stop_rx) = oneshot::channel();
@@ -277,6 +309,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             loaded,
             core: Arc::downgrade(&core),
             orca: shared,
+            help: progress,
             stop: Some(stop_tx),
             thread: Some(thread),
         }),
@@ -346,6 +379,43 @@ impl Running {
         self.orca.thread.unpark();
     }
 
+    /// Test hook: whether the last read reached Orca.
+    #[doc(hidden)]
+    pub fn orca_up(&self) -> bool {
+        pernix_engine::orca::up(&published(&self.orca).state)
+    }
+
+    /// Test hook: whether terminals, worktrees and agents were read at `ms` of the clock or later.
+    #[doc(hidden)]
+    pub fn orca_read_since(&self, ms: u64) -> bool {
+        use pernix_engine::pernix_orca::Sections;
+        let p = help::steady(&self.orca);
+        let ages = p.ages(ms);
+        let new = |s| ages.iter().any(|a| a.0 == s && a.2 == Some(0));
+        [Sections::TERMINALS, Sections::WORKTREES, Sections::AGENTS]
+            .into_iter()
+            .all(new)
+    }
+
+    /// Test hook: turns of the help lane, counted at begin and end, and its jobs under way.
+    #[doc(hidden)]
+    pub fn help_progress(&self) -> (u64, u64) {
+        let p = &self.help;
+        (
+            p.turn.load(Ordering::Acquire),
+            p.jobs.load(Ordering::Acquire),
+        )
+    }
+
+    /// Test hook: Orca is read and the help lane looks at it now, as it does by itself after a while.
+    #[doc(hidden)]
+    pub fn help_kick(&self) {
+        help::read_orca(&self.orca);
+        if let Some(core) = self.core() {
+            lock(&core).help_wake().notify_one();
+        }
+    }
+
     /// Blocks until the daemon exits (signal or `shutdown`).
     pub fn wait(mut self) -> io::Result<()> {
         self.join()
@@ -392,6 +462,7 @@ struct Parts {
     listen: Arc<added::Listen>,
     assist: Arc<assist::Assist>,
     loaded: tokio::sync::watch::Sender<bool>,
+    help: chats::HelpOpts,
 }
 
 /// Start time of a pid: the test process table when given, else the OS (identity records).
@@ -532,11 +603,15 @@ fn repos_rows(shared: &Shared) -> Arc<[pernix_engine::pernix_orca::Repo]> {
     Arc::clone(&published(shared).snap.repos.rows)
 }
 
-fn roots_of(p: &Published) -> Vec<Root> {
+/// The repos of Orca without the folder of Help, which is no project.
+fn roots_of(p: &Published, help: Option<&Path>) -> Vec<Root> {
+    let help = help.map(pernix_engine::help::spellings);
+    let is_help = |r: &str| help.iter().flatten().any(|f| f == Path::new(r));
     p.snap
         .repos
         .rows
         .iter()
+        .filter(|r| !is_help(&r.path))
         .map(|r| Root {
             orca_id: r.id.clone(),
             name: r.name.clone(),
@@ -549,13 +624,13 @@ fn roots_of(p: &Published) -> Vec<Root> {
 }
 
 /// Repo set from the first `repos` section within 2 s, else `<data>/repos` (R12.2).
-fn first_roots(shared: &Shared, data: &DataDir) -> Vec<Root> {
+fn first_roots(shared: &Shared, data: &DataDir, help: Option<&Path>) -> Vec<Root> {
     let initial = published(shared);
     let t0 = Instant::now();
     loop {
         let p = published(shared);
         if p.snap.repos.read_at.is_some() {
-            return roots_of(&p);
+            return roots_of(&p, help);
         }
         let ticked = !Arc::ptr_eq(&initial, &p);
         if t0.elapsed() >= REPOS_WAIT
@@ -703,6 +778,10 @@ async fn serve(
         .and_then(|l| l.local_addr().ok())
         .unwrap_or(ui_addr);
     let wake = Arc::new(Notify::new());
+    let (paused_lines, help_wake) = {
+        let core = lock(&p.core);
+        (core.paused_lines(), core.help_wake())
+    };
     let app = Arc::new(App {
         core: Arc::clone(&p.core),
         orca: Arc::clone(&p.shared),
@@ -737,7 +816,9 @@ async fn serve(
         focus: Arc::new(Mutex::new(pernix_engine::pernix_orca::Focus::new(&p.orca))),
         listen: p.listen,
         assist: p.assist,
-        paused_lines: lock(&p.core).paused_lines(),
+        paused_lines,
+        help_wake,
+        help: p.help,
     });
     let router = routes::router();
     // Loopback first, then the stored addresses, before `ready` (R2.1).
@@ -772,8 +853,9 @@ async fn serve(
     tokio::pin!(stopped);
     let mut load = tokio::task::spawn_blocking({
         let (core, shared, data) = (Arc::clone(&p.core), Arc::clone(&p.shared), data.clone());
+        let help = app.help.folder.clone();
         move || {
-            let roots = first_roots(&shared, &data);
+            let roots = first_roots(&shared, &data, help.as_deref());
             lock(&core).open_roots(&roots);
         }
     });
@@ -807,18 +889,43 @@ async fn serve(
             wake,
             sync_rx,
             ci,
+            app.help.folder.clone(),
         ));
-        work = Some((seals, orca_task, bell_task, sched));
+        let help_task = match (&app.help.folder, app.help.text) {
+            (Some(folder), Some(text)) if !app.help.windows => {
+                Some(tokio::spawn(help::lane(help::Parts {
+                    core: Arc::clone(&p.core),
+                    shared: Arc::clone(&app.orca),
+                    clock: Arc::clone(&p.clock),
+                    orca: p.orca,
+                    assist: Arc::clone(&app.assist),
+                    text,
+                    folder: folder.clone(),
+                    progress: Arc::clone(&app.help.progress),
+                })))
+            }
+            _ => None,
+        };
+        // Detached: a title run is ended by `assist.close()` below, which waits for its reap.
+        tokio::spawn(title::lane(title::Parts {
+            core: Arc::clone(&p.core),
+            assist: Arc::clone(&app.assist),
+            wake: lock(&p.core).title_wake(),
+        }));
+        work = Some((seals, orca_task, bell_task, sched, help_task));
         stopped.await;
     }
     // Stop accept: dropping the accept futures closes both listeners.
     ui_task.abort();
     cli_task.abort();
     app.listen.stop_all().await;
-    if let Some((_, orca_task, bell_task, sched)) = &work {
+    if let Some((_, orca_task, bell_task, sched, help_task)) = &work {
         sched.abort();
         orca_task.abort();
         bell_task.abort();
+        if let Some(t) = help_task {
+            t.abort();
+        }
     }
     app.stopping.store(true, Ordering::SeqCst);
     // Requests that wait in `Gate` for the repos get their 503 within the drain.
@@ -836,7 +943,12 @@ async fn serve(
     };
     let _ = seals.await;
     let (core, clock) = (p.core, p.clock);
-    tokio::task::spawn_blocking(move || lock(&core).commit_due(clock.now(), true))
+    let last = move || {
+        let mut core = lock(&core);
+        core.store_held_turns();
+        core.commit_due(clock.now(), true);
+    };
+    tokio::task::spawn_blocking(last)
         .await
         .map_err(|_| io::Error::other("final commit panicked"))
 }
@@ -881,6 +993,10 @@ async fn pool<R: Send + 'static>(
 
 /// Sleeps until the earliest `Repo::due`, sweep or CI round (R12.3, R12.6); net jobs on the net
 /// thread, CI rounds on `pernix-ci`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call site; the task owns each piece"
+)]
 async fn scheduler(
     core: Arc<Mutex<Core>>,
     clock: Arc<dyn Clock>,
@@ -889,6 +1005,7 @@ async fn scheduler(
     wake: Arc<Notify>,
     mut sync_rx: mpsc::UnboundedReceiver<Box<str>>,
     ci: CiLane,
+    help: Option<PathBuf>,
 ) {
     let CiLane {
         tx,
@@ -1035,7 +1152,7 @@ async fn scheduler(
                 ci_parked = None;
             }
             () = repos_changed.notified() => {
-                let roots = roots_of(&published(&shared));
+                let roots = roots_of(&published(&shared), help.as_deref());
                 pool(&core, move |c| c.set_roots(&roots)).await;
                 parked.clear();
                 ci_parked = None;
@@ -1087,7 +1204,7 @@ mod tests {
 
     #[test]
     fn protocol_is_pinned() {
-        assert_eq!(super::PROTOCOL, 18);
+        assert_eq!(super::PROTOCOL, 19);
     }
 
     /// R3.5: one `pernixd: footprint ...` line per transition.

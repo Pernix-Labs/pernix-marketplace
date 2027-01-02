@@ -12,8 +12,8 @@ const open = async (page: Page, fake: Fake) => {
   await page.goto("/settings");
 };
 const aiRow = (page: Page) => page.locator("[data-ai-help]");
-const change = (page: Page) => aiRow(page).getByRole("button", { name: "Change AI help agent" });
-const dialog = (page: Page) => page.getByRole("dialog", { name: "Agent for AI help" });
+const change = (page: Page) => aiRow(page).getByRole("button", { name: "Change Form help agent" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Agent for Form help" });
 const field = (page: Page, name: string) =>
   dialog(page).locator(`[data-field="${name}"] button.px-select`);
 async function pick(page: Page, name: string, option: string) {
@@ -21,7 +21,7 @@ async function pick(page: Page, name: string, option: string) {
   await page.getByRole("menuitemradio", { name: option }).first().click();
 }
 const save = (page: Page) => dialog(page).getByRole("button", { name: "Save" }).click();
-const sent = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/settings/ai-help");
+const sent = (fake: Fake) => fake.mutations().filter((m) => m.path === "/api/settings/form-help");
 
 test("the row shows the built-in default, its line, and no mark", async ({
   fake,
@@ -38,7 +38,7 @@ test("the row shows the built-in default, its line, and no mark", async ({
   await expect(aiRow(page).getByText("Can't run")).toHaveCount(0);
 });
 
-test("the AI help row has a 1 px line above it", async ({ fake, page }) => {
+test("the Form help row has a 1 px line above it", async ({ fake, page }) => {
   await open(page, fake);
   await expect(aiRow(page)).toContainText("Haiku");
   const width = await aiRow(page).evaluate((el) => getComputedStyle(el).borderTopWidth);
@@ -87,7 +87,7 @@ test("a sign-in read that ends after a switch back shows no mark", async ({ fake
   let held = 0;
   let released = false;
   let late = false;
-  await page.route("**/api/settings/ai-help/state", async (route) => {
+  await page.route("**/api/settings/form-help/state", async (route) => {
     if (held++ > 0) return route.fallback();
     const r = await route.fetch();
     await expect.poll(() => released).toBe(true);
@@ -114,12 +114,12 @@ test.describe("expected failed responses", () => {
   }) => {
     fake.onAiHelpRead(() => ({ status: 500, body: { kind: "store", detail: {}, message: "x" } }));
     await open(page, fake);
-    await expect(page.getByText("Can't load AI help.")).toBeVisible();
+    await expect(page.getByText("Can't load Form help.")).toBeVisible();
     await expect(page.locator("[data-role]").first()).toContainText("Coordinator");
     await expect(page.getByRole("button", { name: "Change Coordinator agent" })).toBeEnabled();
     fake.onAiHelpRead(() => undefined);
-    await page.getByRole("button", { name: "Retry AI help" }).click();
-    await expect(page.getByText("Can't load AI help.")).toHaveCount(0);
+    await page.getByRole("button", { name: "Retry Form help" }).click();
+    await expect(page.getByText("Can't load Form help.")).toHaveCount(0);
     await expect(aiRow(page)).toContainText("Haiku");
   });
 });
@@ -142,7 +142,7 @@ test.describe("refused save", () => {
       body: {
         kind: "rule",
         detail: { rule: { "ai-help": { code: { agent: { agent: "opencode" } } } } },
-        message: "AI help can't run on opencode. Choose claude or codex.",
+        message: "Form help can't run on opencode. Choose claude or codex.",
       },
     }));
     await open(page, fake);
@@ -150,7 +150,7 @@ test.describe("refused save", () => {
     await pick(page, "agent", "codex");
     await save(page);
     await expect(dialog(page)).toContainText(
-      "AI help can't run on opencode. Choose claude or codex.",
+      "Form help can't run on opencode. Choose claude or codex.",
     );
     await expect(field(page, "agent")).toHaveText("Codex");
     fake.onAiHelpSave(() => undefined);
@@ -160,7 +160,10 @@ test.describe("refused save", () => {
   });
 });
 
-test("the AI help row and its dialog have no accessibility violations", async ({ fake, page }) => {
+test("the Form help row and its dialog have no accessibility violations", async ({
+  fake,
+  page,
+}) => {
   await open(page, fake);
   await expect(aiRow(page)).toContainText("Haiku");
   const row = await new AxeBuilder({ page }).include("[data-ai-help]").withTags(WCAG).analyze();

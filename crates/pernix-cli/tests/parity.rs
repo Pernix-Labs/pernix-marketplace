@@ -46,6 +46,10 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
 /// not be in this list: `routes_waiting_for_a_command_have_no_form` checks it.
 const WAITING: [(&str, &str, &str); 0] = [];
 
+/// Routes the CLI asks itself and that have no command: `GET /api/help/me` is the question the
+/// guard puts before commands that act without the service (Help chats 1, design section 2).
+const GUARD_ONLY_ROUTES: [(&str, &str); 1] = [("GET", "/api/help/me")];
+
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
     (&["spec", "validate"], None),
@@ -56,6 +60,22 @@ const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
 
 #[test]
+fn guard_only_routes_exist_and_have_no_form() {
+    for (m, p) in GUARD_ONLY_ROUTES {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on != On::Ui && (r.method, r.path) == (m, p)),
+            "guard route {m} {p} is not a CLI route"
+        );
+        assert!(
+            !FORMS.iter().any(|f| f.route == Some((m, p))),
+            "{m} {p} has a form: take it out of GUARD_ONLY_ROUTES"
+        );
+    }
+}
+
+#[test]
 fn every_cli_route_has_a_form() {
     let missing: Vec<_> = ROUTES
         .iter()
@@ -64,6 +84,11 @@ fn every_cli_route_has_a_form() {
             !WAITING
                 .iter()
                 .any(|(m, p, _)| (*m, *p) == (r.method, r.path))
+        })
+        .filter(|r| {
+            !GUARD_ONLY_ROUTES
+                .iter()
+                .any(|(m, p)| (*m, *p) == (r.method, r.path))
         })
         .filter(|r| !FORMS.iter().any(|f| f.route == Some((r.method, r.path))))
         .map(|r| format!("{} {}", r.method, r.path))
@@ -128,7 +153,7 @@ fn watch_forms_on_both_routes() {
 
 #[test]
 fn stop_route_covered_by_daemon_stop_svc_row() {
-    assert_eq!(ROUTES.len(), 82);
+    assert_eq!(ROUTES.len(), 101);
     let rows: Vec<_> = FORMS
         .iter()
         .filter(|f| f.route == Some(("POST", "/api/daemon/stop")))

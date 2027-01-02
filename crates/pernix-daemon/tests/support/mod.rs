@@ -172,6 +172,24 @@ impl Drop for Scratch {
     }
 }
 
+/// `PATH` of a pernixd or pernix child the tests start: the system dirs on Unix, so no agent CLI
+/// of the person (claude, codex, agy, opencode) is found. Windows keeps the inherited `PATH`.
+pub fn child_path() -> OsString {
+    if cfg!(unix) {
+        OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")
+    } else {
+        std::env::var_os("PATH").unwrap_or_default()
+    }
+}
+
+/// [`Scratch::vars`] with [`child_path`] as `PATH`.
+pub fn child_vars(scratch: &Scratch) -> Vec<(OsString, OsString)> {
+    let mut vars = scratch.vars();
+    vars.retain(|(k, _)| k != "PATH");
+    vars.push(("PATH".into(), child_path()));
+    vars
+}
+
 /// Injected clock: wall ms and monotonic ms move only when a test says so.
 #[derive(Debug)]
 pub struct TestClock {
@@ -469,6 +487,12 @@ pub struct Daemon {
     pub net: Option<Arc<dyn pernix_api::netif::Net>>,
     /// `Opts::listen_limits`: `None` is the production cap and timeout.
     pub listen_limits: Option<pernix_api::listen::Limits>,
+    /// `Opts::help_text`: the test instructions unless a test sets `None`.
+    pub help_text: Option<&'static str>,
+    /// `Opts::help_folder`: a folder in the scratch dir.
+    pub help_folder: Option<PathBuf>,
+    /// `Opts::help_windows`: `false` unless a test plays Windows (R4.6).
+    pub help_windows: bool,
     /// `Opts.engine.orca_install_dir`: an empty scratch dir, so Windows classifies the root-reached test peer `Outside`.
     pub orca_install_dir: Option<PathBuf>,
     /// Last field: removed after the fake runtime and daemon are gone.
@@ -513,6 +537,9 @@ impl Daemon {
             host: None,
             net: None,
             listen_limits: None,
+            help_text: Some("TEST INSTRUCTIONS"),
+            help_folder: Some(scratch.root.join("help")),
+            help_windows: false,
             orca_install_dir: Some(orca_install_dir),
             scratch,
         }
@@ -600,6 +627,17 @@ impl Daemon {
             net: self.net.clone(),
             listen_every: None,
             listen_limits: self.listen_limits,
+            help_text: self.help_text,
+            help_folder: self.help_folder.clone(),
+            help_windows: self.help_windows,
+            // pernixd finds agents on this process's PATH and HOME: an empty hook keeps the
+            // computer's claude, codex, agy and opencode out of every test, also after a restart.
+            // A test that needs one sets its own.
+            assist_hook: Some(pernix_api::assist::Hook {
+                agents: Vec::new(),
+                limit: None,
+                done: std::sync::mpsc::channel().0,
+            }),
         };
         assert_scratch_orca(&opts, &self.scratch.root);
         opts
@@ -609,15 +647,6 @@ impl Daemon {
         assert!(self.running.is_none(), "daemon already running");
         let running = pernix_api::start(self.opts()).expect("start daemon");
         running.wait_loaded();
-        // pernixd finds agents on this process's PATH and HOME: an empty hook keeps the computer's
-        // claude, codex, agy and opencode out of every test. A test that needs one sets its own.
-        let (done, _) = std::sync::mpsc::channel();
-        let agents = Vec::new();
-        running.assist_hook(pernix_api::assist::Hook {
-            agents,
-            limit: None,
-            done,
-        });
         self.running.insert(running)
     }
 
@@ -1010,7 +1039,7 @@ impl Proc {
             .arg(fake_gh_exe())
             .args(extra)
             .env_clear()
-            .envs(scratch.vars())
+            .envs(child_vars(scratch))
             .env("FAKE_GH_CFG", gh_cfg)
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
@@ -1276,7 +1305,7 @@ impl Svc {
         }
         std::fs::write(fake.join("extra-args"), extra).expect("extra-args");
         let mut env_lines = format!("FAKE_GH_CFG={}\n", gh_cfg.display());
-        for (k, v) in scratch.vars() {
+        for (k, v) in child_vars(&scratch) {
             env_lines.push_str(&k.to_string_lossy());
             env_lines.push('=');
             env_lines.push_str(&v.to_string_lossy());
@@ -1286,7 +1315,7 @@ impl Svc {
         let env = pernix_cli::Env {
             home: Some(home.clone().into()),
             userprofile: Some(home.clone().into()),
-            path: std::env::var_os("PATH"),
+            path: Some(child_path()),
             pernix_svc_fake: Some(fake.clone().into()),
             ..pernix_cli::Env::default()
         };
@@ -1402,9 +1431,7 @@ impl Svc {
 
     /// The env the real `pernix` binary gets from [`outside_cli`]: scratch HOME, PATH, fake dir.
     pub fn bin_env(&self) -> Vec<(OsString, OsString)> {
-        let mut v: Vec<(OsString, OsString)> = self
-            .scratch
-            .vars()
+        let mut v: Vec<(OsString, OsString)> = child_vars(&self.scratch)
             .into_iter()
             .filter(|(k, _)| k == "PATH" || k == "HOME" || k == "USERPROFILE")
             .collect();

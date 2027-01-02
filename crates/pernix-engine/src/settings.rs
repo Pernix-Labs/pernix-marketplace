@@ -1,5 +1,5 @@
 //! Daemon settings in `<data>/settings.json` (FD10, auto-merge-default D7):
-//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"upgradeNews":{..},"experts":[..],"localExperts":[..],"aiHelp":[..],"ownModels":{..},"modelNames":[..]}`,
+//! `{"inProgressLimit":n,"cardsPerColumn":n,"cardsPerColumnChanges":[..],"autoMergeDefault":{..},"autoApproveDefault":{..},"listenAddrs":[..],"roleAgents":[..],"projectPauses":[..],"upgradeNews":{..},"experts":[..],"localExperts":[..],"aiHelp":[..],"helpChats":[..],"ownModels":{..},"modelNames":[..]}`,
 //! machine-local, never committed.
 //! Keys parse independently; save overwrites the keys this daemon owns and keeps every other
 //! key as read (an unreadable `autoMergeDefault`, a newer daemon's key).
@@ -80,6 +80,12 @@ pub struct Settings {
     pub ai_help_last_bad: bool,
     /// `aiHelp` present but not an array: default, writes refused, value stays (D5).
     pub ai_help_bad: bool,
+    /// `helpChats`: every change, oldest first, read and written as `aiHelp` (Help chats 1, R12.1).
+    pub help_chats: Vec<AiHelpSet>,
+    /// The newest `helpChats` entry is unreadable: the default applies, an older change does not.
+    pub help_chats_last_bad: bool,
+    /// `helpChats` present but not an array: default, writes refused, value stays.
+    pub help_chats_bad: bool,
     /// `ownModels`: names as typed per agent, order of adding (custom-models D7). A name that
     /// fails its agent's check is left out. Never a stored token.
     pub own_models: BTreeMap<String, Vec<String>>,
@@ -114,13 +120,22 @@ impl Settings {
                 .is_some_and(|v| v.as_array().is_none_or(|a| Some(a.len()) != kept))
     }
 
-    /// The AI help entry the last change set; `None` = default (assist-agent R1.2, R1.5, R1.7).
+    /// The Form help entry the last change set; `None` = default (assist-agent R1.2, R1.5, R1.7).
     pub fn ai_help_set(&self) -> Option<&RoleAgent> {
-        if self.ai_help_last_bad {
-            return None;
-        }
-        self.ai_help.last()?.entry.as_ref()
+        last_entry(&self.ai_help, self.ai_help_last_bad)
     }
+
+    /// The Help chats entry the last change set; `None` = default.
+    pub fn help_chats_set(&self) -> Option<&RoleAgent> {
+        last_entry(&self.help_chats, self.help_chats_last_bad)
+    }
+}
+
+fn last_entry(changes: &[AiHelpSet], last_bad: bool) -> Option<&RoleAgent> {
+    if last_bad {
+        return None;
+    }
+    changes.last()?.entry.as_ref()
 }
 
 /// The stored settings. A file that is not a JSON object is copied to `.bad-<ms>` (daemon log
@@ -232,7 +247,8 @@ fn parse(b: &[u8]) -> Option<Settings> {
     });
     let (experts, experts_bad) = experts(&m);
     let (local_experts, local_experts_bad) = local_experts(&m);
-    let (ai_help, ai_help_last_bad, ai_help_bad) = ai_help(&m);
+    let (ai_help, ai_help_last_bad, ai_help_bad) = agent_changes(&m, "aiHelp");
+    let (help_chats, help_chats_last_bad, help_chats_bad) = agent_changes(&m, "helpChats");
     let own_models = own_models(&m);
     let model_names = model_names(&m);
     let upgrade_news = m.get("upgradeNews").and_then(|v| {
@@ -249,6 +265,9 @@ fn parse(b: &[u8]) -> Option<Settings> {
         ai_help,
         ai_help_last_bad,
         ai_help_bad,
+        help_chats,
+        help_chats_last_bad,
+        help_chats_bad,
         own_models,
         model_names,
         unread: false,
@@ -346,10 +365,10 @@ fn local_experts(m: &Map<String, Value>) -> (Vec<ProjectEvent>, bool) {
     }
 }
 
-/// Readable `aiHelp` changes, whether the newest raw entry is unreadable, and whether the key is
-/// there but no array (assist-agent D5). Unreadable entries stay in the file.
-fn ai_help(m: &Map<String, Value>) -> (Vec<AiHelpSet>, bool, bool) {
-    match m.get("aiHelp") {
+/// Readable changes of `key` (`aiHelp` or `helpChats`), whether the newest raw entry is unreadable,
+/// and whether the key is there but no array (assist-agent D5). Unreadable entries stay in the file.
+fn agent_changes(m: &Map<String, Value>, key: &str) -> (Vec<AiHelpSet>, bool, bool) {
+    match m.get(key) {
         None => (Vec::new(), false, false),
         Some(Value::Array(v)) => {
             let mut kept = Vec::new();
@@ -361,18 +380,18 @@ fn ai_help(m: &Map<String, Value>) -> (Vec<AiHelpSet>, bool, bool) {
                         false
                     }
                     Err(_) => {
-                        eprintln!("pernixd: settings.json aiHelp entry {i} unreadable, dropped");
+                        eprintln!("pernixd: settings.json {key} entry {i} unreadable, dropped");
                         true
                     }
                 };
             }
             if last_bad {
-                eprintln!("pernixd: settings.json aiHelp last change unreadable, using default");
+                eprintln!("pernixd: settings.json {key} last change unreadable, using default");
             }
             (kept, last_bad, false)
         }
         Some(_) => {
-            eprintln!("pernixd: settings.json aiHelp unreadable, using default");
+            eprintln!("pernixd: settings.json {key} unreadable, using default");
             (Vec::new(), false, true)
         }
     }
@@ -463,17 +482,40 @@ pub fn remove_own_model(s: &mut Settings, agent: &str, name: &str) -> bool {
 /// Appends `set` to the raw `aiHelp` array of `s.file` and to `s.ai_help` (D5). `None`: `aiHelp`
 /// is no array; `s` is unchanged.
 pub fn push_ai_help(s: &mut Settings, set: AiHelpSet) -> Option<()> {
+    push_change(
+        &mut s.file,
+        "aiHelp",
+        &mut s.ai_help,
+        &mut s.ai_help_last_bad,
+        set,
+    )
+}
+
+/// Appends `set` to the raw `helpChats` array of `s.file` and to `s.help_chats`. `None`: no array.
+pub fn push_help_chats(s: &mut Settings, set: AiHelpSet) -> Option<()> {
+    push_change(
+        &mut s.file,
+        "helpChats",
+        &mut s.help_chats,
+        &mut s.help_chats_last_bad,
+        set,
+    )
+}
+
+fn push_change(
+    file: &mut Map<String, Value>,
+    key: &str,
+    list: &mut Vec<AiHelpSet>,
+    last_bad: &mut bool,
+    set: AiHelpSet,
+) -> Option<()> {
     let v = models::stored(|| serde_json::to_value(&set)).ok()?;
-    let list = s
-        .file
-        .entry("aiHelp")
-        .or_insert_with(|| Value::Array(Vec::new()));
-    let Value::Array(list) = list else {
+    let Value::Array(raw) = file.entry(key).or_insert_with(|| Value::Array(Vec::new())) else {
         return None;
     };
-    list.push(v);
-    s.ai_help.push(set);
-    s.ai_help_last_bad = false;
+    raw.push(v);
+    list.push(set);
+    *last_bad = false;
     Some(())
 }
 

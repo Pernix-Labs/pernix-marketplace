@@ -1911,7 +1911,7 @@ fn local_expert_bad_entry_survives_write() {
     assert!(!r.local_experts_bad);
 }
 
-/// Agent matrix of the AI help tests: claude offers haiku (low, medium) and opus (high), codex
+/// Agent matrix of the Form help tests: claude offers haiku (low, medium) and opus (high), codex
 /// lists no model.
 const AI_MATRIX: &str = r#"{"source":"stale","readAt":null,"reason":null,"agents":[{"name":"claude","label":"claude","isDefault":true,"models":[{"id":"haiku","label":"haiku","isDefault":true,"efforts":["low","medium"],"recommended":false},{"id":"opus","label":"opus","isDefault":false,"efforts":["high"],"recommended":true}]},{"name":"codex","label":"codex","isDefault":false,"models":[]}]}"#;
 
@@ -1954,6 +1954,88 @@ fn ai_help_bad_last_change_is_default_and_survives_save() {
     assert_eq!(env.core().ai_help_entry(), RoleAgent::ai_help_builtin());
 }
 
+/// Help chats 1: an unreadable last `helpChats` change is the default, and a save keeps the raw
+/// entries.
+#[test]
+fn help_chats_bad_last_change_is_default_and_survives_save() {
+    let env = Env::new();
+    let good = AiHelpSet {
+        entry: Some(ai("opencode", None, None)),
+        at: Millis(1),
+        by: Actor::Human,
+        quote: None,
+    };
+    let raw = serde_json::json!({ "helpChats": [good, { "at": 2 }] });
+    env.write_settings(&raw.to_string());
+    let mut core = env.core();
+    assert_eq!(core.help_chats_entry(), RoleAgent::builtin());
+    assert_eq!(core.help_chats_view().entry, None);
+    core.set_cards_per_column(9, &agent(), Some("Nine cards.".into()))
+        .unwrap();
+    assert_eq!(file(&env)["helpChats"], raw["helpChats"]);
+    drop(core);
+    assert_eq!(env.core().help_chats_entry(), RoleAgent::builtin());
+}
+
+/// `settings.json` with `upgradeNews`, which `Env::settings` leaves out.
+fn on_disk(env: &Env) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(env.data().join("settings.json")).unwrap()).unwrap()
+}
+
+/// Help chats 1: the start that first writes `upgradeNews` changes no other key. `helpChats` keeps
+/// its history, an unreadable entry of it too, and the setting still applies.
+#[test]
+fn upgrade_news_keeps_help_chats_and_its_history() {
+    let env = Env::new();
+    let set = |agent: &str, at: i64| AiHelpSet {
+        entry: Some(ai(agent, None, None)),
+        at: Millis(at),
+        by: Actor::Human,
+        quote: Some("Use it.".into()),
+    };
+    let mut want = serde_json::json!({
+        "helpChats": [set("claude", 1), { "at": 2 }, set("opencode", 3)],
+        "later": [1],
+    });
+    env.write_settings(&want.to_string());
+    for _ in 0..2 {
+        let view = env.core().help_chats_view();
+        assert_eq!(view.entry, Some(ai("opencode", None, None)));
+        assert_eq!(view.history.len(), 2);
+        want["upgradeNews"] = serde_json::json!({ "1": NOW, "2": NOW });
+        assert_eq!(on_disk(&env), want);
+    }
+}
+
+/// Help chats 1: an unreadable `helpChats` value stays in the file through the start that writes
+/// `upgradeNews`. A start that has to leave the file alone writes neither.
+#[test]
+fn upgrade_news_keeps_unreadable_help_chats() {
+    for bad in [
+        serde_json::json!({ "x": 1 }),
+        serde_json::json!("opencode"),
+        serde_json::json!([{ "at": 2 }]),
+    ] {
+        let env = Env::new();
+        env.write_settings(&serde_json::json!({ "helpChats": bad }).to_string());
+        assert_eq!(env.core().help_chats_entry(), RoleAgent::builtin());
+        let f = on_disk(&env);
+        assert_eq!(f["helpChats"], bad);
+        assert_eq!(f["upgradeNews"], serde_json::json!({ "1": NOW, "2": NOW }));
+
+        for (key, value) in [
+            ("autoApproveDefault", serde_json::json!(7)),
+            ("listenAddrs", serde_json::json!("x")),
+        ] {
+            let env = Env::new();
+            let raw = serde_json::json!({ "helpChats": bad, key: value });
+            env.write_settings(&raw.to_string());
+            drop(env.core());
+            assert_eq!(on_disk(&env), raw, "{key}: the file stays");
+        }
+    }
+}
+
 /// assist-agent D5: `aiHelp` present but no array: default, writes refused, the value stays.
 #[test]
 fn ai_help_no_array_refuses_write() {
@@ -1969,6 +2051,43 @@ fn ai_help_no_array_refuses_write() {
         Err(CoreError::Unavailable("aiHelp"))
     ));
     assert_eq!(file(&env)["aiHelp"], "nope");
+    assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
+}
+
+/// Help chats 1, R12.1, R12.3, R12.10: `helpChats` is its own key and its default is
+/// `claude`, `opus`, `medium`. Codex is refused by the gate, and an unknown agent is refused with
+/// the Help chats agents. Form help's key stays unchanged.
+#[test]
+fn help_chats_own_key_default_and_agents() {
+    let env = Env::new();
+    let mut core = env.core();
+    assert_eq!(core.help_chats_entry(), RoleAgent::builtin());
+    let set = |agent: &str| SetAiHelp {
+        entry: Some(ai(agent, None, None)),
+        quote: Some("Use it.".into()),
+    };
+    core.set_help_chats(set("opencode"), &agent()).unwrap();
+    assert_eq!(
+        core.help_chats_view().entry,
+        Some(ai("opencode", None, None))
+    );
+    assert!(
+        !core
+            .help_chats_view()
+            .agents
+            .iter()
+            .any(|a| &**a == "codex")
+    );
+    assert!(core.set_help_chats(set("codex"), &agent()).is_err());
+    let Err(CoreError::Rule(rule)) = core.set_help_chats(set("ghost"), &agent()) else {
+        panic!("an unknown agent is a rule refusal")
+    };
+    assert_eq!(
+        rule.to_string(),
+        "Help can't run on this agent: ghost is not a Help chats agent; use claude or opencode or antigravity."
+    );
+    assert_eq!(file(&env)["helpChats"].as_array().map(Vec::len), Some(1));
+    assert!(file(&env).get("aiHelp").is_none());
     assert_eq!(core.ai_help_entry(), RoleAgent::ai_help_builtin());
 }
 
@@ -1989,6 +2108,32 @@ fn ai_help_restart_keeps_setting() {
         panic!("{:?}", view.history)
     };
     assert_eq!((h.by, h.quote.as_deref()), (agent(), Some("Use codex.")));
+}
+
+/// Help chats 1: an `aiHelp` value written before the split reads as Form help after two starts,
+/// with its history, and `helpChats` stays at its default.
+#[test]
+fn ai_help_old_value_reads_as_form_help_after_two_starts() {
+    let env = Env::new();
+    let old = AiHelpSet {
+        entry: Some(ai("codex", None, None)),
+        at: Millis(1),
+        by: Actor::Human,
+        quote: Some("Use codex.".into()),
+    };
+    env.write_settings(&serde_json::json!({ "aiHelp": [old] }).to_string());
+    for _ in 0..2 {
+        let view = env.core().ai_help_view();
+        assert_eq!(view.entry, Some(ai("codex", None, None)));
+        let [h] = &view.history[..] else {
+            panic!("{:?}", view.history)
+        };
+        assert_eq!(
+            (h.by, h.quote.as_deref()),
+            (Actor::Human, Some("Use codex."))
+        );
+    }
+    assert_eq!(env.core().help_chats_entry(), RoleAgent::builtin());
 }
 
 /// assist-agent R1.3, R1.4: the human, or the foreman with the human's quote. Others are refused
