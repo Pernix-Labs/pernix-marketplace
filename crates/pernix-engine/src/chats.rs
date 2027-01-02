@@ -230,7 +230,8 @@ impl Chat {
 
 /// Memory of a chat read from its folder: the head, the entries, and what they give the summary.
 /// Entries win over the head (section 4): the agent is the `to` of the last change of agent, and a
-/// turn that began after the archiving makes the chat active again. Nothing is written for this.
+/// turn that began after the archiving makes the chat active again. An empty title is the first words
+/// of the first question, without a title run. Nothing is written for this.
 fn summarize(mut file: ChatFile, entries: &[EntryFile]) -> Chat {
     let last_agent = entries.iter().rev().find_map(|e| match e {
         EntryFile::Agent(a) => Some(a),
@@ -247,6 +248,16 @@ fn summarize(mut file: ChatFile, entries: &[EntryFile]) -> Chat {
         && file.archived_at.is_some_and(|at| t.question.at > at)
     {
         file.archived_at = None;
+    }
+    let first_turn = entries.iter().find_map(|e| match e {
+        EntryFile::Turn(t) => Some(t),
+        EntryFile::Agent(_) => None,
+    });
+    if let Some(t) = first_turn
+        && file.title.is_empty()
+    {
+        file.title = first_words(&t.question.text);
+        file.title_by = "first-words".into();
     }
     let changed = file
         .created_at

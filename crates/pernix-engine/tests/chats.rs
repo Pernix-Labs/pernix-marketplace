@@ -818,6 +818,26 @@ fn crash_before_the_head_keeps_the_last_agent() {
     assert_eq!(c.chat_head(id).unwrap().agent.agent.as_str(), "opencode");
 }
 
+/// A crash between the first question and the head with its title: the title is its first words,
+/// also after a later question, and no title run starts (CR1 F2).
+#[test]
+fn crash_before_the_title_keeps_the_first_words() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = c.chat_new(&human(), None, None, key("k-1")).unwrap().id;
+    let head_before = std::fs::read(env.chat_dir(id).join("chat.json")).unwrap();
+    c.chat_send(&human(), id, "Where is it?", key("k-2"))
+        .unwrap();
+    std::fs::write(env.chat_dir(id).join("chat.json"), head_before).unwrap();
+    drop(c);
+    let mut c = env.core();
+    assert_eq!(&*c.chat_head(id).unwrap().title, "Where is it?");
+    c.chat_stop(&human(), id, 1).unwrap();
+    c.chat_send(&human(), id, "And then?", key("k-3")).unwrap();
+    assert_eq!(&*c.chat_head(id).unwrap().title, "Where is it?");
+    assert_eq!(c.chat_next_title(), None);
+}
+
 /// A crash after a turn began on an archived chat: the chat loads as active (F3).
 #[test]
 fn turn_after_the_archiving_loads_as_active() {
