@@ -317,7 +317,7 @@ impl Assist {
         rows
     }
 
-    /// The AI help agent's state (assist-agent D8): offered, found, then the sign-in.
+    /// The Form help agent's state (assist-agent D8): offered, found, then the sign-in.
     async fn state(&self, name: &str) -> AiHelpAvailability {
         if !AI_HELP_AGENTS.contains(&name) {
             return AiHelpAvailability::NotOffered;
@@ -360,7 +360,7 @@ struct Lane {
     gate: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// Expert and AI help availability (D9). One probe per agent runs at a time; a reader that waited
+/// Expert and Form help availability (D9). One probe per agent runs at a time; a reader that waited
 /// for it takes its result, so parallel reads share one process. Only `ok` is kept.
 pub struct Avail {
     clock: Arc<dyn Clock>,
@@ -944,7 +944,7 @@ fn check(v: serde_json::Value, m: &Matrix) -> Option<ExpertDraft> {
     })
 }
 
-/// D21: an Edit run whose instructions the AI help agent cannot return whole is refused before
+/// D21: an Edit run whose instructions the Form help agent cannot return whole is refused before
 /// the slot is taken. Codex: `CODEX_EDIT_MAX` characters. Claude: `PERSONA_MAX`.
 fn edit_length(instructions: &str, help: &str) -> Result<(), ApiError> {
     let reason = if help == "codex" && instructions.chars().count() > CODEX_EDIT_MAX {
@@ -962,7 +962,7 @@ fn edit_length(instructions: &str, help: &str) -> Result<(), ApiError> {
 
 /// D20: the reply of an Edit run over `old`, the expert as the form held it. The keys the schema
 /// asks for must all be there, else the reply is bad. Returns the whole expert and the keys that
-/// changed, in form order. `help` is the AI help agent that ran.
+/// changed, in form order. `help` is the Form help agent that ran.
 fn merge(
     old: &ExpertIn,
     v: &Value,

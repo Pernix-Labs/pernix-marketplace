@@ -591,7 +591,7 @@ fn daemon_sources_never_name_orca_writes() {
     }
 
     // Doorbell C2: the quoted write verbs join the strict rule; pernix-orca is strict too,
-    // except `src/bin/` (fake-orca) and `"send"` in the bell.
+    // except `src/bin/` (fake-orca), `"send"` in the bell and `HELP_VERBS` in `help.rs`.
     assert_eq!(write_verbs("\"worker-start\"", "x.rs").len(), 1);
 
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

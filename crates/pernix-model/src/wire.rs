@@ -2936,7 +2936,7 @@ pub enum ErrorKind {
     DraftBusy,
     /// The agent is not found on this computer (expert-settings D2, assist-agent D4).
     AgentMissing,
-    /// The AI help agent is not in the list any more (assist-agent D7).
+    /// The Form help agent is not in the list any more (assist-agent D7).
     AiHelpAgent,
     /// An expert save was refused; its code is in the detail (expert-projects D6).
     ExpertSave,
@@ -3672,7 +3672,7 @@ pub struct ProjectRefusal {
     pub reason: Option<ReasonView>,
 }
 
-/// Whether the AI help's agent can run on this computer (assist-agent D8, R3.4). `not-offered`:
+/// Whether the Form help's agent can run on this computer (assist-agent D8, R3.4). `not-offered`:
 /// the agent is not in `AI_HELP_AGENTS`.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3703,7 +3703,7 @@ pub struct AiHelpState {
 pub struct AiHelpView {
     pub entry: Option<crate::role_agent::RoleAgent>,
     pub built_in: crate::role_agent::RoleAgent,
-    /// The agents AI help can run on, `AI_HELP_AGENTS`.
+    /// The agents Form help can run on, `AI_HELP_AGENTS`.
     pub agents: Vec<Box<str>>,
     /// Oldest first, the current entry included.
     pub history: Vec<crate::role_agent::AiHelpSet>,

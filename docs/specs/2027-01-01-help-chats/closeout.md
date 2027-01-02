@@ -1,0 +1,81 @@
+# Closeout: Help chats 1
+
+The approved documents stay as they are. Where they differ from the code, this file says what the code does. Checked at `a61bf4627`.
+
+## Still open
+
+- **The text of Help is not approved yet.** It is `src/pernix/help/AGENTS.md`, the same text as part A of `help-instructions.md`. The human has to approve it before the merge (R15.2). Another wording is one change in both files.
+- **Check C1 is open:** does "Show in Orca" bring a help terminal to the front while the folder's entry is hidden? Until it passes, `HIDE_ENTRY` stays `false` and the entry stays visible in Orca.
+- **Codex is refused for Help,** in one place, `codex_gate()` in `crates/pernix-rules/src/help.rs`. If the human says yes, that is a follow-up of its own.
+
+## Where the code differs from the approved documents
+
+### Web API (design section 3), important for part 2
+
+- `PROTOCOL` is 19, not 18. Pull request #317 took 18.
+- The list of agents, `HELP_CHAT_AGENTS`, has four names, not three. Codex is in it with the reason "Can't use Pernix yet".
+- The state `no-agent` is worked out at each read and never stored. It shows only when setup was finished and every agent has a known reason why it can't run. Before setup the state stays `not-set-up`, whatever the agents are.
+- `note` of an agent is left out when there is none. It is not `null`.
+- `state` of a chat in the list is `null` while the chat has no question.
+- An author of an unknown kind reads as `{"kind":"other"}`. So another agent's handle and name, which part 6 will store, are not sent to the page yet.
+- **A wrong model or effort has two different refusals.** Setup answers `agent-unusable`, as designed. A new chat, a change of the chat's agent and the setting "Help chats" answer 409 with the rule `ai-help` (or `own-model`) and the sentence of Form help, for example `claude doesn't offer the model "x".` The page must read both. A wrong agent gives `agent-unusable` everywhere.
+- A repeated request with the same key gives the same chat or turn as it is now, not as it was at the first answer.
+- New with text, send and "ask again" check whether Help is ready before they look at the key. A repeat can therefore get `help-not-ready` although the first request was stored.
+- Stop, delete, archive, activate and seen need a key but don't remember it. A repeated stop answers 409 `no-turn`, a repeated delete 404. The others do nothing the second time.
+- The two settings routes take no key, as "AI help" before.
+- A short line (`note`) may have 8192 bytes at most, like a note of the foreman's messages. Only questions and answers may have 65536.
+- A question in an archived chat makes the chat active and sends the event `turn` only, no event `active`. The first question of an empty chat makes its title and also sends `turn` only, no event `title`. The page should reread the chat's head at every `turn`.
+- A change to the agent the chat already has answers 200, and stores and sends nothing.
+- "Ask again" after a change of agent uses the agent chosen now.
+
+### Terminals and setup (design section 5)
+
+- The design has one thread per open terminal that waits with `terminal wait`. The code has one lane and one thread per job. It learns everything from Orca's lists, which it reads every 5 seconds while a question or a setup runs. `wait_idle` exists and nothing calls it.
+- `help/terminals.json` has more in it: the workers of Help's runs (`workers`), the boot id (`boot`), and `damaged`. Besides a chat or `setup`, a terminal can belong to `orphan`, `unknown` or `retired`. `docs/architecture/help-chats.md` explains them.
+- The design closes every terminal with an agent in the help folder that has no entry. The ADR forbids closing what the service did not record, and the ADR wins. Such a terminal is closed only when a start was interrupted and the terminal was not there before that start.
+- After a damaged list nothing is closed. Agents in the folder count as Help without a chat and can only read. The damage ends at the second complete read of Orca.
+- Setup and every start refuse a folder or a file of Help that is a link. A home folder behind a link works, and the terminal then opens under the path that Orca lists.
+
+### Start commands (design section 6)
+
+- Antigravity has one help entry per command (146 of them), because it takes no star in the middle of a rule. A test compares them with the commands of `pernix`.
+- This makes its start line long. It has 6,226 characters with two short test folders, measured with `help_command`. With 20 projects whose folders have 32 characters each it has 7,109, calculated with the same rules. Each project adds the length of its folder and 14 characters.
+- Nothing in Pernix checks that length, and no limit of Orca's terminal line is known to us. Read in the code, not tried: if a terminal cut the line, the agent would not start and no agent would show in the terminal. The question would then wait to start, without a reason, until the person stops it or closes the terminal.
+
+### Titles (design section 8)
+
+- A late title does not count as a change of the chat, so the chat keeps its place in the list.
+- Titles that still wait are lost when the service restarts. The first words then stay.
+- One title run that hangs holds the others for up to 5 minutes.
+- A title with line separators or with characters that turn the direction of the text is refused.
+
+### Commands and uninstall
+
+- After an update Help does not restart the service by itself. Its command ends with the message about the two versions.
+- An empty or too long text on the command line ends with exit 2, before anything is sent. The design and TC14 say exit 10. The web API refuses it as designed.
+- `pernix daemon uninstall --purge` now also deletes `settings.json`, `chats` and `help` in the data folder, by exact name and without following links, and the copies and leftovers named `settings.json.*`. This is the old rule Q4 of `docs/specs/2026-11-23-service`. A plain uninstall keeps them. `~/.pernix-help` is never touched. The test `purge_removes_known_and_keeps_unknown` could fail on main since #317 for this reason.
+- The manual of the foreman names `pernix chat setup` with the human's quote. The shared manual says that a sentence in a help chat is never a quote of the human.
+
+### Tests
+
+- From #291 on, the test harness could reach the real `claude` of the computer for a moment after the start of a test service. Help made that reachable, and `aeafad6f7` closed it: the agents are now set before anything runs (`Opts::assist_hook`, see `docs/architecture/test-seams.md`).
+
+## Known limits
+
+The limits L1 to L5 of the design, and who still counts as the human, are in `docs/architecture/help-chats.md`. These came up later:
+
+- **Service down:** the command line then knows only the help terminals, not the workers of Help. A worker could run a command that works without the service, for example `pernix worker sweep`.
+- **Agent ended while the service was down:** if its terminal stays open, the turn waits. Put it right: stop the turn, or close the terminal. A setup in the same state has no stop, so close its terminal in Orca.
+- **Your own terminal in `~/.pernix-help`:** if a person opens a terminal or an agent there around an interrupted start, Pernix takes it for a left-over and closes it once an agent shows in it.
+- **Very late terminal:** a terminal that Orca lists only long after an unclear start is not recognised as a left-over.
+- **Damaged list where Help doesn't run** (Windows, or no home folder): nothing ends the damage there. Agents whose terminal Orca has not listed stay refused.
+- **The same setup key twice at the same moment, with two different requests:** both answer 202, one setup starts. Later the second one would be refused as a conflict.
+- **Setup keys are forgotten** when the service restarts, and only the newest 32 are kept.
+- **A setup that can't be stored** leaves the new "Help chats" setting in place.
+
+## Not tried
+
+- Windows. Only the refusal is tested, on every system.
+- The real programs beyond check C2. The foreman ran C2 with Claude, OpenCode and Antigravity, and it passed. Not part of it: model and effort of OpenCode and Antigravity, and a second question in the same terminal.
+- An OpenCode that is not signed in.
+- A start line of Antigravity with many projects in a real Orca terminal.

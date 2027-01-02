@@ -62,7 +62,7 @@
   --agent-claude: #c96442;
   --agent-opencode: #3d4451;
   --agent-antigravity: #2f6fe4;
-  /* Border of the AI help bar at work. In :root only: the dark blocks hold the colours of core.py. */
+  /* Border of the Form help bar at work. In :root only: the dark blocks hold the colours of core.py. */
   --ai-blue: light-dark(#4f8cff, #4f8cff);
   --ai-pink: light-dark(#d56bd0, #d56bd0);
 

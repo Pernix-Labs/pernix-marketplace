@@ -3151,7 +3151,7 @@ fn pause_agents_wire() {
     roundtrip!(PauseView, view);
 }
 
-/// assist-agent R2.2, R2.3, D5, D6, D8: the AI help wire types round-trip, and each refusal
+/// assist-agent R2.2, R2.3, D5, D6, D8: the Form help wire types round-trip, and each refusal
 /// names what the person can change.
 #[test]
 fn ai_help_wire() {

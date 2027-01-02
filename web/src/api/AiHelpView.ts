@@ -8,7 +8,7 @@ import type { RoleAgent } from "./RoleAgent";
  */
 export type AiHelpView = { entry: RoleAgent | null, builtIn: RoleAgent, 
 /**
- * The agents AI help can run on, `AI_HELP_AGENTS`.
+ * The agents Form help can run on, `AI_HELP_AGENTS`.
  */
 agents: Array<string>, 
 /**
