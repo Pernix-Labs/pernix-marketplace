@@ -170,8 +170,7 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         net: None,
         listen_every: None,
         listen_limits: None,
-        // Until task 13 the instructions are not approved: setup and questions are refused.
-        help_text: None,
+        help_text: Some(include_str!("../../../src/pernix/help/AGENTS.md")),
         help_folder: std::env::home_dir().map(|h| h.join(".pernix-help")),
         help_windows: cfg!(windows),
     };
