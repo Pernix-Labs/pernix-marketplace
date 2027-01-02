@@ -2,7 +2,7 @@
 //! with `chat.json` and one `<n>.json` per entry. Every change is written first, then taken into
 //! memory. Memory keeps each chat's head and what its `ChatHead` needs; entries are read on demand.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -84,6 +84,18 @@ pub struct Chats {
     keys: HashMap<Box<str>, KeyRec>,
     /// Running turns whose last state could not be written; the next change writes it.
     pending: HashMap<(ChatId, u32), TurnFile>,
+    /// First questions whose title run waits, oldest first. Memory only: a title that did not
+    /// run keeps the first words.
+    titles: VecDeque<TitleJob>,
+}
+
+/// A first question whose title is to be made (section 8): the chat, the first words it has
+/// as title now, and the question text that goes to the agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleJob {
+    pub chat: ChatId,
+    pub first: Box<str>,
+    pub question: Box<str>,
 }
 
 /// What `GET /api/chats` answers.
@@ -715,6 +727,16 @@ impl Chats {
         self.keys.insert(key.into(), rec);
     }
 
+    /// Queues the title run of a first question, behind the others.
+    pub(crate) fn queue_title(&mut self, job: TitleJob) {
+        self.titles.push_back(job);
+    }
+
+    /// The oldest queued title run, taken out of the queue.
+    pub fn next_title(&mut self) -> Option<TitleJob> {
+        self.titles.pop_front()
+    }
+
     /// Whether a chat, a damaged one or a folder already has `id`.
     fn taken(&self, data: &DataDir, id: ChatId) -> bool {
         self.chats.contains_key(&id)
@@ -857,6 +879,7 @@ impl Chats {
         self.unreadable.retain(|u| u.id != id);
         self.keys.retain(|_, r| r.id != id);
         self.pending.retain(|(c, _), _| *c != id);
+        self.titles.retain(|j| j.chat != id);
         Ok(())
     }
 }

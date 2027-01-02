@@ -30,7 +30,7 @@ use pernix_model::text::parse_agent_name;
 use pernix_model::wire::{self, AiHelpAvailability, ExpertAvailability, ExpertDraft};
 use pernix_model::{
     AI_HELP_AGENTS, EXPERT_AGENTS, Effort, ExpertName, HELP_CHAT_AGENTS, HelpAgent, PERSONA_MAX,
-    RuleError,
+    RoleAgent, RuleError,
 };
 use pernix_store::assist::{self as run, Agent, Reply, Run};
 use pernix_store::child::Out;
@@ -66,6 +66,10 @@ pub const SYSTEM_EDIT: &str = "You change one Pernix expert: an agent other agen
 
 /// Longest instructions Codex returns whole in an Edit run, in characters (D21).
 const CODEX_EDIT_MAX: usize = 25_000;
+/// The system text of a title run (section 8, word for word); the question comes on stdin.
+const TITLE_SYSTEM: &str = "Write a title of at most six words for this question, in its language.";
+/// The schema of a title run: `title` and no other field (section 8).
+const TITLE_SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;
 
 /// Test seam (`Running::assist_hook`): the fake agents a run may start, each with its env, and
 /// the run limit. An agent not listed is not found. Each run's temp dir goes to `done` once it
@@ -93,6 +97,10 @@ pub struct Assist {
     data: PathBuf,
     start_of: StartOf,
     pub(crate) avail: Avail,
+    /// Set by a pernixd stop: no title run starts, the open one is cancelled.
+    title_stop: Arc<AtomicBool>,
+    /// True while a title run is open, until it is reaped. Not the expert form's slot.
+    title_busy: watch::Sender<bool>,
 }
 
 impl std::fmt::Debug for Assist {
@@ -123,6 +131,8 @@ impl Assist {
             data,
             start_of,
             avail: Avail::new(clock),
+            title_stop: Arc::new(AtomicBool::new(false)),
+            title_busy: watch::Sender::new(false),
         }
     }
 
@@ -199,6 +209,73 @@ impl Assist {
             }
         });
         let _ = rx.wait_for(|s| s.open.is_none()).await;
+        self.title_stop.store(true, Ordering::Release);
+        let mut busy = self.title_busy.subscribe();
+        let _ = busy.wait_for(|b| !*b).await;
+    }
+
+    /// pernixd stops: no title run starts.
+    pub(crate) fn titles_stopped(&self) -> bool {
+        self.title_stop.load(Ordering::Acquire)
+    }
+
+    /// One title run (section 8) of the Form help `entry` on `question`, run in its own dir and
+    /// with its own record. `None` when nothing started or no reply came. Otherwise the title the
+    /// agent made, not checked yet, and the run's dir, which `report_title` names once it is done.
+    pub(crate) async fn title_run(
+        &self,
+        entry: &RoleAgent,
+        question: &str,
+    ) -> Option<(Option<String>, PathBuf)> {
+        let _busy = Busy::start(&self.title_busy);
+        if self.titles_stopped() {
+            return None;
+        }
+        let name = entry.agent.as_str();
+        if !AI_HELP_AGENTS.contains(&name) {
+            return None;
+        }
+        let pick = self.agent(name)?;
+        let model = entry.model.as_ref().map(|m| m.as_str().to_owned());
+        let effort = entry.effort.as_ref().map(|e| e.as_str().to_owned());
+        let mut open = Run::start(
+            &pick.agent,
+            model.as_deref(),
+            effort.as_deref(),
+            TITLE_SYSTEM,
+            question,
+            TITLE_SCHEMA,
+        )
+        .ok()?;
+        if let Err(e) = open.record(&self.data, &*self.start_of, run::TITLE_LEFTOVER) {
+            eprintln!("pernixd: title.json not written: {e}");
+        }
+        let dir = open.dir().to_path_buf();
+        let stop = Arc::clone(&self.title_stop);
+        let (tx, rx) = oneshot::channel();
+        let (agent, limit) = (pick.agent, pick.limit);
+        std::thread::Builder::new()
+            .name("pernix-title".into())
+            .spawn(move || {
+                let title = match open.wait(&stop, limit) {
+                    Ok(Some(o)) => match (agent.spec.reply)(&o) {
+                        Reply::Draft(v) => v["title"].as_str().map(str::to_owned),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let _ = tx.send(title);
+            })
+            .ok()?;
+        let title = rx.await.ok()?;
+        Some((title, dir))
+    }
+
+    /// Names a reaped title run's dir to the test seam (`Hook::done`), once its title is stored.
+    pub(crate) fn report_title(&self, dir: PathBuf) {
+        if let Some(h) = &*self.hook.lock().unwrap_or_else(PoisonError::into_inner) {
+            let _ = h.done.send(dir);
+        }
     }
 
     /// The row of one agent of Help (R3.3, R5.2, design section 6). Codex is answered by
@@ -501,6 +578,22 @@ pub(crate) async fn ai_help_state(
     Ok(to_json(&wire::AiHelpState { agent, state }))
 }
 
+/// Marks a title run open in `busy` until it is dropped.
+struct Busy<'a>(&'a watch::Sender<bool>);
+
+impl<'a> Busy<'a> {
+    fn start(busy: &'a watch::Sender<bool>) -> Busy<'a> {
+        busy.send_replace(true);
+        Busy(busy)
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(false);
+    }
+}
+
 /// The slot and the run in it: dropped, the run ends and is reaped, then the slot is free.
 struct Held {
     run: Option<Run>,
@@ -611,7 +704,7 @@ pub(crate) async fn draft(
         &schema,
     )
     .map_err(|_| start_failed(&pick.agent))?;
-    if let Err(e) = run.record(&assist.data, &*assist.start_of) {
+    if let Err(e) = run.record(&assist.data, &*assist.start_of, run::LEFTOVER) {
         eprintln!("pernixd: assist.json not written: {e}");
     }
     held.run = Some(run);
