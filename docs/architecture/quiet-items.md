@@ -40,7 +40,7 @@ flowchart LR
 5. **Quiet.** 15 min: one `quiet` nudge to the coordinator. 30 min: red `agent-stopped` and one nudge to the foreman. A board change or a wait that ran to its end allows a new wake-up. Codex can not be woken: the foreman gets `cannot-wake` instead.
 6. **Foreman step.** 15 min: one `late` nudge per step, only while a foreman runs. 30 min: red.
 7. **No agent.** 5 min without an open assignment: red `no-agent`, no nudge. Not while only the foreman has to close the item (merged PR or accepted Spike).
-8. **Wait.** Ends at its time, or early: a later turn of the coordinator (`later-turn`), or a new coordinator. After a `later-turn` end, once per wait and only while nobody works and no wait runs, a `wait-ended` nudge tells the coordinator that its wait ended. Second wait in a row goes to the foreman.
+8. **Wait.** Ends at its time, or early: a later turn of the coordinator (`later-turn`), a new coordinator, or for a wait for the foreman his answer (doc approved or changes requested, PR verdict, override, merge). After a `later-turn` end, once per wait and only while nobody works and no wait runs, a `wait-ended` nudge tells the coordinator that its wait ended. Second wait in a row goes to the foreman.
 9. **Restart.** Timers start at zero. History and item give back used wake-ups, sent messages, waits, red that was told, and the start of CI (`pr.ci_at`).
 
 Line keys are `nudge-<hash>` of item, line and the time it counts from: a repeat after a crash replays and writes nothing.
