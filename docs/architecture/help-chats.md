@@ -32,6 +32,8 @@ Spec: [2027-01-01-help-chats](../specs/2027-01-01-help-chats/requirements.md), [
 
 - All states come from Orca reads. The lane asks for one every 5 seconds while a question or setup runs. No clock ends a turn.
 - `sent` on disk means the question is never typed again by itself. Before it, a start or send is tried twice at most.
+- **Held turn.** The service ends or moves a turn and can't write it: memory keeps it (`Chats::pending`), and every reader takes it in place of the file. It is written before the next change of its chat is stored, at each turn of the lane (every 5 seconds at least), and when the service stops. Still not writable: the next change of the chat is refused with 503. A retry is no change: no event, same time, same place in the list.
+- A crash while a turn is held leaves its last stored state. The newest turn goes on from there. An older turn still open on disk ends at the start as `no-text`, and is not typed again.
 - A terminal is gone once a newer complete list of Orca doesn't have it. A list with no terminal at all counts only the second time: an Orca that just started shows nothing at first.
 - The chat's agent changed, or Antigravity lacks a project folder: the next question gets a new terminal.
 - Each start writes the folder's files where they differ, so an update needs no new setup. A folder or a file of Help that is a link is refused. A link above the folder is fine.

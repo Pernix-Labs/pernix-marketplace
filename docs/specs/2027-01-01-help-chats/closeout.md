@@ -37,6 +37,8 @@ The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approv
 - `help/terminals.json` has more in it: the workers of Help's runs (`workers`), the boot id (`boot`), and `damaged`. Besides a chat or `setup`, a terminal can belong to `orphan`, `unknown` or `retired`. `docs/architecture/help-chats.md` explains them.
 - The design closes every terminal with an agent in the help folder that has no entry. The ADR forbids closing what the service did not record, and the ADR wins. Such a terminal is closed only when a start was interrupted and the terminal was not there before that start.
 - After a damaged list nothing is closed. Agents in the folder count as Help without a chat and can only read. The damage ends at the second complete read of Orca.
+- A state of a turn that can't be written is tried again at the next change, as in the design, and also at each turn of the lane, before any other change of the chat is stored, and when the service stops. Until it is written, the chat takes no question, archiving, change of agent or "seen" (503).
+- An older turn that is open on disk although a newer one exists ends at the start of the service as no answer, `no-text`. The design has no row for it.
 - Setup and every start refuse a folder or a file of Help that is a link. A home folder behind a link works, and the terminal then opens under the path that Orca lists.
 - The help folder holds five manual files. Design section 5 names four. `manual/experts.md` came with the review of the text.
 
