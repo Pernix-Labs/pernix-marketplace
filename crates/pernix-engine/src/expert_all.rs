@@ -284,7 +284,7 @@ impl Core {
                 let found = match slot {
                     None => {
                         let text = format!("repo {id}: is not open");
-                        Some(reason(ExpertReason::RepoClosed, Some(id), text))
+                        Some(reason(ExpertReason::RepoNotSetUp, Some(id), text))
                     }
                     Some(i) => self.slot_block(i, Need::Read).map(|(_, r)| r),
                 };

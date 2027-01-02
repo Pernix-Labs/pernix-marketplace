@@ -1121,8 +1121,8 @@ impl Core {
         Some(reason(ExpertReason::ComputerNameMissing, Some(repo), text))
     }
 
-    /// Why the repos of `key` don't meet `need`. A repo still opening goes first, a folder that
-    /// is not git last (as `write_members`). [`Need::Any`] asks the repos the project writes to,
+    /// Why the repos of `key` don't meet `need`. A repo still opening goes first, then one
+    /// that failed, then one without a login or not scanned yet, a folder that is not git last. [`Need::Any`] asks the repos the project writes to,
     /// the others every listed repo, as `all_readable` does.
     pub(crate) fn repo_block(&self, key: &ProjectKey, need: Need) -> Option<ReasonView> {
         if !self.project_known(key) {
@@ -1140,7 +1140,7 @@ impl Core {
             let found = match slot {
                 None => {
                     let text = format!("repo {id}: is not open");
-                    Some((1, reason(ExpertReason::RepoClosed, Some(id), text)))
+                    Some((2, reason(ExpertReason::RepoNotSetUp, Some(id), text)))
                 }
                 Some(i) => self.slot_block(i, need),
             };
@@ -1179,12 +1179,15 @@ impl Core {
             (ExpertReason::RepoReadOnly, _) => {
                 format!("repo {repo} was written by a newer Pernix. Update Pernix on this computer")
             }
-            (_, CoreError::Closed(text)) if code == ExpertReason::RepoClosed => text.into(),
+            (ExpertReason::RepoClosed | ExpertReason::RepoNotSetUp, CoreError::Closed(text)) => {
+                text.into()
+            }
             _ => format!("the project data in repo {repo} can't be read"),
         };
         let rank = match code {
             ExpertReason::RepoOpening => 0,
-            _ if slot.state == RepoState::SkippedNotGit => 2,
+            _ if slot.state == RepoState::SkippedNotGit => 3,
+            ExpertReason::RepoNotSetUp => 2,
             _ => 1,
         };
         Some((rank, reason(code, Some(repo), text)))

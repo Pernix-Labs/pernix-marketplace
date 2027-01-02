@@ -570,6 +570,8 @@ impl Core {
             let e = s.refusal();
             let r = if matches!(e, CoreError::Pending(_)) {
                 ExpertReason::RepoOpening
+            } else if matches!(s.state, RepoState::NeedsLogin | RepoState::SkippedNotGit) {
+                ExpertReason::RepoNotSetUp
             } else {
                 ExpertReason::RepoClosed
             };

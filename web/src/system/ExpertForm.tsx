@@ -59,6 +59,7 @@ import {
   type Saved,
   savedText,
   saveRefused,
+  setUp,
 } from "./Place";
 import { Line } from "./Row";
 import "./experts.css";
@@ -482,7 +483,7 @@ export function ExpertForm({
   const close = () => (changed ? setAsking(true) : onClose());
 
   const known = useRef<string[]>([]);
-  for (const p of [...all.projects.map((x) => x.project), ...base.saved.keys()])
+  for (const p of [...all.projects.filter(setUp).map((x) => x.project), ...base.saved.keys()])
     if (!known.current.includes(p)) known.current.push(p);
   const rows = known.current.map((project): PlaceRow => {
     const offer = all.projects.find((x) => x.project === project);
