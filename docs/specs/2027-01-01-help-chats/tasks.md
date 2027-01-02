@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-02T01:48:27Z
+updatedAt: 2027-01-02T02:51:45Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -195,7 +195,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: nothing calls these functions yet.
   - Gate: Rust gate, `pernix-orca` (`--lib`), `pernix-daemon` (`--test nospawn --test bell`).
 
-- [ ] 10 Help lane and setup
+- [x] 10 Help lane and setup
   - Deps: 6, 7, 9
   - Files: crates/pernix-api/src/help.rs, crates/pernix-api/src/chats.rs, crates/pernix-api/src/lib.rs, crates/pernix-api/src/routes.rs, crates/pernix-engine/src/help.rs, crates/pernix-engine/src/core.rs, crates/pernix-daemon/tests/help_chats.rs, crates/pernix-daemon/tests/support
   - Agent: claude:opus:medium
