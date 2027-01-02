@@ -39,11 +39,15 @@ const TITLE: &str = "Pernix Help";
 const NO_ORCA: &str = "Pernix can't reach Orca.";
 
 /// The manual in the help folder: the files of this version.
-const MANUAL: [(&str, &str); 4] = [
+const MANUAL: [(&str, &str); 5] = [
     ("pernix.md", include_str!("../../../README.md")),
     (
         "commands.md",
         include_str!("../../../pernix/skills/pernix/SKILL.md"),
+    ),
+    (
+        "experts.md",
+        include_str!("../../../pernix/skills/pernix/experts.md"),
     ),
     (
         "foreman.md",
@@ -587,6 +591,17 @@ mod tests {
             result: Typed::Unclear,
         };
         assert_eq!(got, want);
+    }
+
+    /// The instructions name each file of the manual, and no other.
+    #[test]
+    fn the_text_names_the_manual() {
+        let text = include_str!("../../../src/pernix/help/AGENTS.md");
+        let named: HashSet<&str> = text
+            .split('`')
+            .filter_map(|s| s.strip_prefix("manual/"))
+            .collect();
+        assert_eq!(named, MANUAL.iter().map(|(f, _)| *f).collect());
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]

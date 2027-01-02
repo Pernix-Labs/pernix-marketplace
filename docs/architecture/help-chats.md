@@ -20,7 +20,7 @@ Spec: [2027-01-01-help-chats](../specs/2027-01-01-help-chats/requirements.md), [
 | Chat routes | `crates/pernix-api/src/chats.rs` | `/api/help*` and `/api/chats*`. `reply` takes a note or the answer from the help agent of that chat only. |
 | Titles | `crates/pernix-api/src/title.rs` | One title run at a time with the agent of [Form help](experts.md#prompt-box), not in the slot of the expert form. |
 | Commands | `crates/pernix-cli/src/chat.rs`, `help_guard.rs` | `pernix chat`. The guard refuses Help before commands that act without the service. |
-| Instructions | `src/pernix/help/AGENTS.md` | Compiled into `pernixd`, written to `~/.pernix-help` as `AGENTS.md` and `CLAUDE.md`, beside `manual/`. |
+| Instructions | `src/pernix/help/AGENTS.md` | Compiled into `pernixd`, written to `~/.pernix-help` as `AGENTS.md` and `CLAUDE.md`, beside the five files of `manual/` (`MANUAL` in `crates/pernix-api/src/help.rs`). |
 
 ## Life of a question
 

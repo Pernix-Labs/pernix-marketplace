@@ -4,9 +4,13 @@ The approved documents stay as they are. Where they differ from the code, this f
 
 ## Still open
 
-- **The text of Help is not approved yet.** It is `src/pernix/help/AGENTS.md`, the same text as part A of `help-instructions.md`. The human has to approve it before the merge (R15.2). Another wording is one change in both files.
+- **The text of Help on the real agents:** the foreman tries it on Claude, OpenCode and Antigravity before the merge.
 - **Check C1 is open:** does "Show in Orca" bring a help terminal to the front while the folder's entry is hidden? Until it passes, `HIDE_ENTRY` stays `false` and the entry stays visible in Orca.
 - **Codex is refused for Help,** in one place, `codex_gate()` in `crates/pernix-rules/src/help.rs`. If the human says yes, that is a follow-up of its own.
+
+## The text of Help
+
+The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approve this prompts" for the shorter text, and "I approve" for the section "Questions about a project", which came on his wish. It is `src/pernix/help/AGENTS.md`, the same text as part A of `help-instructions.md`. Another wording is one change in both files.
 
 ## Where the code differs from the approved documents
 
@@ -34,11 +38,13 @@ The approved documents stay as they are. Where they differ from the code, this f
 - The design closes every terminal with an agent in the help folder that has no entry. The ADR forbids closing what the service did not record, and the ADR wins. Such a terminal is closed only when a start was interrupted and the terminal was not there before that start.
 - After a damaged list nothing is closed. Agents in the folder count as Help without a chat and can only read. The damage ends at the second complete read of Orca.
 - Setup and every start refuse a folder or a file of Help that is a link. A home folder behind a link works, and the terminal then opens under the path that Orca lists.
+- The help folder holds five manual files. Design section 5 names four. `manual/experts.md` came with the review of the text.
 
 ### Start commands (design section 6)
 
-- Antigravity has one help entry per command (146 of them), because it takes no star in the middle of a rule. A test compares them with the commands of `pernix`.
-- This makes its start line long. It has 6,226 characters with two short test folders, measured with `help_command`. With 20 projects whose folders have 32 characters each it has 7,109, calculated with the same rules. Each project adds the length of its folder and 14 characters.
+- Help may also run `pernix item path` and `pernix project context --project`. The list in the design doesn't have them. The second rule also matches `add`, `note` and `rm`. The service refuses those to Help, and a test shows it.
+- Antigravity has one help entry per command (145 of them), because it takes no star in the middle of a rule. A test compares them with the commands of `pernix`.
+- This makes its start line long. Measured with `help_command`, without model and effort: 6,242 characters with the two folders `/p/repo` and `/p/other`, and 7,119 with 20 projects whose folders have 32 characters each. Model `opus` with effort `high` adds 27. Each project adds the length of its folder and 14 characters.
 - Nothing in Pernix checks that length, and no limit of Orca's terminal line is known to us. Read in the code, not tried: if a terminal cut the line, the agent would not start and no agent would show in the terminal. The question would then wait to start, without a reason, until the person stops it or closes the terminal.
 
 ### Titles (design section 8)
