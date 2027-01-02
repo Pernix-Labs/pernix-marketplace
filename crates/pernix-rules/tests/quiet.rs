@@ -864,6 +864,7 @@ fn a_foreman_approval_ends_the_wait() {
     assert_eq!(rig.labels(), ["Waiting on foreman"]);
     rig.now = Millis(at(10, 0).0 + 55_000);
     rig.log(rig.now, Op::DocSubmitted(DocKind::Design));
+    rig.check();
     rig.now = Millis(at(10, 0).0 + 90_000);
     rig.log(rig.now, approval(rig.now));
     rig.works();
@@ -906,6 +907,20 @@ fn an_approval_does_not_hide_a_new_coordinator() {
     rig.now = at(10, 3);
     rig.works();
     assert_eq!(rig.new_lines(), ["10:03 NewCoordinator"]);
+}
+
+/// it_228d5c8130: a push writes `PrVerdict(Pending)` when the PR had a verdict. That is no answer of
+/// the foreman, so the coordinator's own push does not end his wait.
+#[test]
+fn a_push_does_not_end_a_wait_for_the_foreman() {
+    let mut rig = Rig::new(in_pr(Ci::Green, Millis(60)), at(10, 0));
+    rig.item.pr.as_mut().unwrap().verdict = PrVerdict::Changes;
+    rig.run(wait("foreman", at(11, 0)), &as_());
+    rig.to(at(10, 1));
+    rig.run(CommandKind::RecordPush { sha: sha(3) }, &as_());
+    assert_eq!(rig.labels(), ["Waiting on foreman"]);
+    assert!(pernix_rules::wait::running(&rig.item, rig.now).is_some());
+    assert_eq!(rig.new_lines(), Vec::<String>::new());
 }
 
 /// R10.1, R10.10: an item that waits for the human still says until when its coordinator waits for

@@ -1,7 +1,7 @@
 //! The coordinator's recorded wait (quiet-items R5, design C4).
 
 use pernix_model::{
-    Action, CommandKind, Event, Item, Millis, Op, Role, RuleError, TextError, TextField,
+    Action, CommandKind, Event, Item, Millis, Op, PrVerdict, Role, RuleError, TextError, TextField,
     text::check_note_title,
 };
 
@@ -28,12 +28,13 @@ pub(crate) const fn board_change(op: &Op) -> bool {
 }
 
 /// The foreman's answer to a wait for him: a doc, a review, a PR verdict, an override or a merge.
+/// A pending verdict is no answer: a push writes it.
 const fn answer(op: &Op) -> bool {
     matches!(
         op,
         Op::DocApproved { .. }
             | Op::ChangesRequested { .. }
-            | Op::PrVerdict(_)
+            | Op::PrVerdict(PrVerdict::Approved | PrVerdict::Changes)
             | Op::Override { .. }
             | Op::Merged(_)
     )
