@@ -817,15 +817,147 @@ fn turn_table() {
             w.types(Typed::Done);
             assert_eq!(w.job(), None);
         }),
+        ("the agent ends, its terminal stays at a shell", |w| {
+            // Typed, and never typed: no answer after two agent reads, not after one.
+            let (id, h) = w.working("q");
+            w.agent(h, A::None);
+            w.see();
+            assert_eq!((w.is(id, 1).0, w.job()), (Working, None));
+            w.see();
+            assert_eq!(w.is(id, 1), (NoAnswer, Some(R::Ended), None));
+            w.closes(h);
+            let id = w.ask("q");
+            let h = w.start(A::Asks("hook", "claude-trust-workspace"));
+            w.agent(h, A::None);
+            w.see();
+            w.see();
+            assert_eq!(w.is(id, 1), (NoAnswer, Some(R::Ended), None));
+            w.closes(h);
+            // One that never appeared stays, whatever the time.
+            let id = w.ask("q");
+            w.start(A::None);
+            w.pass(IDLE_MS.cast_signed() * 2);
+            w.see();
+            w.see();
+            w.see();
+            assert_eq!((w.is(id, 1).0, w.job()), (WaitingToStart, None));
+        }),
+        ("the agent ended while the service was down", |w| {
+            let (id, h) = w.working("q");
+            w.restart();
+            w.agent(h, A::None);
+            w.see();
+            w.see();
+            assert_eq!(w.is(id, 1), (NoAnswer, Some(R::Ended), None));
+            w.closes(h);
+        }),
         (
-            "service start: orphans are closed, the person's terminals not",
+            "Orca restart: an agent it doesn't show yet has not ended",
             |w| {
-                w.row("term_e1", "inc-left", A::Idle(""), true);
-                w.restart();
-                assert_eq!(w.job(), None);
+                let (id, h) = w.working("q");
+                let r = w.rows.iter_mut().find(|r| r.handle == h.as_str());
+                let r = r.unwrap();
+                (r.handle, r.agent) = ("term_e4".into(), A::None);
                 w.see();
-                w.closes(Handle::new("term_e1").unwrap());
+                w.see();
+                w.see();
+                assert_eq!((w.is(id, 1).0, w.job()), (Working, None));
+            },
+        ),
+        (
+            "work after a stop: Escape only at the first look after a service start",
+            |w| {
+                let (id, h) = w.working("q");
+                w.core.chat_stop(&Actor::Human, id, 1).unwrap();
+                w.job();
+                w.done(HelpResult::Escaped { handle: h });
+                w.agent(h, A::Idle(""));
+                w.see();
+                // The person types in it.
+                w.agent(h, A::Works);
+                w.see();
                 assert_eq!(w.job(), None);
+                w.restart();
+                w.see();
+                assert!(matches!(w.job(), Some(HelpJob::Escape { .. })));
+                w.done(HelpResult::Escaped { handle: h });
+                w.agent(h, A::Idle(""));
+                w.see();
+                w.agent(h, A::Works);
+                assert_eq!(w.job(), None);
+            },
+        ),
+        ("a turn that can't be read starts nothing", |w| {
+            w.see();
+            let id = w.ask("q");
+            let dir = w.s.root.join("data/chats").join(id.to_string());
+            std::fs::write(dir.join("000001.json"), "{").unwrap();
+            assert_eq!((w.job(), w.job()), (None, None));
+        }),
+        (
+            "unclear start: its agent is listed later than its terminal",
+            |w| {
+                w.see();
+                w.ask("q");
+                let Some(HelpJob::Start { owner, .. }) = w.job() else {
+                    panic!()
+                };
+                w.done(HelpResult::Started {
+                    owner,
+                    result: Err(StartFail::Unclear),
+                });
+                w.row("term_e2", "inc-lost", A::None, true);
+                w.see();
+                assert!(matches!(caller(w, "term_e2"), Some(Found::Help { .. })));
+                w.start(A::Idle(""));
+                let h = Handle::new("term_e2").unwrap();
+                w.agent(h, A::Idle(""));
+                w.closes(h);
+            },
+        ),
+        (
+            "service start: the person's terminal in the folder stays, a marked orphan goes",
+            |w| {
+                w.row("term_e1", "inc-own2", A::Works, true);
+                w.restart();
+                w.see();
+                assert_eq!((w.job(), caller(w, "term_e1")), (None, None));
+                // A start that the service did not survive: the mark has term_e1 in `before`.
+                w.ask("q");
+                assert!(matches!(w.job(), Some(HelpJob::Start { .. })));
+                w.row("term_e2", "inc-lost", A::Idle(""), true);
+                w.restart();
+                w.see();
+                w.closes(Handle::new("term_e2").unwrap());
+                assert!(matches!(w.job(), Some(HelpJob::Start { .. })));
+                assert_eq!(caller(w, "term_e1"), None);
+            },
+        ),
+        (
+            "damaged list: its terminals stay open as Help, without a place",
+            |w| {
+                w.row("term_e1", "inc-x", A::Works, true);
+                let f = w.s.root.join("data/help/terminals.json");
+                std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                std::fs::write(f, "{").unwrap();
+                for _ in 0..2 {
+                    w.restart();
+                    w.see();
+                    // Help without a chat: the service refuses its changes and replies.
+                    let found = caller(w, "term_e1");
+                    assert!(matches!(found, Some(Found::Help { chat: None, .. })));
+                    assert_eq!(w.job(), None);
+                }
+                for q in ["a", "b", "c"] {
+                    w.working(q);
+                }
+                let h = Handle::new("term_e1").unwrap();
+                w.agent(h, A::None);
+                w.see();
+                w.see();
+                assert_eq!(w.job(), None);
+                w.gone(h);
+                assert_eq!(caller(w, "term_e1"), None);
             },
         ),
         ("a deleted chat: its terminal is closed", |w| {
@@ -1000,6 +1132,22 @@ fn setup_table() {
             );
             w.setup();
             assert_eq!(w.help(), HelpState::Starting);
+        }),
+        ("\"No, exit\" leaves a shell: not set up, closed", |w| {
+            w.setup();
+            let h = w.start(A::Asks("hook", "claude-trust-workspace"));
+            w.agent(h, A::None);
+            assert_eq!(w.help(), HelpState::Waiting);
+            w.see();
+            w.see();
+            let v = w.core.help_view();
+            assert_eq!(v.state, HelpState::NotSetUp);
+            assert_eq!(
+                v.reason.as_deref(),
+                Some("Claude was closed before it was ready.")
+            );
+            w.closes(h);
+            assert_eq!(w.job(), None);
         }),
         ("the folder fails", |w| {
             w.see();

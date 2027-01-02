@@ -53,7 +53,8 @@ use crate::events::{ActorKey, EventLog, Parts, actor_key, actor_view, store_code
 use crate::help::{
     Doing, Entry as HelpEntry, HelpCtx, HelpJob, HelpResult, IDLE_MS, MAX_TERMINALS,
     ORCA_MESSAGE_MAX, ORPHAN, SETUP, SetupFile, StartFail, Starting, Stop, Term, TwoReads, Typed,
-    agent_name, complete, doing, in_folder, no_answer_text, read_at, typed_text, wait_text,
+    UNKNOWN, agent_name, complete, doing, in_folder, no_answer_text, read_at, typed_text,
+    wait_text,
 };
 use crate::lease::{LeaseRef, Leases, START_LEASE};
 use crate::liveness::{self, LiveTracker, Open};
@@ -6811,6 +6812,9 @@ impl Core {
             };
             let stop = chat.and_then(|id| self.help.stops.get(&id).copied());
             let t = self.help.terms.entry(e.handle).or_default();
+            // A terminal a start may have left is closed once its agent shows, one of a damaged
+            // list never.
+            let lost = lost && *e.owner != *UNKNOWN && (*e.owner != *ORPHAN || t.agent);
             // Typing under way: a stop closes at once (design "Stop").
             t.close |= lost || matches!(stop, Some(Stop::Close)) || stop.is_some() && t.typing;
             let list = read_at(c.p, Sections::TERMINALS).unwrap_or(0);
@@ -6921,6 +6925,8 @@ impl Core {
             }
             return self.help_type(id, n, &e, term, c);
         }
+        // Without a readable turn its tries can't be counted: no start.
+        self.chats.turn(&self.cfg.data, id, n).ok()?;
         match self.help_place(&owner, c) {
             Place::Free => {}
             Place::Close(job) => return Some(job),
@@ -7020,7 +7026,8 @@ impl Core {
     /// A place for one more terminal. The one idle longest makes room (R2.7).
     fn help_place(&mut self, owner: &str, c: &HelpCtx<'_>) -> Place {
         let help = c.p.terms.ids().help();
-        let (entries, marks) = (help.entries(), help.starting());
+        let (mut entries, marks) = (help.entries(), help.starting());
+        entries.retain(|e| *e.owner != *UNKNOWN);
         if marks.iter().any(|m| *m.owner == *owner) {
             return Place::None;
         }
@@ -7191,7 +7198,8 @@ impl Core {
     }
 
     /// The first complete list after a start of the service, and the one after an unclear start:
-    /// terminals in the help folder that nobody recorded are closed (R14.6).
+    /// what a start left in the help folder without an entry is recorded, to be closed (R14.6). The
+    /// mark of the start is the proof: without one, a terminal there is the person's.
     fn help_sweep(&mut self, c: &HelpCtx<'_>) {
         let Some(at) = read_at(c.p, Sections::TERMINALS).filter(|_| complete(c.p)) else {
             return;
@@ -7216,13 +7224,25 @@ impl Core {
             .filter(looked)
             .flat_map(|m| m.before.iter().copied())
             .collect();
-        for h in in_folder(c) {
+        let marked = marks.iter().any(|m| looked(&m));
+        // The marks are lost with a damaged list: its terminals count as Help, none is closed.
+        let damaged = first && help.damaged();
+        let mut unknown = 0;
+        for (h, agent) in in_folder(c) {
             if before.contains(&h) || help.has(h.as_str(), &c.p.terms) {
                 continue;
             }
+            let owner = if damaged && agent {
+                unknown += 1;
+                UNKNOWN
+            } else if marked {
+                ORPHAN
+            } else {
+                continue;
+            };
             help.open(
                 HelpEntry {
-                    owner: ORPHAN.into(),
+                    owner: owner.into(),
                     handle: h,
                     later: Vec::new(),
                     incarnation: None,
@@ -7234,6 +7254,9 @@ impl Core {
                 },
                 0,
             );
+        }
+        if unknown > 0 {
+            eprintln!("pernixd: help terminals: {unknown} without a record stay open as Help");
         }
         for m in marks.iter().filter(looked) {
             help.unmark(&m.owner);
@@ -7283,14 +7306,57 @@ impl Core {
             Some(id) => self.chats.get(id).is_some_and(|x| x.running()),
             None => true,
         };
+        // A turn or a setup that got this far had an agent, also before this start of the service.
+        let begun = match chat.and_then(|id| self.chats.get(id)?.newest()) {
+            Some((_, s)) => matches!(s, TurnState::Working | TurnState::WaitingAtComputer),
+            None => self.help.setup.state == HelpState::Waiting,
+        };
+        let ours = chat.is_some() || *e.owner == *SETUP && self.help.setup.runs();
+        let whole = !c.p.snap.agents.partial.is_some_and(|x| x.cut());
         let t = self.help.terms.entry(e.handle).or_default();
         t.missing = None;
-        t.agent = agent.is_some();
+        // The first look at a terminal from before this start of the service.
+        let old = !t.new && t.handle.is_none();
+        if old {
+            t.agent = begun;
+        } else if t.handle.is_some_and(|h| h != handle) {
+            // Orca restarted: it may not show the agent again at once.
+            (t.agent, t.new, t.left) = (false, false, None);
+        }
+        if agents_at > 0 {
+            t.handle = Some(handle);
+        }
+        if agent.is_some() {
+            (t.agent, t.left) = (true, None);
+        }
+        t.agent |= *e.owner == *ORPHAN && row.agent_identity.is_some();
+        // The agent ended and left its terminal open at a shell.
+        let ended = agent.is_none()
+            && t.agent
+            && ours
+            && whole
+            && !t.close
+            && t.left
+                .get_or_insert_with(|| TwoReads::since(now))
+                .saw(agents_at);
+        t.close |= ended;
         if running {
             t.idle_since = None;
         } else {
             t.idle_since.get_or_insert(now);
             (t.attempt, t.begin) = (None, None);
+        }
+        if ended {
+            match chat {
+                None => self.help_setup_closed(),
+                Some(id) if running => {
+                    if let Some((n, _)) = self.chats.get(id).and_then(|x| x.newest()) {
+                        self.help_end(id, n, NoAnswerReason::Ended);
+                    }
+                }
+                Some(_) => {}
+            }
+            return;
         }
         let Some(id) = chat else {
             if *e.owner == *SETUP && self.help.setup.runs() {
@@ -7317,8 +7383,8 @@ impl Core {
         let Some((n, state)) = self.chats.get(id).and_then(|x| x.newest()) else {
             return;
         };
-        if state == TurnState::Stopped && does == Doing::Works {
-            // The service ended between the stop and its Escape.
+        if old && state == TurnState::Stopped && does == Doing::Works {
+            // The service ended between the stop and its Escape. Later work is the person's.
             self.help.stops.insert(id, Stop::Escape);
         }
         if !running {
@@ -7392,11 +7458,7 @@ impl Core {
         let term = self.help.terms.remove(&e.handle).unwrap_or_default();
         let Ok(id) = ChatId::parse(&e.owner) else {
             if *e.owner == *SETUP && self.help.setup.runs() && !term.close {
-                let name = self.help.view().agent;
-                let name = name
-                    .as_ref()
-                    .map_or("The agent", |a| agent_name(a.as_str()));
-                self.help_setup_failed(&format!("{name} was closed before it was ready."));
+                self.help_setup_closed();
             }
             return;
         };
@@ -7418,7 +7480,7 @@ impl Core {
         }
         let reason = match turn.sent {
             Some(s) if *s.boot != *c.boot => NoAnswerReason::ComputerRestarted,
-            _ if term.new && !term.agent => NoAnswerReason::Ended,
+            _ if term.left.is_some() || term.new && !term.agent => NoAnswerReason::Ended,
             _ => NoAnswerReason::TerminalClosed,
         };
         self.help_end(id, n, reason);
@@ -7466,6 +7528,14 @@ impl Core {
         if turn.is_ok_and(|t| t.tries >= 2) {
             self.help_end(id, n, reason);
         }
+    }
+
+    fn help_setup_closed(&mut self) {
+        let name = self.help.view().agent;
+        let name = name
+            .as_ref()
+            .map_or("The agent", |a| agent_name(a.as_str()));
+        self.help_setup_failed(&format!("{name} was closed before it was ready."));
     }
 
     /// Setup ends without a ready agent; its terminal, if any, is closed.

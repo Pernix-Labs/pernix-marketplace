@@ -987,9 +987,12 @@ impl SetupFile {
     }
 }
 
-/// Owner of a terminal in the help folder that the service has no entry for. It counts as Help
-/// until it is closed.
+/// Owner of a terminal that a start without a clear end may have left in the help folder. It counts
+/// as Help, and is closed once an agent shows in it.
 pub(crate) const ORPHAN: &str = "orphan";
+/// Owner of a terminal found in the help folder after the list was damaged. It counts as Help, takes
+/// no place and is never closed by the service.
+pub(crate) const UNKNOWN: &str = "unknown";
 
 /// What a call about help terminals knows besides the core.
 #[derive(Clone, Copy, Debug)]
@@ -1044,8 +1047,12 @@ pub(crate) struct Term {
     pub closing: Option<u64>,
     /// Opened since the service started.
     pub new: bool,
-    /// The agent was there in the last view that listed the terminal.
+    /// The agent was seen in it.
     pub agent: bool,
+    /// Agent reads without it after that.
+    pub left: Option<TwoReads>,
+    /// Its handle at the last look; `None` before the first.
+    pub handle: Option<Handle>,
     /// The question whose attempt is counted already (R2.8).
     pub attempt: Option<u32>,
     pub idle_since: Option<u64>,
@@ -1161,8 +1168,8 @@ pub(crate) fn complete(p: &Published) -> bool {
         && !cut(&p.snap)
 }
 
-/// Handles of the terminals with an agent in the help folder.
-pub(crate) fn in_folder(c: &HelpCtx<'_>) -> Vec<Handle> {
+/// The terminals in the help folder, each with whether an agent is listed in it.
+pub(crate) fn in_folder(c: &HelpCtx<'_>) -> Vec<(Handle, bool)> {
     let snap = &c.p.snap;
     let here = |id: &str| {
         let mut w = snap.worktrees.rows.iter();
@@ -1170,8 +1177,10 @@ pub(crate) fn in_folder(c: &HelpCtx<'_>) -> Vec<Handle> {
     };
     let rows = snap.terminals.rows.iter();
     rows.filter(|r| here(&r.worktree_id))
-        .filter(|r| r.agent_identity.is_some() || agent_row(c.p, r).is_some())
-        .filter_map(|r| Handle::new(&r.handle))
+        .filter_map(|r| {
+            let agent = r.agent_identity.is_some() || agent_row(c.p, r).is_some();
+            Some((Handle::new(&r.handle)?, agent))
+        })
         .collect()
 }
 
