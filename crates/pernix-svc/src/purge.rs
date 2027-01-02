@@ -251,6 +251,13 @@ fn rm_any(p: &Path, r: &mut Report) -> io::Result<()> {
             r.removed.push(p.to_path_buf());
             Ok(())
         }
+        // A link to a dir, or a junction: `remove_file` refuses it, `remove_dir` takes only the link.
+        #[cfg(windows)]
+        Ok(m) if std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()) => {
+            std::fs::remove_dir(p)?;
+            r.removed.push(p.to_path_buf());
+            Ok(())
+        }
         Ok(_) => rm_file(p, r),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
@@ -844,5 +851,31 @@ mod tests {
         let r = uninstall(&u, &mut m, &Dmn(Rc::clone(&e.world))).unwrap();
         assert!(!e.bin.path().exists(), "empty Windows bin dir removed");
         assert!(r.notes.is_empty());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// A junction (the directory link that needs no right) goes itself; its target stays.
+    #[test]
+    fn rm_any_removes_a_junction_and_keeps_its_target() {
+        let root = std::env::temp_dir().join(format!("pernix-purge-link-{}", std::process::id()));
+        let (link, target) = (root.join("chats"), root.join("outside"));
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("mine"), b"o").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &target])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let mut r = Report::default();
+        rm_any(&link, &mut r).unwrap();
+        assert_eq!(r.removed, std::slice::from_ref(&link));
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(std::fs::read(target.join("mine")).unwrap(), b"o");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
