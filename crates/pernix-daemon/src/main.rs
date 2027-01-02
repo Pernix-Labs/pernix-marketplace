@@ -173,6 +173,7 @@ fn serve(f: Flags, data: DataDir, logger: Option<&Logger>) -> Result<(), String>
         help_text: Some(include_str!("../../../src/pernix/help/AGENTS.md")),
         help_folder: std::env::home_dir().map(|h| h.join(".pernix-help")),
         help_windows: cfg!(windows),
+        assist_hook: None,
     };
     let running = pernix_api::start(opts).map_err(|e| e.to_string())?;
     if let Err(e) = instance.publish(running.boot) {
