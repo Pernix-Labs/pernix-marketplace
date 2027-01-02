@@ -248,7 +248,7 @@ async fn pernix_system(d: &Daemon) -> (u8, String) {
         let env = pernix_cli::Env {
             home: Some(home.clone().into()),
             userprofile: Some(home.into()),
-            path: std::env::var_os("PATH"),
+            path: Some(support::child_path()),
             ..pernix_cli::Env::default()
         };
         let argv: Vec<OsString> = vec![

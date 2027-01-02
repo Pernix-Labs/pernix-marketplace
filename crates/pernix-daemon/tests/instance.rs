@@ -157,7 +157,10 @@ fn opening(s: &Scratch) -> (Proc, u32) {
     }
     let repo = s.clone(&s.bare("remote.git"), "main");
     std::fs::write(data.join("repos"), format!("r1\t{}\n", repo.display())).expect("repos");
-    let (root, path) = (s.root.display(), std::env::var("PATH").expect("PATH"));
+    let (root, path) = (
+        s.root.display(),
+        support::child_path().to_string_lossy().into_owned(),
+    );
     let git = shim.join("git");
     let script = format!(
         "#!/bin/sh\n[ -e '{root}/started' ] || echo $$ > '{root}/started'\n\

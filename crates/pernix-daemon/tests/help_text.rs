@@ -4,6 +4,17 @@ use std::path::Path;
 
 mod support;
 
+#[cfg(unix)]
+#[allow(dead_code)]
+#[path = "support/help_world.rs"]
+mod help_world;
+#[cfg(unix)]
+use help_world::World;
+
+#[cfg(unix)]
+use serde_json::{Value, json};
+#[cfg(unix)]
+use support::peer_json;
 use support::{Proc, Scratch};
 
 fn read_lf(path: &Path) -> String {
@@ -53,5 +64,40 @@ fn pernixd_without_setup_makes_no_help_folder() {
     let data = s.root.join("data");
     let mut p = Proc::spawn(&s, &data, &[]);
     p.wait_up();
+    assert!(!s.root.join("home").join(".pernix-help").exists());
+}
+
+/// R3.10, R15.2: with the real text and a folder under the scratch HOME, the lane runs turns and
+/// still makes no folder, no Orca entry, no terminal and no list before setup.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn lane_makes_nothing_before_setup() {
+    let mut w = World::new("help-text-lane");
+    w.d.help_text = Some(include_str!("../../../src/pernix/help/AGENTS.md"));
+    let folder = w.d.scratch.root.join("home").join(".pernix-help");
+    w.move_folder(folder.clone(), folder.clone());
+    w.look(2_100).await;
+    let turns = w.d.running.as_ref().expect("running").help_progress().0;
+    assert!(turns > 0, "the lane ran no turn");
+    assert!(w.writes().is_empty(), "{:?}", w.writes());
+    assert!(!folder.exists(), "help folder made before setup");
+    let list = std::fs::read_to_string(w.d.data.join("help").join("terminals.json"))
+        .unwrap_or_else(|_| r#"{"v":1,"terminals":[]}"#.to_owned());
+    let list: Value = serde_json::from_str(&list).expect("terminals list");
+    assert_eq!(list["terminals"], json!([]), "{list}");
+    assert_eq!(w.help().await["state"], "not-set-up");
+}
+
+/// R3.3, R15.2: the real pernixd answers the state of Help before setup, with its own text.
+#[cfg(unix)]
+#[test]
+fn pernixd_answers_help_not_set_up_with_its_text() {
+    let s = Scratch::new("help-text-answer");
+    let data = s.root.join("data");
+    let mut p = Proc::spawn(&s, &data, &[]);
+    p.wait_up();
+    let v = peer_json(&data, "/api/help");
+    assert_eq!(v["state"], "not-set-up", "{v}");
+    assert_eq!(v["text"], "Set up Help.", "{v}");
     assert!(!s.root.join("home").join(".pernix-help").exists());
 }

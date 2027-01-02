@@ -172,6 +172,24 @@ impl Drop for Scratch {
     }
 }
 
+/// `PATH` of a pernixd or pernix child the tests start: the system dirs on Unix, so no agent CLI
+/// of the person (claude, codex, agy, opencode) is found. Windows keeps the inherited `PATH`.
+pub fn child_path() -> OsString {
+    if cfg!(unix) {
+        OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")
+    } else {
+        std::env::var_os("PATH").unwrap_or_default()
+    }
+}
+
+/// [`Scratch::vars`] with [`child_path`] as `PATH`.
+pub fn child_vars(scratch: &Scratch) -> Vec<(OsString, OsString)> {
+    let mut vars = scratch.vars();
+    vars.retain(|(k, _)| k != "PATH");
+    vars.push(("PATH".into(), child_path()));
+    vars
+}
+
 /// Injected clock: wall ms and monotonic ms move only when a test says so.
 #[derive(Debug)]
 pub struct TestClock {
@@ -1022,7 +1040,7 @@ impl Proc {
             .arg(fake_gh_exe())
             .args(extra)
             .env_clear()
-            .envs(scratch.vars())
+            .envs(child_vars(scratch))
             .env("FAKE_GH_CFG", gh_cfg)
             .envs(env.iter().copied())
             .stdin(std::process::Stdio::null())
@@ -1288,7 +1306,7 @@ impl Svc {
         }
         std::fs::write(fake.join("extra-args"), extra).expect("extra-args");
         let mut env_lines = format!("FAKE_GH_CFG={}\n", gh_cfg.display());
-        for (k, v) in scratch.vars() {
+        for (k, v) in child_vars(&scratch) {
             env_lines.push_str(&k.to_string_lossy());
             env_lines.push('=');
             env_lines.push_str(&v.to_string_lossy());
@@ -1298,7 +1316,7 @@ impl Svc {
         let env = pernix_cli::Env {
             home: Some(home.clone().into()),
             userprofile: Some(home.clone().into()),
-            path: std::env::var_os("PATH"),
+            path: Some(child_path()),
             pernix_svc_fake: Some(fake.clone().into()),
             ..pernix_cli::Env::default()
         };
@@ -1414,9 +1432,7 @@ impl Svc {
 
     /// The env the real `pernix` binary gets from [`outside_cli`]: scratch HOME, PATH, fake dir.
     pub fn bin_env(&self) -> Vec<(OsString, OsString)> {
-        let mut v: Vec<(OsString, OsString)> = self
-            .scratch
-            .vars()
+        let mut v: Vec<(OsString, OsString)> = child_vars(&self.scratch)
             .into_iter()
             .filter(|(k, _)| k == "PATH" || k == "HOME" || k == "USERPROFILE")
             .collect();
