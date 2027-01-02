@@ -4,7 +4,7 @@ The approved documents stay as they are. Where they differ from the code, this f
 
 ## Still open
 
-- **The text of Help on the real agents:** the foreman tries it on Claude, OpenCode and Antigravity before the merge.
+- **The text of Help on the real agents:** the foreman tried it on 2027-01-02 with `1af46c4d0`. Claude and OpenCode passed (files of another project, `.git/HEAD`, the folder of an item). Antigravity needed the deny list, see "Start commands". One more line in the text waits for the word of the human.
 - **Check C1 is open:** does "Show in Orca" bring a help terminal to the front while the folder's entry is hidden? Until it passes, `HIDE_ENTRY` stays `false` and the entry stays visible in Orca.
 - **Codex is refused for Help,** in one place, `codex_gate()` in `crates/pernix-rules/src/help.rs`. If the human says yes, that is a follow-up of its own.
 
@@ -44,7 +44,8 @@ The human approved the whole text on 2027-01-02 (R15.2), in his words: "I approv
 
 - Help may also run `pernix item path` and `pernix project context --project`. The list in the design doesn't have them. The second rule also matches `add`, `note` and `rm`. The service refuses those to Help, and a test shows it.
 - Antigravity has one help entry per command (145 of them), because it takes no star in the middle of a rule. A test compares them with the commands of `pernix`.
-- This makes its start line long. Measured with `help_command`, without model and effort: 6,242 characters with the two folders `/p/repo` and `/p/other`, and 7,119 with 20 projects whose folders have 32 characters each. Model `opus` with effort `high` adds 27. Each project adds the length of its folder and 14 characters.
+- Antigravity also gets a deny list: `ls`, `rg`, `grep`, `cat`, `find`, `head`, `tail`, `sed` and `git`. Without it, Antigravity asks the person for these commands. With it, it refuses them and goes on with its file tools. The foreman tried this on the real program.
+- The help entries and the deny list make its start line long. Measured with `help_command`, without model and effort: 6,388 characters with the two folders `/p/repo` and `/p/other`, and 7,265 with 20 projects whose folders have 32 characters each. Model `opus` with effort `high` adds 27. Each project adds the length of its folder and 14 characters.
 - Nothing in Pernix checks that length, and no limit of Orca's terminal line is known to us. Read in the code, not tried: if a terminal cut the line, the agent would not start and no agent would show in the terminal. The question would then wait to start, without a reason, until the person stops it or closes the terminal.
 
 ### Titles (design section 8)
@@ -74,6 +75,7 @@ The limits L1 to L5 of the design, and who still counts as the human, are in `do
 
 - **Service down:** the command line then knows only the help terminals, not the workers of Help. A worker could run a command that works without the service, for example `pernix worker sweep`.
 - **Agent ended while the service was down:** if its terminal stays open, the turn waits. Put it right: stop the turn, or close the terminal. A setup in the same state has no stop, so close its terminal in Orca.
+- **Antigravity can still ask the person** when it tries a command that is on neither list. The chat then shows that it waits at the computer. R4.2 (no permission question) holds for reading files, not for every guess of the agent.
 - **Your own terminal in `~/.pernix-help`:** if a person opens a terminal or an agent there around an interrupted start, Pernix takes it for a left-over and closes it once an agent shows in it.
 - **Very late terminal:** a terminal that Orca lists only long after an unclear start is not recognised as a left-over.
 - **Damaged list where Help doesn't run** (Windows, or no home folder): nothing ends the damage there. Agents whose terminal Orca has not listed stay refused.
