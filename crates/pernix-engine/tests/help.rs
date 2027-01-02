@@ -1238,6 +1238,69 @@ fn turn_table() {
                 w.closes(Handle::new("term_e2").unwrap());
             },
         ),
+        (
+            "two unclear starts, no sweep between them: both terminals are recorded",
+            |w| {
+                w.see();
+                w.unread = Some(Sections::WORKTREES);
+                for (q, h, i) in [("a", "term_a1", "inc-a"), ("b", "term_b1", "inc-b")] {
+                    w.ask(q);
+                    let owner = w.starts();
+                    w.done(HelpResult::Started {
+                        owner,
+                        result: Err(StartFail::Unclear),
+                    });
+                    w.row(h, i, A::Idle(""), true);
+                }
+                w.unread = None;
+                w.see();
+                assert!(caller(w, "term_b1").is_some(), "b1 not recorded");
+                assert!(caller(w, "term_a1").is_some(), "a1 not recorded");
+            },
+        ),
+        (
+            "an unclear start, the service ends in the next: both terminals are recorded",
+            |w| {
+                w.see();
+                w.ask("a");
+                let owner = w.starts();
+                w.done(HelpResult::Started {
+                    owner,
+                    result: Err(StartFail::Unclear),
+                });
+                w.row("term_a1", "inc-a", A::Idle(""), true);
+                w.ask("b");
+                w.starts();
+                w.row("term_b1", "inc-b", A::Idle(""), true);
+                w.restart();
+                w.see();
+                assert!(caller(w, "term_b1").is_some(), "b1 not recorded");
+                assert!(caller(w, "term_a1").is_some(), "a1 not recorded");
+            },
+        ),
+        (
+            "a terminal in `before` of every mark stays open and unrecorded",
+            |w| {
+                w.row("term_own", "inc-own", A::Idle(""), true);
+                w.see();
+                w.ask("a");
+                let owner = w.starts();
+                w.done(HelpResult::Started {
+                    owner,
+                    result: Err(StartFail::Unclear),
+                });
+                w.row("term_a1", "inc-a", A::Idle(""), true);
+                w.ask("b");
+                w.starts();
+                w.restart();
+                assert_eq!(w.ids.help().starting().len(), 2);
+                w.see();
+                assert!(caller(w, "term_a1").is_some(), "a1 not recorded");
+                assert_eq!(caller(w, "term_own"), None);
+                w.closes(Handle::new("term_a1").unwrap());
+                assert!(!matches!(w.job(), Some(HelpJob::Close { .. })));
+            },
+        ),
         ("terminals listed, worktrees empty: one read waits", |w| {
             w.orphan();
             w.no_worktrees = true;
