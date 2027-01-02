@@ -10,6 +10,8 @@ use common::{pernix, pernix_stdin, world};
 use pernix_cli::forms::FORMS;
 use pernix_rules::help::HELP_COMMANDS;
 use serde_json::Value;
+#[cfg(unix)]
+use serde_json::json;
 
 fn code(o: &Output) -> Option<i32> {
     o.status.code()
@@ -55,7 +57,7 @@ fn chat_commands_run_through_the_service() {
 
     let status = run(&["chat", "setup", "--status"]);
     assert_eq!(code(&status), Some(0), "{}", err(&status));
-    assert!(out(&status).starts_with("state: "), "{}", out(&status));
+    assert!(out(&status).contains("agent: claude\n"), "{}", out(&status));
 
     let new = run(&["chat", "new", "--agent", "claude"]);
     assert_eq!(code(&new), Some(0), "{}", err(&new));
@@ -188,4 +190,218 @@ fn help_commands_only_read() {
             );
         }
     }
+}
+
+/// A help terminal's process chain, as `help.rs` scripts it.
+#[cfg(unix)]
+fn hops(n: Option<&str>) -> Vec<common::support::Hop> {
+    use common::support::world::handle;
+    let hop = |image, env| common::support::Hop {
+        image,
+        env: Some(env),
+        path: None,
+        start: n.map_or(1, |n| u64::from_str_radix(n, 16).unwrap() + 2),
+    };
+    let env = || pernix_api::peer::ExecEnv {
+        handle: n.map(handle).map(Into::into),
+        pane: None,
+        launch: false,
+    };
+    match n {
+        Some(_) => vec![hop("pernix", env()), hop("claude", env())],
+        None => vec![hop("pernix", env()), hop("zsh", env())],
+    }
+}
+
+/// A service with one running question per chat, written by hand before it starts: chat `ch_<i>`
+/// with a turn in state `working`, owned by help terminal `0<i>`.
+#[cfg(unix)]
+fn help_world(
+    tag: &str,
+    rounds: usize,
+) -> (
+    common::support::Daemon,
+    std::sync::Arc<common::support::Chain>,
+) {
+    use common::support::world::{handle, one_repo};
+    use std::sync::Arc;
+    let mut d = common::support::Daemon::new(tag);
+    let c = common::support::chain(hops(None));
+    let helps: Vec<String> = (1..=rounds).map(|i| format!("{i:02}")).collect();
+    let mut terms: Vec<&str> = vec!["00", "a1"];
+    terms.extend(helps.iter().map(String::as_str));
+    d.procs = Some(Arc::clone(&c) as _);
+    // No help lane: it would close the terminals these tests write by hand.
+    d.help_text = None;
+    one_repo(&d, "alice", &terms);
+    let mut list = Vec::new();
+    for i in 1..=rounds {
+        let (id, h) = (chat_id(i), format!("{i:02}"));
+        let dir = d.data.join("chats").join(&id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let head = json!({"v": 1, "id": id, "title": "Limit", "titleBy": "first-words",
+            "openedBy": {"kind": "human"}, "createdAt": 1, "archivedAt": null,
+            "agent": {"agent": "claude"}, "seen": 0, "key": format!("k-{i}"), "changedAt": 1});
+        let turn = json!({"kind": "turn", "v": 1, "n": 1, "key": format!("q-{i}"),
+            "question": {"by": {"kind": "human"}, "at": 1, "text": "Where is the limit?", "again": null},
+            "state": "working", "sent": {"at": 1, "handle": handle(&h), "boot": "B"}, "tries": 1,
+            "notes": [], "answer": null, "reason": null, "detail": null, "wait": null, "changedAt": 1});
+        std::fs::write(dir.join("chat.json"), head.to_string()).unwrap();
+        std::fs::write(dir.join("000001.json"), turn.to_string()).unwrap();
+        list.push(
+            json!({"for": id, "handle": handle(&h), "later": [], "incarnation": format!("inc-{h}"),
+            "pane": format!("tab-{h}:leaf-{h}"), "procs": [], "folders": [], "boot": "B", "at": 1}),
+        );
+    }
+    std::fs::create_dir_all(d.data.join("help")).unwrap();
+    let file = json!({"v": 1, "terminals": list, "starting": [], "runs": []});
+    std::fs::write(d.data.join("help/terminals.json"), file.to_string()).unwrap();
+    d.start();
+    (d, c)
+}
+
+#[cfg(unix)]
+fn chat_id(i: usize) -> String {
+    format!("ch_{i:010x}")
+}
+
+/// One `pernix` call from the help terminal `0<i>`, whose chain the service sees.
+#[cfg(unix)]
+fn as_help(
+    d: &common::support::Daemon,
+    c: &common::support::Chain,
+    i: usize,
+    args: &[&str],
+    stdin: &[u8],
+) -> Output {
+    c.set(hops(Some(&format!("{i:02}"))));
+    let env = common::claim_env(&format!("{i:02}"));
+    let env = common::env_ref(&env);
+    let (home, fakes) = (d.scratch.root.join("home"), d.scratch.root.join("fakes"));
+    std::fs::create_dir_all(&fakes).unwrap();
+    common::run_pernix(&d.data, &home, &fakes, args, &env, stdin)
+}
+
+/// One `pernix` call from the person outside Orca.
+#[cfg(unix)]
+fn as_person(d: &common::support::Daemon, c: &common::support::Chain, args: &[&str]) -> Output {
+    c.set(hops(None));
+    let (home, fakes) = (d.scratch.root.join("home"), d.scratch.root.join("fakes"));
+    std::fs::create_dir_all(&fakes).unwrap();
+    common::run_pernix(&d.data, &home, &fakes, args, &[], b"")
+}
+
+/// C1a and C4: the same answer twice with the same key is stored once, also across a restart;
+/// Help's own read prints and stays silent about `seen`; the person's read clears `newAnswer`.
+#[cfg(unix)]
+#[test]
+fn the_same_answer_with_the_same_key_is_stored_once_across_a_restart() {
+    let (mut d, c) = help_world("chat-same", 1);
+    let id = chat_id(1);
+    let send = |d: &common::support::Daemon| {
+        as_help(
+            d,
+            &c,
+            1,
+            &["chat", "reply", &id, "--question", "1", "--key", "reply-1"],
+            b"An answer.\n",
+        )
+    };
+    let first = send(&d);
+    assert_eq!(code(&first), Some(0), "{}", err(&first));
+    d.stop();
+    d.start();
+    let second = send(&d);
+    assert_eq!(code(&second), Some(0), "{}", err(&second));
+    assert_eq!(
+        out(&second),
+        out(&first),
+        "the repeat is not the stored answer"
+    );
+
+    // C4: Help's read of its own chat: silent on stderr, exit 0, and no `seen` from Help.
+    let help_read = as_help(&d, &c, 1, &["chat", "read", &id], b"");
+    assert_eq!(code(&help_read), Some(0), "{}", err(&help_read));
+    assert_eq!(err(&help_read), "", "Help's read is silent about seen");
+    // The person's read prints the answer once and clears newAnswer.
+    let person = as_person(&d, &c, &["chat", "read", &id]);
+    assert_eq!(
+        out(&person).matches("An answer.").count(),
+        1,
+        "{}",
+        out(&person)
+    );
+    let list = as_person(&d, &c, &["chat", "list", "--json"]);
+    let v: Value = serde_json::from_str(&out(&list)).expect("list json");
+    assert_eq!(v["chats"][0]["newAnswer"], false);
+}
+
+/// C1b: a note and the answer sent at once by two processes, in several rounds: the answer is
+/// stored every time; the note is stored or refused as late, nothing else.
+#[cfg(unix)]
+#[test]
+fn a_note_and_the_answer_at_once_never_lose_the_answer() {
+    const ROUNDS: usize = 3;
+    let (d, c) = help_world("chat-race", ROUNDS);
+    for i in 1..=ROUNDS {
+        let id = chat_id(i);
+        let (note, answer) = std::thread::scope(|s| {
+            let note = s.spawn(|| {
+                as_help(
+                    &d,
+                    &c,
+                    i,
+                    &["chat", "reply", &id, "--question", "1", "--note"],
+                    b"Looking.\n",
+                )
+            });
+            let answer = s.spawn(|| {
+                as_help(
+                    &d,
+                    &c,
+                    i,
+                    &["chat", "reply", &id, "--question", "1"],
+                    b"The limit is 5.\n",
+                )
+            });
+            (note.join().unwrap(), answer.join().unwrap())
+        });
+        assert_eq!(code(&answer), Some(0), "round {i}: {}", err(&answer));
+        let note_ok = code(&note) == Some(0);
+        assert!(
+            note_ok || (code(&note) == Some(10) && err(&note).contains("This answer is over")),
+            "round {i}: {}",
+            err(&note)
+        );
+        let read = as_person(&d, &c, &["chat", "read", &id]);
+        assert_eq!(
+            out(&read).matches("The limit is 5.").count(),
+            1,
+            "round {i}: {}",
+            out(&read)
+        );
+        assert_eq!(
+            out(&read).contains("note: Looking."),
+            note_ok,
+            "round {i}: {}",
+            out(&read)
+        );
+    }
+}
+
+/// C5: `chat setup --status` prints the sentence of the service's view first, as the JSON shows it.
+#[test]
+fn setup_status_prints_the_sentence_of_the_view() {
+    let (d, fakes) = world("chat-setup-text", &[]);
+    let json = pernix(&d, &fakes, &["chat", "setup", "--status", "--json"], &[]);
+    assert_eq!(code(&json), Some(0), "{}", err(&json));
+    let v: Value = serde_json::from_str(&out(&json)).expect("view json");
+    let text = v["text"].as_str().expect("text").to_owned();
+    let plain = pernix(&d, &fakes, &["chat", "setup", "--status"], &[]);
+    assert_eq!(code(&plain), Some(0), "{}", err(&plain));
+    assert!(
+        out(&plain).starts_with(&format!("{text}\n")),
+        "{}",
+        out(&plain)
+    );
 }

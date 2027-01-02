@@ -1241,7 +1241,7 @@ const GUARDS = {
 }
 // Forms that change no item: local Orca and git work, reads, the daemon and the watch.
 const NO_ITEM_RULE = ['daemon start', 'item list', 'item show', 'item notes', 'spec render', 'spec validate', 'spec status', 'watch', 'repo sync', 'worker dispose', 'worker sweep', 'worker rm-worktree',
-  'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set', 'chat list', 'chat read', 'chat search',
+  'message list', 'message show', 'message ask', 'message finish', 'limit', 'limit set', 'chat list', 'chat read', 'chat search', 'chat setup',
   'project show', 'project charter', 'project rulings', 'project context', 'project context show', 'project history', 'project pause', 'project resume',
   'expert show', 'expert draft']
 

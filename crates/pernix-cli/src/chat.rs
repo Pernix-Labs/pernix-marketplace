@@ -6,15 +6,16 @@ use std::time::Duration;
 
 use pernix_model::chat::{
     ChatEntry, ChatHead, ChatReply as ReplyBody, ChatSource, ChatView, HelpAgent, HelpView, Hit,
-    ReplySource, Turn,
+    ReplySource, Taken, Turn,
 };
 use pernix_model::role_agent::RoleAgent;
 use pernix_model::text::{check_body, check_quote};
 use pernix_model::{AgentName, Effort, ItemId, ModelName};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 use crate::Env;
-use crate::build::{self, pct};
+use crate::build::pct;
 use crate::cli::{
     Chat, ChatAgent, ChatDelete, ChatList, ChatRead, ChatRef, ChatReply as ReplyArgs, ChatSearch,
     ChatSetup, Global, de,
@@ -25,18 +26,12 @@ use crate::http::{Head, Method};
 use crate::out;
 use crate::project::{Daemon, idem_key};
 
-/// How `reply` waits for a service that is down: `tries` attempts, `pause` apart (R14.3). The
-/// whole wait is about two minutes.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Retry {
-    pub tries: u32,
-    pub pause: Duration,
-}
+/// Tries of `reply` while the service does not answer or answers 503: about two minutes (R14.3).
+const REPLY_TRIES: u32 = 120;
 
-const REPLY_RETRY: Retry = Retry {
-    tries: 120,
-    pause: Duration::from_secs(1),
-};
+fn second() {
+    std::thread::sleep(Duration::from_secs(1));
+}
 
 /// The streams of one call: stdin (text and the delete prompt), stdout and stderr.
 pub struct Io<'a> {
@@ -47,26 +42,52 @@ pub struct Io<'a> {
     pub err: &'a mut dyn Write,
 }
 
-/// Runs one `pernix chat` command; the exit code.
-pub fn run(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>) -> u8 {
-    run_with(a, global, env, io, REPLY_RETRY)
+/// One line of text from the service or of ours. Control characters but line end and tab are
+/// written as escapes, so an agent's escape sequences stay text (R9.2, R14.1).
+fn say(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+    let mut t = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_control() && c != '\n' && c != '\t' {
+            t.extend(c.escape_default());
+        } else {
+            t.push(c);
+        }
+    }
+    line(out, &t)
 }
 
-/// [`run`] with the reply wait injected (tests).
-pub(crate) fn run_with(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>, retry: Retry) -> u8 {
-    match flow(a, global, env, io, retry) {
+/// Runs one `pernix chat` command; the exit code.
+pub fn run(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>) -> u8 {
+    run_with(a, global, env, io, &mut second)
+}
+
+/// [`run`] with the pause between reply tries injected (tests).
+pub(crate) fn run_with(
+    a: &Chat,
+    global: &Global,
+    env: &Env,
+    io: &mut Io<'_>,
+    pause: &mut dyn FnMut(),
+) -> u8 {
+    match flow(a, global, env, io, pause) {
         Ok(()) => 0,
         Err(code) => code,
     }
 }
 
-fn flow(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>, retry: Retry) -> Result<(), u8> {
+fn flow(
+    a: &Chat,
+    global: &Global,
+    env: &Env,
+    io: &mut Io<'_>,
+    pause: &mut dyn FnMut(),
+) -> Result<(), u8> {
     // Local inputs first: a delete that is not confirmed sends nothing.
     if let Chat::Delete(del) = a
         && !del.yes
         && !confirmed(del, io)?
     {
-        return line(io.out, "Not deleted.");
+        return say(io.out, "Not deleted.");
     }
     let d = Daemon::open(global, env, io.err).ok_or(Local::Unreachable.code())?;
     let json = global.json;
@@ -94,7 +115,7 @@ fn flow(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>, retry: Retry) -> 
                 return raw_out(io.out, &raw);
             }
             let view: ChatView = decode(&raw, io.err)?;
-            line(io.out, &view.chat.id.to_string())
+            say(io.out, &view.chat.id.to_string())
         }
         Chat::Send(s) => {
             let body = Text {
@@ -113,7 +134,7 @@ fn flow(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>, retry: Retry) -> 
             )
         }
         Chat::List(l) => list(&d, l, global, io),
-        Chat::Read(r) => read(&d, r, global, env, io),
+        Chat::Read(r) => read(&d, r, global, io),
         Chat::Search(s) => search(&d, s, global, io),
         Chat::Archive(c) => head_write(&d, c, "archive", global, io, "Archived"),
         Chat::Activate(c) => head_write(&d, c, "activate", global, io, "Active"),
@@ -135,10 +156,10 @@ fn flow(a: &Chat, global: &Global, env: &Env, io: &mut Io<'_>, retry: Retry) -> 
                 Some(&key),
                 io.err,
             )?;
-            line(io.out, &format!("Deleted {}.", del.chat))
+            say(io.out, &format!("Deleted {}.", del.chat))
         }
         Chat::Agent(a) => agent(&d, a, global, io),
-        Chat::Reply(r) => reply(&d, r, global, io, retry),
+        Chat::Reply(r) => reply(&d, r, global, io, pause),
     }
 }
 
@@ -169,7 +190,16 @@ fn setup(d: &Daemon, s: &ChatSetup, global: &Global, io: &mut Io<'_>) -> Result<
         return raw_out(io.out, &raw);
     }
     let view: HelpView = decode(&raw, io.err)?;
-    line(io.out, &format!("Help is {}.", word(&view.state)))
+    help_text(io.out, &view)
+}
+
+/// The sentence of Help and its reason: what the person does next at the computer (R3.3, R3.11).
+fn help_text(out: &mut dyn Write, v: &HelpView) -> Result<(), u8> {
+    say(out, &v.text)?;
+    match &v.reason {
+        Some(r) => say(out, &format!("reason: {r}")),
+        None => Ok(()),
+    }
 }
 
 /// `chat setup --status`: the state, then each agent with its reason.
@@ -181,12 +211,9 @@ fn status(d: &Daemon, global: &Global, io: &mut Io<'_>) -> Result<(), u8> {
     let view: HelpView = decode(&raw, io.err)?;
     let raw = call(d, Method::Get, "/api/help/agents", &[], None, io.err)?;
     let agents: Vec<HelpAgent> = decode(&raw, io.err)?;
-    line(io.out, &format!("state: {}", word(&view.state)))?;
+    help_text(io.out, &view)?;
     if let Some(agent) = &view.agent {
-        line(io.out, &format!("agent: {}", agent.as_str()))?;
-    }
-    if let Some(reason) = &view.reason {
-        line(io.out, &format!("reason: {reason}"))?;
+        say(io.out, &format!("agent: {}", agent.as_str()))?;
     }
     for a in agents {
         let what = match (a.usable, &a.reason) {
@@ -194,7 +221,7 @@ fn status(d: &Daemon, global: &Global, io: &mut Io<'_>) -> Result<(), u8> {
             (false, Some(r)) => r.to_string(),
             (false, None) => "not usable".to_owned(),
         };
-        line(io.out, &format!("{}: {what}", a.agent.as_str()))?;
+        say(io.out, &format!("{}: {what}", a.agent.as_str()))?;
     }
     Ok(())
 }
@@ -225,8 +252,10 @@ fn list(d: &Daemon, l: &ChatList, global: &Global, io: &mut Io<'_>) -> Result<()
     unreadable(&v.unreadable, io.out)
 }
 
-/// `chat read`: the entries, then `seen` for the human only, after the print (R13.5, R13.8).
-fn read(d: &Daemon, r: &ChatRead, global: &Global, env: &Env, io: &mut Io<'_>) -> Result<(), u8> {
+/// `chat read`: the entries, then `seen` once the answer is printed. The service decides who is the
+/// human: its refusal of another caller is silent, any other failure is one line, and the read
+/// exits 0 (R13.5, R13.8).
+fn read(d: &Daemon, r: &ChatRead, global: &Global, io: &mut Io<'_>) -> Result<(), u8> {
     let path = match r.before {
         Some(before) => format!("{}?before={before}", chat_path(&r.chat)),
         None => chat_path(&r.chat),
@@ -238,14 +267,27 @@ fn read(d: &Daemon, r: &ChatRead, global: &Global, env: &Env, io: &mut Io<'_>) -
     } else {
         print_entries(&view, io.out)?;
     }
-    let newest = view.chat.last_entry;
-    if r.before.is_none() && newest > 0 && build::agent(env).is_none() {
+    if r.before.is_none() && view.chat.new_answer {
         let key = key(global, io.err)?;
-        let body = to_json(&Seen { entry: newest });
+        let body = to_json(&Seen {
+            entry: view.chat.last_entry,
+        });
         let path = format!("{}/seen", chat_path(&r.chat));
-        call(d, Method::Post, &path, &body, Some(&key), io.err)?;
+        let mut quiet = Vec::new();
+        match d.reply(Method::Post, &path, &body, Some(&key), &mut quiet) {
+            Ok((head, raw)) if (200..300).contains(&head.status) || refused_for_caller(&raw) => {}
+            _ => say(io.err, "Could not mark the answer as read.")?,
+        }
     }
     Ok(())
+}
+
+/// The service refused the call because the caller is not the person: not the human, or Help.
+fn refused_for_caller(raw: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(raw).is_ok_and(|v| {
+        let rule = &v["detail"]["rule"];
+        rule.get("actor-not-allowed").is_some() || rule["chat"]["code"] == "read-only"
+    })
 }
 
 fn print_entries(view: &ChatView, out: &mut dyn Write) -> Result<(), u8> {
@@ -259,7 +301,7 @@ fn print_entries(view: &ChatView, out: &mut dyn Write) -> Result<(), u8> {
     }
     for e in &view.entries {
         match e {
-            ChatEntry::Turn(t) => print_turn(t, &view.chat, out)?,
+            ChatEntry::Turn(t) => print_turn(t, out)?,
             ChatEntry::Agent { n, to, .. } => {
                 line(
                     out,
@@ -271,25 +313,30 @@ fn print_entries(view: &ChatView, out: &mut dyn Write) -> Result<(), u8> {
     Ok(())
 }
 
-fn print_turn(t: &Turn, chat: &ChatHead, out: &mut dyn Write) -> Result<(), u8> {
-    line(out, &format!("{}. {}", t.n, t.question.text))?;
+fn print_turn(t: &Turn, out: &mut dyn Write) -> Result<(), u8> {
+    say(out, &format!("{}. {}", t.n, t.question.text))?;
     for note in &t.notes {
-        line(out, &format!("   note: {}", note.text))?;
+        say(out, &format!("   note: {}", note.text))?;
     }
     match &t.answer {
         Some(a) => {
-            line(
+            let taken = match a.taken {
+                Some(Taken::LastMessage) => " (the agent's last message)",
+                Some(Taken::LastMessageCut) => " (the agent's last message, cut by Orca)",
+                None => "",
+            };
+            say(
                 out,
-                &format!("   {}: {}", chat.agent.agent.as_str(), a.text),
+                &format!("   {}{taken}: {}", a.agent.agent.as_str(), a.text),
             )?;
             for s in &a.sources {
-                line(out, &format!("   source: {}", source_label(s)))?;
+                say(out, &format!("   source: {}", source_label(s)))?;
             }
             Ok(())
         }
         None => {
             let detail = t.detail.as_deref().unwrap_or("");
-            line(out, &format!("   [{}] {detail}", word(&t.state)))
+            say(out, &format!("   [{}] {detail}", word(&t.state)))
         }
     }
 }
@@ -321,7 +368,7 @@ fn search(d: &Daemon, s: &ChatSearch, global: &Global, io: &mut Io<'_>) -> Resul
 fn unreadable(list: &[Gone], out: &mut dyn Write) -> Result<(), u8> {
     for g in list {
         let state = if g.archived { "archived" } else { "active" };
-        line(out, &format!("{}  unreadable, {state}", g.id))?;
+        say(out, &format!("{}  unreadable, {state}", g.id))?;
     }
     Ok(())
 }
@@ -343,7 +390,7 @@ fn head_write(
     if global.json {
         return raw_out(io.out, &raw);
     }
-    line(io.out, &format!("{said}: {}.", c.chat))
+    say(io.out, &format!("{said}: {}.", c.chat))
 }
 
 /// `stop` and `again`: the answer turn comes back.
@@ -409,7 +456,7 @@ fn reply(
     r: &ReplyArgs,
     global: &Global,
     io: &mut Io<'_>,
-    retry: Retry,
+    pause: &mut dyn FnMut(),
 ) -> Result<(), u8> {
     let text = read_text("-", io)?;
     let sources = r
@@ -427,7 +474,7 @@ fn reply(
     };
     let key = key(global, io.err)?;
     let path = format!("{}/reply", chat_path(&r.chat));
-    let raw = send_with_retry(d, &path, &to_json(&body), &key, retry, io.err)?;
+    let raw = send_with_retry(d, &path, &to_json(&body), &key, pause, io.err)?;
     if global.json {
         return raw_out(io.out, &raw);
     }
@@ -439,34 +486,44 @@ fn reply(
     )
 }
 
-/// One write, sent again with the same key while the service does not answer (R14.3). The
-/// attempts' own messages are kept back: only the last outcome is printed.
+/// One write, sent again with the same key while the service is down or answers 503 (R14.3).
+/// Other answers end at once. The end prints the last message, or the text of R14.3 when the
+/// service never answered.
 fn send_with_retry(
     d: &Daemon,
     path: &str,
     json: &[u8],
     key: &str,
-    retry: Retry,
+    pause: &mut dyn FnMut(),
     err: &mut dyn Write,
 ) -> Result<Vec<u8>, u8> {
-    let tries = retry.tries.max(1);
-    for attempt in 1..=tries {
-        let mut quiet = Vec::new();
-        match d.reply(Method::Post, path, json, Some(key), &mut quiet) {
-            Err(code) if code == Local::Unreachable.code() => {
-                if attempt < tries {
-                    std::thread::sleep(retry.pause);
-                }
-            }
-            Err(code) => {
-                let _ = err.write_all(&quiet);
-                return Err(code);
+    let mut last = Vec::new();
+    let mut code = Local::Unreachable.code();
+    for attempt in 0..REPLY_TRIES {
+        if attempt > 0 {
+            pause();
+        }
+        last.clear();
+        match d.reply(Method::Post, path, json, Some(key), &mut last) {
+            Ok((head, body)) if head.status == 503 => {
+                code = success(&head, body, &mut last)
+                    .err()
+                    .unwrap_or(Local::Internal.code());
             }
             Ok((head, body)) => return success(&head, body, err),
+            Err(c) if c == Local::Unreachable.code() => code = c,
+            Err(c) => {
+                let _ = err.write_all(&last);
+                return Err(c);
+            }
         }
     }
-    let _ = writeln!(err, "Pernix is not running. Run the same command again.");
-    Err(Local::Unreachable.code())
+    if code == Local::Unreachable.code() {
+        let _ = writeln!(err, "Pernix is not running. Run the same command again.");
+    } else {
+        let _ = err.write_all(&last);
+    }
+    Err(code)
 }
 
 // ---- requests and answers ----
@@ -625,7 +682,7 @@ fn decode<T: DeserializeOwned>(raw: &[u8], err: &mut dyn Write) -> Result<T, u8>
 }
 
 fn raw_out(out: &mut dyn Write, raw: &[u8]) -> Result<(), u8> {
-    line(out, &String::from_utf8_lossy(raw))
+    say(out, &String::from_utf8_lossy(raw))
 }
 
 // ---- bodies and answers of the CLI's own reads ----
@@ -731,21 +788,270 @@ mod tests {
             out: &mut out,
             err: &mut err,
         };
-        let code = run_with(
-            &Chat::Reply(reply),
-            &global,
-            &env,
-            &mut io,
-            Retry {
-                tries: 2,
-                pause: Duration::ZERO,
-            },
-        );
+        let code = run_with(&Chat::Reply(reply), &global, &env, &mut io, &mut || {});
         assert_eq!(code, 3);
         assert_eq!(
             String::from_utf8_lossy(&err).trim_end(),
             "Pernix is not running. Run the same command again."
         );
         assert!(out.is_empty());
+    }
+
+    /// A fake service on `listener`: `/healthz` answers alike, every other request takes the next
+    /// reply and sends its Idempotency-Key to `keys`.
+    #[cfg(unix)]
+    fn serve(
+        listener: &std::os::unix::net::UnixListener,
+        mut replies: std::collections::VecDeque<(u16, Vec<u8>)>,
+        keys: &std::sync::mpsc::Sender<String>,
+    ) {
+        use std::io::{BufRead, BufReader, Read, Write as _};
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            loop {
+                let mut request = String::new();
+                if reader.read_line(&mut request).unwrap_or(0) == 0 {
+                    break;
+                }
+                let path = request.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let (mut len, mut key) = (0usize, String::new());
+                loop {
+                    let mut h = String::new();
+                    reader.read_line(&mut h).expect("header");
+                    if h == "\r\n" || h.is_empty() {
+                        break;
+                    }
+                    let lower = h.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_prefix("content-length:") {
+                        len = v.trim().parse().expect("length");
+                    }
+                    if let Some(v) = h.strip_prefix("Idempotency-Key:") {
+                        key = v.trim().to_owned();
+                    }
+                }
+                let mut body = vec![0u8; len];
+                reader.read_exact(&mut body).expect("body");
+                let (status, out) = if path == "/healthz" {
+                    (200, br#"{"app":"pernix","version":"0","protocol":19,"pid":1,"boot":"0","ui":"ok"}"#.to_vec())
+                } else {
+                    keys.send(key).expect("send key");
+                    replies.pop_front().expect("a reply")
+                };
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                    out.len()
+                );
+                stream.write_all(head.as_bytes()).expect("head");
+                stream.write_all(&out).expect("body");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    const RULE: &[u8] = br#"{"kind":"rule","detail":{"rule":{"actor-not-allowed":{"role":"AS","action":{"move":"done"}}}},"message":"m"}"#;
+
+    fn turn_json() -> Vec<u8> {
+        br#"{"n":1,"question":{"by":{"kind":"human"},"at":1,"text":"Q?","again":null},"state":"answered","queued":false,"notes":[],"answer":{"by":{"kind":"help"},"agent":{"agent":"codex"},"at":2,"text":"A.","html":"","taken":"last-message-cut","sources":[],"items":[]},"reason":null,"detail":null,"wait":null,"terminal":null}"#.to_vec()
+    }
+
+    #[cfg(unix)]
+    fn scratch_with_token(tag: &str) -> Scratch {
+        let d = Scratch::new(tag);
+        std::fs::write(d.join("cli.token"), "0".repeat(64)).expect("token");
+        std::fs::create_dir_all(d.join("run")).expect("run dir");
+        d
+    }
+
+    #[cfg(unix)]
+    fn run_reply(d: &Scratch, pause: &mut dyn FnMut()) -> (u8, String) {
+        let global = Global {
+            json: false,
+            data_dir: Some(d.to_path_buf()),
+            timeout: 5,
+            key: Some("reply-1".into()),
+        };
+        let reply = ReplyArgs {
+            chat: "ch_0123456789".into(),
+            question: 1,
+            note: false,
+            sources: Vec::new(),
+            items: Vec::new(),
+        };
+        let mut input = Cursor::new(b"An answer.\n".to_vec());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut io = Io {
+            input: &mut input,
+            tty: false,
+            out: &mut out,
+            err: &mut err,
+        };
+        let code = run_with(
+            &Chat::Reply(reply),
+            &global,
+            &Env::default(),
+            &mut io,
+            pause,
+        );
+        (code, String::from_utf8_lossy(&err).into_owned())
+    }
+
+    /// C1c: the service is down at the first try and up at the second. The reply is sent once,
+    /// with the same key, and the answer is stored (R14.3).
+    #[cfg(unix)]
+    #[test]
+    fn a_reply_started_while_the_service_is_down_is_stored_once_it_is_up() {
+        use std::os::unix::net::UnixListener;
+        let d = scratch_with_token("chat-up");
+        let sock = d.join("run").join("pernixd.sock");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut up = || {
+            let listener = UnixListener::bind(&sock).expect("bind");
+            let replies = [(201, turn_json())].into();
+            let tx = tx.clone();
+            std::thread::spawn(move || serve(&listener, replies, &tx));
+        };
+        let (code, err) = run_reply(&d, &mut up);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(rx.recv().expect("key"), "reply-1");
+        assert!(rx.try_recv().is_err(), "the reply was sent twice");
+    }
+
+    /// C2: a 503 is retried with the same key, as a service that is not reachable; the answer
+    /// stored on the second try ends the reply.
+    #[cfg(unix)]
+    #[test]
+    fn a_503_is_retried_with_the_same_key() {
+        use std::os::unix::net::UnixListener;
+        let d = scratch_with_token("chat-503");
+        let listener = UnixListener::bind(d.join("run").join("pernixd.sock")).expect("bind");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let replies = [(503, RULE.to_vec()), (201, turn_json())].into();
+        std::thread::spawn(move || serve(&listener, replies, &tx));
+        let (code, err) = run_reply(&d, &mut || {});
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(rx.recv().expect("first"), "reply-1");
+        assert_eq!(rx.recv().expect("second"), "reply-1");
+        assert!(rx.try_recv().is_err());
+    }
+
+    /// C2: every answer other than 503 or no answer ends the reply at once, with its message.
+    #[cfg(unix)]
+    #[test]
+    fn a_refusal_ends_the_reply_at_once_with_its_message_and_code() {
+        use std::os::unix::net::UnixListener;
+        let d = scratch_with_token("chat-409");
+        let listener = UnixListener::bind(d.join("run").join("pernixd.sock")).expect("bind");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let replies = [(409, RULE.to_vec()), (201, turn_json())].into();
+        std::thread::spawn(move || serve(&listener, replies, &tx));
+        let (code, err) = run_reply(&d, &mut || {});
+        assert_eq!(code, 10, "{err}");
+        assert!(err.contains("rule: m"), "{err}");
+        assert_eq!(rx.recv().expect("only try"), "reply-1");
+        assert!(rx.try_recv().is_err(), "the refusal was sent again");
+    }
+
+    /// C2: a service that answers 503 every time ends after the last try, with its last message and
+    /// code.
+    #[cfg(unix)]
+    #[test]
+    fn a_503_every_time_ends_with_the_last_message_and_its_code() {
+        use std::os::unix::net::UnixListener;
+        let d = scratch_with_token("chat-503-end");
+        let listener = UnixListener::bind(d.join("run").join("pernixd.sock")).expect("bind");
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let replies = (0..REPLY_TRIES).map(|_| (503, RULE.to_vec())).collect();
+        std::thread::spawn(move || serve(&listener, replies, &tx));
+        let (code, err) = run_reply(&d, &mut || {});
+        assert_eq!(code, 10, "{err}");
+        assert!(err.ends_with("rule: m\n"), "{err}");
+    }
+
+    #[cfg(unix)]
+    fn chat_view_json() -> Vec<u8> {
+        br#"{"chat":{"id":"ch_0123456789","title":"Q","archivedAt":null,"openedBy":{"kind":"human"},"agent":{"agent":"claude"},"createdAt":1,"changedAt":1,"lastEntry":1,"state":"answered","wait":null,"terminal":null,"newAnswer":true},"earlier":false,"entries":[]}"#.to_vec()
+    }
+
+    #[cfg(unix)]
+    fn run_read(d: &Scratch) -> (u8, String) {
+        let global = Global {
+            json: false,
+            data_dir: Some(d.to_path_buf()),
+            timeout: 5,
+            key: Some("read-1".into()),
+        };
+        let read = ChatRead {
+            chat: "ch_0123456789".into(),
+            before: None,
+        };
+        let mut input = Cursor::new(Vec::new());
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut io = Io {
+            input: &mut input,
+            tty: false,
+            out: &mut out,
+            err: &mut err,
+        };
+        let code = run_with(
+            &Chat::Read(read),
+            &global,
+            &Env::default(),
+            &mut io,
+            &mut || {},
+        );
+        (code, String::from_utf8_lossy(&err).into_owned())
+    }
+
+    /// C4: `seen` refused because the caller is not the person is silent, and the read exits 0.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_by_a_caller_who_is_not_the_person_is_silent_about_seen() {
+        use std::os::unix::net::UnixListener;
+        let d = scratch_with_token("chat-read-help");
+        let listener = UnixListener::bind(d.join("run").join("pernixd.sock")).expect("bind");
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let replies = [(200, chat_view_json()), (403, RULE.to_vec())].into();
+        std::thread::spawn(move || serve(&listener, replies, &tx));
+        let (code, err) = run_read(&d);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(err, "");
+    }
+
+    /// C4: any other failure of `seen` is one line on stderr, and the read still exits 0.
+    #[cfg(unix)]
+    #[test]
+    fn another_failure_of_seen_is_one_line_and_the_read_exits_zero() {
+        use std::os::unix::net::UnixListener;
+        let d = scratch_with_token("chat-read-fail");
+        let listener = UnixListener::bind(d.join("run").join("pernixd.sock")).expect("bind");
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let replies = [(200, chat_view_json()), (500, b"oops".to_vec())].into();
+        std::thread::spawn(move || serve(&listener, replies, &tx));
+        let (code, err) = run_read(&d);
+        assert_eq!(code, 0);
+        assert_eq!(err, "Could not mark the answer as read.\n");
+    }
+
+    /// C3: the answer is printed with its own agent, and a mark says it was taken from the last
+    /// message and cut by Orca.
+    #[test]
+    fn an_answer_shows_its_own_agent_and_how_it_was_taken() {
+        let turn: Turn = serde_json::from_slice(&turn_json()).expect("turn");
+        let mut out = Vec::new();
+        print_turn(&turn, &mut out).expect("print");
+        let text = String::from_utf8_lossy(&out);
+        assert!(
+            text.contains("codex (the agent's last message, cut by Orca): A."),
+            "{text}"
+        );
+    }
+
+    /// C6: control characters of a chat's text are written as escapes; tab stays.
+    #[test]
+    fn text_from_a_chat_keeps_escape_sequences_as_text() {
+        let mut out = Vec::new();
+        say(&mut out, "a\u{1b}[31m\tb").expect("say");
+        assert_eq!(out, b"a\\u{1b}[31m\tb\n");
     }
 }
