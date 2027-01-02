@@ -6,7 +6,7 @@ mod common;
 
 use std::process::Output;
 
-use common::{pernix, pernix_stdin, world};
+use common::{pernix, pernix_stdin, world, world_with};
 use pernix_cli::forms::FORMS;
 use pernix_rules::help::HELP_COMMANDS;
 use serde_json::Value;
@@ -404,4 +404,60 @@ fn setup_status_prints_the_sentence_of_the_view() {
         "{}",
         out(&plain)
     );
+}
+
+/// A chat written by hand before the service starts: its head, and one answered question.
+fn hand_chat(d: &common::support::Daemon, id: &str, title: &str, question: &str) {
+    let dir = d.data.join("chats").join(id);
+    std::fs::create_dir_all(&dir).expect("chat dir");
+    let head = serde_json::json!({"v": 1, "id": id, "title": title, "titleBy": "first-words",
+        "openedBy": {"kind": "human"}, "createdAt": 1, "archivedAt": null,
+        "agent": {"agent": "claude"}, "seen": 1, "key": "k-1"});
+    let turn = serde_json::json!({"kind": "turn", "v": 1, "n": 1, "key": "q-1",
+        "question": {"by": {"kind": "human"}, "at": 1, "text": question, "again": null},
+        "state": "answered", "sent": null, "tries": 1, "notes": [],
+        "answer": {"by": {"kind": "help"}, "agent": {"agent": "claude"}, "at": 2, "text": "A.",
+            "html": "", "taken": null, "sources": [], "items": []},
+        "reason": null, "detail": null, "wait": null});
+    std::fs::write(dir.join("chat.json"), head.to_string()).expect("head");
+    std::fs::write(dir.join("000001.json"), turn.to_string()).expect("entry");
+}
+
+/// D2: a title in `list` and a snippet in `search` print with their escape sequences as text.
+#[test]
+fn list_and_search_print_escape_sequences_of_a_chat_as_text() {
+    let id = "ch_00000000a1";
+    let (d, fakes) = world_with("chat-escapes", &[], |d| {
+        hand_chat(d, id, "Limit \u{1b}[31mred", "The limit \u{1b}[2J is 5");
+    });
+    let list = pernix(&d, &fakes, &["chat", "list"], &[]);
+    assert_eq!(code(&list), Some(0), "{}", err(&list));
+    assert!(
+        out(&list).contains("Limit \\u{1b}[31mred"),
+        "{}",
+        out(&list)
+    );
+    assert!(!out(&list).contains('\u{1b}'), "{}", out(&list));
+    let search = pernix(&d, &fakes, &["chat", "search", "limit"], &[]);
+    assert_eq!(code(&search), Some(0), "{}", err(&search));
+    assert!(out(&search).contains("\\u{1b}[2J"), "{}", out(&search));
+    assert!(!out(&search).contains('\u{1b}'), "{}", out(&search));
+}
+
+/// D1: `--json` keeps the service's JSON; DEL and the C1 controls in a title come back as they were.
+#[test]
+fn json_keeps_the_title_of_a_chat_with_del_and_c1_controls() {
+    let id = "ch_00000000a2";
+    let title = "T\u{7f}\u{80}\u{9f}x";
+    let (d, fakes) = world_with("chat-json-controls", &[], |d| hand_chat(d, id, title, "Q"));
+    let json = pernix(&d, &fakes, &["chat", "list", "--json"], &[]);
+    assert_eq!(code(&json), Some(0), "{}", err(&json));
+    let text = out(&json);
+    assert!(
+        !text
+            .chars()
+            .any(|c| c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c))
+    );
+    let back: Value = serde_json::from_str(text.trim_end()).expect("parses");
+    assert_eq!(back["chats"][0]["title"].as_str(), Some(title));
 }

@@ -45,6 +45,11 @@ pub struct Io<'a> {
 /// One line of text from the service or of ours. Control characters but line end and tab are
 /// written as escapes, so an agent's escape sequences stay text (R9.2, R14.1).
 fn say(out: &mut dyn Write, s: &str) -> Result<(), u8> {
+    line(out, &escape(s))
+}
+
+/// `s` with each control character but line end and tab written as an escape.
+fn escape(s: &str) -> String {
     let mut t = String::with_capacity(s.len());
     for c in s.chars() {
         if c.is_control() && c != '\n' && c != '\t' {
@@ -53,7 +58,22 @@ fn say(out: &mut dyn Write, s: &str) -> Result<(), u8> {
             t.push(c);
         }
     }
-    line(out, &t)
+    t
+}
+
+/// Writes through [`escape`]: Orca's printer writes the service's error text to this sink.
+struct Safe<'a>(&'a mut dyn Write);
+
+impl Write for Safe<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .write_all(escape(&String::from_utf8_lossy(buf)).as_bytes())?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// Runs one `pernix chat` command; the exit code.
@@ -69,7 +89,14 @@ pub(crate) fn run_with(
     io: &mut Io<'_>,
     pause: &mut dyn FnMut(),
 ) -> u8 {
-    match flow(a, global, env, io, pause) {
+    let mut err = Safe(io.err);
+    let mut io = Io {
+        input: &mut *io.input,
+        tty: io.tty,
+        out: &mut *io.out,
+        err: &mut err,
+    };
+    match flow(a, global, env, &mut io, pause) {
         Ok(()) => 0,
         Err(code) => code,
     }
@@ -128,7 +155,7 @@ fn flow(
                 return raw_out(io.out, &raw);
             }
             let turn: Turn = decode(&raw, io.err)?;
-            line(
+            say(
                 io.out,
                 &format!("Question {} is {}.", turn.n, word(&turn.state)),
             )
@@ -244,7 +271,7 @@ fn list(d: &Daemon, l: &ChatList, global: &Global, io: &mut Io<'_>) -> Result<()
             .state
             .as_ref()
             .map_or_else(|| "no question".to_owned(), word);
-        line(
+        say(
             io.out,
             &format!("{}  {}  {state}  {}", h.id, h.agent.agent.as_str(), h.title),
         )?;
@@ -294,7 +321,7 @@ fn print_entries(view: &ChatView, out: &mut dyn Write) -> Result<(), u8> {
     if let (true, Some(first)) = (view.earlier, view.entries.first()) {
         let n = entry_n(first);
         let id = view.chat.id;
-        line(
+        say(
             out,
             &format!("Older entries: pernix chat read {id} --before {n}"),
         )?;
@@ -303,7 +330,7 @@ fn print_entries(view: &ChatView, out: &mut dyn Write) -> Result<(), u8> {
         match e {
             ChatEntry::Turn(t) => print_turn(t, out)?,
             ChatEntry::Agent { n, to, .. } => {
-                line(
+                say(
                     out,
                     &format!("{n}. The agent is now {}.", to.agent.as_str()),
                 )?;
@@ -351,7 +378,7 @@ fn search(d: &Daemon, s: &ChatSearch, global: &Global, io: &mut Io<'_>) -> Resul
     let v: SearchOut = decode(&raw, io.err)?;
     for h in &v.hits {
         let state = if h.archived { "archived" } else { "active" };
-        line(
+        say(
             io.out,
             &format!(
                 "{}  {}  {state}  {}  {}",
@@ -409,7 +436,7 @@ fn turn_write(
         return raw_out(io.out, &raw);
     }
     let turn: Turn = decode(&raw, io.err)?;
-    line(
+    say(
         io.out,
         &format!("Question {} is {}.", turn.n, word(&turn.state)),
     )
@@ -423,7 +450,7 @@ fn agent(d: &Daemon, a: &ChatAgent, global: &Global, io: &mut Io<'_>) -> Result<
     if global.json {
         return raw_out(io.out, &raw);
     }
-    line(
+    say(
         io.out,
         &format!("Agent of {}: {}.", a.chat, body.agent.as_str()),
     )
@@ -480,7 +507,7 @@ fn reply(
     }
     let turn: Turn = decode(&raw, io.err)?;
     let what = if r.note { "Note" } else { "Answer" };
-    line(
+    say(
         io.out,
         &format!("{what} for question {}: {}.", turn.n, word(&turn.state)),
     )
@@ -681,8 +708,20 @@ fn decode<T: DeserializeOwned>(raw: &[u8], err: &mut dyn Write) -> Result<T, u8>
     })
 }
 
+/// The service's JSON as it was sent, on one line. JSON allows DEL and the C1 controls raw, but a
+/// terminal would hide them, so they are escaped as `\u007f` and so on; the JSON stays the same.
 fn raw_out(out: &mut dyn Write, raw: &[u8]) -> Result<(), u8> {
-    say(out, &String::from_utf8_lossy(raw))
+    use std::fmt::Write as _;
+    let mut t = String::new();
+    for c in String::from_utf8_lossy(raw).chars() {
+        match c {
+            '\u{7f}'..='\u{9f}' => {
+                let _ = write!(t, "\\u{:04x}", u32::from(c));
+            }
+            _ => t.push(c),
+        }
+    }
+    line(out, &t)
 }
 
 // ---- bodies and answers of the CLI's own reads ----
@@ -960,12 +999,17 @@ mod tests {
         use std::os::unix::net::UnixListener;
         let d = scratch_with_token("chat-503-end");
         let listener = UnixListener::bind(d.join("run").join("pernixd.sock")).expect("bind");
-        let (tx, _rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         let replies = (0..REPLY_TRIES).map(|_| (503, RULE.to_vec())).collect();
         std::thread::spawn(move || serve(&listener, replies, &tx));
         let (code, err) = run_reply(&d, &mut || {});
         assert_eq!(code, 10, "{err}");
         assert!(err.ends_with("rule: m\n"), "{err}");
+        assert_eq!(
+            rx.try_iter().count(),
+            REPLY_TRIES as usize,
+            "every try was sent"
+        );
     }
 
     #[cfg(unix)]
@@ -1053,5 +1097,23 @@ mod tests {
         let mut out = Vec::new();
         say(&mut out, "a\u{1b}[31m\tb").expect("say");
         assert_eq!(out, b"a\\u{1b}[31m\tb\n");
+    }
+
+    /// D1: the JSON comes out as the service sent it, DEL and the C1 controls escaped, and parses
+    /// to the same value.
+    #[test]
+    fn raw_json_keeps_its_value_and_escapes_del_and_the_c1_controls() {
+        let raw = "{\"title\":\"a\u{7f}b\u{80}c\u{9f}\"}";
+        let mut out = Vec::new();
+        raw_out(&mut out, raw.as_bytes()).expect("print");
+        let text = String::from_utf8(out).expect("utf8");
+        assert!(
+            !text
+                .chars()
+                .any(|c| c == '\u{7f}' || ('\u{80}'..='\u{9f}').contains(&c))
+        );
+        let back: Value = serde_json::from_str(text.trim_end()).expect("parses");
+        let input: Value = serde_json::from_str(raw).expect("input");
+        assert_eq!(back, input);
     }
 }
