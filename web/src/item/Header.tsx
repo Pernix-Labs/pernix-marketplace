@@ -13,7 +13,7 @@ import type {
 } from "../api";
 import { canStart, isGone, itemAssigned, offReason, sendApplied } from "../assign/model";
 import { depTip, sortedFlags, standingChip, waitText } from "../board/Card";
-import { loadMoveUi, type MoveUi, prefetch } from "../board/drag";
+import { loadMoveUi, loadTips, type MoveUi, prefetch, type Tips } from "../board/drag";
 import { prefetchForm } from "../form/lazy";
 import { useConsultations, useLive } from "../live";
 import { announcement, beginMove, choose, current, type Gesture, targetsOf } from "../move/flow";
@@ -296,7 +296,7 @@ export function Header({
   };
   const pending = useRef<(() => void) | null>(null);
   const head = useRef<HTMLDivElement>(null);
-  const tips = useRef<{ refresh(): void; stop(): void } | null>(null);
+  const tips = useRef<Tips | null>(null);
   const dots = useRef<HTMLButtonElement>(null);
   const caret = useRef<HTMLButtonElement>(null);
 
@@ -560,22 +560,12 @@ export function Header({
     }));
   const draft = draftInfo(missing);
   const tipped = !!draft || !!still?.info || chips.some((c) => c.info && !c.dep);
-  useEffect(() => {
+  // Before the paint: no click on a drawn "i" gets lost.
+  useLayoutEffect(() => {
     const el = head.current;
     if (!el || !tipped) return;
-    let gone = false;
-    void import("../board/tips").then(
-      ({ attachTips }) => {
-        if (!gone)
-          tips.current = attachTips(
-            el.closest<HTMLElement>(".px-item") ?? el,
-            ".px-ihead, .px-over",
-          );
-      },
-      () => {},
-    );
+    tips.current = loadTips(el.closest<HTMLElement>(".px-item") ?? el, ".px-ihead, .px-over");
     return () => {
-      gone = true;
       tips.current?.stop();
       tips.current = null;
     };
