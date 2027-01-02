@@ -2673,8 +2673,11 @@ fn ci_targets_follow_roots_and_logins() {
     core.set_roots(&[other, ci.clone()]);
     assert!(core.ci_status(0).is_none());
     assert!(core.ci_status(1).is_some());
+    // Read live: the new roots resync, so `ci_keys` has no replay from before them.
+    let mut live = core.log().subscribe();
     ci_round(&env, &mut core, &gh, "FAILURE");
-    assert_eq!(ci_keys(&core).len(), 1);
+    let frame = String::from_utf8(live.try_recv().unwrap().frame.to_vec()).unwrap();
+    assert!(frame.contains(r#""key":"ci-"#), "{frame}");
     // The first slot removed: back to slot 0.
     core.set_roots(std::slice::from_ref(&ci));
     assert!(core.ci_status(0).is_some());

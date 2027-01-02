@@ -4319,13 +4319,14 @@ fn experts_all_copies_left_and_offers() {
 /// it_4a2bdfb43f: a project without a login, with a gone folder, still opening or with a real open
 /// failure each has its own answer by code. A repo Pernix has not scanned yet is not set up. A
 /// plain folder is not either, and is never unreadable. Of two closed repos the failed one is named.
+/// A project whose only repo belongs to an earlier project gets the reason of that repo, if it has one.
 #[test]
 fn experts_all_tells_a_repo_not_set_up_from_a_failed_one() {
     let env = Env::new();
     let names = [
         "no-login", "gone", "opening", "broken", "folder", "no-slot", "mixed",
     ];
-    let roots: Vec<Root> = ["no-login", "gone", "opening", "broken", "folder"]
+    let roots: Vec<Root> = ["no-login", "gone", "opening", "broken", "folder", "open"]
         .into_iter()
         .map(|n| {
             let path = match n {
@@ -4334,7 +4335,7 @@ fn experts_all_tells_a_repo_not_set_up_from_a_failed_one() {
                 "opening" => env.s.clone(&env.s.bare("remote.git"), n),
                 _ => env.s.repo(n),
             };
-            if n == "broken" || n == "opening" {
+            if ["broken", "opening", "open"].contains(&n) {
                 env.s
                     .ok(&path, &["config", "--local", "pernix.user", "alice"]);
             }
@@ -4358,12 +4359,13 @@ fn experts_all_tells_a_repo_not_set_up_from_a_failed_one() {
     list[6].1 = &["no-login", "broken"];
     // First in the list: the two repos belong to it.
     list.rotate_right(1);
+    list.extend([("open", &["open"][..]), ("shared", &["open"])]);
     core.observe_projects(&snap(&list));
 
     let all = all_experts(&mut core);
     let codes = |k: &str| -> Vec<(String, String)> {
         let row = |p: &Value| {
-            let code = p["reason"]["code"].as_str().unwrap();
+            let code = p["reason"]["code"].as_str().unwrap_or_default();
             (p["project"].as_str().unwrap().to_owned(), code.to_owned())
         };
         all[k].as_array().unwrap().iter().map(row).collect()
@@ -4383,9 +4385,60 @@ fn experts_all_tells_a_repo_not_set_up_from_a_failed_one() {
         assert_eq!(got, want, "{project}: {all}");
     }
     let offers = codes("projects");
-    for (project, want) in [("folder", "repo-not-set-up"), ("mixed", "repo-closed")] {
+    for (project, want) in [
+        ("folder", "repo-not-set-up"),
+        ("mixed", "repo-closed"),
+        ("no-login", "repo-not-set-up"),
+        ("shared", "no-repo"),
+    ] {
         let want = (project.to_owned(), want.to_owned());
         assert!(offers.contains(&want), "{want:?}: {all}");
+    }
+}
+
+/// it_4a2bdfb43f: open pages read again when a repo starts to open after its login is chosen, when
+/// it is open and when the open failed: no project or item event says so.
+#[test]
+fn a_repo_that_starts_or_ends_opening_resyncs_open_pages() {
+    for fails in [false, true] {
+        let env = Env::new();
+        let main = env.s.clone(&env.s.bare("remote.git"), "r");
+        let root = Root {
+            orca_id: "r".into(),
+            name: "".into(),
+            path: main.clone(),
+            folder: false,
+            remote: None,
+        };
+        let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+        core.observe_projects(&snap(&[("proj", &["r"])]));
+        let mut live = core.log().subscribe();
+        let mut told = || {
+            let n = std::iter::from_fn(|| live.try_recv().ok());
+            n.filter(|e| e.frame.starts_with(b"event: resync")).count()
+        };
+        core.bind_login("r", "alice", None).unwrap();
+        assert_eq!(told(), 1, "opening");
+
+        let (job, key) = core.first_jobs().pop().unwrap();
+        let r = job.run();
+        if fails {
+            // A non-empty directory at `refs/heads/pernix` fails the open.
+            let block = main.join(".git/refs/heads/pernix");
+            std::fs::create_dir_all(&block).unwrap();
+            std::fs::write(block.join("x"), "0".repeat(40)).unwrap();
+        }
+        core.fold_first(&key, r, env.clock.now());
+        let want = if fails {
+            "repo-closed".into()
+        } else {
+            Value::Null
+        };
+        assert_eq!(
+            all_experts(&mut core)["projects"][0]["reason"]["code"],
+            want
+        );
+        assert_eq!(told(), 1, "fails: {fails}");
     }
 }
 

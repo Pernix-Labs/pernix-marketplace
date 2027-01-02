@@ -173,6 +173,8 @@ async fn two_daemons_one_remote() {
     let mut got = Vec::new();
     until("B merged", async || {
         got.extend(sse.drain(SHORT).await);
+        // The login and the open each sent a resync, which is no history event.
+        got.retain(|(id, _)| id != "resync");
         got.len() >= 2
     })
     .await;

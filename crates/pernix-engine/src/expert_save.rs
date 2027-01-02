@@ -1137,14 +1137,7 @@ impl Core {
         let asked = |id: &str| need != Need::Any || project_of(snap, id) == Some(key.as_str());
         let mut worst: Option<(u8, ReasonView)> = None;
         for (id, slot) in self.repos_of(key).filter(|(id, _)| asked(id)) {
-            let found = match slot {
-                None => {
-                    let text = format!("repo {id}: is not open");
-                    Some((2, reason(ExpertReason::RepoNotSetUp, Some(id), text)))
-                }
-                Some(i) => self.slot_block(i, need),
-            };
-            if let Some(f) = found
+            if let Some(f) = self.repo_miss(id, slot, need)
                 && worst.as_ref().is_none_or(|w| f.0 < w.0)
             {
                 worst = Some(f);
@@ -1163,8 +1156,22 @@ impl Core {
         })
     }
 
+    /// Why repo `id` does not meet `need`, as `slot_block`; without a slot it is not scanned yet.
+    pub(crate) fn repo_miss(
+        &self,
+        id: &str,
+        slot: Option<usize>,
+        need: Need,
+    ) -> Option<(u8, ReasonView)> {
+        let Some(i) = slot else {
+            let text = format!("repo {id}: is not open");
+            return Some((2, reason(ExpertReason::RepoNotSetUp, Some(id), text)));
+        };
+        self.slot_block(i, need)
+    }
+
     /// Why slot `i` does not meet `need`, with its place in the order of [`Self::repo_block`].
-    pub(crate) fn slot_block(&self, i: usize, need: Need) -> Option<(u8, ReasonView)> {
+    fn slot_block(&self, i: usize, need: Need) -> Option<(u8, ReasonView)> {
         let slot = &self.repos[i];
         let readable = slot.repo.is_some() && self.projects[i].unreadable.is_none();
         if (need == Need::Read && readable) || (need != Need::Any && slot.folder) {
