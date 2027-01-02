@@ -645,6 +645,39 @@ fn first_question_makes_the_title_after_an_agent_change() {
     assert_eq!(&*c.chat_head(id).unwrap().title, "Where is the limit?");
 }
 
+/// R8.5: the agent's title is stored only while the title is still the first words of the first
+/// question. Otherwise, and for a chat that does not exist, nothing changes: not the title, the
+/// change time or the file.
+#[test]
+fn late_title_is_stored_only_over_the_first_words() {
+    let env = Env::new();
+    let mut c = env.core();
+    let id = running_chat(&mut c, "first");
+    let head = c.chat_head(id).unwrap();
+    assert_eq!(&*head.title, "first");
+    let file = || std::fs::read(env.chat_dir(id).join("chat.json")).unwrap();
+    let before = file();
+
+    env.at(1_000_900);
+    assert!(matches!(c.chat_set_title(id, "other", "Limit"), Ok(false)));
+    let now = c.chat_head(id).unwrap();
+    assert_eq!(&*now.title, "first");
+    assert_eq!(now.changed_at, head.changed_at);
+    assert_eq!(file(), before);
+
+    let unknown = ChatId::from_raw([9, 9, 9, 9, 9]);
+    assert!(matches!(
+        c.chat_set_title(unknown, "first", "Limit"),
+        Ok(false)
+    ));
+
+    assert!(matches!(c.chat_set_title(id, "first", "Limit"), Ok(true)));
+    let done = c.chat_head(id).unwrap();
+    assert_eq!(&*done.title, "Limit");
+    assert_eq!(done.changed_at, head.changed_at);
+    assert_ne!(file(), before);
+}
+
 /// A hit shows at most 120 characters with the match inside, also when the match is far back.
 #[test]
 fn snippet_keeps_a_match_further_back() {
