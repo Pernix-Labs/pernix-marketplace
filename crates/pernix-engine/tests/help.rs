@@ -7,7 +7,9 @@ mod testutil;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::time::Duration;
 
+use pernix_engine::chats::search;
 use pernix_engine::core::CoreError;
 use pernix_engine::help::{
     Found, HelpCtx, HelpJob, HelpResult, IDLE_MS, Origin, StartFail, Typed, typed_text,
@@ -1932,4 +1934,156 @@ fn typed_text_is_clean_and_bounded() {
     let text = typed_text(id, 4, "q", earlier.into_iter());
     assert!(text.contains("newest") && text.contains("pernix chat read ch_0a1b2c3d4e"));
     assert_eq!(text.matches(&*big).count(), 1);
+}
+
+impl World {
+    fn entry(&self, id: ChatId, n: u32) -> PathBuf {
+        let chats = self.s.root.join("data/chats");
+        chats.join(id.to_string()).join(format!("{n:06}.json"))
+    }
+
+    /// Entry `n` as a file of the chat, `None` while there is none.
+    fn stored(&self, id: ChatId, n: u32) -> Option<serde_json::Value> {
+        let text = std::fs::read(self.entry(id, n)).ok()?;
+        serde_json::from_slice(&text).ok()
+    }
+
+    /// A folder stands where entry `n` is written first: its writes fail until `heal`.
+    fn block(&self, id: ChatId, n: u32) {
+        std::fs::create_dir(self.entry(id, n).with_extension("json.tmp")).unwrap();
+    }
+
+    fn heal(&self, id: ChatId, n: u32) {
+        std::fs::remove_dir(self.entry(id, n).with_extension("json.tmp")).unwrap();
+    }
+
+    fn due(&self) -> Option<Duration> {
+        let (p, folder) = (self.view(), self.folder());
+        self.core.help_due(&HelpCtx {
+            p: &p,
+            boot: self.boot,
+            folder: &folder,
+        })
+    }
+
+    /// A chat whose answer, the agent's last message, could not be written. Its terminal is gone.
+    fn held(&mut self) -> ChatId {
+        let (id, h) = self.working("one");
+        self.block(id, 1);
+        self.agent(h, A::Idle("It is there."));
+        self.gone(h);
+        self.see();
+        assert_eq!(self.stored(id, 1).unwrap()["state"], "working");
+        id
+    }
+}
+
+fn send(w: &mut World, id: ChatId, key: &str) -> Result<Turn, CoreError> {
+    let key = parse_idem_key(key).unwrap();
+    w.core.chat_send(&Actor::Human, id, "two", key)
+}
+
+/// CR1 F1: the lane writes a held answer once it can, and that is no change of the chat.
+#[test]
+fn the_lane_writes_a_held_answer() {
+    let mut w = World::new();
+    w.see();
+    assert_eq!(w.due(), None);
+    let id = w.held();
+    assert_eq!(w.due(), Some(Duration::from_secs(5)));
+    let head = w.core.chat_head(id).unwrap();
+    let shown = w.turn(id, 1);
+    assert_eq!(&*shown.answer.as_ref().unwrap().text, "It is there.");
+    let hits = search(&w.core.chat_search_plan(false), "it is there").hits;
+    assert_eq!(hits.len(), 1, "the search reads the held answer");
+
+    let mut events = w.core.log().subscribe();
+    w.pass(60_000);
+    w.see();
+    assert_eq!(w.stored(id, 1).unwrap()["state"], "working");
+    w.heal(id, 1);
+    w.see();
+    let file = w.stored(id, 1).unwrap();
+    assert_eq!(file["answer"]["text"], "It is there.");
+    assert_eq!(w.due(), None);
+    assert!(events.try_recv().is_err(), "a retry is no change");
+    assert_eq!(w.core.chat_head(id).unwrap(), head);
+    w.restart();
+    assert_eq!(w.turn(id, 1), shown);
+    assert_eq!(w.core.chat_head(id).unwrap().changed_at, head.changed_at);
+}
+
+/// CR1 F1: a question is stored only after the held answer, which the next terminal is given.
+#[test]
+fn a_held_answer_goes_before_the_next_question() {
+    let mut w = World::new();
+    let id = w.held();
+    assert!(matches!(
+        send(&mut w, id, "s-1"),
+        Err(CoreError::Unavailable("chats"))
+    ));
+    assert_eq!(w.stored(id, 2), None);
+    assert_eq!(w.core.chat_head(id).unwrap().last_entry, 1);
+    w.heal(id, 1);
+    send(&mut w, id, "s-1").unwrap();
+    assert_eq!(w.stored(id, 1).unwrap()["state"], "answered");
+    w.restart();
+    w.see();
+    w.start(A::Idle(""));
+    assert!(w.types(Typed::Done).contains("It is there."));
+}
+
+/// CR1 F1: a head is stored after the held answer too.
+#[test]
+fn a_held_answer_goes_before_the_head() {
+    let mut w = World::new();
+    let id = w.held();
+    assert!(w.core.chat_archive(&Actor::Human, id).is_err());
+    w.heal(id, 1);
+    w.core.chat_archive(&Actor::Human, id).unwrap();
+    assert_eq!(w.stored(id, 1).unwrap()["state"], "answered");
+}
+
+/// A chat with two answered questions, the first one open on disk as an old write left it.
+fn left_open(w: &mut World) -> ChatId {
+    let (id, h) = w.working("one");
+    w.reply(id, 1, false, "first answer").unwrap();
+    w.agent(h, A::Idle("first answer"));
+    w.send(id, "two");
+    w.types(Typed::Done);
+    w.reply(id, 2, false, "second answer").unwrap();
+    w.gone(h);
+    w.see();
+    let mut file = w.stored(id, 1).unwrap();
+    (file["state"], file["answer"]) = ("working".into(), serde_json::Value::Null);
+    std::fs::write(w.entry(id, 1), file.to_string()).unwrap();
+    id
+}
+
+/// CR1 F1: an older question that is open on disk ends at the start, and is not typed again.
+#[test]
+fn an_older_open_question_ends_at_the_start() {
+    let mut w = World::new();
+    let id = left_open(&mut w);
+    let head = w.core.chat_head(id).unwrap();
+    w.restart();
+    let want = (NoAnswer, Some(NoAnswerReason::NoText), None);
+    assert_eq!(w.is(id, 1), want);
+    assert_eq!(w.core.chat_head(id).unwrap(), head);
+    w.see();
+    assert_eq!(w.stored(id, 1).unwrap()["reason"], "no-text");
+    assert_eq!(w.job(), None);
+}
+
+/// CR1 F1: a deleted chat takes its held turns with it.
+#[test]
+fn a_deleted_chat_drops_its_held_turns() {
+    let mut w = World::new();
+    let id = left_open(&mut w);
+    w.core.chat_archive(&Actor::Human, id).unwrap();
+    w.restart();
+    w.core.chat_delete(&Actor::Human, id).unwrap();
+    w.see();
+    assert_eq!(w.due(), None);
+    assert!(!w.entry(id, 1).parent().unwrap().exists());
 }

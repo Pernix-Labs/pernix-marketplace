@@ -1608,6 +1608,24 @@ mod lane {
         assert_eq!(h.get(&format!("/api/chats/{id}")).await.status, 404);
     }
 
+    /// CR1 F1: what could not be written while the service ran is written when it stops.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_held_answer_is_written_at_the_stop() {
+        let mut w = World::ready("lane-held").await;
+        let id = w.working(2, 1, "One?").await;
+        let file = w.d.data.join(format!("chats/{id}/000001.json"));
+        let block = file.with_extension("json.tmp");
+        std::fs::create_dir(&block).expect("block");
+        w.agent("c2", A::Idle("It is there."));
+        w.turn_is(&id, 1, "answered").await;
+        w.settle().await;
+        let stored = || std::fs::read_to_string(&file).expect("entry");
+        assert!(!stored().contains("It is there."));
+        std::fs::remove_dir(&block).expect("heal");
+        w.d.stop();
+        assert!(stored().contains("It is there."));
+    }
+
     /// A terminal opened after the last read of Orca is not dropped by a request that folds that
     /// read: Help stays Help.
     #[tokio::test(flavor = "current_thread")]

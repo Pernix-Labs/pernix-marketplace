@@ -212,8 +212,8 @@ async fn failed_title_run_keeps_the_first_words_without_an_error_in_the_chat() {
 }
 
 /// E1: a title that comes back late does not move its chat, before or after a restart. The help
-/// lane writes the older chat's turn as it runs, so the test waits until that turn has left
-/// `waiting-to-start` before the newer chat is made.
+/// lane may change an open question at any time, so the older one is stopped before the newer chat
+/// is made.
 #[tokio::test(flavor = "current_thread")]
 async fn late_title_keeps_the_order_of_the_list_and_after_a_restart() {
     let mut f = ready("title-order").await;
@@ -224,11 +224,7 @@ async fn late_title_keeps_the_order_of_the_list_and_after_a_restart() {
         json!({"text": held(&f.dir, "go-x", "Older title")}),
     )
     .await;
-    f.w.until("older turn left waiting", async |w| {
-        let h = w.human();
-        chat(&h, &x).await["chat"]["state"] != "waiting-to-start"
-    })
-    .await;
+    stop(&h, &x, "k-stop-x").await;
     f.w.d.clock.advance(1_000);
     let (_, y) = create(&h, "k-y", json!({"text": quick("Newer title")})).await;
     f.w.d.clock.advance(1_000);
@@ -389,7 +385,11 @@ async fn repeated_create_starts_no_second_title_run() {
     let (_, y) = create(&h, "k-y", json!({"text": quick("Third title")})).await;
     f.done.recv().expect("title of y done");
     assert!(f.done.try_recv().is_err(), "no second run");
-    assert_eq!(list(&h).await, vec![y, x]);
+    // No third chat. Without their order: the lane may still change the open question of x.
+    let (mut got, mut want) = (list(&h).await, vec![x, y]);
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
 }
 
 /// A repeated first `POST /messages` of an empty chat with the same key starts no second title

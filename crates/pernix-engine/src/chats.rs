@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use pernix_model::chat::{
     AgentFile, Author, ChatEntry, ChatFile, ChatHead, ChatId, ChatQuestion, ChatView, EntryFile,
-    Hit, HitWhere, Turn, TurnFile, TurnState,
+    Hit, HitWhere, NoAnswerReason, Turn, TurnFile, TurnState,
 };
 use pernix_model::wire::WaitKind;
 use pernix_model::{Handle, Millis, RuleError};
@@ -82,8 +82,9 @@ pub struct Chats {
     unreadable: Vec<Unreadable>,
     /// Every key stored in a readable chat, as the store of `messages.rs` keeps its keys.
     keys: HashMap<Box<str>, KeyRec>,
-    /// Running turns whose last state could not be written; the next change writes it.
-    pending: HashMap<(ChatId, u32), TurnFile>,
+    /// Turns whose last state is not on disk, over ones too. Every reader takes them in place of
+    /// the file; `store_held` writes them.
+    pending: BTreeMap<(ChatId, u32), TurnFile>,
     /// First questions whose title run waits, oldest first. Memory only: a title that did not
     /// run keeps the first words.
     titles: VecDeque<TitleJob>,
@@ -111,6 +112,7 @@ pub struct SearchPlan {
     root: PathBuf,
     heads: Vec<ChatHead>,
     unreadable: Vec<Unreadable>,
+    held: BTreeMap<(ChatId, u32), TurnFile>,
 }
 
 /// What a search answers: its hits and the unreadable chats it could not search.
@@ -228,7 +230,8 @@ impl Chat {
 
 /// Memory of a chat read from its folder: the head, the entries, and what they give the summary.
 /// Entries win over the head (section 4): the agent is the `to` of the last change of agent, and a
-/// turn that began after the archiving makes the chat active again. Nothing is written for this.
+/// turn that began after the archiving makes the chat active again. An empty title is the first words
+/// of the first question, without a title run. Nothing is written for this.
 fn summarize(mut file: ChatFile, entries: &[EntryFile]) -> Chat {
     let last_agent = entries.iter().rev().find_map(|e| match e {
         EntryFile::Agent(a) => Some(a),
@@ -245,6 +248,16 @@ fn summarize(mut file: ChatFile, entries: &[EntryFile]) -> Chat {
         && file.archived_at.is_some_and(|at| t.question.at > at)
     {
         file.archived_at = None;
+    }
+    let first_turn = entries.iter().find_map(|e| match e {
+        EntryFile::Turn(t) => Some(t),
+        EntryFile::Agent(_) => None,
+    });
+    if let Some(t) = first_turn
+        && file.title.is_empty()
+    {
+        file.title = first_words(&t.question.text);
+        file.title_by = "first-words".into();
     }
     let changed = file
         .created_at
@@ -389,6 +402,21 @@ fn read_entries(dir: &Path) -> io::Result<Vec<EntryFile>> {
         .collect()
 }
 
+/// The entries of chat `id`, with the turns of `held` in place of their files.
+fn entries_now(
+    dir: &Path,
+    id: ChatId,
+    held: &BTreeMap<(ChatId, u32), TurnFile>,
+) -> io::Result<Vec<EntryFile>> {
+    let mut entries = read_entries(dir)?;
+    for ((_, n), t) in held.range((id, 0)..=(id, u32::MAX)) {
+        if let Some(e) = entries.get_mut(*n as usize - 1) {
+            *e = EntryFile::Turn(Box::new(t.clone()));
+        }
+    }
+    Ok(entries)
+}
+
 fn read_head(dir: &Path, id: ChatId) -> io::Result<ChatFile> {
     let file: ChatFile =
         serde_json::from_slice(&fs::read(dir.join(HEAD))?).map_err(|e| invalid(e.to_string()))?;
@@ -398,10 +426,33 @@ fn read_head(dir: &Path, id: ChatId) -> io::Result<ChatFile> {
     Ok(file)
 }
 
-fn read_chat(dir: &Path, id: ChatId) -> io::Result<(Chat, Keys)> {
+fn read_chat(dir: &Path, id: ChatId) -> io::Result<(Chat, Keys, Vec<TurnFile>)> {
     let file = read_head(dir, id)?;
     let entries = read_entries(dir)?;
-    Ok((summarize(file.clone(), &entries), keys_of(&file, &entries)))
+    Ok((
+        summarize(file.clone(), &entries),
+        keys_of(&file, &entries),
+        left_open(&entries),
+    ))
+}
+
+/// Turns still open on disk although a newer one exists: their end was never written. The newer
+/// question proves they were over, and no answer is stored, so they end as `no-text`. Their times
+/// stay.
+fn left_open(entries: &[EntryFile]) -> Vec<TurnFile> {
+    let turns = entries.iter().filter_map(|e| match e {
+        EntryFile::Turn(t) => Some(t),
+        EntryFile::Agent(_) => None,
+    });
+    let mut open: Vec<TurnFile> = Vec::new();
+    for t in turns.rev().skip(1).filter(|t| running(t.state)) {
+        let mut t = TurnFile::clone(t);
+        (t.state, t.wait) = (TurnState::NoAnswer, None);
+        t.reason = Some(NoAnswerReason::NoText);
+        t.detail = Some("Help ended its work without an answer.".into());
+        open.push(t);
+    }
+    open
 }
 
 fn store_head(data: &DataDir, folder: &str, file: &ChatFile) -> io::Result<()> {
@@ -438,11 +489,12 @@ pub(crate) fn load(data: &DataDir) -> Chats {
             continue;
         };
         match read_chat(&path, id) {
-            Ok((chat, keys)) => {
+            Ok((chat, keys, open)) => {
                 for (key, rec) in keys {
                     all.keys.entry(key).or_insert(rec);
                 }
                 all.chats.insert(id, chat);
+                all.pending.extend(open.into_iter().map(|t| ((id, t.n), t)));
             }
             Err(e) => {
                 eprintln!("pernixd: chat {name}: {e}");
@@ -598,7 +650,8 @@ pub fn search(plan: &SearchPlan, text: &str) -> Hits {
             out.hits
                 .push(hit(head, HitWhere::Title, None, &head.title, &needle));
         }
-        let Ok(entries) = read_entries(&plan.root.join(head.id.to_string())) else {
+        let Ok(entries) = entries_now(&plan.root.join(head.id.to_string()), head.id, &plan.held)
+        else {
             out.unreadable.push(Unreadable {
                 id: head.id,
                 archived: head.archived_at.is_some(),
@@ -677,9 +730,9 @@ impl Chats {
         }
     }
 
-    /// The files of a chat, oldest entry first.
+    /// The entries of a chat as they are now, oldest first.
     pub(crate) fn entries(&self, data: &DataDir, id: ChatId) -> io::Result<Vec<EntryFile>> {
-        read_entries(&chat_dir(data, id))
+        entries_now(&chat_dir(data, id), id, &self.pending)
     }
 
     /// Ids of the chats whose newest turn runs, oldest question first.
@@ -703,7 +756,36 @@ impl Chats {
         new
     }
 
-    /// Takes a turn that could not be written into memory; its next change writes it.
+    /// Writes the held turns of chat `id`, oldest first, up to the first that fails. No change of
+    /// the chat: its times and its place in the list stay.
+    fn store_held(&mut self, data: &DataDir, id: ChatId) -> io::Result<()> {
+        while let Some((&at, t)) = self.pending.range((id, 0)..=(id, u32::MAX)).next() {
+            store_entry(
+                data,
+                &id.to_string(),
+                at.1,
+                &EntryFile::Turn(Box::new(t.clone())),
+            )?;
+            self.pending.remove(&at);
+        }
+        Ok(())
+    }
+
+    /// Tries the held turns of every chat once. Silent: the change that failed was logged.
+    pub(crate) fn store_all_held(&mut self, data: &DataDir) {
+        let mut ids: Vec<ChatId> = self.pending.keys().map(|(id, _)| *id).collect();
+        ids.dedup();
+        for id in ids {
+            let _ = self.store_held(data, id);
+        }
+    }
+
+    /// Whether a turn is not on disk as it is now.
+    pub(crate) fn holds(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Takes a turn that could not be written into memory, until `store_held` writes it.
     pub(crate) fn hold(&mut self, id: ChatId, t: TurnFile, now: Millis) {
         let e = EntryFile::Turn(Box::new(t.clone()));
         if let Some(c) = self.chats.get_mut(&id) {
@@ -803,6 +885,7 @@ impl Chats {
                 .filter(|u| with_archived || !u.archived)
                 .cloned()
                 .collect(),
+            held: self.pending.clone(),
         }
     }
 
@@ -823,7 +906,8 @@ impl Chats {
         Ok(())
     }
 
-    /// Writes entry `n`, then the head when it changes, and takes both into memory. If the head
+    /// Writes entry `n`, then the head when it changes, and takes both into memory. Held turns go
+    /// first, so no entry is on disk before an older one; if one can't be written, this fails. If the head
     /// write fails, the new entry file is removed and nothing changes.
     pub(crate) fn write_entry(
         &mut self,
@@ -835,6 +919,9 @@ impl Chats {
         now: Millis,
     ) -> io::Result<()> {
         let folder = id.to_string();
+        if self.pending.range((id, 0)..(id, n)).next().is_some() {
+            self.store_held(data, id)?;
+        }
         store_entry(data, &folder, n, e)?;
         self.pending.remove(&(id, n));
         if let Some(h) = head
@@ -850,13 +937,14 @@ impl Chats {
         Ok(())
     }
 
-    /// Writes the head alone and takes it into memory. `now` moves `changed`; `None` (seen) does not.
+    /// Writes the head alone, after the held turns, and takes it into memory. `now` moves `changed`; `None` (seen) does not.
     pub(crate) fn write_head(
         &mut self,
         data: &DataDir,
         file: ChatFile,
         now: Option<Millis>,
     ) -> io::Result<()> {
+        self.store_held(data, file.id)?;
         store_head(data, &file.id.to_string(), &file)?;
         if let Some(c) = self.chats.get_mut(&file.id) {
             c.file = file;

@@ -943,7 +943,12 @@ async fn serve(
     };
     let _ = seals.await;
     let (core, clock) = (p.core, p.clock);
-    tokio::task::spawn_blocking(move || lock(&core).commit_due(clock.now(), true))
+    let last = move || {
+        let mut core = lock(&core);
+        core.store_held_turns();
+        core.commit_due(clock.now(), true);
+    };
+    tokio::task::spawn_blocking(last)
         .await
         .map_err(|_| io::Error::other("final commit panicked"))
 }

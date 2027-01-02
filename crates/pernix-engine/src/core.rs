@@ -6857,6 +6857,8 @@ impl Core {
     /// they decide. `None`: nothing is open or asked for.
     pub fn help_due(&self, c: &HelpCtx<'_>) -> Option<Duration> {
         const SOON: Duration = Duration::from_secs(1);
+        /// Between two tries to write a turn that is not on disk yet.
+        const HELD_MS: u64 = 5_000;
         let help = c.p.terms.ids().help();
         let entries = help.entries();
         let unswept = help.damaged()
@@ -6877,13 +6879,15 @@ impl Core {
         let left = entries
             .iter()
             .filter_map(|e| Some((self.help_idle(e)? + IDLE_MS).saturating_sub(now)))
-            .chain((!entries.is_empty()).then_some(60_000));
+            .chain((!entries.is_empty()).then_some(60_000))
+            .chain(self.chats.holds().then_some(HELD_MS));
         left.min().map(|ms| Duration::from_millis(ms).max(SOON))
     }
 
     /// Takes the result of a job and the current Orca view. Views may come while a job is under way:
     /// during a start nothing in the help folder is judged, its terminal may be listed already.
     pub fn fold_help(&mut self, done: Option<HelpResult>, c: &HelpCtx<'_>) {
+        self.store_held_turns();
         let before = self.help.view();
         self.help_booted(c);
         if let Some(done) = done {
@@ -6906,6 +6910,12 @@ impl Core {
         if self.help.view() != before {
             self.log.help();
         }
+    }
+
+    /// Tries once to write the turns whose last state is not on disk: at each turn of the lane,
+    /// and when the service stops.
+    pub fn store_held_turns(&mut self) {
+        self.chats.store_all_held(&self.cfg.data);
     }
 
     /// The next thing to do in Orca, `None` while there is none. What it needs on disk is written.
@@ -7837,7 +7847,7 @@ impl Core {
     }
 
     /// Changes a running turn. Unlike a change by a person, a failed write doesn't undo it: memory
-    /// keeps it, and the next change writes it (design "Error handling").
+    /// keeps it until `store_held_turns` or the next change writes it (design "Error handling").
     fn help_turn(&mut self, id: ChatId, n: u32, change: impl FnOnce(&mut TurnFile)) {
         let Ok(mut turn) = self.chats.turn(&self.cfg.data, id, n) else {
             return;

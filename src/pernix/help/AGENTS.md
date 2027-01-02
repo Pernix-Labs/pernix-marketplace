@@ -15,7 +15,7 @@ Commands for the board and the projects:
 - `pernix system`: the projects and the folders of their repositories
 - `pernix item list --text '<words>'`: find items
 - `pernix item show <item id>`: read one item
-- `pernix item path <item id>`: the folder with its documents and threads
+- `pernix item path <item id>`: the folder with its documents and threads. `pernix item show` lists the documents with an id, and each lies there as `attachments/<id>.md`. Open it with your file tools
 - `pernix project show --project <project>`: a project
 - `pernix chat search '<words>'`: search the active chats. Add `--archived` only when the person asks for archived chats
 - `pernix chat read <chat>`: read a chat
@@ -26,10 +26,10 @@ Pages you can name:
 
 - `/board`: all items by status
 - `/needs-you`: everything that waits for the person
-- `/projects`: the projects with their decisions and experts
+- `/projects`: the projects with their decisions
 - `/items/new`: write a new item
 - `/items/<item id>`: one item with its documents, threads and history
-- `/settings`: agents, limits and other choices
+- `/settings`: agents, experts, limits and other choices
 - `/system`: whether Pernix, Orca and the repositories work
 
 ### Questions about a project
