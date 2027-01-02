@@ -46,26 +46,9 @@ const UI_ONLY: [(&str, &str, &str); 7] = [
 /// not be in this list: `routes_waiting_for_a_command_have_no_form` checks it.
 const WAITING: [(&str, &str, &str); 0] = [];
 
-/// Help chat routes whose `pernix chat` command comes later (Help chats 1, task 11 empties it).
-const CHAT_ROUTES_WITHOUT_COMMAND: [(&str, &str); 17] = [
-    ("GET", "/api/help/me"),
-    ("POST", "/api/chats/{id}/reply"),
-    ("GET", "/api/help"),
-    ("POST", "/api/help/setup"),
-    ("GET", "/api/help/agents"),
-    ("GET", "/api/chats"),
-    ("POST", "/api/chats"),
-    ("GET", "/api/chats/search"),
-    ("GET", "/api/chats/{id}"),
-    ("DELETE", "/api/chats/{id}"),
-    ("POST", "/api/chats/{id}/messages"),
-    ("POST", "/api/chats/{id}/stop"),
-    ("POST", "/api/chats/{id}/again"),
-    ("POST", "/api/chats/{id}/archive"),
-    ("POST", "/api/chats/{id}/activate"),
-    ("PUT", "/api/chats/{id}/agent"),
-    ("POST", "/api/chats/{id}/seen"),
-];
+/// Routes the CLI asks itself and that have no command: `GET /api/help/me` is the question the
+/// guard puts before commands that act without the service (Help chats 1, design section 2).
+const GUARD_ONLY_ROUTES: [(&str, &str); 1] = [("GET", "/api/help/me")];
 
 /// spec-engine R15.5: CLI-only spec forms (words, group).
 const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
@@ -75,6 +58,22 @@ const LOCAL_SPEC: [(&[&str], Option<&str>); 2] = [
 
 /// Forms that never reach the daemon (R4.4).
 const LOCAL_ONLY: [&str; 2] = ["help", "--version"];
+
+#[test]
+fn guard_only_routes_exist_and_have_no_form() {
+    for (m, p) in GUARD_ONLY_ROUTES {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|r| r.on != On::Ui && (r.method, r.path) == (m, p)),
+            "guard route {m} {p} is not a CLI route"
+        );
+        assert!(
+            !FORMS.iter().any(|f| f.route == Some((m, p))),
+            "{m} {p} has a form: take it out of GUARD_ONLY_ROUTES"
+        );
+    }
+}
 
 #[test]
 fn every_cli_route_has_a_form() {
@@ -87,7 +86,7 @@ fn every_cli_route_has_a_form() {
                 .any(|(m, p, _)| (*m, *p) == (r.method, r.path))
         })
         .filter(|r| {
-            !CHAT_ROUTES_WITHOUT_COMMAND
+            !GUARD_ONLY_ROUTES
                 .iter()
                 .any(|(m, p)| (*m, *p) == (r.method, r.path))
         })

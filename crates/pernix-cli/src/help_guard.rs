@@ -91,6 +91,8 @@ fn acts_here(cmd: &Cmd) -> bool {
             | Item::RoleAgent(_) => false,
         },
         Cmd::Migrate(_) => true,
+        // The service refuses Help's chat writes itself; its reads and its reply are allowed.
+        Cmd::Chat(_) => false,
         Cmd::Thread(_)
         | Cmd::Doc(_)
         | Cmd::Review(_)

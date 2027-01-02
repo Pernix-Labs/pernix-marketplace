@@ -152,6 +152,7 @@ From the human, sent in the web app. In order:
 - Human ruling on an item: `pernix item ruling <id> --quote "<verbatim>"`. Thread field = item thread.
 - Spawn rows are the assignment record `pernix item start` writes, read with `pernix item show <id> --json`. Never copy dispatch ids, handles or timestamps anywhere else.
 - The item history replaces log lines for items.
+- Help chats, read only: `pernix chat list`, `pernix chat read <chat>`, `pernix chat search <words>`, with `--json` to parse. Other chat commands are refused for you.
 - State file `.pernix-foreman/foreman.md` under your cwd. Format:
   ```markdown
   # Pernix foreman
