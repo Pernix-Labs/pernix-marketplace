@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-01T23:37:08Z
+updatedAt: 2027-01-02T01:48:27Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -145,7 +145,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: refused command leaves no call in the log of the fakes; person and normal agent act as before, service up and down.
   - Gate: Rust gate, `pernix-cli` (`--lib --test help`).
 
-- [ ] 7 Turn table and life of a terminal
+- [x] 7 Turn table and life of a terminal
   - Deps: 5
   - Files: crates/pernix-engine/src/help.rs, crates/pernix-engine/src/chats.rs, crates/pernix-engine/src/core.rs, crates/pernix-engine/tests/help.rs
   - Agent: claude:opus:medium
