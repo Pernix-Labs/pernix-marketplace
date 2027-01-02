@@ -4,8 +4,10 @@
 
 mod common;
 
+use std::path::Path;
 use std::process::Output;
 
+use common::support::Daemon;
 use common::{pernix, pernix_stdin, world, world_with};
 use pernix_cli::forms::FORMS;
 use pernix_rules::help::HELP_COMMANDS;
@@ -23,6 +25,13 @@ fn out(o: &Output) -> String {
 
 fn err(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+/// The JSON of a command that must exit 0.
+fn run_json(d: &Daemon, fakes: &Path, args: &[&str]) -> Value {
+    let o = pernix(d, fakes, args, &[]);
+    assert_eq!(code(&o), Some(0), "{}", err(&o));
+    serde_json::from_str(&out(&o)).expect("json")
 }
 
 #[test]
@@ -157,6 +166,104 @@ fn stop_and_again_without_a_turn_are_refused() {
     );
     let again = pernix(&d, &fakes, &["chat", "again", &id], &[]);
     assert_ne!(code(&again), Some(0), "{}", out(&again));
+}
+
+/// Design section 3, TC14: a blank or over-long text ends with exit 10 and its reason, as an
+/// argument or on stdin, for `new`, `send` and `reply`. Nothing is stored.
+#[test]
+fn a_blank_or_too_long_text_is_refused_with_exit_10_and_nothing_stored() {
+    let (d, fakes) = world("chat-text", &[]);
+    let new = pernix(&d, &fakes, &["chat", "new"], &[]);
+    let id = out(&new).trim().to_owned();
+    let long = "x".repeat(65537);
+    let cases = [
+        ("", "The text is empty."),
+        ("  ", "The text is empty."),
+        (long.as_str(), "The text is over 65536 bytes."),
+    ];
+    for (text, reason) in cases {
+        let arg = pernix(&d, &fakes, &["chat", "new", text], &[]);
+        assert_eq!(code(&arg), Some(10), "new: {}", err(&arg));
+        assert!(err(&arg).contains(reason), "new: {}", err(&arg));
+        let stdin = pernix_stdin(&d, &fakes, &["chat", "new", "-"], &[], text.as_bytes());
+        assert_eq!(code(&stdin), Some(10), "new stdin: {}", err(&stdin));
+        assert!(err(&stdin).contains(reason), "new stdin: {}", err(&stdin));
+        let arg = pernix(&d, &fakes, &["chat", "send", &id, text], &[]);
+        assert_eq!(code(&arg), Some(10), "send: {}", err(&arg));
+        assert!(err(&arg).contains(reason), "send: {}", err(&arg));
+        let stdin = pernix_stdin(
+            &d,
+            &fakes,
+            &["chat", "send", &id, "-"],
+            &[],
+            text.as_bytes(),
+        );
+        assert_eq!(code(&stdin), Some(10), "send stdin: {}", err(&stdin));
+        assert!(err(&stdin).contains(reason), "send stdin: {}", err(&stdin));
+        let reply = pernix_stdin(
+            &d,
+            &fakes,
+            &["chat", "reply", &id, "--question", "1"],
+            &[],
+            text.as_bytes(),
+        );
+        assert_eq!(code(&reply), Some(10), "reply: {}", err(&reply));
+        assert!(err(&reply).contains(reason), "reply: {}", err(&reply));
+    }
+    // Nothing stored: the chat has no entries and no second chat exists.
+    let read = run_json(&d, &fakes, &["chat", "read", &id, "--json"]);
+    assert_eq!(read["entries"].as_array().map(Vec::len), Some(0), "{read}");
+    let list = run_json(&d, &fakes, &["chat", "list", "--json"]);
+    assert_eq!(list["chats"].as_array().map(Vec::len), Some(1), "{list}");
+}
+
+/// Design section 3: a model or effort the agent does not offer ends `chat new` and `chat agent`
+/// with exit 10 and the reason. Nothing is stored; a right model passes.
+#[test]
+fn a_model_or_effort_not_offered_ends_with_exit_10_and_its_reason() {
+    let (d, fakes) = world("chat-model", &[]);
+    let new = pernix(&d, &fakes, &["chat", "new"], &[]);
+    let id = out(&new).trim().to_owned();
+    let bad_new = pernix(
+        &d,
+        &fakes,
+        &["chat", "new", "--agent", "claude", "--model", "nope"],
+        &[],
+    );
+    assert_eq!(code(&bad_new), Some(10), "{}", err(&bad_new));
+    assert!(
+        err(&bad_new)
+            .contains(r#"Help can't run on this agent: claude doesn't offer the model "nope"."#),
+        "{}",
+        err(&bad_new)
+    );
+    let bad_agent = pernix(
+        &d,
+        &fakes,
+        &[
+            "chat", "agent", &id, "--agent", "claude", "--model", "opus-5.5", "--effort", "xhigh",
+        ],
+        &[],
+    );
+    assert_eq!(code(&bad_agent), Some(10), "{}", err(&bad_agent));
+    assert!(
+        err(&bad_agent).contains(
+            r#"Help can't run on this agent: opus-5.5 doesn't offer the effort "xhigh"."#
+        ),
+        "{}",
+        err(&bad_agent)
+    );
+    let list = run_json(&d, &fakes, &["chat", "list", "--json"]);
+    assert_eq!(list["chats"].as_array().map(Vec::len), Some(1), "{list}");
+    let right = pernix(
+        &d,
+        &fakes,
+        &[
+            "chat", "agent", &id, "--agent", "claude", "--model", "opus-5.5", "--effort", "high",
+        ],
+        &[],
+    );
+    assert_eq!(code(&right), Some(0), "{}", err(&right));
 }
 
 /// Each entry of `HELP_COMMANDS` is a read: the form it names is a `GET`, except `seen`, which

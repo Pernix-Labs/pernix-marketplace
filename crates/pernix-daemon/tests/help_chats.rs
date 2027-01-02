@@ -345,6 +345,81 @@ async fn chat_agent_with_a_known_reason_is_refused_and_nothing_stored() {
     ok_head(&r);
 }
 
+/// Design section 3: a model or effort the agent does not offer is `agent-unusable` with its reason,
+/// on a new chat and on a change of agent, as setup gives it. Nothing is stored; a right model passes.
+#[tokio::test(flavor = "current_thread")]
+async fn chat_model_or_effort_not_offered_is_refused_with_its_reason() {
+    let (d, session) = world("help-model-reason", false);
+    let h = human(&d, &session);
+    let id = chat_of(&ok_created(&new_chat(&h, "k-mr-base", json!({})).await));
+    let default_agent = ok(&h.get(&format!("/api/chats/{id}")).await)["chat"]["agent"].clone();
+    let cases = [
+        (
+            json!({"agent": "claude", "model": "nope"}),
+            r#"claude doesn't offer the model "nope""#,
+        ),
+        (
+            json!({"agent": "claude", "model": "opus-5.5", "effort": "xhigh"}),
+            r#"opus-5.5 doesn't offer the effort "xhigh""#,
+        ),
+        (
+            json!({"agent": "claude", "effort": "xhigh"}),
+            r#"claude doesn't offer the effort "xhigh""#,
+        ),
+    ];
+    for (i, (agent, reason)) in cases.iter().enumerate() {
+        let create = new_chat(&h, &format!("k-mr-new-{i}"), json!({"agent": agent})).await;
+        let e = err(&create, 409);
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["code"],
+            "agent-unusable",
+            "{}",
+            text(&create)
+        );
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["reason"],
+            *reason,
+            "{}",
+            text(&create)
+        );
+        let r = idem(&h, &format!("k-mr-put-{i}"))
+            .send(
+                "PUT",
+                &format!("/api/chats/{id}/agent"),
+                Bytes::from(agent.to_string()),
+            )
+            .await;
+        let e = err(&r, 409);
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["code"],
+            "agent-unusable",
+            "{}",
+            text(&r)
+        );
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["reason"],
+            *reason,
+            "{}",
+            text(&r)
+        );
+    }
+    // Nothing stored: the chat keeps its agent, and only the first chat exists.
+    let head = ok(&h.get(&format!("/api/chats/{id}")).await);
+    assert_eq!(head["chat"]["agent"], default_agent, "{head}");
+    assert_eq!(listed(&h, "").await, vec![id.clone()]);
+    // A right model and effort pass, on both routes.
+    let right = json!({"agent": "claude", "model": "opus-5.5", "effort": "high"});
+    ok_created(&new_chat(&h, "k-mr-right-new", json!({"agent": right})).await);
+    let r = idem(&h, "k-mr-right-put")
+        .send(
+            "PUT",
+            &format!("/api/chats/{id}/agent"),
+            Bytes::from(right.to_string()),
+        )
+        .await;
+    ok_head(&r);
+}
+
 /// R7.4, R13.8: the foreman reads and searches a chat, and its head stays as it was. A write is
 /// refused `actor-not-allowed`.
 #[cfg(unix)]
@@ -533,6 +608,110 @@ mod lane {
         let r = w.setup(&h, json!({})).await;
         assert_eq!(r.json()["state"], "starting");
         w.created(2).await;
+    }
+
+    /// Entries of a chat page.
+    async fn entry_count(h: &Client, id: &str) -> usize {
+        ok(&h.get(&format!("/api/chats/{id}")).await)["entries"]
+            .as_array()
+            .expect("entries")
+            .len()
+    }
+
+    /// Design section 3, foreman ruling: a known key gets its stored result before Help's state is
+    /// looked at. Help is not ready after the restart here: a repeat of new, send, again or an
+    /// agent change gets its first result, a new key gets `help-not-ready`, and another body on a
+    /// known key a conflict.
+    #[tokio::test(flavor = "current_thread")]
+    async fn repeat_is_answered_when_help_is_not_ready() {
+        let mut w = World::ready("lane-repeat").await;
+        let h = w.human();
+        let id = chat_of(&ok_created(
+            &new_chat(&h, "k-made", json!({"text": "first"})).await,
+        ));
+        w.stop(&id, 1).await;
+        let sent = idem(&h, "k-turn")
+            .post_json(
+                &format!("/api/chats/{id}/messages"),
+                &json!({"text": "second"}),
+            )
+            .await;
+        assert_eq!(ok_created(&sent)["n"], 2);
+        w.stop(&id, 2).await;
+        let again = idem(&h, "k-again")
+            .post_json(&format!("/api/chats/{id}/again"), &json!({"question": 2}))
+            .await;
+        assert_eq!(ok_created(&again)["n"], 3);
+        w.stop(&id, 3).await;
+        async fn sonnet(c: &Client, id: &str) -> Reply {
+            let body = json!({"agent": "claude", "model": "sonnet-5.5"});
+            idem(c, "k-agent")
+                .send(
+                    "PUT",
+                    &format!("/api/chats/{id}/agent"),
+                    Bytes::from(body.to_string()),
+                )
+                .await
+        }
+        ok_head(&sonnet(&h, &id).await);
+        let before = entry_count(&h, &id).await;
+        assert_eq!(before, 4);
+
+        // Help stops being ready: no instructions after the restart.
+        w.d.stop();
+        w.d.help_text = None;
+        w.d.start();
+        let h = w.human();
+        assert_eq!(ok(&h.get("/api/help").await)["state"], "not-set-up");
+
+        let same = new_chat(&h, "k-made", json!({"text": "first"})).await;
+        assert_eq!(chat_of(&ok_created(&same)), id);
+        let same = idem(&h, "k-turn")
+            .post_json(
+                &format!("/api/chats/{id}/messages"),
+                &json!({"text": "second"}),
+            )
+            .await;
+        assert_eq!(ok_created(&same)["n"], 2);
+        let same = idem(&h, "k-again")
+            .post_json(&format!("/api/chats/{id}/again"), &json!({"question": 2}))
+            .await;
+        assert_eq!(ok_created(&same)["n"], 3);
+        ok_head(&sonnet(&h, &id).await);
+        assert_eq!(entry_count(&h, &id).await, before);
+        assert_eq!(listed(&h, "").await, vec![id.clone()]);
+
+        // New keys: help-not-ready, nothing stored.
+        let fresh = new_chat(&h, "k-fresh", json!({"text": "fresh"})).await;
+        let e = err(&fresh, 409);
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["code"],
+            "help-not-ready",
+            "{}",
+            text(&fresh)
+        );
+        let fresh = idem(&h, "k-fresh-turn")
+            .post_json(
+                &format!("/api/chats/{id}/messages"),
+                &json!({"text": "third"}),
+            )
+            .await;
+        let e = err(&fresh, 409);
+        assert_eq!(
+            e["detail"]["rule"]["chat"]["code"],
+            "help-not-ready",
+            "{}",
+            text(&fresh)
+        );
+        // Another body on a known key: the conflict.
+        let other = idem(&h, "k-turn")
+            .post_json(
+                &format!("/api/chats/{id}/messages"),
+                &json!({"text": "other"}),
+            )
+            .await;
+        assert_eq!(other.status, 409, "{}", text(&other));
+        assert_eq!(entry_count(&h, &id).await, before);
     }
 
     /// The agent asks about the folder; the person closes it. The foreman needs the quote.

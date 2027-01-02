@@ -194,6 +194,12 @@ pub(crate) async fn agent_usable(app: &Arc<App>, agent: &RoleAgent) -> Result<()
     }
 }
 
+/// Whether a request with `key` was stored already. A repeat goes to the core, which answers it with
+/// the stored result, before Help's state or the agent is looked at (design section 3).
+async fn known(app: &Arc<App>, key: IdemKey) -> Result<bool, ApiError> {
+    with_core(app, move |core, _| Ok(core.chat_key_known(&key))).await
+}
+
 /// Setup and questions are refused while Help isn't ready (design section 3): the state is
 /// sent back in the refusal, nothing is stored.
 async fn not_ready(app: &Arc<App>) -> Result<(), ApiError> {
@@ -397,14 +403,8 @@ pub(crate) async fn help_setup(
         .map_err(|e| ApiError::Body(e.to_string().into()))?;
     let agent = with_core(app, move |core, _| {
         let agent = sent.unwrap_or_else(|| core.help_chats_entry());
-        match core.check_help_chats(&agent) {
-            Err(CoreError::Rule(e)) if !matches!(e, RuleError::Chat(_)) => {
-                Err(refused(ChatRefusal::AgentUnusable {
-                    reason: e.to_string().into(),
-                }))
-            }
-            r => Ok(r.map(|()| agent)?),
-        }
+        core.check_help_chats(&agent)?;
+        Ok(agent)
     })
     .await?;
     agent_usable(app, &agent).await?;
@@ -482,11 +482,13 @@ pub(crate) async fn new(
         return Err(refused(ChatRefusal::Windows));
     }
     let req: NewIn = parse(body, JSON_MAX)?;
-    if req.text.is_some() {
-        not_ready(&c.app).await?;
-    }
-    if let Some(agent) = &req.agent {
-        agent_usable(&c.app, agent).await?;
+    if !known(&c.app, key).await? {
+        if req.text.is_some() {
+            not_ready(&c.app).await?;
+        }
+        if let Some(agent) = &req.agent {
+            agent_usable(&c.app, agent).await?;
+        }
     }
     let out = with_core(&c.app, move |core, cache| {
         let head = core.chat_new(&who.actor, req.agent, req.text.as_deref(), key)?;
@@ -572,7 +574,9 @@ pub(crate) async fn send(
     }
     let id = chat_id(&id)?;
     let req: TextIn = parse(body, JSON_MAX)?;
-    not_ready(&c.app).await?;
+    if !known(&c.app, key).await? {
+        not_ready(&c.app).await?;
+    }
     let t = with_core(&c.app, move |core, cache| {
         let mut t = core.chat_send(&who.actor, id, &req.text, key)?;
         fill_turn(cache, &mut t);
@@ -620,7 +624,9 @@ pub(crate) async fn again(
     }
     let id = chat_id(&id)?;
     let req: QuestionIn = parse(body, JSON_MAX)?;
-    not_ready(&c.app).await?;
+    if !known(&c.app, key).await? {
+        not_ready(&c.app).await?;
+    }
     let t = with_core(&c.app, move |core, cache| {
         let mut t = core.chat_again(&who.actor, id, req.question, key)?;
         fill_turn(cache, &mut t);
@@ -680,7 +686,9 @@ pub(crate) async fn set_agent(
     writer(who)?;
     let id = chat_id(&id)?;
     let agent: RoleAgent = parse(body, JSON_MAX)?;
-    agent_usable(&c.app, &agent).await?;
+    if !known(&c.app, key).await? {
+        agent_usable(&c.app, &agent).await?;
+    }
     let head = with_core(&c.app, move |core, _| {
         Ok(core.chat_set_agent(&who.actor, id, agent, key)?)
     })
