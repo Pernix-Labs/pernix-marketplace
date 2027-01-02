@@ -1,6 +1,6 @@
 # Closeout: Help chats 1
 
-The approved documents stay as they are. Where they differ from the code, this file says what the code does. Checked at `a61bf4627`.
+The approved documents stay as they are. Where they differ from the code, this file says what the code does. Checked at `a61bf4627`. The points on refusals, repeated keys and text size were checked at `789b437dd`.
 
 ## Still open
 
@@ -18,7 +18,7 @@ The approved documents stay as they are. Where they differ from the code, this f
 - `note` of an agent is left out when there is none. It is not `null`.
 - `state` of a chat in the list is `null` while the chat has no question.
 - An author of an unknown kind reads as `{"kind":"other"}`. So another agent's handle and name, which part 6 will store, are not sent to the page yet.
-- A wrong model or effort in the setting "Help chats" answers 409 with the rule `ai-help` (or `own-model`) and the sentence of Form help, for example `claude doesn't offer the model "x".` A wrong agent gives `agent-unusable` everywhere.
+- The setting "Help chats" (`PUT /api/settings/help-chats`): a wrong model or effort answers 409 with the rule `ai-help`. A model that the agent takes only by its own name rules answers 422 with `own-model`. A wrong agent answers 409 `agent-unusable`. The chat routes answer 409 `agent-unusable` for all three, with the reason in the message, for example `claude doesn't offer the model "x".`
 - A repeated request with the same key gives the same chat or turn as it is now, not as it was at the first answer.
 - Stop, delete, archive, activate and seen need a key but don't remember it. A repeated stop answers 409 `no-turn`, a repeated delete 404. The others do nothing the second time.
 - The two settings routes take no key, as "AI help" before.
@@ -74,6 +74,7 @@ The limits L1 to L5 of the design, and who still counts as the human, are in `do
 - **The same setup key twice at the same moment, with two different requests:** both answer 202, one setup starts. Later the second one would be refused as a conflict.
 - **Setup keys are forgotten** when the service restarts, and only the newest 32 are kept.
 - **A setup that can't be stored** leaves the new "Help chats" setting in place.
+- **Deleted key holder:** the service looks at a known key, then stores the request in two steps. If the archived chat that holds the key is deleted at exactly that moment, the request is stored without the check of readiness and agent. Found by reading, not reproduced. It grants no one a right they do not have.
 
 ## Not tried
 

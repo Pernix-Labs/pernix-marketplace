@@ -420,6 +420,67 @@ async fn chat_model_or_effort_not_offered_is_refused_with_its_reason() {
     ok_head(&r);
 }
 
+/// Design section 3: a repeat of an agent change with its key gets the stored answer after the agent
+/// became unusable. Claude is signed in, then signed out (the fake's steer file); the repeat answers
+/// 200 with the stored head, a new key is refused `agent-unusable`, and nothing is stored again.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn a_repeated_agent_change_is_answered_after_the_agent_became_unusable() {
+    use pernix_store::assist::{Agent, CLAUDE};
+
+    let (d, session) = world("help-agent-repeat", false);
+    let steer = d.scratch.root.join("steer");
+    std::fs::create_dir_all(&steer).expect("steer dir");
+    let (done, _) = std::sync::mpsc::channel();
+    d.running
+        .as_ref()
+        .expect("running")
+        .assist_hook(pernix_api::assist::Hook {
+            agents: vec![Agent {
+                spec: &CLAUDE,
+                exe: support::fake_claude_exe(),
+                env: vec![("FAKE_ASSIST_DIR".into(), steer.clone().into_os_string())],
+            }],
+            limit: None,
+            done,
+        });
+    let h = human(&d, &session);
+    let id = chat_of(&ok_created(&new_chat(&h, "k-rp-new", json!({})).await));
+    // The change is a real one: the chat starts on claude's default model, this is another model.
+    let path = format!("/api/chats/{id}/agent");
+    let body =
+        Bytes::from(json!({"agent": "claude", "model": "opus-5.5", "effort": "high"}).to_string());
+    let stored = ok_head(
+        &idem(&h, "k-rp-change")
+            .send("PUT", &path, body.clone())
+            .await,
+    );
+    assert_eq!(stored["agent"]["model"], "opus-5.5", "{stored}");
+    let view = ok(&h.get(&format!("/api/chats/{id}")).await);
+    // The sign-in "ok" is kept for 5 minutes: the clock moves past it, so the next read asks again.
+    std::fs::write(steer.join("signed-out"), "").expect("signed out");
+    d.clock.advance(5 * 60 * 1000 + 1);
+    let repeat = idem(&h, "k-rp-change")
+        .send("PUT", &path, body.clone())
+        .await;
+    assert_eq!(ok_head(&repeat), stored, "{}", text(&repeat));
+    let fresh = idem(&h, "k-rp-fresh").send("PUT", &path, body).await;
+    let e = err(&fresh, 409);
+    assert_eq!(
+        e["detail"]["rule"]["chat"]["code"],
+        "agent-unusable",
+        "{}",
+        text(&fresh)
+    );
+    assert_eq!(
+        e["detail"]["rule"]["chat"]["reason"],
+        "Not signed in",
+        "{}",
+        text(&fresh)
+    );
+    assert_eq!(ok(&h.get(&format!("/api/chats/{id}")).await), view);
+}
+
 /// R7.4, R13.8: the foreman reads and searches a chat, and its head stays as it was. A write is
 /// refused `actor-not-allowed`.
 #[cfg(unix)]
