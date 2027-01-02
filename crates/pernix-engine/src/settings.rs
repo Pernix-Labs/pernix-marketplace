@@ -120,7 +120,7 @@ impl Settings {
                 .is_some_and(|v| v.as_array().is_none_or(|a| Some(a.len()) != kept))
     }
 
-    /// The AI help entry the last change set; `None` = default (assist-agent R1.2, R1.5, R1.7).
+    /// The Form help entry the last change set; `None` = default (assist-agent R1.2, R1.5, R1.7).
     pub fn ai_help_set(&self) -> Option<&RoleAgent> {
         last_entry(&self.ai_help, self.ai_help_last_bad)
     }

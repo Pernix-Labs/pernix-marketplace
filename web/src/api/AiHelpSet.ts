@@ -4,7 +4,7 @@ import type { Millis } from "./Millis";
 import type { RoleAgent } from "./RoleAgent";
 
 /**
- * The AI help setting's last change: `entry` None = default. `RoleAgentSet` without a role
+ * The Form help setting's last change: `entry` None = default. `RoleAgentSet` without a role
  * (assist-agent D5).
  */
 export type AiHelpSet = { entry: RoleAgent | null, at: Millis, by: Actor, quote: string | null, };

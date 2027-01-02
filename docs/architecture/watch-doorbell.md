@@ -1,6 +1,6 @@
 # Watch doorbell
 
-How an agent with no watch running learns it missed events: the daemon owes the events per watcher key, rings that key's Orca mailbox once with `orca orchestration send --from pernix`, and the agent runs `pernix watch --drain` to replay and acknowledge them. It is the daemon's only Orca CLI write. Its one socket write is `terminal.focus` ([assignee UI](assignee-ui.md#terminal-focus)). The daemon no longer reads or relays Orca mail: `--mail`, `--mail-types`, mail lines and `mail-gap` are gone.
+How an agent with no watch running learns it missed events: the daemon owes the events per watcher key, rings that key's Orca mailbox once with `orca orchestration send --from pernix`, and the agent runs `pernix watch --drain` to replay and acknowledge them. Besides Help it is the daemon's only Orca CLI write. All Orca writes: [Orca-write placement](#orca-write-placement). The daemon no longer reads or relays Orca mail: `--mail`, `--mail-types`, mail lines and `mail-gap` are gone.
 
 Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirements.md), shipped state in its [closeout](../specs/2026-11-27-watch-doorbell/closeout.md).
 
@@ -15,7 +15,7 @@ Spec: [2026-11-27-watch-doorbell](../specs/2026-11-27-watch-doorbell/requirement
 | Ring | `crates/pernix-orca/src/bell.rs` | `Mailbox` (`run:run_…` or `term_…`, validated constructors only), `Ring { to, events }`, pinned 13-element argv, `ring(cli, &Ring, roots) -> Outcome` (`Accepted`, `Held`, `NotFound`, `Failed(Code)`). Subject and body built from fixed text and the count. |
 | Spawner | `crates/pernix-orca/src/cli.rs` | `Cli::run_argv`, shared with the reader's CLI fallback: env cleared to `Config.cli_env` (`PATH`, `HOME`, `TMPDIR`), cwd `/`, 15 s kill, stdout cap, envelope parse. |
 | Drain | `crates/pernix-cli/src/watch.rs`, `crates/pernix-api/src/watch.rs` | `pernix watch --drain` arms with `drain=1`. The daemon replays missed events, held lines, notes, a foreman's messages, pause lines and upgrade lines in `at` order, sends a `caught-up` state frame and ends the body. The CLI acks the bursts, then posts `caughtUp: true`, prints `pernix: caught up`, exits 0. |
-| Tripwires | `crates/pernix-daemon/tests/nospawn.rs` | `only_bell_writes_to_orca`, `ring_only_from_lane`, `bell_crate_links_no_model`, amended `daemon_sources_never_name_orca_writes`. |
+| Tripwires | `crates/pernix-daemon/tests/nospawn.rs` | `only_bell_and_help_write_to_orca`, `only_the_help_lane_calls_help_writes`, `ring_only_from_lane`, `bell_crate_links_no_model`, amended `daemon_sources_never_name_orca_writes`. |
 
 ## Flow
 
@@ -95,10 +95,10 @@ Rows of `UPGRADE_NEWS` (`crates/pernix-model/src/wire.rs`) tell running sessions
 
 1. The doorbell, from the `pernix-bell` thread, never from a request handler. It is the daemon's only Orca CLI write besides Help.
 2. `terminal.focus` (`crates/pernix-orca/src/focus.rs`), from the UI-only route `POST /api/terminal/focus` ([assignee UI](assignee-ui.md#terminal-focus)).
-3. `terminal.close` for an expert's recorded terminal ([experts](experts.md)).
+3. `terminal.close` for a recorded terminal of an expert ([experts](experts.md)) or of Help.
 4. Help: terminals, and the help folder's entry, only from `crates/pernix-orca/src/help.rs` and only by the help lane ([ADR 0001](../adr/0001-service-starts-help-terminals.md)).
 
-Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus and close send their names through `Client::write`, outside that table. `pernix-orca` links `pernix-rules` for `HelpCommand` only, which has no free text, so no Help argv element can come from item content.
+Every other Orca write (`worker-start`, `task-create`, …) stays in `pernix-cli` and runs in the caller's process. The read `Method` table stays reads only (`cli_args_are_reads_only`). Focus and close send their names through `Client::write`, outside that table. `pernix-orca` links `pernix-rules` for `HelpCommand` only. That start line holds fixed text, a checked model and effort and, for Antigravity, the shell-quoted folders of the projects Orca lists. Text of a chat is never in it: a question is one argument of `terminal send`.
 
 ## Protocol
 

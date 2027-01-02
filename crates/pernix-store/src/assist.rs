@@ -73,7 +73,7 @@ pub static CODEX: Spec = Spec {
     signed_in: codex_signed_in,
 };
 
-/// Antigravity: a sign-in check only. shortcut: `agy` runs no draft (AI help is claude or codex),
+/// Antigravity: a sign-in check only. shortcut: `agy` runs no draft (Form help is claude or codex),
 /// so its run functions are never called; upgrade when it joins `AI_HELP_AGENTS`.
 pub static AGY: Spec = Spec {
     name: "antigravity",
@@ -336,7 +336,7 @@ fn codex_args(
     Ok(args)
 }
 
-/// `<data>/assist.json`: the open run's leader and its temp dir.
+/// `<data>/assist.json` or `title.json`: the open run's leader and its temp dir.
 #[derive(Serialize, Deserialize)]
 struct Leftover {
     pid: u32,

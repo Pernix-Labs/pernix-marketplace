@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::paths::Os;
 
 /// Tools the daemon spawns, in lookup order. `claude` runs the experts and the prompt box
-/// (expert-settings D2); `codex` is the second agent of AI help (assist-agent D3); `agy` checks
+/// (expert-settings D2); `codex` is the second agent of Form help (assist-agent D3); `agy` checks
 /// sign-in for experts (expert-agents D6). They come last so the other tools keep their dirs.
 const TOOLS: [&str; 6] = ["orca", "git", "gh", "claude", "codex", "agy"];
 

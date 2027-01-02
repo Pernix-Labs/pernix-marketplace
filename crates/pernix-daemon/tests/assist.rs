@@ -86,7 +86,7 @@ fn daemon(tag: &str, env: &[(&str, &str)]) -> (Daemon, String, Receiver<PathBuf>
     daemon_with(tag, vec![fake(&CLAUDE, env), fake(&CODEX, &[])], None)
 }
 
-/// The human sets AI help's entry through the UI route.
+/// The human sets Form help's entry through the UI route.
 fn set_ai_help(d: &Daemon, session: &str, entry: &Value) -> (u16, Value) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -513,7 +513,7 @@ fn expert(description: &str) -> Value {
         "model": null, "effort": null})
 }
 
-/// AI help in Edit (D18, D19): stdin is the request and the expert as JSON data, quotes and an
+/// Form help in Edit (D18, D19): stdin is the request and the expert as JSON data, quotes and an
 /// order inside a field included. The system text holds the rules, and the schema asks every
 /// field, each nullable. The reply changes only the field it names.
 #[test]

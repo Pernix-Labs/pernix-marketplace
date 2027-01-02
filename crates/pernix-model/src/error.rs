@@ -220,7 +220,7 @@ pub enum RuleError {
     ExpertItemClosed,
     /// The item has no such part (R1.2).
     PartNotOnItem,
-    /// The AI help setting names an agent, model or effort not allowed (assist-agent D6).
+    /// The Form help setting names an agent, model or effort not allowed (assist-agent D6).
     /// Boxed to keep the enum at 40 bytes. Last: unions grow at the end.
     AiHelp {
         code: Box<AiHelpRefusal>,
@@ -527,7 +527,7 @@ impl fmt::Display for ConsultRefusal {
     }
 }
 
-/// Why an AI help setting was refused (assist-agent D6, R2.2, R2.3).
+/// Why a Form help setting was refused (assist-agent D6, R2.2, R2.3).
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export_to = "web/src/api/"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]

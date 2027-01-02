@@ -308,7 +308,7 @@
 .px-set__role .px-set__act {
   margin-left: 0;
 }
-/* AI help: its line and mark sit under the row, across the columns before the button. */
+/* Form help: its line and mark sit under the row, across the columns before the button. */
 .px-set__ainote {
   grid-column: 1 / -2;
   grid-row: 2;

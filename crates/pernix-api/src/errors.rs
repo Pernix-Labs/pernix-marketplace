@@ -63,7 +63,7 @@ pub enum ApiError {
     DraftBusy,
     /// The agent is not found on this computer (expert-settings D2, assist-agent D4): 503.
     AgentMissing(Box<str>),
-    /// The AI help agent left the list (assist-agent D7): 409.
+    /// The Form help agent left the list (assist-agent D7): 409.
     AiHelpAgent(Box<str>),
     /// `Host` mismatch: 421, no body.
     Misdirected,

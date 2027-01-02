@@ -1911,7 +1911,7 @@ fn local_expert_bad_entry_survives_write() {
     assert!(!r.local_experts_bad);
 }
 
-/// Agent matrix of the AI help tests: claude offers haiku (low, medium) and opus (high), codex
+/// Agent matrix of the Form help tests: claude offers haiku (low, medium) and opus (high), codex
 /// lists no model.
 const AI_MATRIX: &str = r#"{"source":"stale","readAt":null,"reason":null,"agents":[{"name":"claude","label":"claude","isDefault":true,"models":[{"id":"haiku","label":"haiku","isDefault":true,"efforts":["low","medium"],"recommended":false},{"id":"opus","label":"opus","isDefault":false,"efforts":["high"],"recommended":true}]},{"name":"codex","label":"codex","isDefault":false,"models":[]}]}"#;
 
