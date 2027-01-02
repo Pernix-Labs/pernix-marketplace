@@ -129,6 +129,7 @@ pub struct Running {
     loaded: tokio::sync::watch::Receiver<bool>,
     core: std::sync::Weak<Mutex<Core>>,
     orca: Arc<Shared>,
+    help: Arc<help::Progress>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<io::Result<()>>>,
 }
@@ -190,6 +191,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
 
     let orca = cfg.orca.clone();
     let orca_stop = Arc::new(AtomicBool::new(false));
+    let progress: Arc<help::Progress> = Arc::default();
     let repos_changed = Arc::new(Notify::new());
     let ids = Arc::new(identity::load(&data, clock.now(), start_of(procs.clone())));
     if let Some(f) = &help_folder {
@@ -265,6 +267,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             folder: help_folder,
             windows: help_windows,
             last: Arc::default(),
+            progress: Arc::clone(&progress),
         },
     };
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
@@ -297,6 +300,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
             loaded,
             core: Arc::downgrade(&core),
             orca: shared,
+            help: progress,
             stop: Some(stop_tx),
             thread: Some(thread),
         }),
@@ -370,6 +374,28 @@ impl Running {
     #[doc(hidden)]
     pub fn orca_up(&self) -> bool {
         pernix_engine::orca::up(&published(&self.orca).state)
+    }
+
+    /// Test hook: whether terminals, worktrees and agents were read at `ms` of the clock or later.
+    #[doc(hidden)]
+    pub fn orca_read_since(&self, ms: u64) -> bool {
+        use pernix_engine::pernix_orca::Sections;
+        let p = help::steady(&self.orca);
+        let ages = p.ages(ms);
+        let new = |s| ages.iter().any(|a| a.0 == s && a.2 == Some(0));
+        [Sections::TERMINALS, Sections::WORKTREES, Sections::AGENTS]
+            .into_iter()
+            .all(new)
+    }
+
+    /// Test hook: turns of the help lane, counted at begin and end, and its jobs under way.
+    #[doc(hidden)]
+    pub fn help_progress(&self) -> (u64, u64) {
+        let p = &self.help;
+        (
+            p.turn.load(Ordering::Acquire),
+            p.jobs.load(Ordering::Acquire),
+        )
     }
 
     /// Test hook: Orca is read and the help lane looks at it now, as it does by itself after a while.
@@ -570,11 +596,13 @@ fn repos_rows(shared: &Shared) -> Arc<[pernix_engine::pernix_orca::Repo]> {
 
 /// The repos of Orca without the folder of Help, which is no project.
 fn roots_of(p: &Published, help: Option<&Path>) -> Vec<Root> {
+    let help = help.map(pernix_engine::help::spellings);
+    let is_help = |r: &str| help.iter().flatten().any(|f| f == Path::new(r));
     p.snap
         .repos
         .rows
         .iter()
-        .filter(|r| help != Some(Path::new(&*r.path)))
+        .filter(|r| !is_help(&r.path))
         .map(|r| Root {
             orca_id: r.id.clone(),
             name: r.name.clone(),
@@ -864,6 +892,7 @@ async fn serve(
                     assist: Arc::clone(&app.assist),
                     text,
                     folder: folder.clone(),
+                    progress: Arc::clone(&app.help.progress),
                 })))
             }
             _ => None,

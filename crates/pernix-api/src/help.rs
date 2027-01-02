@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use std::{fs, io};
 
-use pernix_engine::help::{HelpCtx, HelpJob, HelpResult, StartFail, Typed};
+use pernix_engine::help::{HelpCtx, HelpJob, HelpResult, StartFail, Typed, spellings};
 use pernix_engine::orca::{Published, Shared, up};
 use pernix_engine::pernix_orca::{Config, ErrorKind, Focus, Sections, help as orca};
 use pernix_engine::{Clock, Core};
@@ -64,6 +64,16 @@ pub(crate) struct Parts {
     pub assist: Arc<Assist>,
     pub text: &'static str,
     pub folder: PathBuf,
+    pub progress: Arc<Progress>,
+}
+
+/// How far the lane is, for tests that wait for it.
+#[derive(Debug, Default)]
+pub(crate) struct Progress {
+    /// Odd while a turn runs.
+    pub turn: AtomicU64,
+    /// Jobs given whose result was not taken yet.
+    pub jobs: AtomicU64,
 }
 
 /// The result of a job, and whether it opened an OpenCode terminal.
@@ -127,6 +137,7 @@ pub(crate) async fn lane(l: Parts) {
     loop {
         // Outside the closure: jobs that core gave away before a panic are still done.
         let jobs = Arc::new(Mutex::new(Vec::new()));
+        l.progress.turn.fetch_add(1, Ordering::AcqRel);
         let turn = pool(&l.core, {
             let (jobs, tools) = (Arc::clone(&jobs), Arc::clone(&tools));
             let (boot, done) = (boot.clone(), done.clone());
@@ -152,8 +163,10 @@ pub(crate) async fn lane(l: Parts) {
                 HelpJob::Type { handle, .. } if fresh.remove(handle) => OPENCODE_SETTLE,
                 _ => Duration::ZERO,
             };
+            l.progress.jobs.fetch_add(1, Ordering::AcqRel);
             give(&l.core, &l.assist, &tools, &tx, job, reachable, settle);
         }
+        l.progress.turn.fetch_add(1, Ordering::AcqRel);
         let Some((due, now, _)) = turn else {
             // The result is taken once more, then dropped: it may be what fails.
             if std::mem::replace(&mut again, true) {
@@ -186,6 +199,7 @@ pub(crate) async fn lane(l: Parts) {
                     fresh.insert(*h);
                 }
                 done = r.map(|(d, _)| d);
+                l.progress.jobs.fetch_sub(1, Ordering::AcqRel);
                 read = Instant::now();
                 read_orca(&l.shared);
             }
@@ -367,8 +381,7 @@ impl Tools {
 
     /// The folder with its files, and its entry in Orca.
     fn setup(&self) -> Result<Box<str>, Box<str>> {
-        let in_git = |d: &Path| d.join(".git").exists();
-        if self.folder.ancestors().any(in_git) {
+        if self.in_git() {
             return Err("The folder of Help lies in a git repository.".into());
         }
         self.files()
@@ -391,11 +404,20 @@ impl Tools {
         }
     }
 
+    /// Whether the folder lies in a git repository, as written or behind links.
+    fn in_git(&self) -> bool {
+        let git = |d: &Path| d.join(".git").exists();
+        spellings(&self.folder)
+            .iter()
+            .any(|f| f.ancestors().any(git))
+    }
+
     /// Orca's id of the folder's entry.
     fn entry(&self) -> Option<Box<str>> {
         let p = published(&self.shared);
+        let folder = spellings(&self.folder);
         let mut repos = p.snap.repos.rows.iter();
-        let r = repos.find(|r| Path::new(&*r.path) == self.folder)?;
+        let r = repos.find(|r| folder.iter().any(|f| f == Path::new(&*r.path)))?;
         Some(r.id.clone())
     }
 
@@ -408,6 +430,10 @@ impl Tools {
             &folders,
         )
         .map_err(|_| StartFail::Failed)?;
+        if self.in_git() {
+            eprintln!("pernixd: help folder lies in a git repository");
+            return Err(StartFail::Failed);
+        }
         // At each start: an update of Pernix needs no new setup (R3.10).
         self.files().map_err(|e| {
             eprintln!("pernixd: help folder: {e}");
@@ -450,18 +476,48 @@ impl Tools {
     }
 
     /// Writes what differs: the instructions under both names agents look for, and the manual.
+    /// A link at the folder or in it is refused before anything is written.
     fn files(&self) -> io::Result<()> {
         let manual = self.folder.join("manual");
-        fs::create_dir_all(&manual)?;
         let text = ["AGENTS.md", "CLAUDE.md"].map(|f| (self.folder.join(f), self.text));
-        let manual = MANUAL.map(|(f, s)| (manual.join(f), s));
-        for (path, s) in text.into_iter().chain(manual) {
-            if fs::read(&path).ok().as_deref() != Some(s.as_bytes()) {
-                fs::write(path, s)?;
+        let pages = MANUAL.map(|(f, s)| (manual.join(f), s));
+        let files = || text.iter().chain(&pages);
+        for d in [&self.folder, &manual] {
+            plain(d, fs::Metadata::is_dir)?;
+        }
+        for (path, _) in files() {
+            plain(path, fs::Metadata::is_file)?;
+        }
+        fs::create_dir_all(&manual)?;
+        for (path, s) in files() {
+            if fs::read(path).ok().as_deref() != Some(s.as_bytes()) {
+                write_plain(path, s)?;
             }
         }
         Ok(())
     }
+}
+
+/// Refuses `path` unless it is missing or is itself what `is` wants, no link to it.
+fn plain(path: &Path, is: fn(&fs::Metadata) -> bool) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if is(&m) => Ok(()),
+        Ok(_) => Err(io::Error::other(format!(
+            "{} is in the way",
+            path.display()
+        ))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes a file, never through a link that took its place meanwhile.
+fn write_plain(path: &Path, s: &str) -> io::Result<()> {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NOFOLLOW);
+    io::Write::write_all(&mut o.open(path)?, s.as_bytes())
 }
 
 /// Id of this boot of the computer.

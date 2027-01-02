@@ -515,6 +515,8 @@ mod lane {
         Idle(&'static str),
         Works,
         Asks,
+        /// A shell without an agent.
+        Shell,
     }
 
     struct Row {
@@ -532,6 +534,8 @@ mod lane {
         session: String,
         rows: Vec<Row>,
         n: u32,
+        /// The help folder as Orca lists it.
+        listed: PathBuf,
     }
 
     fn person() -> Vec<Hop> {
@@ -571,6 +575,7 @@ mod lane {
                 session,
                 rows: Vec::new(),
                 n: 0,
+                listed: folder,
             };
             for n in ["00", "a1"] {
                 w.row(n, A::Idle(""), false);
@@ -662,19 +667,22 @@ mod lane {
                 x["worktreeId"] = json!(place(r));
                 x["ptyId"] = json!(format!("{}@@0", place(r)));
                 x["incarnationId"] = json!(format!("inc-{}", r.n));
-                x["agentIdentity"] = json!("claude");
+                x["agentIdentity"] = match r.agent {
+                    A::Shell => Value::Null,
+                    _ => json!("claude"),
+                };
                 x
             });
             t["terminals"] = terms.collect();
             std::fs::write(p, t.to_string()).expect("list");
-            let folder = self.d.help_folder.clone().expect("folder");
+            let folder = self.listed.clone();
             let trees = ["wt-00", "wt-a1", "wt-help"].map(|id| {
-                let agents = self.rows.iter().filter(|r| place(r) == id);
+                let agents = self.rows.iter().filter(|r| place(r) == id && !matches!(r.agent, A::Shell));
                 let agents = agents.map(|r| {
                     let (state, last, wait) = match r.agent {
                         A::Idle("") => ("done", Value::Null, Value::Null),
                         A::Idle(t) => ("done", json!(t), Value::Null),
-                        A::Works => ("working", Value::Null, Value::Null),
+                        A::Works | A::Shell => ("working", Value::Null, Value::Null),
                         A::Asks => (
                             "waiting",
                             Value::Null,
@@ -745,11 +753,82 @@ mod lane {
             }
         }
 
+        /// Polls `f`, which gets true by itself.
+        async fn wait(what: &str, f: impl Fn() -> bool) {
+            let t0 = Instant::now();
+            while !f() {
+                assert!(t0.elapsed() < Duration::from_secs(10), "timed out: {what}");
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
+
+        /// Orca is read `ms` later, then the lane has a whole turn and no job is left.
+        async fn look(&self, ms: u64) {
+            self.d.clock.advance(ms);
+            let r = self.d.running.as_ref().expect("running");
+            let now = pernix_engine::Clock::mono_ms(&*self.d.clock);
+            World::wait("Orca read", || {
+                r.help_kick();
+                r.orca_read_since(now)
+            })
+            .await;
+            if self.d.help_text.is_none() {
+                return;
+            }
+            let v = r.help_progress().0;
+            r.help_kick();
+            // A turn that runs already may have missed the read: the one after it counts.
+            let end = v + 2 + v % 2;
+            World::wait("lane turn", || {
+                let (turn, jobs) = r.help_progress();
+                turn >= end && jobs == 0
+            })
+            .await;
+        }
+
         /// Several newer reads, for what must not happen.
         async fn settle(&self) {
             for _ in 0..12 {
-                self.tick().await;
+                self.look(2_100).await;
             }
+        }
+
+        async fn orca_up(&self) {
+            self.until("Orca read", async |w| {
+                w.d.running.as_ref().expect("running").orca_up()
+            })
+            .await;
+        }
+
+        /// The service starts anew with the help folder at `folder`, which Orca lists as `listed`.
+        fn move_folder(&mut self, folder: PathBuf, listed: PathBuf) {
+            self.d.stop();
+            let p = self.d.fixtures.join("repo.list.json");
+            let mut v: Value =
+                serde_json::from_slice(&std::fs::read(&p).expect("repos")).expect("json");
+            v["repos"][1]["path"] = json!(listed);
+            std::fs::write(&p, v.to_string()).expect("repos");
+            (self.d.help_folder, self.listed) = (Some(folder), listed);
+            self.list();
+            self.d.start();
+        }
+
+        /// A setup that ends without a terminal: its reason.
+        async fn refused_setup(&mut self) -> String {
+            self.orca_up().await;
+            let h = self.human();
+            let r = self.setup(&h, json!({})).await;
+            assert_eq!(r.status, 202, "{}", text(&r));
+            self.state("not-set-up").await;
+            assert!(self.calls("terminal create").is_empty());
+            let v = self.help().await;
+            v["reason"].as_str().expect("reason").to_owned()
+        }
+
+        async fn stop(&mut self, id: &str, n: u64) {
+            let r = self.post(id, "stop", json!({"question": n})).await;
+            assert_eq!(r.status, 200, "{}", text(&r));
+            assert_eq!(r.json()["state"], "stopped");
         }
 
         /// Until the `n`-th terminal is recorded. The clock stands from its create on: two newer
@@ -1077,7 +1156,6 @@ mod lane {
         let mut w = World::ready("lane-answer").await;
         let item = create(&w.human(), "seed", "task", "Rights").await;
         let other = w.ask(json!({})).await;
-        let mut events = Sse::open(&w.d, &w.session, None).await;
         let id = w.ask(json!({"text": TRICKY})).await;
         w.created(2).await;
         assert!(
@@ -1155,7 +1233,6 @@ mod lane {
         w.sent(2).await;
         assert_eq!(w.calls("terminal create").len(), 2);
         assert!(!w.calls("terminal send")[1].contains("line two"));
-        drop(events.next(WAIT).await);
     }
 
     /// Live events reach the page, not a CLI stream.
@@ -1461,6 +1538,301 @@ mod lane {
         let a = w.agent_of(A);
         let key = w.key();
         ok(&cmd(&a, &item, &key, &post).await);
+    }
+
+    /// The agent of a damaged list shows only in the second read: it is recorded then.
+    #[tokio::test(flavor = "current_thread")]
+    async fn damaged_list_takes_a_second_read() {
+        let mut w = World::ready("lane-damaged-late").await;
+        w.row("c2", A::Shell, true);
+        w.row("c3", A::Shell, true);
+        w.d.stop();
+        std::fs::write(w.d.data.join("help/terminals.json"), "{").expect("damage");
+        w.d.start();
+        // The clock stands: however often Orca is read, it is one time.
+        w.look(0).await;
+        assert!(!w.listed_file().contains("unknown"), "{}", w.listed_file());
+        w.agent("c2", A::Idle(""));
+        w.look(2_100).await;
+        let file = w.listed_file();
+        assert!(
+            file.contains("unknown") && file.contains(&handle("c2")),
+            "{file}"
+        );
+        assert!(
+            !file.contains(&handle("c3")),
+            "a shell is the person's: {file}"
+        );
+        assert!(!file.contains("damaged"), "{file}");
+    }
+
+    /// A link at the help folder or in it is refused, and nothing is written through it.
+    #[tokio::test(flavor = "current_thread")]
+    async fn links_are_refused() {
+        use std::os::unix::fs::symlink;
+        for (i, at) in ["AGENTS.md", "manual", "manual/foreman.md", ""]
+            .into_iter()
+            .enumerate()
+        {
+            let mut w = World::new(&format!("lane-link-{i}"));
+            let folder = w.d.help_folder.clone().expect("folder");
+            let out = folder.with_file_name("outside");
+            std::fs::create_dir_all(&out).expect("outside");
+            std::fs::write(out.join("mine.md"), "MINE").expect("mine");
+            let link = if at.is_empty() {
+                folder
+            } else {
+                folder.join(at)
+            };
+            std::fs::create_dir_all(link.parent().expect("parent")).expect("dir");
+            let to = if at.ends_with(".md") {
+                out.join("mine.md")
+            } else {
+                out.clone()
+            };
+            symlink(to, &link).expect("link");
+            assert_eq!(
+                w.refused_setup().await,
+                "The folder of Help can't be made.",
+                "{at}"
+            );
+            let names: Vec<_> = std::fs::read_dir(&out)
+                .expect("dir")
+                .map(|e| e.expect("entry").file_name())
+                .collect();
+            assert_eq!(names, ["mine.md"], "{at}");
+            assert_eq!(
+                std::fs::read_to_string(out.join("mine.md")).expect("mine"),
+                "MINE",
+                "{at}"
+            );
+        }
+    }
+
+    /// A start looks at the folder again: a link or a git repository there ends it for sure.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_start_refuses_links_and_git() {
+        for git in [false, true] {
+            let mut w = World::ready(&format!("lane-start-{git}")).await;
+            let folder = w.d.help_folder.clone().expect("folder");
+            let mine = folder.with_file_name("mine.md");
+            if git {
+                std::fs::create_dir(folder.join(".git")).expect("git");
+            } else {
+                std::fs::write(&mine, "MINE").expect("mine");
+                std::fs::remove_file(folder.join("CLAUDE.md")).expect("file");
+                std::os::unix::fs::symlink(&mine, folder.join("CLAUDE.md")).expect("link");
+            }
+            let id = w.ask(json!({"text": "Start?"})).await;
+            let t = w.turn_is(&id, 1, "no-answer").await;
+            assert_eq!(t["reason"], "could-not-start", "git={git}");
+            assert_eq!(w.calls("terminal create").len(), 1, "only the one of setup");
+            if !git {
+                assert_eq!(std::fs::read_to_string(&mine).expect("mine"), "MINE");
+            }
+        }
+    }
+
+    /// The folder's parent is a link, as `/tmp` on a Mac. Into a repository: refused. Else allowed,
+    /// and known under the path Orca lists, also after a damaged list.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_folder_behind_a_link() {
+        for git in [true, false] {
+            let mut w = World::new(&format!("lane-behind-{git}"));
+            let root = w.d.scratch.root.canonicalize().expect("root");
+            let (real, link) = (root.join("real/sub"), root.join("link"));
+            std::fs::create_dir_all(&real).expect("real");
+            if git {
+                std::fs::create_dir(root.join("real/.git")).expect("git");
+            }
+            std::os::unix::fs::symlink(&real, &link).expect("link");
+            w.move_folder(link.join("help"), real.join("help"));
+            if git {
+                assert_eq!(
+                    w.refused_setup().await,
+                    "The folder of Help lies in a git repository."
+                );
+                assert!(!real.join("help").exists());
+                continue;
+            }
+            w.finish_setup().await;
+            assert!(w.calls("repo add").is_empty(), "Orca has it");
+            let system = ok(&w.human().get("/api/system").await);
+            let repos = system["repos"].as_array().expect("repos");
+            assert!(repos.iter().all(|r| r["repo"] != "r-help"), "{repos:?}");
+            let item = create(&w.human(), "seed", "task", "Rights").await;
+            w.row("c2", A::Idle(""), true);
+            w.d.stop();
+            std::fs::write(w.d.data.join("help/terminals.json"), "{").expect("damage");
+            w.d.start();
+            let post = json!({"kind": "open-thread", "body": "b", "needsReply": false, "images": [], "cites": []});
+            for round in ["first read", "recorded"] {
+                w.look(if round == "recorded" { 2_100 } else { 0 }).await;
+                let (c, key) = (w.agent_of("c2"), w.key());
+                let r = cmd(&c, &item, &key, &post).await;
+                assert_eq!(code(&r), "read-only", "{round}: {}", text(&r));
+            }
+            assert!(w.listed_file().contains("unknown"));
+        }
+    }
+
+    /// A key keeps its first answer, also one sent while a setup ran, and also without Orca.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_repeated_setup_key() {
+        let mut w = World::new("lane-keys");
+        w.orca_up().await;
+        let h = w.human();
+        let post =
+            async |key: &str, body: Value| idem(&h, key).post_json("/api/help/setup", &body).await;
+        assert_eq!(post("k-1", json!({})).await.status, 202);
+        w.created(1).await;
+        w.row("c1", A::Works, true);
+        let second = post("k-2", json!({})).await;
+        assert_eq!(second.status, 202, "{}", text(&second));
+        w.agent("c1", A::Idle(""));
+        w.state("ready").await;
+        w.until("closed", async |w| w.closed() == 1).await;
+        w.gone("c1");
+        for down in [false, true] {
+            if down {
+                w.d.fake.stop();
+                w.until("Orca down", async |w| {
+                    !w.d.running.as_ref().expect("running").orca_up()
+                })
+                .await;
+            }
+            for key in ["k-1", "k-2"] {
+                let r = post(key, json!({})).await;
+                assert_eq!(r.status, 202, "{key} down={down}: {}", text(&r));
+                assert_eq!(r.json(), second.json(), "{key} down={down}");
+                let r = post(key, json!({"agent": {"agent": "claude"}})).await;
+                assert_eq!(
+                    err(&r, 409)["detail"]["rule"],
+                    "idempotency-conflict",
+                    "{}",
+                    text(&r)
+                );
+            }
+            if !down {
+                w.settle().await;
+            }
+        }
+        assert_eq!(w.help().await["state"], "ready");
+        assert_eq!(w.calls("terminal create").len(), 1);
+    }
+
+    /// The state can't be written: 503, nothing starts, and the key is free again.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_setup_that_can_not_be_stored() {
+        let w = World::new("lane-503");
+        w.orca_up().await;
+        let block = w.d.data.join("help/setup.json");
+        std::fs::create_dir_all(block.join("x")).expect("block");
+        let h = w.human();
+        let r = idem(&h, "k-1")
+            .post_json("/api/help/setup", &json!({}))
+            .await;
+        assert_eq!(r.status, 503, "{}", text(&r));
+        w.settle().await;
+        assert!(w.writes().is_empty());
+        assert_eq!(w.help().await["state"], "not-set-up");
+        std::fs::remove_dir_all(&block).expect("unblock");
+        let r = idem(&h, "k-1")
+            .post_json("/api/help/setup", &json!({}))
+            .await;
+        assert_eq!(r.status, 202, "{}", text(&r));
+    }
+
+    /// Two setups at the same moment: one runs, and its agent is the one stored.
+    #[tokio::test(flavor = "current_thread")]
+    async fn two_setups_at_once() {
+        let mut w = World::new("lane-two");
+        w.orca_up().await;
+        let h = w.human();
+        let body = |model: &str| json!({"agent": {"agent": "claude", "model": model}});
+        let (one, two) = (body("sonnet-5.5"), body("opus-5.5"));
+        let (a, b) = (idem(&h, "k-1"), idem(&h, "k-2"));
+        let (a, b) = tokio::join!(
+            a.post_json("/api/help/setup", &one),
+            b.post_json("/api/help/setup", &two)
+        );
+        for r in [a, b] {
+            assert_eq!(r.status, 202, "{}", text(&r));
+            assert_eq!(r.json()["state"], "starting");
+        }
+        // The later one stored nothing.
+        let setting = ok(&h.get("/api/settings/help-chats").await);
+        let history = setting["history"].as_array().expect("history");
+        assert_eq!(history.len(), 1, "{setting}");
+        w.created(1).await;
+        w.row("c1", A::Works, true);
+        w.settle().await;
+        assert_eq!(w.calls("terminal create").len(), 1);
+    }
+
+    /// Stop while the agent works: Escape. It ends: the terminal stays. It goes on: closed.
+    #[tokio::test(flavor = "current_thread")]
+    async fn stop_while_the_agent_works() {
+        let mut w = World::ready("lane-stop").await;
+        let id = w.working(2, 1, "Long?").await;
+        w.agent("c2", A::Works);
+        w.settle().await;
+        w.stop(&id, 1).await;
+        w.sent(2).await;
+        assert!(w.calls("terminal send")[1].contains('\u{1b}'));
+        w.agent("c2", A::Idle(""));
+        w.settle().await;
+        assert_eq!(w.closed(), 1, "only the one of setup");
+        let r = w.post(&id, "messages", json!({"text": "Longer?"})).await;
+        assert_eq!(r.status, 201, "{}", text(&r));
+        w.sent(3).await;
+        w.agent("c2", A::Works);
+        w.settle().await;
+        w.stop(&id, 2).await;
+        w.until("closed", async |w| w.closed() == 2).await;
+        assert_eq!(w.turn(&id, 2).await["state"], "stopped");
+    }
+
+    /// Stop while the question is typed: closed at once, and it is not typed again.
+    #[tokio::test(flavor = "current_thread")]
+    async fn stop_while_the_question_is_typed() {
+        let mut w = World::ready("lane-stop-typing").await;
+        let id = w.ask(json!({"text": "Held?"})).await;
+        w.created(2).await;
+        std::fs::write(w.bin().join("fake-orca.hold"), "").expect("hold");
+        w.row("c2", A::Idle(""), true);
+        let held = w.bin().join("fake-orca.held");
+        w.until("held send", async |_| held.exists()).await;
+        w.stop(&id, 1).await;
+        w.until("closed", async |w| w.closed() == 2).await;
+        assert!(held.exists(), "closed during the send");
+        std::fs::remove_file(&held).expect("release");
+        w.gone("c2");
+        w.settle().await;
+        assert_eq!(w.turn(&id, 1).await["state"], "stopped");
+        assert_eq!(w.calls("terminal send").len(), 1);
+    }
+
+    /// A deleted chat takes its open terminal with it. Archived only, it keeps it.
+    #[tokio::test(flavor = "current_thread")]
+    async fn delete_with_an_open_terminal() {
+        let mut w = World::ready("lane-delete").await;
+        let id = w.working(2, 1, "Delete me").await;
+        w.agent("c2", A::Idle("Done."));
+        w.turn_is(&id, 1, "answered").await;
+        assert_eq!(w.post(&id, "archive", json!({})).await.status, 200);
+        w.settle().await;
+        assert_eq!(w.closed(), 1, "only the one of setup");
+        let (h, key) = (w.human(), w.key());
+        let r = idem(&h, &key)
+            .send("DELETE", &format!("/api/chats/{id}"), Bytes::new())
+            .await;
+        assert_eq!(r.status, 204, "{}", text(&r));
+        w.until("closed", async |w| w.closed() == 2).await;
+        w.gone("c2");
+        w.settle().await;
+        assert!(!w.listed_file().contains(&handle("c2")));
+        assert_eq!(h.get(&format!("/api/chats/{id}")).await.status, 404);
     }
 
     /// A terminal opened after the last read of Orca is not dropped by a request that folds that
