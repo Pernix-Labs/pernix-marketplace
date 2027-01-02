@@ -238,6 +238,9 @@ pub enum Cmd {
     /// Foreman messages from the web app: list, show, ask, finish.
     #[command(subcommand)]
     Message(Message),
+    /// Help chats: set up Help, ask it, read, search and manage chats.
+    #[command(subcommand)]
+    Chat(Chat),
     /// Daemon health and its login service.
     #[command(subcommand)]
     Daemon(Daemon),
@@ -1667,6 +1670,160 @@ pub struct MessageFinish {
     #[command(flatten)]
     pub text: MessageBody,
     /// Item the message led to (repeatable); each must exist.
+    #[arg(long = "item", value_parser = de::<ItemId>)]
+    pub items: Vec<ItemId>,
+}
+
+/// `pernix chat` (Help chats, R7). Reads also take `--json`; every write sends a key.
+#[derive(Debug, Subcommand)]
+pub enum Chat {
+    /// Set up Help: folder, Orca entry, first question. `--status` reads its state. Human; foreman
+    /// with `--quote`. GET /api/help, POST /api/help/setup
+    Setup(ChatSetup),
+    /// Start a chat; with a first question from the text or stdin (`-`). POST /api/chats
+    New(ChatNew),
+    /// Ask a question in a chat; text or stdin (`-`). POST /api/chats/{id}/messages
+    Send(ChatSend),
+    /// Chats, newest change first; `--archived` lists archived ones. GET /api/chats
+    List(ChatList),
+    /// Entries of a chat, newest last; `--before` reads older ones. GET /api/chats/{id}
+    Read(ChatRead),
+    /// Search titles and messages; `--archived` searches archived chats too. GET /api/chats/search
+    Search(ChatSearch),
+    /// Archive a chat (stops its running answer). POST /api/chats/{id}/archive
+    Archive(ChatRef),
+    /// Make an archived chat active. POST /api/chats/{id}/activate
+    Activate(ChatRef),
+    /// Stop the running answer of a chat. POST /api/chats/{id}/stop
+    Stop(ChatRef),
+    /// Ask the newest question again. POST /api/chats/{id}/again
+    Again(ChatRef),
+    /// Delete an archived chat; asks unless `--yes`. DELETE /api/chats/{id}
+    Delete(ChatDelete),
+    /// Change the agent of a chat from its next question on. PUT /api/chats/{id}/agent
+    Agent(ChatAgent),
+    /// The answer of Help, from the help agent of the chat; text from stdin only. POST /api/chats/{id}/reply
+    Reply(ChatReply),
+}
+
+#[derive(Debug, Args)]
+pub struct ChatRef {
+    /// The chat (`ch_...`).
+    pub chat: String,
+}
+
+/// The agent of a chat, with model and effort.
+#[derive(Debug, Args)]
+pub struct ChatAgentArgs {
+    /// `claude`, `opencode`, `antigravity` or `codex`.
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: AgentName,
+    /// Absent: the agent's own default model.
+    #[arg(long, value_parser = de::<ModelName>, requires = "agent")]
+    pub model: Option<ModelName>,
+    /// Absent: the agent's own default effort.
+    #[arg(long, value_parser = de::<Effort>, requires = "agent")]
+    pub effort: Option<Effort>,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatSetup {
+    /// Set up with this agent (stored as the "Help chats" setting).
+    #[arg(long, value_parser = de::<AgentName>, conflicts_with = "status")]
+    pub agent: Option<AgentName>,
+    /// Absent: the agent's own default model.
+    #[arg(long, value_parser = de::<ModelName>, requires = "agent", conflicts_with = "status")]
+    pub model: Option<ModelName>,
+    /// Absent: the agent's own default effort.
+    #[arg(long, value_parser = de::<Effort>, requires = "agent", conflicts_with = "status")]
+    pub effort: Option<Effort>,
+    /// Print the state of Help and the agents that can run it.
+    #[arg(long, conflicts_with_all = ["agent", "quote"])]
+    pub status: bool,
+    /// The human's words, verbatim: needed by the foreman.
+    #[arg(long, conflicts_with = "status")]
+    pub quote: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatNew {
+    #[command(flatten)]
+    pub agent: ChatAgentOpt,
+    /// The first question; `-` reads it from stdin. Without it the chat starts empty.
+    pub text: Option<String>,
+}
+
+/// The optional agent of a new chat.
+#[derive(Debug, Args)]
+pub struct ChatAgentOpt {
+    /// Agent of the chat; absent: the "Help chats" setting.
+    #[arg(long, value_parser = de::<AgentName>)]
+    pub agent: Option<AgentName>,
+    /// Absent: the agent's own default model.
+    #[arg(long, value_parser = de::<ModelName>, requires = "agent")]
+    pub model: Option<ModelName>,
+    /// Absent: the agent's own default effort.
+    #[arg(long, value_parser = de::<Effort>, requires = "agent")]
+    pub effort: Option<Effort>,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatSend {
+    pub chat: String,
+    /// The question; `-` reads it from stdin.
+    pub text: String,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatList {
+    #[arg(long)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatRead {
+    pub chat: String,
+    /// Entries numbered below this one.
+    #[arg(long)]
+    pub before: Option<u32>,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatSearch {
+    /// Part of a word, any case.
+    pub words: String,
+    #[arg(long)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatDelete {
+    pub chat: String,
+    /// Delete without asking. Needed when there is no terminal to ask on.
+    #[arg(long)]
+    pub yes: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatAgent {
+    pub chat: String,
+    #[command(flatten)]
+    pub agent: ChatAgentArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct ChatReply {
+    pub chat: String,
+    /// The question this answer is for (its entry number).
+    #[arg(long)]
+    pub question: u32,
+    /// A short line while the answer is still being worked out.
+    #[arg(long)]
+    pub note: bool,
+    /// `page:<path>`, `item:<id>` or `file:<path>[:<line>]`; repeatable.
+    #[arg(long = "source", value_name = "kind:value")]
+    pub sources: Vec<String>,
+    /// Item the answer shows as a card (repeatable).
     #[arg(long = "item", value_parser = de::<ItemId>)]
     pub items: Vec<ItemId>,
 }

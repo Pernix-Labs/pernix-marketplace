@@ -92,6 +92,22 @@ pub const MESSAGES: (&str, &str) = ("GET", "/api/messages");
 pub const MESSAGE: (&str, &str) = ("GET", "/api/messages/{id}");
 pub const MESSAGE_ASK: (&str, &str) = ("POST", "/api/messages/{id}/ask");
 pub const MESSAGE_FINISH: (&str, &str) = ("POST", "/api/messages/{id}/finish");
+pub const HELP: (&str, &str) = ("GET", "/api/help");
+pub const HELP_SETUP: (&str, &str) = ("POST", "/api/help/setup");
+pub const HELP_AGENTS: (&str, &str) = ("GET", "/api/help/agents");
+pub const CHATS: (&str, &str) = ("GET", "/api/chats");
+pub const CHAT_NEW: (&str, &str) = ("POST", "/api/chats");
+pub const CHAT_SEARCH: (&str, &str) = ("GET", "/api/chats/search");
+pub const CHAT: (&str, &str) = ("GET", "/api/chats/{id}");
+pub const CHAT_DELETE: (&str, &str) = ("DELETE", "/api/chats/{id}");
+pub const CHAT_MESSAGE: (&str, &str) = ("POST", "/api/chats/{id}/messages");
+pub const CHAT_STOP: (&str, &str) = ("POST", "/api/chats/{id}/stop");
+pub const CHAT_AGAIN: (&str, &str) = ("POST", "/api/chats/{id}/again");
+pub const CHAT_ARCHIVE: (&str, &str) = ("POST", "/api/chats/{id}/archive");
+pub const CHAT_ACTIVATE: (&str, &str) = ("POST", "/api/chats/{id}/activate");
+pub const CHAT_AGENT: (&str, &str) = ("PUT", "/api/chats/{id}/agent");
+pub const CHAT_SEEN: (&str, &str) = ("POST", "/api/chats/{id}/seen");
+pub const CHAT_REPLY: (&str, &str) = ("POST", "/api/chats/{id}/reply");
 
 const fn f(words: &'static [&'static str], route: (&'static str, &'static str)) -> Form {
     Form {
@@ -370,6 +386,42 @@ pub const FORMS: &[Form] = &[
     f(&["message", "show"], MESSAGE),
     f(&["message", "ask"], MESSAGE_ASK),
     f(&["message", "finish"], MESSAGE_FINISH),
+    // Help chats (R7): `chat setup --status` reads both GET routes, as `form-help` does.
+    f(&["chat", "setup"], HELP_SETUP),
+    Form {
+        words: &["chat", "setup"],
+        route: Some(HELP),
+        tag: None,
+        group: Some("status"),
+        svc: false,
+    },
+    Form {
+        words: &["chat", "setup"],
+        route: Some(HELP_AGENTS),
+        tag: None,
+        group: Some("agents"),
+        svc: false,
+    },
+    f(&["chat", "new"], CHAT_NEW),
+    f(&["chat", "send"], CHAT_MESSAGE),
+    f(&["chat", "list"], CHATS),
+    // `chat read` sends `seen` after it prints, for the human only: a write, so its own row.
+    f(&["chat", "read"], CHAT),
+    Form {
+        words: &["chat", "read"],
+        route: Some(CHAT_SEEN),
+        tag: None,
+        group: Some("seen"),
+        svc: false,
+    },
+    f(&["chat", "search"], CHAT_SEARCH),
+    f(&["chat", "archive"], CHAT_ARCHIVE),
+    f(&["chat", "activate"], CHAT_ACTIVATE),
+    f(&["chat", "stop"], CHAT_STOP),
+    f(&["chat", "again"], CHAT_AGAIN),
+    f(&["chat", "delete"], CHAT_DELETE),
+    f(&["chat", "agent"], CHAT_AGENT),
+    f(&["chat", "reply"], CHAT_REPLY),
     Form {
         words: &["watch"],
         route: Some(EVENTS),

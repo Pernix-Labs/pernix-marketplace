@@ -35,6 +35,16 @@ pub const HELP_COMMANDS: &[&str] = &[
 
 /// An entry only saves a question; a longer call with `--help` does not matter, the service refuses every change by Help.
 pub const ANTIGRAVITY_HELP: &[&str] = &[
+    "chat --help",
+    "chat activate --help",
+    "chat again --help",
+    "chat agent --help",
+    "chat archive --help",
+    "chat delete --help",
+    "chat new --help",
+    "chat send --help",
+    "chat setup --help",
+    "chat stop --help",
     "daemon --help",
     "daemon install --help",
     "daemon restart --help",

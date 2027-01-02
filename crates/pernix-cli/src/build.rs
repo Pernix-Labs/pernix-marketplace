@@ -456,6 +456,8 @@ pub fn plan(cmd: &Cmd, global: &Global, env: &Env) -> Result<Plan, Usage> {
         Cmd::Project(_) => return Err(Usage("project: not a request form".into())),
         // `lib::run` hands `expert` to `expert::run` before planning.
         Cmd::Expert(_) => return Err(Usage("expert: not a request form".into())),
+        // `lib::run` hands `chat` to `chat::run` before planning.
+        Cmd::Chat(_) => return Err(Usage("chat: not a request form".into())),
     }
     Ok(p)
 }
