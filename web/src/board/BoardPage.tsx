@@ -26,7 +26,7 @@ import { Copyable } from "../ui/Copyable";
 import { EmptyState } from "../ui/EmptyState";
 import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
-import { ICONS_HINT_ID, MOVE_HINT_ID } from "./Card";
+import { depTitles as depTitlesOf, ICONS_HINT_ID, MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
 import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
 import { FilterBar } from "./FilterBar";
@@ -437,8 +437,15 @@ function Loaded({
   slots.current.shown = shown;
 
   const byId = useMemo(() => {
-    const m = new Map<string, { entry: BoardEntry; sig: string }>();
-    for (const e of shown) m.set(e.id, { entry: e, sig: JSON.stringify(e) });
+    const titles = new Map((board?.entries ?? []).map((e) => [e.id, e.title]));
+    const m = new Map<
+      string,
+      { entry: BoardEntry; sig: string; depTitles: Record<string, string> }
+    >();
+    for (const e of shown) {
+      const depTitles = depTitlesOf(e, titles);
+      m.set(e.id, { entry: e, sig: JSON.stringify([e, depTitles]), depTitles });
+    }
     return m;
   }, [board, optimistic.overlay.get(), fkey, h, names.join("\n")]);
   const counts = new Map(STATUSES.map((s) => [s, cols.get(s)?.length ?? 0]));

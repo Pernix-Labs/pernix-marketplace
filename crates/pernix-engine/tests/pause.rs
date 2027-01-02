@@ -65,8 +65,15 @@ impl Env {
         }
     }
 
+    /// The file without `upgradeNews`, which every first start writes; `None` = nothing else.
     fn settings(&self) -> Option<String> {
-        std::fs::read_to_string(self.s.root.join("data").join("settings.json")).ok()
+        let mut s = std::fs::read_to_string(self.s.root.join("data").join("settings.json")).ok()?;
+        if let Some(i) = s.find(r#""upgradeNews":{"#) {
+            let end = i + s[i..].find('}').unwrap() + 1;
+            s.replace_range(i..end, "");
+            s = s.replace(",,", ",").replace("{,", "{").replace(",}", "}");
+        }
+        (s != "{}").then_some(s)
     }
 
     /// Core over repo `r`, with a fake Orca snapshot of projects `proj` and `api`.

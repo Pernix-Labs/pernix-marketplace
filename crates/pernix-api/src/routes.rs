@@ -570,9 +570,11 @@ impl FromRequestParts<Conn> for Gate {
         let g = Gate {
             app: Arc::clone(&state.app),
         };
-        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088).
+        // `/healthz` and stop answer while a repo open still runs (it_da5f77d088). So does the
+        // question whether the caller is Help: it needs no repo, its list is read before the
+        // listeners start, and `pernix` asks it before commands such as `daemon uninstall`.
         let path = parts.uri.path();
-        if web::is_api(path) && !matches!(path, "/healthz" | STOP) {
+        if web::is_api(path) && !matches!(path, "/healthz" | STOP | "/api/help/me") {
             let mut loaded = state.app.loaded.clone();
             if loaded.wait_for(|l| *l).await.is_err() {
                 return Err(ApiError::Unavailable("stopping"));

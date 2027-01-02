@@ -413,49 +413,37 @@ fn forgotten_merge() {
     );
 }
 
-/// R11.4.
+/// 2027-01-01-waiting-coordinators R4: an open dependency mutes the wake-up and the red, not the
+/// quiet time. Once nothing open blocks the item, it counts from zero.
 #[test]
 fn blocked_but_work_can_go_on() {
-    let mut item = designing(DocGate::Missing);
-    item.deps.push(Dependency {
-        target: id(2),
-        until: Until::Implement,
-        added_at: Millis(100),
-    });
-    let mut rig = Rig::new(item, at(10, 0));
-    rig.board.add(2, Status::InProgress);
+    let rig = || {
+        let mut item = designing(DocGate::Missing);
+        item.deps.push(Dependency {
+            target: id(2),
+            until: Until::Implement,
+            added_at: Millis(100),
+        });
+        let mut rig = Rig::new(item, at(10, 0));
+        rig.board.add(2, Status::InProgress);
+        day(
+            &mut rig,
+            &[
+                (at(10, 0), nothing, &["Blocked"], &[]),
+                (at(10, 20), Rig::stops, &["Blocked"], &[]),
+                (at(10, 25), nothing, &["Blocked", "Inactive for 5m"], &[]),
+                (at(10, 35), nothing, &["Blocked", "Inactive for 15m"], &[]),
+                (at(10, 51), nothing, &["Blocked", "Inactive for 31m"], &[]),
+            ],
+        );
+        rig
+    };
+    let quiet = "Inactive for 15m";
     day(
-        &mut rig,
+        &mut rig(),
         &[
-            (at(10, 0), nothing, &["Blocked"], &[]),
-            (at(10, 20), Rig::stops, &["Blocked"], &[]),
-            (at(10, 25), nothing, &["Blocked", "Inactive for 5m"], &[]),
             (
-                at(10, 35),
-                nothing,
-                &["Blocked", "Inactive for 15m"],
-                &["10:35 Quiet: write design"],
-            ),
-            (
-                at(10, 50),
-                nothing,
-                &["Blocked", "Agent stopped"],
-                &["10:50 AgentStopped: write design"],
-            ),
-            (at(11, 0), Rig::works, &["Blocked"], &[]),
-            // Later on the same item.
-            (
-                at(13, 0),
-                |r| {
-                    r.item.docs = fixture(ItemType::Spec, Status::Specifying).docs;
-                    r.change();
-                    r.stops();
-                },
-                &["Blocked"],
-                &[],
-            ),
-            (
-                at(15, 0),
+                at(11, 0),
                 |r| {
                     r.board.add(2, Status::Done);
                     r.check();
@@ -463,11 +451,49 @@ fn blocked_but_work_can_go_on() {
                 &[],
                 &[],
             ),
+            (at(11, 14), nothing, &["Inactive for 14m"], &[]),
             (
-                at(15, 15),
+                at(11, 15),
                 nothing,
-                &["Inactive for 15m"],
-                &["15:15 Quiet: move to In Progress"],
+                &[quiet],
+                &["11:15 Quiet: write design"],
+            ),
+        ],
+    );
+    // R4.2: a closed terminal is no quiet agent.
+    day(
+        &mut rig(),
+        &[
+            (at(11, 0), ends, &["Blocked"], &[]),
+            (at(11, 5), nothing, &["Blocked", "No agent"], &[]),
+        ],
+    );
+    // Q1: an abandoned dependency never gets Done, so somebody has to act.
+    let step = "remove or replace the abandoned dependency";
+    day(
+        &mut rig(),
+        &[
+            (
+                at(11, 0),
+                |r| {
+                    r.board.add(2, Status::Abandoned);
+                    r.check();
+                },
+                &["Blocked"],
+                &[],
+            ),
+            (at(11, 14), nothing, &["Blocked", "Inactive for 14m"], &[]),
+            (
+                at(11, 15),
+                nothing,
+                &["Blocked", quiet],
+                &[&format!("11:15 Quiet: {step}")],
+            ),
+            (
+                at(11, 30),
+                nothing,
+                &["Blocked", "Agent stopped"],
+                &[&format!("11:30 AgentStopped: {step}")],
             ),
         ],
     );
@@ -670,20 +696,25 @@ fn no_flag_without_agent_after_the_merge() {
 /// R3.8, R3.9: the dependency excuses only when nothing else is left to do.
 #[test]
 fn stopped_by_a_dependency() {
-    let check = |mut item: Item, until, open: bool| {
+    let check_in = |mut item: Item, until, status| {
         item.deps.push(Dependency {
             target: id(2),
             until,
             added_at: Millis(100),
         });
         let mut board = VecBoard::of(&[&item]);
-        board.add(2, if open { Status::Qa } else { Status::Done });
+        board.add(2, status);
         stopped_by_dependency(&item, &board)
+    };
+    let check = |item, until, open: bool| {
+        check_in(item, until, if open { Status::Qa } else { Status::Done })
     };
     let (implement, merge) = (Until::Implement, Until::Merge);
     let approved = fixture(ItemType::Spec, Status::Specifying);
     assert!(check(approved.clone(), implement, true));
     assert!(!check(approved.clone(), implement, false));
+    // Q1: an abandoned one never gets Done.
+    assert!(!check_in(approved.clone(), implement, Status::Abandoned));
     assert!(!check(approved.clone(), merge, true));
     assert!(!check(designing(DocGate::Missing), implement, true));
     let mut decision = approved;
@@ -842,12 +873,29 @@ fn a_wait_ends() {
     rig.to(at(10, 20));
     rig.works();
     assert_eq!(rig.new_lines(), ["10:20 LaterTurn"]);
+    // Everybody stopped: the coordinator is told once, not again after a restart.
     rig.stops();
+    assert_eq!(rig.new_lines(), ["10:20 WaitEnded: write design"]);
     rig.restart();
-    rig.to(at(10, 34));
+    // A turn that only reads the message ends nothing and gets no second one.
+    rig.to(at(10, 21));
+    rig.works();
+    rig.stops();
+    rig.to(at(10, 35));
     assert_eq!(rig.labels(), ["Inactive for 14m"]);
     rig.to(at(10, 40));
-    assert_eq!(rig.new_lines(), ["10:35 AgentStopped: write design"]);
+    assert_eq!(rig.new_lines(), ["10:36 AgentStopped: write design"]);
+
+    // The later turn records a new wait: no message.
+    let mut rig = stopped();
+    rig.run(wait("load test", at(14, 0)), &as_());
+    rig.to(at(10, 5));
+    rig.works();
+    rig.run(wait("load test", at(14, 0)), &as_());
+    rig.stops();
+    rig.to(at(10, 40));
+    assert_eq!(rig.labels(), ["Waits until 14:00"]);
+    assert_eq!(rig.new_lines(), ["10:05 LaterTurn"]);
 
     // A new coordinator ends it, once.
     let mut rig = stopped();

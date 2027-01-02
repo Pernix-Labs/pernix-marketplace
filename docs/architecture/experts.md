@@ -209,7 +209,7 @@ A global expert is one expert for all projects on this computer. It is an `exper
 - **Writes**: `POST /api/experts/commands` takes `add-expert`, `edit-expert` and `rm-expert` on the global fold, checked by `project::authorize`: human or foreman only. Any other command kind is 400. Global changes appear in no project history, and UI streams get a plain `resync`.
 - **New ones**: neither the web form nor the CLI makes one. `add-expert` is refused with `no-new-global` (exit 10) on every channel but the web UI's, after `authorize`, and the form no longer sends it. Existing global experts keep their edit, ask, list, show, move into projects and removal.
 - **Instructions**: `reveal_instructions` gates them on `GET /api/experts`, as on the project routes. An expert elsewhere never has any.
-- **Protocol**: `PROTOCOL` 17 (`crates/pernix-api/src/lib.rs`, `crates/pernix-cli/src/conn.rs`). `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
+- **Protocol**: since `PROTOCOL` 17, `ExpertStartView.expert` is an `ExpertRef`, so the start reply names a global expert by its `rev`.
 
 ## Assigned experts
 
@@ -244,7 +244,7 @@ The human or the foreman assigns experts to an item, for the whole item or one p
 
 ## Compatibility
 
-No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` events of projects, and `origin` holds the place marks. `PROTOCOL` 17: a CLI and a pernixd of different protocols refuse at `/healthz`.
+No store `SCHEMA` bump and no write gate. `experts.jsonl` holds the `expert` events of projects, and `origin` holds the place marks. `PROTOCOL` is now 19 ([watch doorbell](watch-doorbell.md#protocol)): a CLI and a pernixd of different protocols refuse at `/healthz`.
 
 - pernixd v0.0.31 reads `experts.jsonl` and the `origin` key of its lines, and carries them on. It never reads `localExperts`, and it keeps that key and other unknown settings keys on save. Its effects on mixed computers are L1 to L4.
 - `consultations.jsonl` is read by item load only. The seal hashes every file, old and new pernixd alike.

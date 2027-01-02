@@ -5,11 +5,13 @@
 use pernix_model::{
     Action, Assignee, CaseOutcome, Ci, Command, CommandKind, DocGate, DocKind, Event, Flag,
     FlagKind, FlagReason, GitSha, Item, ItemType, Millis, Nudge, NudgeTo, NudgeWhy, Op, OpenStep,
-    Pre, Status, Verdict, WaitEnd, text::parse_idem_key,
+    Pre, Status, Until, Verdict, WaitEnd, text::parse_idem_key,
 };
 
 use crate::board::Board;
-use crate::deps::{first_open_doc, merge_ready, stopped_by_dependency};
+use crate::deps::{
+    EdgeState, any_edge, first_open_doc, merge_ready, still_open, stopped_by_dependency,
+};
 use crate::docs::allowed;
 use crate::idem::Fnv;
 use crate::table::{linked_pr, open_assignment};
@@ -119,6 +121,8 @@ pub struct Timers {
     busy: bool,
     /// The wait (its time) after which the coordinator was seen stopped (R5.8).
     seen_stopped: Option<Millis>,
+    /// An open dependency blocked the item at the last check.
+    blocked: bool,
 }
 
 impl Timers {
@@ -182,6 +186,21 @@ pub fn judge<B: Board>(
         || has(FlagKind::WaitingHuman)
         || item.assignee == Assignee::Human
         || stopped_by_dependency(item, board);
+    // Mutes the wake-up and the red, not the quiet time (2027-01-01-waiting-coordinators R4.1).
+    let blocked = flags.iter().any(|f| {
+        f.kind == FlagKind::Blocked
+            && matches!(
+                f.reason,
+                FlagReason::Dependency {
+                    abandoned: false,
+                    ..
+                }
+            )
+    });
+    if core::mem::replace(&mut t.blocked, blocked) && !blocked {
+        // From zero (R4.6).
+        (t.quiet, t.busy) = (None, false);
+    }
     let coordinator = open_assignment(item).is_some();
     if facts.orca_ok {
         t.idle = facts.stopped.is_some();
@@ -201,11 +220,19 @@ pub fn judge<B: Board>(
         .then(|| t.no_agent.unwrap_or_else(|| Timer::at(now)));
 
     let wait_line = early_end(item, wait.as_ref(), facts, &mut t, now);
-    let (stopped, quiet_line) = quiet(item, board, facts, &t, &points, now);
+    let told_line = (t.idle && facts.can_wake && !has(FlagKind::Paused))
+        .then(|| wait_ended(item, board, now))
+        .flatten();
+    let (stopped, quiet_line) = if blocked {
+        (None, None)
+    } else {
+        quiet(item, board, facts, &t, &points, now)
+    };
     if let Some(x) = t.quiet.as_mut() {
         x.red = stopped.is_some();
     }
     let line = wait_line
+        .or(told_line)
         .or(quiet_line)
         .or_else(|| late_line(item, facts, &t, now))
         .filter(|_| facts.orca_ok);
@@ -448,6 +475,27 @@ fn early_end(
     None
 }
 
+/// The message that a later turn ended the wait (2027-01-01-waiting-coordinators R3): once per
+/// wait, never past the wait's own end, and not to a new coordinator.
+fn wait_ended<B: Board>(item: &Item, board: &B, now: Millis) -> Option<Command> {
+    let (w, cut) = wait::newest(item, now)?;
+    let cut = cut.filter(|e| {
+        let why = WaitEnd::LaterTurn;
+        e.op == Op::WaitEnded { why }
+    })?;
+    let after = item.newest(|op| match op {
+        Op::Nudge(n) => n.why == NudgeWhy::WaitEnded,
+        Op::AssignmentStarted { .. } => true,
+        _ => false,
+    });
+    let n = Nudge {
+        to: NudgeTo::Coordinator,
+        why: NudgeWhy::WaitEnded,
+        step: open_step(item, board),
+    };
+    (place(after) < place(Some(cut))).then(|| nudge(item, n, w.at))
+}
+
 fn wait_end(item: &Item, w: &Wait<'_>, why: WaitEnd) -> Command {
     command(item, w.at, CommandKind::RecordWaitEnd { why })
 }
@@ -480,6 +528,16 @@ fn decisions(item: &Item) -> impl Iterator<Item = DocKind> + '_ {
 /// What the coordinator has to do next, from item data only (R1.3).
 pub fn open_step<B: Board>(item: &Item, board: &B) -> OpenStep {
     use OpenStep as S;
+    // The edge that gates the next move of an active item, as `flags::gates_next`.
+    let until = match item.status {
+        Status::Specifying => Until::Implement,
+        _ => Until::Merge,
+    };
+    if any_edge(item, board, until, |s| s == EdgeState::Abandoned)
+        && !any_edge(item, board, until, still_open)
+    {
+        return S::AbandonedDependency;
+    }
     if let Some(doc) = decisions(item).next() {
         return S::DecideDoc(doc);
     }

@@ -10,7 +10,7 @@ use crate::Env;
 use crate::exit::Local;
 
 /// Equals `pernix_api::PROTOCOL` (test).
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
 
 /// Response head buffer (`http.rs`); bytes read past the head stay here for the body.
 pub(crate) const HEAD_MAX: usize = 4096;
