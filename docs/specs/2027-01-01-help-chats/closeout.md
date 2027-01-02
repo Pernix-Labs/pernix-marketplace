@@ -58,6 +58,10 @@ The approved documents stay as they are. Where they differ from the code, this f
 
 - From #291 on, the test harness could reach the real `claude` of the computer for a moment after the start of a test service. Help made that reachable, and `aeafad6f7` closed it: the agents are now set before anything runs (`Opts::assist_hook`, see `docs/architecture/test-seams.md`).
 
+### Dependencies
+
+- serde, serde_core and serde_derive are at 1.0.230 instead of 1.0.229 (`4120f47f3`). crates.io withdrew 1.0.229, and `deny.toml` forbids withdrawn versions, so CI would fail on Linux. This has nothing to do with help chats and changes no Pernix behaviour that we know of.
+
 ## Known limits
 
 The limits L1 to L5 of the design, and who still counts as the human, are in `docs/architecture/help-chats.md`. These came up later:
