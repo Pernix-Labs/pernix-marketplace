@@ -222,7 +222,7 @@ async fn pernix(d: &Daemon, n: &str, wt: &str, args: &[&str]) -> (u8, String, St
     let env = pernix_cli::Env {
         home: Some(home.clone().into()),
         userprofile: Some(home.into()),
-        path: std::env::var_os("PATH").map(|p| support::no_orca_path(&p)),
+        path: Some(support::no_orca_path(&support::child_path())),
         pernix_test_orca: Some(d.orca_cli.clone().into()),
         orca_terminal_handle: Some(handle(n).into()),
         orca_pane_key: Some(format!("tab-{n}:leaf-{n}").into()),
