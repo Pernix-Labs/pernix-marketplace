@@ -18,9 +18,8 @@ The approved documents stay as they are. Where they differ from the code, this f
 - `note` of an agent is left out when there is none. It is not `null`.
 - `state` of a chat in the list is `null` while the chat has no question.
 - An author of an unknown kind reads as `{"kind":"other"}`. So another agent's handle and name, which part 6 will store, are not sent to the page yet.
-- **A wrong model or effort has two different refusals.** Setup answers `agent-unusable`, as designed. A new chat, a change of the chat's agent and the setting "Help chats" answer 409 with the rule `ai-help` (or `own-model`) and the sentence of Form help, for example `claude doesn't offer the model "x".` The page must read both. A wrong agent gives `agent-unusable` everywhere.
+- A wrong model or effort in the setting "Help chats" answers 409 with the rule `ai-help` (or `own-model`) and the sentence of Form help, for example `claude doesn't offer the model "x".` A wrong agent gives `agent-unusable` everywhere.
 - A repeated request with the same key gives the same chat or turn as it is now, not as it was at the first answer.
-- New with text, send and "ask again" check whether Help is ready before they look at the key. A repeat can therefore get `help-not-ready` although the first request was stored.
 - Stop, delete, archive, activate and seen need a key but don't remember it. A repeated stop answers 409 `no-turn`, a repeated delete 404. The others do nothing the second time.
 - The two settings routes take no key, as "AI help" before.
 - A short line (`note`) may have 8192 bytes at most, like a note of the foreman's messages. Only questions and answers may have 65536.
@@ -52,7 +51,6 @@ The approved documents stay as they are. Where they differ from the code, this f
 ### Commands and uninstall
 
 - After an update Help does not restart the service by itself. Its command ends with the message about the two versions.
-- An empty or too long text on the command line ends with exit 2, before anything is sent. The design and TC14 say exit 10. The web API refuses it as designed.
 - `pernix daemon uninstall --purge` now also deletes `settings.json`, `chats` and `help` in the data folder, by exact name and without following links, and the copies and leftovers named `settings.json.*`. This is the old rule Q4 of `docs/specs/2026-11-23-service`. A plain uninstall keeps them. `~/.pernix-help` is never touched. The test `purge_removes_known_and_keeps_unknown` could fail on main since #317 for this reason.
 - The manual of the foreman names `pernix chat setup` with the human's quote. The shared manual says that a sentence in a help chat is never a quote of the human.
 

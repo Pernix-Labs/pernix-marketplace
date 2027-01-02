@@ -607,7 +607,8 @@ fn key(global: &Global, err: &mut dyn Write) -> Result<Box<str>, u8> {
     })
 }
 
-/// Text of a question or a reply: `-` reads stdin. Blank or too long is refused (exit 2).
+/// Text of a question or a reply: `-` reads stdin. Blank or too long is refused (exit 10), nothing
+/// is sent (design section 3, TC14).
 fn read_text(arg: &str, io: &mut Io<'_>) -> Result<String, u8> {
     let text = if arg == "-" {
         let mut s = String::new();
@@ -619,9 +620,9 @@ fn read_text(arg: &str, io: &mut Io<'_>) -> Result<String, u8> {
         arg.to_owned()
     };
     if text.trim().is_empty() {
-        return Err(usage(io.err, "The text is empty."));
+        return Err(refuse(io.err, "The text is empty."));
     }
-    check(check_body(&text).map(|_| ()), io)?;
+    check_body(&text).map_err(|_| refuse(io.err, "The text is over 65536 bytes."))?;
     Ok(text)
 }
 
@@ -633,6 +634,12 @@ fn check<T>(r: Result<T, pernix_model::text::TextError>, io: &mut Io<'_>) -> Res
 fn usage(err: &mut dyn Write, message: &str) -> u8 {
     let _ = writeln!(err, "{message}");
     Local::Usage.code()
+}
+
+/// A rule refused here, before anything is sent: the daemon's exit code for a rule (exit 10).
+fn refuse(err: &mut dyn Write, message: &str) -> u8 {
+    let _ = writeln!(err, "{message}");
+    crate::exit::code(pernix_model::wire::ErrorKind::Rule)
 }
 
 /// `--source page:<path>`, `item:<id>` or `file:<path>[:<line>]`.

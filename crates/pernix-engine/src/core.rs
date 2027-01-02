@@ -3448,7 +3448,28 @@ impl Core {
         if *e == HelpSetting::HelpChats.builtin() {
             return Ok(());
         }
+        self.check_chat_agent(e)
+    }
+
+    /// The agent check of a chat route and of setup (design section 3): a model or effort that
+    /// can't be used is `agent-unusable` with its reason, never the setting's `ai-help`. The reason
+    /// has no final period: `ChatRefusal` adds it to the message.
+    fn check_chat_agent(&self, e: &RoleAgent) -> Result<(), CoreError> {
         self.check_entry(HelpSetting::HelpChats, e)
+            .map_err(|err| match err {
+                CoreError::Rule(r @ (RuleError::AiHelp { .. } | RuleError::OwnModel(_))) => {
+                    refuse_chat(ChatRefusal::AgentUnusable {
+                        reason: r.to_string().trim_end_matches('.').into(),
+                    })
+                }
+                other => other,
+            })
+    }
+
+    /// Whether a request with `key` was stored already: the repeat goes to the core before Help's
+    /// state is looked at (design section 3).
+    pub fn chat_key_known(&self, key: &IdemKey) -> bool {
+        self.chats.keyed(key.as_str()).is_some()
     }
 
     /// Who may set up Help (R3.12): as for the setting, which a setup can store.
@@ -6216,7 +6237,7 @@ impl Core {
         }
         let agent = match agent {
             Some(a) => {
-                self.check_entry(HelpSetting::HelpChats, &a)?;
+                self.check_chat_agent(&a)?;
                 a
             }
             None => self.help_chats_entry(),
@@ -6514,7 +6535,7 @@ impl Core {
         if chat.running() {
             return Err(refuse_chat(ChatRefusal::TurnRuns));
         }
-        self.check_entry(HelpSetting::HelpChats, &agent)?;
+        self.check_chat_agent(&agent)?;
         let chat = self.chat(id)?;
         if chat.file().agent == agent {
             return Ok(chat.head());
