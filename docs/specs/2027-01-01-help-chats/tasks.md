@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-02T04:54:50Z
+updatedAt: 2027-01-02T06:41:54Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -236,7 +236,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: answer doesn't wait for the title, the expert form's run is not cancelled.
   - Gate: Rust gate, `pernix-store` (`--lib`), `pernix-api` (`--lib`), `pernix-daemon` (`--test help_title --test assist`).
 
-- [ ] 13 Approved instructions go into the product
+- [x] 13 Approved instructions go into the product
   - Deps: 11, 12
   - Files: src/pernix/help/AGENTS.md, crates/pernix-daemon/src/main.rs, crates/pernix-daemon/tests/help_text.rs
   - Agent: claude:claude-haiku-5-5:high
