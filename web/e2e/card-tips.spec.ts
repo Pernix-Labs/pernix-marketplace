@@ -448,12 +448,7 @@ test.describe("on a touch screen", () => {
     });
     const info = (host: string) => page.locator(`${host} .px-info`);
     const tapped = async (host: string) => {
-      await expect
-        .poll(async () => {
-          await info(host).tap();
-          return tip(page).count();
-        })
-        .toBe(1);
+      await info(host).tap();
       await expect(tip(page)).toHaveText("Load test");
     };
 
@@ -470,6 +465,38 @@ test.describe("on a touch screen", () => {
     await page.keyboard.press("Escape");
     await expect(page.locator(".px-ihead")).toHaveCount(0);
   });
+});
+
+test('a click on an "i" before the tooltip code is here opens its tooltip once it is', async ({
+  fake,
+  page,
+}) => {
+  const id = "it_0000000001";
+  const standing = { wait: { until: Date.now(), what: "load test" } };
+  fake.setItem(itemFor("in-progress", { id, standing }));
+  for (const [path, host] of [
+    ["/board", ".px-card"],
+    [`/items/${id}`, ".px-ihead"],
+  ]) {
+    let release = () => {};
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    await page.route("**/assets/tips-*.js", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await ready(page, fake, {
+      ...boardOf(0),
+      entries: [{ ...entry(1), id, status: "in-progress", standing }],
+    });
+    if (path !== "/board") await page.goto(path);
+    await page.locator(`${host} .px-info`).click();
+    await expect(tip(page)).toHaveCount(0);
+    release();
+    await expect(tip(page)).toHaveText("Load test");
+    await page.unroute("**/assets/tips-*.js");
+  }
 });
 
 test("two chips in one row of a card stand on the same top line", { tag: "@phone" }, async ({

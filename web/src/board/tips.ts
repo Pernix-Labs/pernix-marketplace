@@ -1,4 +1,5 @@
 import { announce } from "../ui/copy";
+import type { Tips } from "./drag";
 
 const GAP = 6;
 const EDGE = 8;
@@ -6,10 +7,8 @@ const EDGE = 8;
 const sameRect = (a: DOMRect, b: DOMRect | null) =>
   !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 
-export function attachTips(
-  root: HTMLElement,
-  host = ".px-card",
-): { refresh(): void; stop(): void } {
+/** `early`: the last click before this code was loaded; on an "i" it opens its tooltip now. */
+export function attachTips(root: HTMLElement, host = ".px-card", early?: Event): Tips {
   const ac = new AbortController();
   const { signal } = ac;
   let tip: HTMLDivElement | null = null;
@@ -175,14 +174,12 @@ export function attachTips(
   );
   const infoOf = (e: Event) =>
     (e.target as Element).closest<HTMLElement>(`:is(${host}) .px-info[data-tip]`);
-  root.addEventListener(
-    "click",
-    (e) => {
-      const i = infoOf(e);
-      if (i) show(i);
-    },
-    { signal },
-  );
+  const onClick = (e: Event) => {
+    const i = infoOf(e);
+    if (i) show(i);
+  };
+  root.addEventListener("click", onClick, { signal });
+  if (early && root.contains(early.target as Node)) onClick(early);
   root.addEventListener(
     "focusin",
     (e) => {

@@ -28,7 +28,15 @@ import { useMobile } from "../ui/media";
 import { Overlay } from "../ui/Overlay";
 import { depTitles as depTitlesOf, ICONS_HINT_ID, MOVE_HINT_ID } from "./Card";
 import { Column } from "./Column";
-import { attach, loadMoveUi, type MoveUi, moveRequest, prefetch } from "./drag";
+import {
+  attach,
+  loadMoveUi,
+  loadTips,
+  type MoveUi,
+  moveRequest,
+  prefetch,
+  type Tips,
+} from "./drag";
 import { FilterBar } from "./FilterBar";
 import { FLAGS } from "./FilterMenu";
 import {
@@ -251,19 +259,12 @@ export function BoardPage() {
     return () => stop.abort();
   }, [mobile]);
   useEffect(() => () => menuRef.current?.g.close(), []);
-  const tips = useRef<{ refresh(): void; stop(): void } | null>(null);
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    let gone = false;
-    void import("./tips").then(
-      ({ attachTips }) => {
-        if (!gone) tips.current = attachTips(el);
-      },
-      () => {},
-    );
+  const tips = useRef<Tips | null>(null);
+  // Before the first paint: no click on a drawn "i" gets lost.
+  useLayoutEffect(() => {
+    if (!root.current) return;
+    tips.current = loadTips(root.current);
     return () => {
-      gone = true;
       tips.current?.stop();
       tips.current = null;
     };

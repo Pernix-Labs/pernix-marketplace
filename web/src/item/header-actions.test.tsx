@@ -49,6 +49,7 @@ vi.mock("preact/hooks", async (orig) => {
       cell(() => ({ current: init })),
     ),
     useEffect: pick(real.useEffect, () => {}),
+    useLayoutEffect: pick(real.useLayoutEffect, () => {}),
     useContext: pick(real.useContext, (() => false) as typeof real.useContext),
   };
 });

@@ -278,11 +278,11 @@ export const LAZY_IMPORTS = [
 
   "src/board/BoardPage.tsx > src/board/swipe.ts",
 
-  "src/board/BoardPage.tsx > src/board/tips.ts",
-
   "src/board/BoardPage.tsx > src/move/MoveTo.tsx",
 
   "src/board/FilterSheet.tsx > src/board/IconSheet.tsx",
+
+  "src/board/drag.ts > src/board/tips.ts",
 
   "src/board/drag.ts > src/move/MoveTo.tsx",
 
@@ -299,8 +299,6 @@ export const LAZY_IMPORTS = [
   "src/item/Details.tsx > src/item/approvals.tsx",
 
   "src/item/Details.tsx > src/item/edit.tsx",
-
-  "src/item/Header.tsx > src/board/tips.ts",
 
   "src/item/Header.tsx > src/item/confirm.tsx",
 

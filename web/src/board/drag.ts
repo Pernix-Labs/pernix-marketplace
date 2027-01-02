@@ -359,3 +359,33 @@ export function attach(root: HTMLElement, mobile: boolean, drop: Env["drop"]): (
     if (s) stopSession();
   };
 }
+
+export type Tips = { refresh(): void; stop(): void };
+
+/** The tooltips of `root`. Their code loads after the page is drawn, so the last click until then is kept for it. */
+export function loadTips(root: HTMLElement, host?: string): Tips {
+  const ac = new AbortController();
+  const { signal } = ac;
+  let tips: Tips | undefined;
+  let early: Event | undefined;
+  const keep = (e: Event) => {
+    early = e.type === "click" ? e : undefined;
+  };
+  for (const type of ["click", "keydown"])
+    document.addEventListener(type, keep, { capture: true, signal });
+  void import("./tips").then(
+    ({ attachTips }) => {
+      if (signal.aborted) return;
+      ac.abort();
+      tips = attachTips(root, host, early);
+    },
+    () => {},
+  );
+  return {
+    refresh: () => tips?.refresh(),
+    stop() {
+      ac.abort();
+      tips?.stop();
+    },
+  };
+}
