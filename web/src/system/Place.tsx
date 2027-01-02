@@ -7,6 +7,7 @@ import type {
   ExpertReason,
   ExpertSaved,
   ProjectChange,
+  ProjectOffer,
   ProjectSaved,
   ReasonView,
 } from "../api";
@@ -23,7 +24,8 @@ export { joinNames as names };
 export const EVERYWHERE = "All projects on this computer";
 
 const REASONS: Partial<Record<ExpertReason, string>> = {
-  "repo-closed": "its repo isn't open on this computer",
+  "repo-closed": "Pernix can't open its repo, the System page says why",
+  "repo-not-set-up": "its repo has no GitHub login in Pernix or is not a git checkout here",
   "repo-opening": "its repo is still opening",
   "repo-read-only": "its data is from a newer Pernix",
   "data-unreadable": "its project data can't be read",
@@ -40,6 +42,9 @@ const REASONS: Partial<Record<ExpertReason, string>> = {
 
 export const reasonText = (r: Pick<ReasonView, "code">): string =>
   REASONS[r.code] ?? "Pernix can't change it now";
+
+/** A project Pernix can use here: with a GitHub login and a git checkout, also when a read fails. */
+export const setUp = (p: ProjectOffer): boolean => p.reason?.code !== "repo-not-set-up";
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

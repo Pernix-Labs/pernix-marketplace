@@ -26,9 +26,11 @@ import {
   cantRemoveText,
   EVERYWHERE,
   Places,
+  reasonText,
   removedText,
   removeRefused,
   removeText,
+  setUp,
 } from "./Place";
 import { Group, Line } from "./Row";
 
@@ -152,14 +154,25 @@ export function Experts({ mobile }: { mobile: boolean }) {
   const { system, writable } = useLive();
   const { all, failed, read: reread } = useExpertsAll(!!system);
   const experts = [...(all?.experts ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  const projects = all?.projects ?? [];
+  const usable = (all?.projects ?? []).filter(setUp);
   const unread = [...new Set(all?.unreadable.map((u) => u.project))];
+  const errors = new Map<string, string>();
+  for (const u of all?.unreadable ?? [])
+    if (setUp(u) && u.reason.code !== "repo-opening" && !errors.has(u.project))
+      errors.set(u.project, reasonText(u.reason));
+  // A plain folder is not set up either, and never unreadable: shown while an expert is in it.
+  const shown = (all?.projects ?? []).filter(
+    (p) =>
+      setUp(p) ||
+      (!unread.includes(p.project) &&
+        experts.some((e) => e.copies.some((c) => c.project === p.project))),
+  );
   const has = experts.length > 0;
 
   const [picked, setPicked] = useState<string | null>(null);
   const filters: { key: string | null; label: string }[] = [
     { key: null, label: "All" },
-    ...projects.map((p) => ({ key: p.project, label: p.project })),
+    ...shown.map((p) => ({ key: p.project, label: p.project })),
     ...(experts.some((e) => e.global) ? [{ key: GLOBAL, label: EVERYWHERE }] : []),
   ];
   const pick = filters.some((f) => f.key === picked) ? picked : null;
@@ -197,8 +210,8 @@ export function Experts({ mobile }: { mobile: boolean }) {
       (mod) => setEditing({ mod, expert, start }),
       () => toast("error", "Can't open the form. Try again."),
     );
-  const free = projects.filter((p) => !p.reason).map((p) => p.project);
-  const first = only ?? (projects.length === 1 ? (projects[0]?.project ?? null) : null);
+  const free = usable.filter((p) => !p.reason).map((p) => p.project);
+  const first = only ?? (usable.length === 1 ? (usable[0]?.project ?? null) : null);
 
   const [gone, setGone] = useState<Gone | null>(null);
   const [busy, setBusy] = useState(false);
@@ -217,7 +230,7 @@ export function Experts({ mobile }: { mobile: boolean }) {
     const why = removeRefused(r.fail);
     setErr(why ? [why] : refusal(r.fail).text);
   };
-  const locked = projects.filter(
+  const locked = (all?.projects ?? []).filter(
     (p) => p.reason && gone?.e.copies.some((c) => c.project === p.project),
   );
 
@@ -237,7 +250,7 @@ export function Experts({ mobile }: { mobile: boolean }) {
 
   const list = all && (
     <>
-      {has || unread.length > 0 ? (
+      {has || errors.size > 0 || shown.some((p) => unread.includes(p.project)) ? (
         // biome-ignore lint/a11y/useSemanticElements: a fieldset brings its own frame and legend.
         <div class="px-exp__chips" role="group" aria-label="Show experts of">
           {filters.map((f) => {
@@ -284,9 +297,9 @@ export function Experts({ mobile }: { mobile: boolean }) {
           ))}
         </ul>
       )}
-      {unread.map((p) => (
+      {[...errors].map(([p, why]) => (
         <Line key={p} tone="error" alert actions={retry(`Retry experts of ${p}`)}>
-          Can't load the experts of {p}. Experts above may be there too.
+          Can't load the experts of {p}: {why}. Experts above may be there too.
         </Line>
       ))}
     </>
@@ -302,13 +315,17 @@ export function Experts({ mobile }: { mobile: boolean }) {
           <Button
             variant="primary"
             size={mobile ? "touch" : "md"}
-            disabled={!writable || projects.length === 0}
+            disabled={!writable || usable.length === 0}
             onClick={() => openForm(null, first !== null && free.includes(first) ? first : null)}
           >
             New expert
           </Button>
-          {all && projects.length === 0 && (
-            <p class="px-exp__why">A new expert needs a project on the board first.</p>
+          {all && usable.length === 0 && (
+            <p class="px-exp__why">
+              {all.projects.length === 0
+                ? "A new expert needs a project on the board first."
+                : "A new expert needs a project with a GitHub login first."}
+            </p>
           )}
           {!writable && <p class="px-exp__why">Reconnect to save.</p>}
         </>

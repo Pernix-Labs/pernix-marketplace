@@ -1472,7 +1472,7 @@ fn reason_text(r: &ReasonView) -> Option<String> {
         ExpertReason::RepoOpening => {
             named(|repo| format!("repo {repo} is still opening. Try again in a moment"))
         }
-        ExpertReason::RepoClosed => r.text.to_string(),
+        ExpertReason::RepoClosed | ExpertReason::RepoNotSetUp => r.text.to_string(),
         ExpertReason::RepoReadOnly => named(|repo| {
             format!("repo {repo} was written by a newer Pernix. Update Pernix on this computer")
         }),
@@ -3096,6 +3096,7 @@ mod tests {
             ExpertReason::NoRepo,
             ExpertReason::RepoOpening,
             ExpertReason::RepoClosed,
+            ExpertReason::RepoNotSetUp,
             ExpertReason::RepoReadOnly,
             ExpertReason::DataUnreadable,
             ExpertReason::NamesUnreadable,
@@ -3457,6 +3458,7 @@ mod save_tests {
             ExpertReason::NoRepo,
             ExpertReason::RepoOpening,
             ExpertReason::RepoClosed,
+            ExpertReason::RepoNotSetUp,
             ExpertReason::RepoReadOnly,
             ExpertReason::DataUnreadable,
             ExpertReason::NamesUnreadable,

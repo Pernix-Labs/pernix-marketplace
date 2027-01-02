@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use pernix_model::text::{MachineName, parse_project_key};
 use pernix_model::wire::{
     CopyState, CopyView, DEFAULT_GIT, ExpertEverywhere, ExpertFacts, ExpertReason, ExpertView,
-    ExpertsAll, ItemRecord, LeftPlace, LeftView, ProjectOffer, UnreadableProject,
+    ExpertsAll, ItemRecord, LeftPlace, LeftView, ProjectOffer, ReasonView, UnreadableProject,
 };
 use pernix_model::{
     ExpertMark, Millis, ProjectEvent, ProjectEventId, ProjectKey, ProjectOp, mark_of,
@@ -269,10 +269,25 @@ impl Core {
         self.listed_keys()
             .into_iter()
             .map(|project| ProjectOffer {
-                reason: self.repo_block(&project, Need::Any),
+                reason: self.offer_block(&project),
                 project,
             })
             .collect()
+    }
+
+    /// [`Self::repo_block`] for a form. A project that writes to no repo, as each is another
+    /// project's first, gets the reason of its repos when none of them can be used.
+    fn offer_block(&self, key: &ProjectKey) -> Option<ReasonView> {
+        let why = self.repo_block(key, Need::Any)?;
+        if why.code != ExpertReason::NoRepo {
+            return Some(why);
+        }
+        let missed: Option<Vec<_>> = self
+            .repos_of(key)
+            .map(|(id, slot)| self.repo_miss(id, slot, Need::Any))
+            .collect();
+        let worst = missed.and_then(|m| m.into_iter().min_by_key(|(rank, _)| *rank));
+        Some(worst.map_or(why, |(_, r)| r))
     }
 
     /// Each repo of a listed project that can't be read, with its reason (R12.13): a project
@@ -281,14 +296,7 @@ impl Core {
         let mut out = Vec::new();
         for project in self.listed_keys() {
             for (id, slot) in self.repos_of(&project) {
-                let found = match slot {
-                    None => {
-                        let text = format!("repo {id}: is not open");
-                        Some(reason(ExpertReason::RepoClosed, Some(id), text))
-                    }
-                    Some(i) => self.slot_block(i, Need::Read).map(|(_, r)| r),
-                };
-                if let Some(why) = found {
+                if let Some((_, why)) = self.repo_miss(id, slot, Need::Read) {
                     out.push(UnreadableProject {
                         project,
                         reason: why,

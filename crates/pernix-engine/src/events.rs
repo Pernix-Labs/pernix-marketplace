@@ -586,7 +586,10 @@ impl EventLog {
     /// `resync` to live UI streams, and to UI cursors from before it via `since`; no ring entry,
     /// no position, no CLI watch line (D10, G3).
     pub fn resync(&mut self) {
-        self.resynced = self.next;
+        // Before the first event no cursor exists that could have missed the frame.
+        if self.next > 1 {
+            self.resynced = self.next;
+        }
         let _ = self.tx.send(Ev {
             pos: self.next,
             frame: Bytes::from_static(RESYNC_FRAME),

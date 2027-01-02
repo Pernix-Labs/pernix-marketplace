@@ -20,9 +20,9 @@ use pernix_model::text::{
 };
 use pernix_model::wire::{
     self, ActorView, AssigneeView, AssignmentView, AttachmentView, BoardQuery, CiWait, EventView,
-    HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView, PostView, QaView,
-    ReadMark, ReviewView, RoundView, RunView, SealView, Staged, SubmissionView, ThreadStateView,
-    ThreadView,
+    ExpertReason, HistoryView, ItemView, MoveVerdictView, MoveView, Needs, NoteState, NoteView,
+    PostView, QaView, ReadMark, ReviewView, RoundView, RunView, SealView, Staged, SubmissionView,
+    ThreadStateView, ThreadView,
 };
 use pernix_model::{
     AI_HELP_AGENTS, Actor, AgentFile, AgentName, AiHelpRefusal, Assignee, AttachmentId, Author,
@@ -326,6 +326,15 @@ impl Slot {
     pub fn refusal(&self) -> CoreError {
         refusal(&self.orca_id, self.opening.is_some(), &self.state)
     }
+
+    /// The code of `refusal`, for a slot without an open repo.
+    pub(crate) fn closed_code(&self) -> ExpertReason {
+        match self.state {
+            _ if self.opening.is_some() => ExpertReason::RepoOpening,
+            RepoState::NeedsLogin | RepoState::SkippedNotGit => ExpertReason::RepoNotSetUp,
+            _ => ExpertReason::RepoClosed,
+        }
+    }
 }
 
 /// Why a slot has no open repo: `Pending` while its first fetch runs, else the closed reason with
@@ -436,6 +445,8 @@ pub enum CoreError {
 
 pub struct Core {
     pub(crate) repos: Vec<Slot>,
+    /// Orca id of each slot and why it is closed, as open pages were last told (`note_closed`).
+    closed: Vec<(Box<str>, Option<ExpertReason>)>,
     index: Index,
     /// Slot of each index scan position (`Index::source`).
     src: Vec<usize>,
@@ -846,6 +857,7 @@ impl Core {
         let help = crate::help::Lane::load(&cfg.data);
         Core {
             repos: Vec::new(),
+            closed: Vec::new(),
             index: Index::default(),
             src: Vec::new(),
             derived: HashMap::new(),
@@ -1081,6 +1093,7 @@ impl Core {
             }
         }
         self.rescan();
+        self.note_closed();
     }
 
     /// Binds each clone without `pernix.user` whose `github.com` owner exactly one own login
@@ -3775,6 +3788,7 @@ impl Core {
         let err =
             (slot.repo.is_none() && slot.opening.is_none()).then(|| slot.reports.last().cloned());
         self.repos[ix] = slot;
+        self.note_closed();
         if err.is_some() {
             self.repos[ix].retry.bind = Some((login, machine));
         }
@@ -4028,9 +4042,6 @@ impl Core {
         if again && self.repos[i].can_retry() {
             self.repos[i].retry.at = Some(now);
         }
-        if self.repos[i].repo.is_some() {
-            self.log.resync(); // open boards read again: these items have no new events
-        }
     }
 
     /// Marks the slot's push in flight; the key routes the fold back to this repo.
@@ -4100,6 +4111,22 @@ impl Core {
                 // `bind_login` added the pending slot's login; a failed open must not keep it.
                 self.union_logins();
             }
+        }
+        self.note_closed();
+    }
+
+    /// Open pages read again when a slot opened, closed or is closed for another reason: no event
+    /// says so. A retry that fails the same way is silent.
+    fn note_closed(&mut self) {
+        let code = |s: &Slot| s.repo.is_none().then(|| s.closed_code());
+        let now: Vec<_> = self
+            .repos
+            .iter()
+            .map(|s| (s.orca_id.clone(), code(s)))
+            .collect();
+        if now != self.closed {
+            self.closed = now;
+            self.log.resync();
         }
     }
 
