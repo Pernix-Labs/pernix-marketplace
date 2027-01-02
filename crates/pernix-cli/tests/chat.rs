@@ -182,15 +182,18 @@ fn a_blank_or_too_long_text_is_refused_with_exit_10_and_nothing_stored() {
         (long.as_str(), "The text is over 65536 bytes."),
     ];
     for (text, reason) in cases {
-        let arg = pernix(&d, &fakes, &["chat", "new", text], &[]);
-        assert_eq!(code(&arg), Some(10), "new: {}", err(&arg));
-        assert!(err(&arg).contains(reason), "new: {}", err(&arg));
+        // Windows starts no process with a command line over 32767 characters.
+        if cfg!(unix) || text.len() < 32_000 {
+            let arg = pernix(&d, &fakes, &["chat", "new", text], &[]);
+            assert_eq!(code(&arg), Some(10), "new: {}", err(&arg));
+            assert!(err(&arg).contains(reason), "new: {}", err(&arg));
+            let arg = pernix(&d, &fakes, &["chat", "send", &id, text], &[]);
+            assert_eq!(code(&arg), Some(10), "send: {}", err(&arg));
+            assert!(err(&arg).contains(reason), "send: {}", err(&arg));
+        }
         let stdin = pernix_stdin(&d, &fakes, &["chat", "new", "-"], &[], text.as_bytes());
         assert_eq!(code(&stdin), Some(10), "new stdin: {}", err(&stdin));
         assert!(err(&stdin).contains(reason), "new stdin: {}", err(&stdin));
-        let arg = pernix(&d, &fakes, &["chat", "send", &id, text], &[]);
-        assert_eq!(code(&arg), Some(10), "send: {}", err(&arg));
-        assert!(err(&arg).contains(reason), "send: {}", err(&arg));
         let stdin = pernix_stdin(
             &d,
             &fakes,

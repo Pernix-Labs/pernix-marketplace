@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-#[cfg(unix)]
 use serde_json::{Value, json};
 use support::world::{Sse, err, human, idem, ok, parse_frame, seed_session, text};
 #[cfg(unix)]
