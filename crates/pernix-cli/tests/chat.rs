@@ -568,3 +568,53 @@ fn json_keeps_the_title_of_a_chat_with_del_and_c1_controls() {
     let back: Value = serde_json::from_str(text.trim_end()).expect("parses");
     assert_eq!(back["chats"][0]["title"].as_str(), Some(title));
 }
+
+/// The rule `project context --project *` also matches the forms that write. The service refuses
+/// them to Help, and the project stays as the person left it.
+#[cfg(unix)]
+#[test]
+fn help_writes_no_project_context() {
+    use common::support::world::{REPO, fixture};
+    let (d, c) = help_world("chat-context", 1);
+    let mut p = fixture("project.list.json");
+    p["projects"][0]["sourceRepoIds"] = json!([REPO]);
+    p["projects"][1]["sourceRepoIds"] = json!([]);
+    std::fs::write(d.fixtures.join("project.list.json"), p.to_string()).expect("projects");
+    let on = ["project", "context", "--project", "project-1"];
+    let add = ["add", "--link", "https://example.com/a", "--why", "w"];
+    let t0 = std::time::Instant::now();
+    // The first tries can come before Orca's projects are read and the repo is open.
+    loop {
+        let o = as_person(&d, &c, &[&on[..], &add].concat());
+        if code(&o) == Some(0) {
+            break;
+        }
+        assert!(t0.elapsed().as_secs() < 10, "{}", err(&o));
+        as_person(&d, &c, &["orca", "read-now"]);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let stored = || {
+        ["context", "history"].map(|verb| {
+            let args = ["project", verb, "--project", "project-1", "--json"];
+            let o = as_person(&d, &c, &args);
+            assert_eq!(code(&o), Some(0), "{}", err(&o));
+            out(&o)
+        })
+    };
+    let before = stored();
+    let history: Value = serde_json::from_str(&before[1]).expect("json");
+    let text = history.to_string();
+    let id = &text[text.find("pe_").expect("an entry")..][..13];
+    for write in [
+        &add[..],
+        &["note", "--title", "t", "--text", "x"],
+        &["rm", id],
+    ] {
+        let o = as_help(&d, &c, 1, &[&on[..], write].concat(), b"");
+        assert_eq!(code(&o), Some(10), "{write:?}: {}", err(&o));
+        assert!(err(&o).contains("Help"), "{write:?}: {}", err(&o));
+    }
+    let read = as_help(&d, &c, 1, &on, b"");
+    assert_eq!(code(&read), Some(0), "{}", err(&read));
+    assert_eq!(stored(), before);
+}

@@ -57,6 +57,23 @@ fn agents_md_is_part_a_word_for_word() {
     assert_eq!(agents, part_a(&doc));
 }
 
+/// Each page the text lists is a route of the web app.
+#[test]
+fn listed_pages_are_routes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let text = read_lf(&root.join("src/pernix/help/AGENTS.md"));
+    let routes = read_lf(&root.join("web/src/routes.ts"));
+    let pages: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("- `/")?.split('`').next())
+        .collect();
+    assert!(!pages.is_empty(), "no page found in the text");
+    for page in pages {
+        let path = format!("path: \"/{}\",", page.replace("<item id>", ":id"));
+        assert!(routes.contains(&path), "no route of routes.ts: /{page}");
+    }
+}
+
 /// R3.10: a daemon process with Help not set up makes no help folder under its scratch HOME.
 #[test]
 fn pernixd_without_setup_makes_no_help_folder() {

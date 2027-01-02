@@ -17,8 +17,10 @@ pub const HELP_COMMANDS: &[&str] = &[
     "item list *",
     "item show *",
     "item notes *",
+    "item path *",
     "project show *",
     "project charter --project *",
+    "project context --project *",
     "project rulings *",
     "project history *",
     "expert list *",
@@ -86,7 +88,6 @@ pub const ANTIGRAVITY_HELP: &[&str] = &[
     "item move --help",
     "item note --help",
     "item override --help",
-    "item path --help",
     "item pause --help",
     "item pushed --help",
     "item qa --help",
@@ -369,8 +370,9 @@ mod tests {
             "claude --permission-mode dontAsk --allowedTools 'Read' 'Grep' 'Glob' \
              'Bash(pernix chat reply *)' 'Bash(pernix chat list *)' 'Bash(pernix chat read *)' \
              'Bash(pernix chat search *)' 'Bash(pernix item list *)' 'Bash(pernix item show *)' \
-             'Bash(pernix item notes *)' 'Bash(pernix project show *)' \
-             'Bash(pernix project charter --project *)' 'Bash(pernix project rulings *)' \
+             'Bash(pernix item notes *)' 'Bash(pernix item path *)' 'Bash(pernix project show *)' \
+             'Bash(pernix project charter --project *)' \
+             'Bash(pernix project context --project *)' 'Bash(pernix project rulings *)' \
              'Bash(pernix project history *)' 'Bash(pernix expert list *)' \
              'Bash(pernix expert show *)' 'Bash(pernix expert log *)' \
              'Bash(pernix message list *)' 'Bash(pernix message show *)' \
@@ -399,8 +401,10 @@ mod tests {
                 r#"{"action":"shell","resource":"pernix item list *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix item show *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix item notes *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix item path *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix project show *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix project charter --project *","effect":"allow"},"#,
+                r#"{"action":"shell","resource":"pernix project context --project *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix project rulings *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix project history *","effect":"allow"},"#,
                 r#"{"action":"shell","resource":"pernix expert list *","effect":"allow"},"#,
@@ -430,8 +434,9 @@ mod tests {
             r#""command(pernix chat reply)","command(pernix chat list)","#,
             r#""command(pernix chat read)","command(pernix chat search)","#,
             r#""command(pernix item list)","command(pernix item show)","#,
-            r#""command(pernix item notes)","command(pernix project show)","#,
-            r#""command(pernix project charter --project)","#,
+            r#""command(pernix item notes)","command(pernix item path)","#,
+            r#""command(pernix project show)","command(pernix project charter --project)","#,
+            r#""command(pernix project context --project)","#,
             r#""command(pernix project rulings)","command(pernix project history)","#,
             r#""command(pernix expert list)","command(pernix expert show)","#,
             r#""command(pernix expert log)","command(pernix message list)","#,
