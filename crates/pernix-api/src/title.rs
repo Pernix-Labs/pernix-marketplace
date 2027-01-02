@@ -51,8 +51,15 @@ pub(crate) async fn lane(p: Parts) {
 /// The agent's title when it fits: trimmed, one line, 1 to 60 characters.
 fn checked(t: &str) -> Option<String> {
     let t = t.trim();
-    let fits = !t.is_empty() && t.chars().count() <= MAX && !t.chars().any(char::is_control);
+    let fits = !t.is_empty() && t.chars().count() <= MAX && !t.chars().any(breaks_line);
     fits.then(|| t.to_owned())
+}
+
+/// Control characters, line and paragraph separators and the bidi embedding, override and isolate
+/// controls: a title stands in a list beside other text, so none of them may be in it.
+fn breaks_line(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{2028}' | '\u{2029}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 #[cfg(test)]
@@ -67,5 +74,28 @@ mod tests {
         assert_eq!(checked("tab\there"), None);
         assert_eq!(checked(&"x".repeat(61)), None);
         assert!(checked(&"x".repeat(60)).is_some());
+    }
+
+    #[test]
+    fn title_refuses_separators_and_direction_controls() {
+        for t in [
+            "a\u{2028}b",
+            "a\u{2029}b",
+            "a\u{202A}b",
+            "a\u{202E}b",
+            "a\u{2066}b",
+            "a\u{2069}b",
+        ] {
+            assert_eq!(checked(t), None, "{t:?}");
+        }
+        for t in [
+            "שלום עולם",
+            "مرحبا",
+            "a\u{200E}b",
+            "a\u{200F}b",
+            "👨\u{200D}👩",
+        ] {
+            assert_eq!(checked(t).as_deref(), Some(t), "{t:?}");
+        }
     }
 }

@@ -365,6 +365,59 @@ async fn second_question_starts_no_second_title_run() {
     assert_eq!(chat(&h, &y).await["chat"]["title"], "Third title");
 }
 
+/// A repeated `POST /api/chats` with the same key starts no second title run, before or after a
+/// restart: the repeat answers the chat it made, and the next report is the one of the next chat.
+#[tokio::test(flavor = "current_thread")]
+async fn repeated_create_starts_no_second_title_run() {
+    let mut f = ready("title-repeat-create").await;
+    let h = f.w.human();
+    let body = json!({"text": held(&f.dir, "go-x", "First title")});
+    let (_, x) = create(&h, "k-x", body.clone()).await;
+    let (_, again) = create(&h, "k-x", body.clone()).await;
+    assert_eq!(again, x, "the repeat answers the same chat");
+    assert_eq!(list(&h).await, vec![x.clone()]);
+
+    release(&f.dir, "go-x");
+    f.done.recv().expect("title of x done");
+    f.w.d.stop();
+    f.w.d.start();
+    set_hook(&f.w, vec![claude()], f.tx.clone());
+    let h = f.w.human();
+    let (_, again) = create(&h, "k-x", body).await;
+    assert_eq!(again, x, "after a restart");
+    f.w.d.clock.advance(1_000);
+    let (_, y) = create(&h, "k-y", json!({"text": quick("Third title")})).await;
+    f.done.recv().expect("title of y done");
+    assert!(f.done.try_recv().is_err(), "no second run");
+    assert_eq!(list(&h).await, vec![y, x]);
+}
+
+/// A repeated first `POST /messages` of an empty chat with the same key starts no second title
+/// run, before or after a restart.
+#[tokio::test(flavor = "current_thread")]
+async fn repeated_first_message_starts_no_second_title_run() {
+    let mut f = ready("title-repeat-msg").await;
+    let h = f.w.human();
+    let (_, z) = create(&h, "k-z", json!({})).await;
+    let msg = json!({"text": quick("First message title")});
+    let path = format!("/api/chats/{z}/messages");
+    let r = idem(&h, "k-first").post_json(&path, &msg).await;
+    assert!(r.status < 300, "{}", text(&r));
+    f.done.recv().expect("title run done");
+
+    f.w.d.stop();
+    f.w.d.start();
+    set_hook(&f.w, vec![claude()], f.tx.clone());
+    let h = f.w.human();
+    let r = idem(&h, "k-first").post_json(&path, &msg).await;
+    assert!(r.status < 300, "{}", text(&r));
+    let (_, y) = create(&h, "k-y", json!({"text": quick("Third title")})).await;
+    f.done.recv().expect("title of y done");
+    assert!(f.done.try_recv().is_err(), "no second run");
+    assert_eq!(chat(&h, &z).await["chat"]["title"], "First message title");
+    assert_eq!(chat(&h, &y).await["chat"]["title"], "Third title");
+}
+
 /// E2c: a chat deleted while its run is held: nothing is written and no folder comes back.
 #[tokio::test(flavor = "current_thread")]
 async fn deleted_chat_writes_nothing_when_its_run_ends() {
@@ -421,6 +474,51 @@ async fn stop_ends_the_held_title_run_and_keeps_the_first_words() {
     f.w.d.start();
     let h = f.w.human();
     assert_eq!(chat(&h, &x).await["chat"]["title"], "-", "first words stay");
+}
+
+/// A stop while one title run is held and two more wait: the held run is reaped and its record
+/// deleted, the two waiting runs never start, and the first words of all three chats stay.
+#[tokio::test(flavor = "current_thread")]
+async fn stop_with_two_titles_waiting_starts_neither() {
+    let mut f = ready("title-stop-three").await;
+    let h = f.w.human();
+    let (_, x) = create(
+        &h,
+        "k-x",
+        json!({"text": held(&f.dir, "go-x", "Held title")}),
+    )
+    .await;
+    f.w.until("title record written", async |w| {
+        w.d.data.join("title.json").is_file()
+    })
+    .await;
+    let (_, y) = create(
+        &h,
+        "k-y",
+        json!({"text": held(&f.dir, "go-y", "Waiting title")}),
+    )
+    .await;
+    let (_, z) = create(
+        &h,
+        "k-z",
+        json!({"text": held(&f.dir, "go-z", "Waiting title")}),
+    )
+    .await;
+    let data = f.w.d.data.clone();
+    f.w.d.stop();
+    let run_dir = f.done.recv().expect("held run done");
+    assert!(!run_dir.exists(), "run dir deleted after the reap");
+    assert!(!data.join("title.json").exists(), "record gone");
+    assert!(
+        f.done.try_recv().is_err(),
+        "the two waiting runs never start"
+    );
+
+    f.w.d.start();
+    let h = f.w.human();
+    for id in [&x, &y, &z] {
+        assert_eq!(chat(&h, id).await["chat"]["title"], "-", "first words stay");
+    }
 }
 
 /// E2e: a chat opened without a question gets its title run from its first message.
