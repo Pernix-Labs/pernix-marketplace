@@ -1178,6 +1178,12 @@ mod lane {
                 assert_eq!(code(&r), "read-only", "{round}: {}", text(&r));
             }
             assert!(w.listed_file().contains("unknown"));
+            let listed = real.join("help").to_string_lossy().into_owned();
+            let made = w.calls("terminal create");
+            assert!(
+                !made.is_empty() && made.iter().all(|c| c.contains(&listed)),
+                "{made:?}"
+            );
         }
     }
 
