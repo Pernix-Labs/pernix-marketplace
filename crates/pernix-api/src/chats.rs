@@ -2,6 +2,7 @@
 //! of Help as each read gets it, and the answer HTML of chat views. Who may call: the human
 //! changes chats and reads them, the foreman reads and searches (R7.4, R7.5).
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -21,6 +22,7 @@ use pernix_model::{
     Turn,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::errors::ApiError;
 use crate::listen::Listener;
@@ -38,10 +40,13 @@ pub struct HelpOpts {
     pub folder: Option<PathBuf>,
     /// Help doesn't work here (R4.6). Only this decides, never `cfg!(windows)`.
     pub windows: bool,
-    /// The last setup request that was taken, with its answer: a repeat gets the same.
-    pub last: Arc<Mutex<Option<(IdemKey, HelpView)>>>,
+    /// The newest setup requests that were taken, each with its body and answer: a repeat gets the same.
+    pub last: Arc<Mutex<VecDeque<(IdemKey, String, HelpView)>>>,
+    pub(crate) progress: Arc<crate::help::Progress>,
 }
 
+/// Setup requests whose answer is kept for a repeat.
+const SETUP_KEYS: usize = 32;
 /// Longest chat page (design section 3: `limit`, most 200).
 const PAGE_MAX: usize = 200;
 /// Entries of a chat page when `limit` is not given.
@@ -348,6 +353,29 @@ pub(crate) async fn help_setup(
     if app.help.windows {
         return Err(refused(ChatRefusal::Windows));
     }
+    let fp = json!([req.agent, req.quote]).to_string();
+    let kept = Arc::clone(&app.help.last);
+    let repeat = kept
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|k| k.0 == key)
+        .cloned();
+    if let Some((_, body, view)) = repeat {
+        if body != fp {
+            return Err(CoreError::Rule(RuleError::IdempotencyConflict).into());
+        }
+        return Ok(accepted(&view));
+    }
+    let keep = move |view: &HelpView| {
+        let mut last = kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.iter().all(|k| k.0 != key) {
+            last.push_back((key, fp, view.clone()));
+        }
+        if last.len() > SETUP_KEYS {
+            last.pop_front();
+        }
+    };
     if !up(&app.published().state) {
         return Err(refused(ChatRefusal::OrcaUnreachable));
     }
@@ -356,13 +384,9 @@ pub(crate) async fn help_setup(
             help: Box::new(current(app).await?),
         }));
     }
-    let last = || app.help.last.lock().unwrap_or_else(PoisonError::into_inner);
-    let repeat = last().clone().filter(|(k, _)| *k == key);
-    if let Some((_, view)) = repeat {
-        return Ok(accepted(&view));
-    }
     // 3. One that runs answers as it is; the agent sent is not looked at.
     if let Some(view) = with_core(app, |core, _| Ok(running(core))).await? {
+        keep(&view);
         return Ok(accepted(&view));
     }
     // 4. Off the core lock: the sign-in check starts a process.
@@ -399,7 +423,7 @@ pub(crate) async fn help_setup(
         Ok(core.help_setup(agent)?)
     })
     .await?;
-    *last() = Some((key, view.clone()));
+    keep(&view);
     changed(app);
     Ok(accepted(&view))
 }

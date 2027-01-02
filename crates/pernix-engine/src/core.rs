@@ -6786,8 +6786,8 @@ impl Core {
         const SOON: Duration = Duration::from_secs(1);
         let help = c.p.terms.ids().help();
         let entries = help.entries();
-        let unswept = !self.help.swept
-            && (!entries.is_empty() || help.damaged() || !help.starting().is_empty());
+        let unswept = help.damaged()
+            || !self.help.swept && (!entries.is_empty() || !help.starting().is_empty());
         let idle = |e: &HelpEntry| *e.owner == *UNKNOWN || self.help_idle(e).is_some();
         if unswept
             || self.help.setup.runs()
@@ -7323,12 +7323,17 @@ impl Core {
             .filter(|(_, (t, _))| at > *t)
             .map(|(o, _)| o.clone())
             .collect();
-        if !first && over.is_empty() {
+        // An agent may show only after the first read: a damaged list takes a second, later one.
+        let second = help.damaged() && self.help.first_read.is_some_and(|t| at > t);
+        if !first && !second && over.is_empty() {
             return;
         }
         let marks = help.starting();
         // The terminal of a start under way is listed before its result is known.
-        if marks.iter().any(|m| self.help.jobs.contains_key(&m.owner)) {
+        let pending = |m: &Starting| {
+            self.help.jobs.contains_key(&m.owner) || second && !over.contains(&m.owner)
+        };
+        if marks.iter().any(pending) {
             return;
         }
         // An Orca that just started shows nothing at first; the second such read counts.
@@ -7345,17 +7350,17 @@ impl Core {
         // Each mark is proof on its own: a later one lists what an earlier start left.
         let left = |h: &Handle| marks.iter().filter(looked).any(|m| !m.before.contains(h));
         // The marks are lost with a damaged list: its terminals count as Help, none is closed.
-        let damaged = first && help.damaged();
+        let damaged = help.damaged();
         let mut unknown = 0;
         for (h, agent) in in_folder(c) {
             if help.has(h.as_str(), &c.p.terms) {
                 continue;
             }
-            let owner = if damaged && agent {
+            let owner = if left(&h) {
+                ORPHAN
+            } else if damaged && agent {
                 unknown += 1;
                 UNKNOWN
-            } else if left(&h) {
-                ORPHAN
             } else {
                 continue;
             };
@@ -7380,7 +7385,11 @@ impl Core {
         for m in marks.iter().filter(looked) {
             help.unmark(&m.owner);
         }
-        help.repaired();
+        if second {
+            help.repaired();
+        } else if damaged {
+            self.help.first_read.get_or_insert(at);
+        }
         help.save();
         for owner in over {
             if let Some((_, of)) = self.help.unclear.remove(&owner) {
@@ -7803,10 +7812,11 @@ fn help_folders(agent: &RoleAgent, c: &HelpCtx<'_>) -> Vec<PathBuf> {
     if agent.agent.as_str() != "antigravity" {
         return Vec::new();
     }
+    let help = crate::help::spellings(c.folder);
     let repos = c.p.snap.repos.rows.iter();
     repos
         .map(|r| PathBuf::from(&*r.path))
-        .filter(|p| p != c.folder)
+        .filter(|p| !help.contains(p))
         .collect()
 }
 

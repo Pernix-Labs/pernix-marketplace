@@ -164,7 +164,7 @@ pub struct Terminals {
     /// Boot id of the computer when the list was last in use: process start times can repeat
     /// after another boot.
     pub boot: Option<Box<str>>,
-    /// The list before this one could not be read. Until the first complete Orca list the terminals
+    /// The list before this one could not be read. Until the second complete Orca list the terminals
     /// in the help folder are not known; kept on disk, so it holds over another restart too.
     pub damaged: bool,
 }
@@ -543,8 +543,8 @@ impl Help {
         let _ = self.folder.set(folder);
     }
 
-    /// The list could not be read, and no complete Orca list was looked at since (design "Error
-    /// handling").
+    /// The list could not be read, and no two complete Orca lists were looked at since (design
+    /// "Error handling").
     pub fn damaged(&self) -> bool {
         lock(&self.state).list.damaged
     }
@@ -563,7 +563,7 @@ impl Help {
     /// While the list is damaged: an agent in the help folder is Help, and a terminal Orca has not
     /// shown yet may be one.
     fn suspect(&self, o: &Origin<'_>, p: &Published) -> Option<Found> {
-        let folder = self.folder.get()?;
+        let folder = spellings(self.folder.get()?);
         let snap = &p.snap;
         let look = |h: Handle| {
             let unclear = Some(Found::Unclear { handle: h });
@@ -575,7 +575,7 @@ impl Help {
                 // Missing in a complete read: it is not the help folder.
                 return unclear.filter(|_| all_read(p).is_none());
             };
-            if Path::new(&*w.path) != folder {
+            if !folder.iter().any(|f| f == Path::new(&*w.path)) {
                 return None;
             }
             if r.agent_identity.is_some() || agent_row(p, r).is_some() {
@@ -786,11 +786,6 @@ impl Help {
     pub fn find(&self, o: &Origin<'_>, p: &Published, ids: &Identities) -> Option<Found> {
         let list = lock(&self.state).list.clone();
         let t = &*p.terms;
-        if list.damaged
-            && let Some(f) = self.suspect(o, p)
-        {
-            return Some(f);
-        }
         let in_help = |e: &&Entry| o.procs.iter().any(|x| e.procs.contains(x));
         if let Some(e) = list.terminals.iter().find(in_help) {
             return Some(e.found());
@@ -801,6 +796,11 @@ impl Help {
         let mut certain = o.handles.iter().rev().chain(&claimed);
         if let Some(e) = certain.find_map(|h| list.terminals.iter().find(|e| e.is(*h, t))) {
             return Some(e.found());
+        }
+        if list.damaged
+            && let Some(f) = self.suspect(o, p)
+        {
+            return Some(f);
         }
         let pane = o.claim.map(|c| &*c.pane);
         let mut unclear = None;
@@ -1178,6 +1178,8 @@ pub(crate) struct Lane {
     pub stops: HashMap<ChatId, Stop>,
     /// The first complete list after the start was looked at.
     pub swept: bool,
+    /// When that one was read, while the list is damaged: a later one ends the damage.
+    pub first_read: Option<u64>,
     /// Reads without any terminal while one should be there.
     pub empty: Option<TwoReads>,
 }
@@ -1197,6 +1199,7 @@ impl Lane {
             terms: HashMap::new(),
             stops: HashMap::new(),
             swept: false,
+            first_read: None,
             empty: None,
         }
     }
@@ -1277,12 +1280,23 @@ pub(crate) fn complete(p: &Published) -> bool {
         && !cut(&p.snap)
 }
 
+/// The help folder as written and as resolved: Orca may list either. The folder need not exist.
+pub fn spellings(folder: &Path) -> [PathBuf; 2] {
+    let real = folder.ancestors().find_map(|a| {
+        let rest = folder.strip_prefix(a).ok()?;
+        Some(fs::canonicalize(a).ok()?.join(rest))
+    });
+    // Joining an empty rest adds a slash, which no comparison of paths sees.
+    [folder.into(), real.unwrap_or_else(|| folder.into())]
+}
+
 /// The terminals in the help folder, each with whether an agent is listed in it.
 pub(crate) fn in_folder(c: &HelpCtx<'_>) -> Vec<(Handle, bool)> {
     let snap = &c.p.snap;
+    let folder = spellings(c.folder);
     let here = |id: &str| {
         let mut w = snap.worktrees.rows.iter();
-        w.any(|w| *w.id == *id && Path::new(&*w.path) == c.folder)
+        w.any(|w| *w.id == *id && folder.iter().any(|f| f == Path::new(&*w.path)))
     };
     let rows = snap.terminals.rows.iter();
     rows.filter(|r| here(&r.worktree_id))
@@ -1384,6 +1398,9 @@ mod tests {
         for terminals in [vec![one.clone(), two.clone()], vec![two.clone(), one]] {
             let help = Help::default();
             lock(&help.state).list.terminals = terminals;
+            // Also while the list is damaged, when an agent in the folder is Help of no chat.
+            help.set_folder("/help".into());
+            lock(&help.state).list.damaged = true;
             for (handles, h, pane) in &cases {
                 let c = claim(h, pane, "w");
                 let o = Origin {
