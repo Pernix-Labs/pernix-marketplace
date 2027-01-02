@@ -2892,7 +2892,7 @@ enum Answer {
 #[test]
 fn leaving_is_refused_while_a_repo_cannot_be_read() {
     use Answer::{NotIn, Refused, Saved};
-    use ExpertReason::{RepoClosed, RepoOpening};
+    use ExpertReason::{RepoNotSetUp, RepoOpening};
     use Leaving::{AddOff, GitOff, Leave};
     use Past::{Fresh, GitOff as OffHere, InGit, Left, Removed};
     // (name, history, change, edit, closed repo, still opening, answer)
@@ -2904,7 +2904,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             true,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "removal, no edit",
@@ -2913,7 +2913,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             false,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "git off, edit",
@@ -2922,7 +2922,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             true,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "git off, no edit",
@@ -2931,7 +2931,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             false,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "add with git off, edit",
@@ -2940,7 +2940,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             true,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "removal of a local copy, edit",
@@ -2949,7 +2949,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             true,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "git off, repo still opening",
@@ -2967,7 +2967,7 @@ fn leaving_is_refused_while_a_repo_cannot_be_read() {
             true,
             Some("rb"),
             false,
-            Refused(RepoClosed),
+            Refused(RepoNotSetUp),
         ),
         (
             "git off of an absent expert, all readable",
@@ -3510,7 +3510,7 @@ fn edit_waits_for_git_off_and_removal() {
         );
         deny_experts(&core, 0, false);
 
-        let closed = Some(ExpertReason::RepoClosed);
+        let closed = Some(ExpertReason::RepoNotSetUp);
         let own: (&str, &[&str]) = ("alpha", &["ra", "rc"]);
         for list in [snap(&[own]), snap(&[("first", &["rc"]), own])] {
             core.observe_projects(&list);
@@ -3582,7 +3582,7 @@ fn removal_in_one_repo_keeps_text_out_of_the_other() {
         env.tick();
         let edit = change(Some(x), None, Some("persona v2"), Vec::new());
         let r = save(&mut core, "s3", &edit).unwrap();
-        let closed = Some(ExpertReason::RepoClosed);
+        let closed = Some(ExpertReason::RepoNotSetUp);
         assert_eq!(
             results(&r),
             [
@@ -4188,7 +4188,7 @@ fn same_key_refuses_other_content_and_undoes_nothing() {
         let own = settings_text(&env, "data");
         let r = save_refused(&mut core, "s2", &edit);
         assert_eq!(r.code, ExpertSaveCode::NotWritable, "{what}");
-        let want = [("alpha", Some(ExpertReason::RepoClosed))];
+        let want = [("alpha", Some(ExpertReason::RepoNotSetUp))];
         assert_eq!(reasons(&r), want, "{what}");
         assert_eq!(settings_text(&env, "data"), own, "{what}");
         assert_eq!(hits(&core, 2, "persona v2"), 0, "{what}");
@@ -4316,6 +4316,132 @@ fn experts_all_copies_left_and_offers() {
     );
 }
 
+/// it_4a2bdfb43f: a project without a login, with a gone folder, still opening or with a real open
+/// failure each has its own answer by code. A repo Pernix has not scanned yet is not set up. A
+/// plain folder is not either, and is never unreadable. Of two closed repos the failed one is named.
+/// A project whose only repo belongs to an earlier project gets the reason of that repo, if it has one.
+#[test]
+fn experts_all_tells_a_repo_not_set_up_from_a_failed_one() {
+    let env = Env::new();
+    let names = [
+        "no-login", "gone", "opening", "broken", "folder", "no-slot", "mixed",
+    ];
+    let roots: Vec<Root> = ["no-login", "gone", "opening", "broken", "folder", "open"]
+        .into_iter()
+        .map(|n| {
+            let path = match n {
+                "gone" => env.s.root.join(n),
+                // A remote: its first fetch never runs here.
+                "opening" => env.s.clone(&env.s.bare("remote.git"), n),
+                _ => env.s.repo(n),
+            };
+            if ["broken", "opening", "open"].contains(&n) {
+                env.s
+                    .ok(&path, &["config", "--local", "pernix.user", "alice"]);
+            }
+            Root {
+                orca_id: n.into(),
+                name: "".into(),
+                path,
+                folder: n == "folder",
+                remote: None,
+            }
+        })
+        .collect();
+    // A non-empty directory at `refs/heads/pernix` fails the open.
+    let block = roots[3].path.join(".git/refs/heads/pernix");
+    std::fs::create_dir_all(&block).unwrap();
+    std::fs::write(block.join("x"), "0".repeat(40)).unwrap();
+    let mut core = Core::open(env.config(&env.s.root.join("data")), &roots, 7);
+    let own: Vec<[&str; 1]> = names.iter().map(|n| [*n]).collect();
+    let mut list: Vec<(&str, &[&str])> =
+        names.into_iter().zip(own.iter().map(|o| &o[..])).collect();
+    list[6].1 = &["no-login", "broken"];
+    // First in the list: the two repos belong to it.
+    list.rotate_right(1);
+    list.extend([("open", &["open"][..]), ("shared", &["open"])]);
+    core.observe_projects(&snap(&list));
+
+    let all = all_experts(&mut core);
+    let codes = |k: &str| -> Vec<(String, String)> {
+        let row = |p: &Value| {
+            let code = p["reason"]["code"].as_str().unwrap_or_default();
+            (p["project"].as_str().unwrap().to_owned(), code.to_owned())
+        };
+        all[k].as_array().unwrap().iter().map(row).collect()
+    };
+    let unreadable = codes("unreadable");
+    for (project, want) in [
+        ("no-login", &["repo-not-set-up"][..]),
+        ("gone", &["repo-not-set-up"]),
+        ("opening", &["repo-opening"]),
+        ("broken", &["repo-closed"]),
+        ("folder", &[]),
+        ("no-slot", &["repo-not-set-up"]),
+        ("mixed", &["repo-not-set-up", "repo-closed"]),
+    ] {
+        let got = unreadable.iter().filter(|(p, _)| p == project);
+        let got: Vec<&str> = got.map(|(_, c)| &**c).collect();
+        assert_eq!(got, want, "{project}: {all}");
+    }
+    let offers = codes("projects");
+    for (project, want) in [
+        ("folder", "repo-not-set-up"),
+        ("mixed", "repo-closed"),
+        ("no-login", "repo-not-set-up"),
+        ("shared", "no-repo"),
+    ] {
+        let want = (project.to_owned(), want.to_owned());
+        assert!(offers.contains(&want), "{want:?}: {all}");
+    }
+}
+
+/// it_4a2bdfb43f: open pages read again when a repo starts to open after its login is chosen, when
+/// it is open and when the open failed: no project or item event says so.
+#[test]
+fn a_repo_that_starts_or_ends_opening_resyncs_open_pages() {
+    for fails in [false, true] {
+        let env = Env::new();
+        let main = env.s.clone(&env.s.bare("remote.git"), "r");
+        let root = Root {
+            orca_id: "r".into(),
+            name: "".into(),
+            path: main.clone(),
+            folder: false,
+            remote: None,
+        };
+        let mut core = Core::open(env.config(&env.s.root.join("data")), &[root], 7);
+        core.observe_projects(&snap(&[("proj", &["r"])]));
+        let mut live = core.log().subscribe();
+        let mut told = || {
+            let n = std::iter::from_fn(|| live.try_recv().ok());
+            n.filter(|e| e.frame.starts_with(b"event: resync")).count()
+        };
+        core.bind_login("r", "alice", None).unwrap();
+        assert_eq!(told(), 1, "opening");
+
+        let (job, key) = core.first_jobs().pop().unwrap();
+        let r = job.run();
+        if fails {
+            // A non-empty directory at `refs/heads/pernix` fails the open.
+            let block = main.join(".git/refs/heads/pernix");
+            std::fs::create_dir_all(&block).unwrap();
+            std::fs::write(block.join("x"), "0".repeat(40)).unwrap();
+        }
+        core.fold_first(&key, r, env.clock.now());
+        let want = if fails {
+            "repo-closed".into()
+        } else {
+            Value::Null
+        };
+        assert_eq!(
+            all_experts(&mut core)["projects"][0]["reason"]["code"],
+            want
+        );
+        assert_eq!(told(), 1, "fails: {fails}");
+    }
+}
+
 // ---- the read of all experts: later, names, held copies, left places and text (task 12) ----
 
 /// Calls `experts_all` and parses its JSON.
@@ -4437,7 +4563,10 @@ fn experts_all_held_copy_reads_later_with_the_closed_repo_code() {
     let all = all_experts(&mut core);
     let row = row_of(&all, x);
     assert_eq!(copies_of(&row), ["proj later git"], "{all}");
-    assert_eq!(row["copies"][0]["reason"]["code"], "repo-closed", "{all}");
+    assert_eq!(
+        row["copies"][0]["reason"]["code"], "repo-not-set-up",
+        "{all}"
+    );
     assert_eq!(row["copies"][0]["reason"]["repo"], "ra", "{all}");
 }
 
@@ -4814,7 +4943,7 @@ fn experts_all_offers_a_project_with_one_bad_repo_and_names_it() {
     let bad = &all["unreadable"];
     assert_eq!(bad.as_array().unwrap().len(), 1, "{all}");
     assert_eq!(bad[0]["project"], "proj", "{all}");
-    assert_eq!(bad[0]["reason"]["code"], "repo-closed", "{all}");
+    assert_eq!(bad[0]["reason"]["code"], "repo-not-set-up", "{all}");
     assert_eq!(bad[0]["reason"]["repo"], "rb", "{all}");
 }
 

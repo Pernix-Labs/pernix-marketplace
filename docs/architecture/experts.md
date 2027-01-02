@@ -161,9 +161,10 @@ Reason codes, one list for refusals, results and `list`:
 | Reason | When |
 |---|---|
 | `project-not-here` | Orca here does not list the project |
-| `no-repo` | the project has no repo Pernix can use here |
-| `repo-opening` | the first fetch of a repo still runs |
-| `repo-closed` | the repo needs a login, has no git, can't be read or is not open |
+| `no-repo` | the project has no repo Pernix can use here. In the offers of `GET /api/experts/all`, a project whose repos all belong to earlier projects and are all closed has the code of its repo instead, so one without a login is left out of the page too |
+| `repo-opening` | the first fetch of a repo still runs. Core sends `resync` when a repo starts to open, opens, or closes for another reason (`note_closed`), so an open page follows it |
+| `repo-closed` | Pernix failed to open the repo, or it is not open |
+| `repo-not-set-up` | no GitHub login is chosen for the repo, or its folder is gone or is not a git checkout, or Orca lists it and Pernix has not scanned it yet. Settings, Experts leaves the project out and shows no error |
 | `repo-read-only` | the data is from a newer Pernix |
 | `data-unreadable` | the project data can't be read |
 | `repo-list-incomplete` | Orca's list of repos is incomplete, so a removal or git off waits for the full list |

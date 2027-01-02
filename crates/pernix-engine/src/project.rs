@@ -567,13 +567,7 @@ impl Core {
     pub(crate) fn write_refusal(&self, i: usize) -> Option<(CoreError, ExpertReason)> {
         let s = &self.repos[i];
         let Some(repo) = s.repo.as_ref() else {
-            let e = s.refusal();
-            let r = if matches!(e, CoreError::Pending(_)) {
-                ExpertReason::RepoOpening
-            } else {
-                ExpertReason::RepoClosed
-            };
-            return Some((e, r));
+            return Some((s.refusal(), s.closed_code()));
         };
         if let Err(e) = repo.writable() {
             let reason = if matches!(e, StoreError::SchemaTooNew { .. }) {

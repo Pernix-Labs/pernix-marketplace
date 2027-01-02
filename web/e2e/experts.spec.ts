@@ -121,7 +121,7 @@ test("a removal that could not read a repo is an info toast with the reason", as
   const dialog = await askRemove(page, "Release Notes");
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.locator(".px-toast--info")).toContainText(
-    "Removed from alpha on this computer. Its repo isn't open on this computer. If the expert is in git there, it comes back.",
+    "Removed from alpha on this computer. Pernix can't open its repo, the System page says why. If the expert is in git there, it comes back.",
   );
   await expect(row(page, "Release Notes")).toHaveCount(0);
   await expect(chip(page, "alpha 2")).toBeVisible();
@@ -182,7 +182,7 @@ test("a row says which project is behind, and why", async ({ fake, page }) => {
   fake.setExpertsAll(all);
   await open(page, fake);
   await expect(row(page, "Mongo DBA")).toContainText(
-    "beta gets the last change later: its repo isn't open on this computer.",
+    "beta gets the last change later: Pernix can't open its repo, the System page says why.",
   );
   await expect(row(page, "Cache expert")).toContainText(
     "alpha still has the older version: another expert has this name there.",
@@ -196,7 +196,7 @@ test("experts of one project can't be read: list and remove question say so, onc
   seedAll(fake);
   await open(page, fake);
   const line = group(page).getByText(
-    "Can't load the experts of gamma. Experts above may be there too.",
+    "Can't load the experts of gamma: its project data can't be read. Experts above may be there too.",
   );
   await expect(line).toHaveCount(1);
   await expect(row(page, "PostgreSQL DBA")).toBeVisible();
@@ -208,6 +208,76 @@ test("experts of one project can't be read: list and remove question say so, onc
   fake.setExpertsAll({ ...expertsAll(), unreadable: [] });
   await group(page).getByRole("button", { name: "Retry experts of gamma", exact: true }).click();
   await expect(line).toHaveCount(0);
+});
+
+test("a project that is not set up shows no filter and no error, a plain folder only with an expert", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  const all = expertsAll();
+  const reason: ReasonView = { code: "repo-not-set-up", repo: "repo-n", text: "server words" };
+  const off = ["no-login", "folder-gone"].map((project) => ({ project, reason }));
+  const folders = ["folder-used", "folder-empty"].map((project) => ({ project, reason }));
+  all.projects.push(...off, ...folders);
+  all.unreadable = off;
+  all.experts[0].copies.push(
+    { ...all.experts[0].copies[1], project: "no-login" },
+    { ...all.experts[0].copies[1], project: "folder-used" },
+  );
+  fake.setExpertsAll(all);
+  await open(page, fake);
+  const chips = group(page).getByRole("group", { name: "Show experts of" }).getByRole("button");
+  await expect(chips).toHaveText([
+    "All 5",
+    "alpha 3",
+    "beta 2",
+    "delta 0",
+    "folder-used 1",
+    "All projects on this computer 1",
+  ]);
+  await expect(group(page).getByText("Can't load the experts of")).toHaveCount(0);
+  await expect(row(page, "PostgreSQL DBA").getByLabel("Applies to")).toContainText("no-login");
+  const gone = await askRemove(page, "Release Notes");
+  await expect(gone).toContainText("Can't read the experts of no-login and folder-gone now.");
+  await gone.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  const names = page.getByRole("dialog").locator(".px-exp-at__row .px-exp-at__name");
+  await group(page).getByRole("button", { name: "New expert", exact: true }).click();
+  await expect(names).toHaveCount(3);
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  await row(page, "PostgreSQL DBA").getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(names.filter({ hasText: "no-login" })).toHaveCount(1);
+  await expect(names.filter({ hasText: "folder-gone" })).toHaveCount(0);
+});
+
+test("a project still opening shows its filter without a number and no error", async ({
+  fake,
+  page,
+}) => {
+  seedAll(fake);
+  const all = expertsAll();
+  const reason: ReasonView = { code: "repo-opening", repo: "repo-d1", text: "server words" };
+  all.projects[2].reason = reason;
+  all.unreadable = [{ project: "delta", reason }];
+  fake.setExpertsAll(all);
+  await open(page, fake);
+  await expect(group(page).getByRole("button", { name: "delta", exact: true })).toHaveText("delta");
+  await expect(group(page).getByText("Can't load the experts of")).toHaveCount(0);
+});
+
+test("New expert asks for a login when no project has one", async ({ fake, page }) => {
+  seedAll(fake);
+  const all = expertsAll();
+  const reason: ReasonView = { code: "repo-not-set-up", repo: "repo-n", text: "server words" };
+  const off = [{ project: "no-login", reason }];
+  fake.setExpertsAll({ ...all, experts: [], projects: off, unreadable: off });
+  await open(page, fake);
+  await expect(group(page).getByRole("button", { name: "New expert", exact: true })).toBeDisabled();
+  await expect(group(page)).toContainText(
+    "A new expert needs a project with a GitHub login first.",
+  );
+  await expect(group(page).getByRole("group", { name: "Show experts of" })).toHaveCount(0);
 });
 
 test("an expert in a project that can't be changed can't be removed", async ({ fake, page }) => {
@@ -238,7 +308,7 @@ test.describe("the server fails", () => {
     const dialog = await askRemove(page, "PostgreSQL DBA");
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(dialog.getByRole("alert")).toHaveText(
-      "beta can't be changed: its repo isn't open on this computer. You can untick single projects in Edit.",
+      "beta can't be changed: Pernix can't open its repo, the System page says why. You can untick single projects in Edit.",
     );
     await expect(row(page, "PostgreSQL DBA")).toBeVisible();
   });
@@ -550,7 +620,10 @@ test("both info icons open by key and press, Esc gives focus back and keeps the 
   ).toBeDisabled();
   for (const [name, text] of [
     ["About Commit to git", "On: the expert is saved in the project's repo."],
-    ["Why delta can't be changed", "Can't be changed now: its repo isn't open on this computer."],
+    [
+      "Why delta can't be changed",
+      "Can't be changed now: Pernix can't open its repo, the System page says why.",
+    ],
   ] as const) {
     const icon = dialog.getByRole("button", { name, exact: true });
     const pop = page.getByRole("dialog", { name, exact: true });

@@ -60,7 +60,7 @@ test("a refused removal names each project and its reason by code, never the ser
       { project: "beta", reason: reason("a-new-code") },
     ]),
   ).toBe(
-    "alpha can't be changed: its repo isn't open on this computer. beta can't be changed: Pernix can't change it now. You can untick single projects in Edit.",
+    "alpha can't be changed: Pernix can't open its repo, the System page says why. beta can't be changed: Pernix can't change it now. You can untick single projects in Edit.",
   );
   expect(refused([])).toBeNull();
   expect(removeRefused(api({ "not-found": { id: "expert" } }))).toBeNull();

@@ -3574,7 +3574,11 @@ pub enum ExpertReason {
     ProjectNotHere,
     NoRepo,
     RepoOpening,
+    /// A repo that is not open, mostly because opening it failed.
     RepoClosed,
+    /// No GitHub login is chosen for the repo, its folder is not a git checkout, or Pernix has not
+    /// scanned it yet.
+    RepoNotSetUp,
     RepoReadOnly,
     DataUnreadable,
     NamesUnreadable,
