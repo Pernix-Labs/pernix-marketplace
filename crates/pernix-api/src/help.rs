@@ -412,6 +412,21 @@ impl Tools {
             .any(|f| f.ancestors().any(git))
     }
 
+    /// The folder as Orca lists it, else as written: a terminal opens in the path Orca knows.
+    fn listed(&self) -> String {
+        let p = published(&self.shared);
+        let folder = spellings(&self.folder);
+        p.snap
+            .repos
+            .rows
+            .iter()
+            .find(|r| folder.iter().any(|f| f == Path::new(&*r.path)))
+            .map_or_else(
+                || self.folder.to_string_lossy().into_owned(),
+                |r| r.path.to_string(),
+            )
+    }
+
     /// Orca's id of the folder's entry.
     fn entry(&self) -> Option<Box<str>> {
         let p = published(&self.shared);
@@ -439,7 +454,7 @@ impl Tools {
             eprintln!("pernixd: help folder: {e}");
             StartFail::Failed
         })?;
-        let folder = self.folder.to_string_lossy();
+        let folder = self.listed();
         match orca::create(&mut orca::cli(&self.orca), &folder, TITLE, &command) {
             Ok(h) => Handle::new(&h).ok_or(StartFail::Unclear),
             Err(ErrorKind::CliNotFound) => Err(StartFail::Unreachable),
