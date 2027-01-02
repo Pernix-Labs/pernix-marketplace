@@ -111,6 +111,10 @@ pub struct Opts {
     pub help_folder: Option<PathBuf>,
     /// Help doesn't work here (R4.6). `pernixd` passes `cfg!(windows)`; no route reads `cfg!`.
     pub help_windows: bool,
+    /// Test seam: the agents a run may start, set before any lane or route runs
+    /// (`Running::assist_hook` replaces it later); `None` finds them on `PATH` and under `HOME`.
+    #[doc(hidden)]
+    pub assist_hook: Option<assist::Hook>,
 }
 
 /// Sample source: `(mono_ms, wall) -> Sample`.
@@ -169,6 +173,7 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         help_text,
         help_folder,
         help_windows,
+        assist_hook,
     } = opts;
     let data = cfg.data.clone();
     data.create()?;
@@ -241,6 +246,9 @@ pub fn start(opts: Opts) -> io::Result<Running> {
         start_of(procs.clone()),
         Arc::clone(&clock),
     ));
+    if let Some(h) = assist_hook {
+        assist.set_hook(h);
+    }
     let parts = Parts {
         core: Arc::clone(&core),
         shared: Arc::clone(&shared),

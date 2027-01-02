@@ -1114,6 +1114,29 @@ mod lane {
         }
     }
 
+    /// An update of Pernix (R3.10): the next start of a terminal writes the new instructions and
+    /// restores the manual, without a new setup. A file of the person stays.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_upgrade_renews_the_folder() {
+        let mut w = World::ready("lane-upgrade").await;
+        let folder = w.d.help_folder.clone().expect("folder");
+        let read = |f: &str| std::fs::read_to_string(folder.join(f)).expect("file");
+        let page = read("manual/foreman.md");
+        std::fs::write(folder.join("manual/foreman.md"), "OLD PAGE").expect("page");
+        std::fs::write(folder.join("mine.md"), "MINE").expect("mine");
+        w.d.stop();
+        w.d.help_text = Some("NEW INSTRUCTIONS");
+        w.d.start();
+        w.ask(json!({"text": "What is new?"})).await;
+        w.created(2).await;
+        for f in ["AGENTS.md", "CLAUDE.md"] {
+            assert_eq!(read(f), "NEW INSTRUCTIONS", "{f}");
+        }
+        assert_eq!(read("manual/foreman.md"), page);
+        assert_eq!(read("mine.md"), "MINE");
+        assert_eq!(w.closed(), 1, "only the one of setup");
+    }
+
     /// A start looks at the folder again: a link or a git repository there ends it for sure.
     #[tokio::test(flavor = "current_thread")]
     async fn a_start_refuses_links_and_git() {

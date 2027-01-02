@@ -71,7 +71,7 @@ const TITLE_SYSTEM: &str = "Write a title of at most six words for this question
 /// The schema of a title run: `title` and no other field (section 8).
 const TITLE_SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}"#;
 
-/// Test seam (`Running::assist_hook`): the fake agents a run may start, each with its env, and
+/// Test seam (`Opts::assist_hook`, `Running::assist_hook`): the fake agents a run may start, each with its env, and
 /// the run limit. An agent not listed is not found. Each run's temp dir goes to `done` once it
 /// is reaped and deleted and the slot is free. A title job that starts no run reports an empty
 /// path instead, once it is done.

@@ -630,6 +630,14 @@ impl Daemon {
             help_text: self.help_text,
             help_folder: self.help_folder.clone(),
             help_windows: self.help_windows,
+            // pernixd finds agents on this process's PATH and HOME: an empty hook keeps the
+            // computer's claude, codex, agy and opencode out of every test, also after a restart.
+            // A test that needs one sets its own.
+            assist_hook: Some(pernix_api::assist::Hook {
+                agents: Vec::new(),
+                limit: None,
+                done: std::sync::mpsc::channel().0,
+            }),
         };
         assert_scratch_orca(&opts, &self.scratch.root);
         opts
@@ -639,15 +647,6 @@ impl Daemon {
         assert!(self.running.is_none(), "daemon already running");
         let running = pernix_api::start(self.opts()).expect("start daemon");
         running.wait_loaded();
-        // pernixd finds agents on this process's PATH and HOME: an empty hook keeps the computer's
-        // claude, codex, agy and opencode out of every test. A test that needs one sets its own.
-        let (done, _) = std::sync::mpsc::channel();
-        let agents = Vec::new();
-        running.assist_hook(pernix_api::assist::Hook {
-            agents,
-            limit: None,
-            done,
-        });
         self.running.insert(running)
     }
 
