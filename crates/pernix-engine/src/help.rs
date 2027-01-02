@@ -1,24 +1,121 @@
 //! Help terminals (Help chats 1, design section 2): which Orca terminals belong to Help, kept in
 //! `<data>/help/terminals.json`, who a caller from one of them is, and the label of a file source.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::{fs, io};
 
-use pernix_model::chat::ChatId;
-use pernix_model::{Handle, Millis};
-use pernix_orca::{Path as ReadPath, Sections, Worker};
+use pernix_model::chat::{ChatId, HelpState, HelpView, NoAnswerReason};
+use pernix_model::wire::WaitKind;
+use pernix_model::{Handle, Millis, RoleAgent};
+use pernix_orca::{Agent, Path as ReadPath, Sections, Worker};
 use serde_json::{Value, json};
 
 use crate::core::DataDir;
 use crate::identity::{Identities, Proc};
-use crate::orca::{Published, up};
+use crate::orca::{NEVER, Published, up};
+use crate::pause::agent_row;
 use crate::roots::write_atomic;
 use crate::verify::{Claim, TermIndex, cut};
+use crate::waits::wait_kind;
 use crate::watch::over;
 
 /// The list, relative to the data dir.
 pub const FILE: &str = "help/terminals.json";
+
+/// State of the setup, relative to the data dir.
+pub const SETUP_FILE: &str = "help/setup.json";
+/// Owner of the terminal of setup.
+pub const SETUP: &str = "setup";
+/// Help terminals that may be open at once, those being started and the one of setup included.
+pub const MAX_TERMINALS: usize = 3;
+/// A terminal without a running turn is closed after this time.
+pub const IDLE_MS: u64 = 15 * 60_000;
+/// Most bytes of earlier messages typed into a new terminal.
+pub const REPLAY_MAX: usize = 64 << 10;
+
+/// One thing for the help lane to do in Orca, decided under the core lock and done off it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelpJob {
+    /// Make the help folder and its entry in Orca.
+    Setup {
+        agent: RoleAgent,
+    },
+    /// Open a terminal for `owner` (a chat id or `setup`).
+    Start {
+        owner: Box<str>,
+        agent: RoleAgent,
+        /// Folders Antigravity may read; empty for the others.
+        folders: Vec<PathBuf>,
+    },
+    /// Type question `n` of `chat`. Its turn already holds `sent`.
+    Type {
+        chat: ChatId,
+        n: u32,
+        handle: Handle,
+        text: Box<str>,
+    },
+    /// Press Escape `times` times.
+    Escape {
+        handle: Handle,
+        times: u8,
+    },
+    Close {
+        handle: Handle,
+    },
+}
+
+/// How a job ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelpResult {
+    /// The entry of the folder in Orca, or why there is none.
+    Setup(Result<Box<str>, Box<str>>),
+    Started {
+        owner: Box<str>,
+        result: Result<Handle, StartFail>,
+    },
+    Typed {
+        chat: ChatId,
+        n: u32,
+        result: Typed,
+    },
+    Escaped {
+        handle: Handle,
+    },
+    /// `ok`: Orca closed it.
+    Closed {
+        handle: Handle,
+        ok: bool,
+    },
+}
+
+/// Why no terminal is known after a start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartFail {
+    /// The agent is known to be missing or signed out: nothing was started.
+    Missing,
+    SignedOut,
+    /// Orca could not be reached.
+    Unreachable,
+    /// Orca doesn't know the help folder.
+    Folder,
+    /// Definitely not opened.
+    Failed,
+    /// No clear answer: a terminal may be open. The next list tells.
+    Unclear,
+}
+
+/// What is known about a typed question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Done,
+    /// Definitely not typed.
+    Failed,
+    /// No clear answer: it counts as typed and is never typed again (R9.6).
+    Unclear,
+}
 
 /// One help terminal. `owner` is a chat id or `setup`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +161,9 @@ pub struct Terminals {
     /// Orca runs that a help agent or one of its workers coordinates.
     pub runs: Vec<Box<str>>,
     pub workers: Vec<Member>,
+    /// Boot id of the computer when the list was last in use: process start times can repeat
+    /// after another boot.
+    pub boot: Option<Box<str>>,
 }
 
 fn list<T>(v: &Value, key: &str, f: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
@@ -132,6 +232,7 @@ fn parse(b: &[u8]) -> Option<Terminals> {
             Some(_) => list(&v, "workers", member)?,
             None => Vec::new(),
         },
+        boot: v.get("boot").and_then(text),
     })
 }
 
@@ -142,7 +243,7 @@ fn to_json(t: &Terminals) -> Value {
             .map(|p| json!([p.pid, p.start]))
             .collect::<Vec<_>>()
     };
-    json!({
+    let mut v = json!({
         "v": 1,
         "terminals": t.terminals.iter().map(|e| json!({
             "for": e.owner,
@@ -167,7 +268,11 @@ fn to_json(t: &Terminals) -> Value {
             "handles": handles(&m.handles),
             "procs": procs(&m.procs),
         })).collect::<Vec<_>>(),
-    })
+    });
+    if let Some(b) = &t.boot {
+        v["boot"] = json!(b);
+    }
+    v
 }
 
 /// What was read from the list file.
@@ -238,6 +343,11 @@ struct State {
     list: Terminals,
     /// Handles that counted as foreman before, so they need no further read (design "The gap").
     foremen: Vec<Handle>,
+    /// Per terminal opened or listed since the start: monotonic ms of its opening or of the
+    /// newest view that listed it. An older view says nothing about it.
+    seen: HashMap<Handle, u64>,
+    /// Entries a list no longer had, until the lane took note of them.
+    gone: Vec<Entry>,
 }
 
 /// The help terminals of this service.
@@ -298,11 +408,13 @@ fn enrol(list: &mut Terminals, workers: &[Worker], t: &TermIndex) {
             continue;
         };
         let h = w.terminal_handle.as_deref();
-        let i = w
+        // Without an incarnation the handle may name another terminal now: `works` matches such a
+        // row live, it is not kept.
+        let Some(i) = w
             .incarnation
             .as_deref()
-            .or_else(|| t.row(h?)?.incarnation.as_deref());
-        let Some(i) = i.filter(|i| t.incarnation_row(i).is_some()) else {
+            .filter(|i| t.incarnation_row(i).is_some())
+        else {
             continue;
         };
         let same = |m: &Member| m.run == *run && *m.incarnation == *i;
@@ -343,7 +455,7 @@ impl Member {
 
 impl Entry {
     /// Whether Orca ever gave this terminal the handle `h`.
-    fn names(&self, h: &str) -> bool {
+    pub fn names(&self, h: &str) -> bool {
         self.handle.as_str() == h || self.later.iter().any(|l| l.as_str() == h)
     }
 
@@ -351,6 +463,27 @@ impl Entry {
     fn is(&self, h: Handle, t: &TermIndex) -> bool {
         self.names(h.as_str()) && !taken(h, self.incarnation.as_deref(), t)
             || self.row(t).is_some_and(|r| r.handle.as_ref() == h.as_str())
+    }
+
+    /// Whether the terminal list of `p` holds this terminal.
+    pub fn listed(&self, p: &Published) -> bool {
+        p.snap
+            .terminals
+            .rows
+            .iter()
+            .any(|r| match &self.incarnation {
+                Some(i) if r.incarnation.is_some() => r.incarnation.as_ref() == Some(i),
+                _ => self.names(&r.handle),
+            })
+    }
+
+    /// Its row now: by incarnation, else by a handle that is still its own.
+    pub fn now<'t>(&self, t: &'t TermIndex) -> Option<&'t pernix_orca::Terminal> {
+        self.row(t).or_else(|| {
+            let hs = std::iter::once(&self.handle).chain(&self.later);
+            let mine = |h: &&Handle| !taken(**h, self.incarnation.as_deref(), t);
+            hs.filter(mine).find_map(|h| t.row(h.as_str()))
+        })
     }
 
     fn row<'t>(&self, t: &'t TermIndex) -> Option<&'t pernix_orca::Terminal> {
@@ -378,7 +511,7 @@ impl Help {
         Help {
             state: Mutex::new(State {
                 list,
-                foremen: Vec::new(),
+                ..State::default()
             }),
             damaged,
             data: writable.then(|| data.clone()),
@@ -397,19 +530,99 @@ impl Help {
         s.list.terminals.is_empty() && s.list.runs.is_empty()
     }
 
-    /// Writes the list, one line on a failure; memory keeps it.
-    pub fn save(&self) {
-        let Some(data) = &self.data else { return };
+    /// Writes the list, one line on a failure; memory keeps it. `false`: it is not on disk.
+    pub fn save(&self) -> bool {
+        let Some(data) = &self.data else { return false };
         let _save = lock(&self.save_lock);
         let text = to_json(&lock(&self.state).list).to_string();
         let done =
             fs::create_dir_all(data.0.join("help")).and_then(|()| write_atomic(data, FILE, &text));
-        if let Err(e) = done {
+        if let Err(e) = &done {
             eprintln!(
                 "pernixd: help terminals {}: {e}",
                 data.0.join(FILE).display()
             );
         }
+        done.is_ok()
+    }
+
+    /// Takes the boot id of the computer: terminals and processes of another boot are gone, and
+    /// their numbers can name others now. Returns the entries that went.
+    pub fn booted(&self, boot: &str) -> Vec<Entry> {
+        let mut s = lock(&self.state);
+        let list = &mut s.list;
+        if list.boot.as_deref() == Some(boot) {
+            return Vec::new();
+        }
+        // A file without a boot id of its own is of this boot when its entries are.
+        let other = list.boot.is_some() || list.terminals.iter().any(|e| *e.boot != *boot);
+        list.boot = Some(boot.into());
+        if other {
+            list.workers.iter_mut().for_each(|m| m.procs.clear());
+            list.starting.clear();
+        }
+        let (kept, gone) = std::mem::take(&mut list.terminals)
+            .into_iter()
+            .partition(|e| *e.boot == *boot);
+        list.terminals = kept;
+        gone
+    }
+
+    /// The entries a list no longer had since the last call.
+    pub fn take_gone(&self) -> Vec<Entry> {
+        std::mem::take(&mut lock(&self.state).gone)
+    }
+
+    /// The help terminals that are open.
+    pub fn entries(&self) -> Vec<Entry> {
+        lock(&self.state).list.terminals.clone()
+    }
+
+    /// The terminals being started.
+    pub fn starting(&self) -> Vec<Starting> {
+        lock(&self.state).list.starting.clone()
+    }
+
+    /// Notes a terminal about to be created. `false`: not on disk, so it must not be created.
+    pub fn mark(&self, m: Starting) -> bool {
+        let owner = m.owner.clone();
+        {
+            let list = &mut lock(&self.state).list;
+            list.starting.retain(|x| x.owner != owner);
+            list.starting.push(m);
+        }
+        let saved = self.save();
+        if !saved {
+            self.unmark(&owner);
+        }
+        saved
+    }
+
+    /// Drops the mark of `owner`; the caller saves.
+    pub fn unmark(&self, owner: &str) {
+        lock(&self.state)
+            .list
+            .starting
+            .retain(|m| *m.owner != *owner);
+    }
+
+    /// Records a created terminal in place of its mark. `opened`: monotonic ms, older views don't
+    /// know it. `false`: not on disk, so it gets no question and is closed.
+    pub fn open(&self, e: Entry, opened: u64) -> bool {
+        {
+            let mut s = lock(&self.state);
+            s.seen.insert(e.handle, opened);
+            s.list.starting.retain(|m| m.owner != e.owner);
+            s.list.terminals.push(e);
+        }
+        self.save()
+    }
+
+    /// Drops the entry of a terminal that is closed or gone; the caller saves.
+    pub fn drop_entry(&self, h: Handle) {
+        let mut s = lock(&self.state);
+        s.list.terminals.retain(|e| e.handle != h);
+        s.seen.remove(&h);
     }
 
     /// Takes one Orca view in: runs of Help, new handles, then terminals that are gone. `true`
@@ -418,7 +631,9 @@ impl Help {
         let t = &*p.terms;
         let (runs, workers) = (&p.snap.runs, &p.snap.workers.rows);
         let mut s = lock(&self.state);
-        let list = &mut s.list;
+        let State {
+            list, seen, gone, ..
+        } = &mut *s;
         if list.terminals.is_empty() && list.runs.is_empty() || !up(&p.state) {
             return false;
         }
@@ -455,22 +670,33 @@ impl Help {
             }
         }
         for e in &mut list.terminals {
+            // The first view that lists a new terminal names its incarnation and pane.
+            if e.incarnation.is_none()
+                && p.at > seen.get(&e.handle).copied().unwrap_or(0)
+                && let Some(r) = t.row(e.handle.as_str())
+            {
+                e.incarnation.clone_from(&r.incarnation);
+                e.pane = Some(r.pane_key.clone());
+            }
             if let Some(h) = e.row(t).and_then(|r| Handle::new(&r.handle))
                 && !e.names(h.as_str())
             {
                 e.later.push(h);
             }
         }
-        // shortcut: entries come only from the file, so every read is newer than they are. Once
-        // the service adds entries, a read from before the terminal opened must not remove them.
         let socket = p.paths.contains(&(Sections::TERMINALS, ReadPath::Socket));
         if socket && !p.snap.terminals.rows.is_empty() && !cut(&p.snap) {
-            list.terminals.retain(|e| match &e.incarnation {
-                Some(i) => p.snap.terminals.rows.iter().any(|r| {
-                    r.incarnation.as_ref() == Some(i)
-                        || r.incarnation.is_none() && e.names(&r.handle)
-                }),
-                None => p.snap.terminals.rows.iter().any(|r| e.names(&r.handle)),
+            list.terminals.retain(|e| {
+                let listed = e.listed(p);
+                let at = seen.get(&e.handle).copied().unwrap_or(0);
+                if listed {
+                    seen.insert(e.handle, at.max(p.at));
+                }
+                let keep = listed || p.at <= at;
+                if !keep {
+                    gone.push(e.clone());
+                }
+                keep
             });
             list.workers.retain(|m| {
                 p.snap.terminals.rows.iter().any(|r| {
@@ -593,6 +819,360 @@ impl Help {
             s.foremen.push(h);
         }
     }
+}
+
+/// `text` without control characters except line end and tab.
+fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
+}
+
+/// What is typed for question `n`. The first line is fixed, so the text never begins with `/` or
+/// `!`. `earlier`: the messages before it, newest first, for a terminal that doesn't know them;
+/// the newest up to `REPLAY_MAX` are typed, older ones are named by the command that reads them.
+pub fn typed_text<'a>(
+    chat: ChatId,
+    n: u32,
+    question: &str,
+    earlier: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Box<str> {
+    let mut parts = Vec::new();
+    let (mut size, mut more) = (0, false);
+    for (who, text) in earlier {
+        let part = format!("{who}: {}\n\n", clean(text));
+        size += part.len();
+        if size > REPLAY_MAX {
+            more = true;
+            break;
+        }
+        parts.push(part);
+    }
+    let mut out = format!("Chat {chat}, question {n}.\n\n");
+    if more {
+        out.extend([
+            "Older messages: pernix chat read ",
+            &chat.to_string(),
+            "\n\n",
+        ]);
+    }
+    if !parts.is_empty() {
+        out.push_str("Earlier messages, oldest first:\n\n");
+        out.extend(parts.into_iter().rev());
+        out.push_str("The question now:\n\n");
+    }
+    out.push_str(&clean(question));
+    out.into()
+}
+
+/// Orca cuts the last message of an agent here, in characters.
+pub(crate) const ORCA_MESSAGE_MAX: usize = 8000;
+
+/// The sentence for the person about a question without an answer.
+pub(crate) fn no_answer_text(agent: &str, reason: NoAnswerReason) -> Box<str> {
+    use NoAnswerReason as R;
+    let name = agent_name(agent);
+    let mut text = match reason {
+        R::AgentMissing => format!("{name} is not installed."),
+        R::NotSignedIn => format!("{name} is not signed in."),
+        R::CouldNotStart => format!("{name} could not start."),
+        R::Ended => format!("{name} ended."),
+        R::TerminalClosed => format!("The terminal of {name} was closed."),
+        R::OrcaUnreachable => "Pernix can't reach Orca.".into(),
+        R::ComputerRestarted => "The computer was restarted.".into(),
+        R::NoText => format!("{name} ended its work without an answer."),
+        R::HelpNotReady => "Help isn't ready.".into(),
+    };
+    if agent == "opencode" && matches!(reason, R::CouldNotStart | R::NoText) {
+        text.push_str(" It may not be signed in. Open OpenCode once on the computer to check.");
+    }
+    text.into()
+}
+
+/// Display name of a Help agent.
+pub(crate) fn agent_name(agent: &str) -> &str {
+    match agent {
+        "claude" => "Claude",
+        "opencode" => "OpenCode",
+        "antigravity" => "Antigravity",
+        other => other,
+    }
+}
+
+/// The sentence for the person while `agent` waits at the computer.
+pub fn wait_text(agent: &str, kind: WaitKind) -> Box<str> {
+    let name = agent_name(agent);
+    match kind {
+        WaitKind::Trust => format!(
+            "{name} asks once whether it may work in this folder. Choose Yes at the computer."
+        ),
+        WaitKind::Permission => {
+            format!("{name} asks for a permission. Answer it at the computer.")
+        }
+        WaitKind::SignIn => format!("{name} needs you to sign in. Sign in at the computer."),
+        WaitKind::Other => {
+            format!("{name} waits for an answer. Look at its terminal at the computer.")
+        }
+    }
+    .into()
+}
+
+/// `setup.json`. `state` is one of the four stored ones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetupFile {
+    pub state: HelpState,
+    pub agent: Option<RoleAgent>,
+    pub reason: Option<Box<str>>,
+    /// Orca's id of the folder's entry.
+    pub repo: Option<Box<str>>,
+    /// Starts of the agent in this run of setup, counted before each.
+    pub tries: u32,
+}
+
+impl SetupFile {
+    pub fn none(reason: Option<&str>) -> SetupFile {
+        SetupFile {
+            state: HelpState::NotSetUp,
+            agent: None,
+            reason: reason.map(Into::into),
+            repo: None,
+            tries: 0,
+        }
+    }
+
+    /// Missing: not set up. Damaged: the same with a reason; the file stays until the next change.
+    pub fn load(data: &DataDir) -> SetupFile {
+        use HelpState::{NotSetUp, Ready, Starting, Waiting};
+        let path = data.0.join(SETUP_FILE);
+        match fs::read(&path).map(|b| SetupFile::parse(&b)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => SetupFile::none(None),
+            Ok(Some(f)) if matches!(f.state, NotSetUp | Starting | Waiting | Ready) => f,
+            _ => {
+                eprintln!("pernixd: help setup {}: can't be read", path.display());
+                SetupFile::none(Some("The state of the setup could not be read."))
+            }
+        }
+    }
+
+    fn parse(b: &[u8]) -> Option<SetupFile> {
+        let v: Value = serde_json::from_slice(b).ok()?;
+        if v.get("v")?.as_u64()? != 1 {
+            return None;
+        }
+        Some(SetupFile {
+            state: serde_json::from_value(v.get("state")?.clone()).ok()?,
+            agent: serde_json::from_value(v.get("agent")?.clone()).ok()?,
+            reason: v.get("reason").and_then(text),
+            repo: v.get("repo").and_then(text),
+            tries: u32::try_from(v.get("tries")?.as_u64()?).ok()?,
+        })
+    }
+
+    pub fn save(&self, data: &DataDir) -> io::Result<()> {
+        fs::create_dir_all(data.0.join("help"))?;
+        let v = json!({
+            "v": 1,
+            "state": self.state,
+            "agent": self.agent,
+            "reason": self.reason,
+            "repo": self.repo,
+            "tries": self.tries,
+        });
+        write_atomic(data, SETUP_FILE, &v.to_string())
+    }
+
+    /// A setup runs.
+    pub fn runs(&self) -> bool {
+        matches!(self.state, HelpState::Starting | HelpState::Waiting)
+    }
+}
+
+/// Owner of a terminal in the help folder that the service has no entry for. It counts as Help
+/// until it is closed.
+pub(crate) const ORPHAN: &str = "orphan";
+
+/// What a call about help terminals knows besides the core.
+#[derive(Clone, Copy, Debug)]
+pub struct HelpCtx<'a> {
+    pub p: &'a Published,
+    /// Boot id of the computer.
+    pub boot: &'a str,
+    pub folder: &'a Path,
+}
+
+/// Two reads that began after a moment: one may have been under way then.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TwoReads {
+    after: u64,
+    last: Option<u64>,
+}
+
+impl TwoReads {
+    pub(crate) fn since(after: u64) -> TwoReads {
+        TwoReads { after, last: None }
+    }
+
+    /// Takes the time of the newest read; `true` at the second one.
+    pub(crate) fn saw(&mut self, at: u64) -> bool {
+        let first = *self.last.get_or_insert(at);
+        if first <= self.after {
+            self.last = (at > self.after).then_some(at);
+            return false;
+        }
+        at > first
+    }
+}
+
+/// A stop on its way to the agent (R10.1, R10.2).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Stop {
+    Close,
+    Escape,
+    /// The Escape job is under way.
+    Pressing,
+    /// Escape is pressed: the agent must be idle in one of the next two reads.
+    Pressed(TwoReads),
+}
+
+/// What memory knows of one open terminal.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Term {
+    /// A question is being typed.
+    pub typing: bool,
+    pub close: bool,
+    /// Close was asked for and failed at this time: asked again after a newer list.
+    pub closing: Option<u64>,
+    /// Opened since the service started.
+    pub new: bool,
+    /// The agent was there in the last view that listed the terminal.
+    pub agent: bool,
+    /// The question whose attempt is counted already (R2.8).
+    pub attempt: Option<u32>,
+    pub idle_since: Option<u64>,
+    /// After the typing: the agent must begin.
+    pub begin: Option<TwoReads>,
+    /// Lists without it.
+    pub missing: Option<TwoReads>,
+}
+
+/// Memory of the help lane, under the core lock.
+#[derive(Debug)]
+pub(crate) struct Lane {
+    pub setup: SetupFile,
+    /// `setup` is not on disk.
+    pub unsaved: bool,
+    /// What the agent of setup waits for; unknown after a restart.
+    pub wait: Option<WaitKind>,
+    /// Current handle of the terminal of setup.
+    pub terminal: Option<Handle>,
+    /// The folder and its entry are made in this run.
+    pub folder: bool,
+    /// Setup ended: its terminal is closed.
+    pub retired: bool,
+    /// Setup or start jobs under way, by owner, with the folders the agent is told.
+    pub jobs: HashMap<Box<str>, Vec<PathBuf>>,
+    /// Starts without a clear answer, by owner, with the time of the answer.
+    pub unclear: HashMap<Box<str>, u64>,
+    pub terms: HashMap<Handle, Term>,
+    pub stops: HashMap<ChatId, Stop>,
+    /// The first complete list after the start was looked at.
+    pub swept: bool,
+}
+
+impl Lane {
+    pub(crate) fn load(data: &DataDir) -> Lane {
+        Lane {
+            setup: SetupFile::load(data),
+            unsaved: false,
+            wait: None,
+            terminal: None,
+            folder: false,
+            retired: false,
+            jobs: HashMap::new(),
+            unclear: HashMap::new(),
+            terms: HashMap::new(),
+            stops: HashMap::new(),
+            swept: false,
+        }
+    }
+
+    pub(crate) fn view(&self) -> HelpView {
+        let f = &self.setup;
+        let agent = f.agent.as_ref().map(|a| a.agent);
+        let name = agent
+            .as_ref()
+            .map_or("The agent", |a| agent_name(a.as_str()));
+        let waiting = f.state == HelpState::Waiting;
+        HelpView {
+            state: f.state,
+            agent,
+            terminal: self.terminal.filter(|_| waiting),
+            reason: f.reason.clone(),
+            text: match f.state {
+                HelpState::Starting => format!("{name} is starting.").into(),
+                HelpState::Waiting => wait_text(
+                    agent.as_ref().map_or("The agent", |a| a.as_str()),
+                    self.wait.unwrap_or(WaitKind::Other),
+                ),
+                HelpState::Ready => "Help is ready.".into(),
+                _ => "Set up Help.".into(),
+            },
+            agents: Vec::new(),
+        }
+    }
+}
+
+/// What the agent of a terminal does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Doing {
+    /// No agent row: it has not begun, or it ended.
+    Nothing,
+    Works,
+    Asks(WaitKind),
+    /// Idle, since this wall time when Orca says so.
+    Idle(Option<Millis>),
+}
+
+pub(crate) fn doing(a: Option<&Agent>) -> Doing {
+    let Some(a) = a else { return Doing::Nothing };
+    if a.blocked == Some(true) {
+        let permission = a.program_kind.as_deref() == Some("permission");
+        let (source, reason) = (a.wait_source.as_deref(), a.wait_reason.as_deref());
+        return Doing::Asks(wait_kind(source, reason, permission));
+    }
+    match &*a.state {
+        "working" => Doing::Works,
+        "waiting" | "blocked" => Doing::Asks(WaitKind::Other),
+        _ => Doing::Idle(a.state_started_at.map(Millis)),
+    }
+}
+
+/// Monotonic ms of the last good read of section `s`; `None` = never.
+pub(crate) fn read_at(p: &Published, s: Sections) -> Option<u64> {
+    let i = p.paths.iter().position(|(x, _)| *x == s)?;
+    Some(p.fresh[i].load(Ordering::Acquire)).filter(|t| *t != NEVER)
+}
+
+/// Whether `p` holds a complete terminal list from Orca itself.
+pub(crate) fn complete(p: &Published) -> bool {
+    up(&p.state)
+        && p.paths.contains(&(Sections::TERMINALS, ReadPath::Socket))
+        && read_at(p, Sections::TERMINALS).is_some()
+        && !cut(&p.snap)
+}
+
+/// Handles of the terminals with an agent in the help folder.
+pub(crate) fn in_folder(c: &HelpCtx<'_>) -> Vec<Handle> {
+    let snap = &c.p.snap;
+    let here = |id: &str| {
+        let mut w = snap.worktrees.rows.iter();
+        w.any(|w| *w.id == *id && Path::new(&*w.path) == c.folder)
+    };
+    let rows = snap.terminals.rows.iter();
+    rows.filter(|r| here(&r.worktree_id))
+        .filter(|r| r.agent_identity.is_some() || agent_row(c.p, r).is_some())
+        .filter_map(|r| Handle::new(&r.handle))
+        .collect()
 }
 
 /// Label of a file source (R9.2): the repo's name, `/`, the path in the repo. The deepest repo
