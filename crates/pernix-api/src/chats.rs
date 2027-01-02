@@ -732,6 +732,12 @@ fn reply_body(body: Result<Bytes, BytesRejection>) -> Result<ChatReply, ApiError
             Ok(ReplySource::Page { path }) if !path.starts_with('/') => {
                 return Err(bad(format!("Page {path:?} must start with /.")));
             }
+            // A browser reads `//x` and `/\x` as another website, and drops tabs and line ends.
+            Ok(ReplySource::Page { path })
+                if path[1..].starts_with(['/', '\\']) || path.contains(char::is_control) =>
+            {
+                return Err(bad(format!("Page {path:?} is not a path in Pernix.")));
+            }
             Ok(ReplySource::File { path, .. }) if !std::path::Path::new(&*path).is_absolute() => {
                 return Err(bad(format!("File {path:?} must be a full path.")));
             }
@@ -844,6 +850,34 @@ mod tests {
             assert_eq!(v.state, want, "ready={ready}");
             assert_eq!(v.agents.len(), n, "ready={ready}");
             assert!(v.terminal.is_none() && v.reason.is_none());
+        }
+    }
+
+    /// CR1 F3: a page source is a path in Pernix, never another website.
+    #[test]
+    fn a_page_source_stays_in_pernix() {
+        let reply = |path: &str| {
+            let sources = serde_json::json!([{"kind": "page", "path": path}]);
+            let v = serde_json::json!({"question": 1, "note": false, "text": "t",
+                "sources": sources, "items": []});
+            reply_body(Ok(Bytes::from(v.to_string())))
+        };
+        for good in ["/", "/settings", "/projects/a//b"] {
+            assert!(reply(good).is_ok(), "{good:?}");
+        }
+        for bad in [
+            "//evil.example/x",
+            "/\\evil.example/x",
+            "\\/evil.example/x",
+            "\\\\evil.example/x",
+            "/\t/evil.example/x",
+            "/a\nb",
+            "",
+        ] {
+            let Err(ApiError::Core(CoreError::Rule(RuleError::Chat(c)))) = reply(bad) else {
+                panic!("{bad:?} is no bad source");
+            };
+            assert!(matches!(*c, ChatRefusal::BadSource { .. }), "{bad:?}");
         }
     }
 
