@@ -1,7 +1,7 @@
 ---
 status: approved
 createdAt: 2027-01-01T13:12:02Z
-updatedAt: 2027-01-02T03:52:04Z
+updatedAt: 2027-01-02T04:54:50Z
 approvedAt: 2027-01-01T13:20:39Z
 ---
 
@@ -224,7 +224,7 @@ approvedAt: 2027-01-01T13:20:39Z
   - Acceptance: every chat route except focus has a command; unknown chat exits 16.
   - Gate: Rust gate, `pernix-cli` (`--lib --test chat --test help --test parity --test alloc`). `node scripts/build.mjs --check`.
 
-- [ ] 12 Short title
+- [x] 12 Short title
   - Deps: 10
   - Files: crates/pernix-store/src/assist.rs, crates/pernix-api/src/title.rs, crates/pernix-api/src/assist.rs, crates/pernix-api/src/lib.rs, crates/pernix-engine/src/chats.rs, crates/pernix-engine/src/core.rs, crates/pernix-daemon/tests/help_title.rs
   - Agent: claude:claude-haiku-5-5:high
